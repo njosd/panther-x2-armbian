@@ -229,3 +229,9 @@ G4-P1、G4-P2 均通过且取得独立授权后，才进入：
 - **R7-D / G6-B/G7**：最后执行 ABCD 同帧物理 TX 与对端捕获。
 
 R7-A 的已知副作用包括 clocks enable、main-GRF RGMII mode/delay writes、SWITCH_REG1/vcc_3v3 regulator enable；因此“GMAC 最后”是实质性准入原则，而不是仅调整文档顺序。任何前置门失败或 BLOCKED，不得进入 R7-A。该补充不授权任何构建、写卡、硬件启动或寄存器写入。
+
+## 2026-11-28 G4-P2 runtime PASS-CONDITIONAL 后的 R7 DTB 基线更新
+
+G4-P2 full-supply IO-domain 已在 Panther X2 上完成一次 SU08G RAM-only runtime 验证：rockchip-iodomain 与 rk808-regulator 均成功绑定，九路 supply 属性存在，IO-domain 未 deferred。结果为 PASS-CONDITIONAL；selector register transaction/readback 和物理 rail 未验证。详见 PANTHER-X2-G4-P2-FULL-SUPPLY-RUNTIME-RESULT-20261128.md。
+
+后续 R7-prep 和 R7-A 的 DTB 基线必须使用 G4-P2 full-supply DTB（SHA256 41253336c0e69b7431e0d095573724c087734bb310143e1848d8da7639a7c9be），不得继续使用 G4-P0 binding-only DTB。R7-prep 不改 DTB；R7-A 仅修改 GMAC1 parent status，九路 supply phandle 和 IO-domain status 保持不变。此修订覆盖本计划中任何暗示 R7-A 应删除九路 supply 属性的旧表述。GMAC/MDIO/PHY 仍须按独立授权逐门启用。
