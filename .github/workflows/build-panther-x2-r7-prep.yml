@@ -287,7 +287,7 @@ jobs:
           # Verify each primitive object AND its membership in the correct
           # built-in.a archive. This proves the objects are linked as built-in.
           REQUIRED_MEMBERS=(
-            # STMMAC composite + platform wrapper + Rockchip glue
+            # STMMAC composite: exact stmmac-objs from the pinned 6.18.63 Makefile
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_main.o"
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_ethtool.o"
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_mdio.o"
@@ -318,10 +318,12 @@ jobs:
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_fpe.o"
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_vlan.o"
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_pcs.o"
+
+            # Separate built-in objects in the same STMMAC directory
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_platform.o"
             "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac-rk.o"
 
-            # MDIO bus, PHYLIB, PHYLINK, fixed PHY and OF-MDIO
+            # MDIO bus composite, PHYLIB composite and independent PHY objects
             "drivers/net/phy/built-in.a|mdio_bus.o"
             "drivers/net/phy/built-in.a|mdio_device.o"
             "drivers/net/phy/built-in.a|phylink.o"
@@ -338,11 +340,13 @@ jobs:
             "drivers/net/mdio/built-in.a|of_mdio.o"
             "drivers/net/phy/realtek/built-in.a|realtek_main.o"
 
-            # PCS, RK809 regulator and Rockchip IO-domain
+            # PCS_XPCS composite and Rockchip PCS object
             "drivers/net/pcs/built-in.a|pcs-xpcs.o"
             "drivers/net/pcs/built-in.a|pcs-xpcs-nxp.o"
             "drivers/net/pcs/built-in.a|pcs-xpcs-wx.o"
             "drivers/net/pcs/built-in.a|pcs-xpcs-rk.o"
+
+            # RK809 regulator and Rockchip IO-domain
             "drivers/regulator/built-in.a|rk808-regulator.o"
             "drivers/soc/rockchip/built-in.a|io-domain.o"
           )
