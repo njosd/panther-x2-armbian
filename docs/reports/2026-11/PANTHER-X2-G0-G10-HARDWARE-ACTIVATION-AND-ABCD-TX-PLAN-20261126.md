@@ -236,3 +236,9 @@ K4 与 K3/K4、K2/K3 的跨层接口是优先审计对象；K1/K2 的初始风�
 ### 状态与停止条件
 
 当前 R7-prep build-only 尚未完成；G4-P1 尚待既有证据映射/缺口审查；G4-P2 受 full-supply mapping NO-GO 阻塞；R7-A/G5-A 继续 NOT AUTHORIZED / NOT RUN。上述顺序不授权新构建、写卡、启动、PMIC/GRF/PHY 写入或网络发送。任何前置门未通过，停止在该门，不绕过进入 GMAC。
+
+## 2026-11-28 G4-P2 实机结果与后续 R7-prep 基线覆盖修订
+
+G4-P2 full-supply IO-domain 已在授权的 SU08G RAM-only session 实测：Linux 6.18.63+ 的 fdc20000.syscon:io-domains 成功绑定 rockchip-iodomain，RK809 regulator provider 成功绑定，九路 supply 属性全部存在，deferred-probe 不包含 IO-domain。结论为 G4-P2 runtime PASS-CONDITIONAL；PMUGRF selector transaction/readback 和物理 rail 仍未验证。详见 PANTHER-X2-G4-P2-FULL-SUPPLY-RUNTIME-RESULT-20261128.md。
+
+因此本计划中任何将后续 GMAC 候选描述为“IO-domain 九路 supply 缺失”的旧表述均由此修订覆盖：R7-prep 与 R7-A 应继承 G4-P2 full-supply DTB，保留 IO-domain status okay 与全部九路 supply phandle。R7-A 唯一 DTB 变量仍是 GMAC1 parent status disabled → okay；MDIO/PHY 仍 disabled。不得回退到 G4-P0 binding-only DTB。R7-prep build-only 尚未执行，GMAC 仍未启用。
