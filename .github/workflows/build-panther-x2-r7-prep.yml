@@ -281,39 +281,121 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$GITHUB_WORKSPACE/work/kernel-out"
-          OBJECTS=(
-            drivers/net/ethernet/stmicro/stmmac/stmmac.o
-            drivers/net/ethernet/stmicro/stmmac/stmmac-platform.o
-            drivers/net/ethernet/stmicro/stmmac/dwmac-rk.o
-            drivers/net/phy/mdio-bus.o
-            drivers/net/phy/libphy.o
-            drivers/net/phy/phylink.o
-            drivers/net/mdio/of_mdio.o
-            drivers/net/phy/realtek/realtek.o
-            drivers/net/pcs/pcs-xpcs.o
-            drivers/net/pcs/pcs-xpcs-rk.o
-            drivers/regulator/rk808-regulator.o
-            drivers/soc/rockchip/io-domain.o
+          # Kbuild 6.18 flattens built-in composite targets into their
+          # primitive objects (scripts/Makefile.build:80-95). Therefore do
+          # not look for synthetic composite files such as stmmac.o/libphy.o.
+          # Verify each primitive object AND its membership in the correct
+          # built-in.a archive. This proves the objects are linked as built-in.
+          REQUIRED_MEMBERS=(
+            # STMMAC composite + platform wrapper + Rockchip glue
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_main.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_ethtool.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_mdio.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|ring_mode.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|chain_mode.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac_lib.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac1000_core.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac1000_dma.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac100_core.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac100_dma.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|enh_desc.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|norm_desc.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|mmc_core.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_hwtstamp.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_ptp.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac4_descs.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac4_dma.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac4_lib.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac4_core.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac5.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|hwif.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_tc.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwxgmac2_core.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwxgmac2_dma.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwxgmac2_descs.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_xdp.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_est.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_fpe.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_vlan.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_pcs.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|stmmac_platform.o"
+            "drivers/net/ethernet/stmicro/stmmac/built-in.a|dwmac-rk.o"
+
+            # MDIO bus, PHYLIB, PHYLINK, fixed PHY and OF-MDIO
+            "drivers/net/phy/built-in.a|mdio_bus.o"
+            "drivers/net/phy/built-in.a|mdio_device.o"
+            "drivers/net/phy/built-in.a|phylink.o"
+            "drivers/net/phy/built-in.a|phy.o"
+            "drivers/net/phy/built-in.a|phy-c45.o"
+            "drivers/net/phy/built-in.a|phy-core.o"
+            "drivers/net/phy/built-in.a|phy_device.o"
+            "drivers/net/phy/built-in.a|linkmode.o"
+            "drivers/net/phy/built-in.a|phy_link_topology.o"
+            "drivers/net/phy/built-in.a|phy_caps.o"
+            "drivers/net/phy/built-in.a|mdio_bus_provider.o"
+            "drivers/net/phy/built-in.a|mdio_devres.o"
+            "drivers/net/phy/built-in.a|fixed_phy.o"
+            "drivers/net/mdio/built-in.a|of_mdio.o"
+            "drivers/net/phy/realtek/built-in.a|realtek_main.o"
+
+            # PCS, RK809 regulator and Rockchip IO-domain
+            "drivers/net/pcs/built-in.a|pcs-xpcs.o"
+            "drivers/net/pcs/built-in.a|pcs-xpcs-nxp.o"
+            "drivers/net/pcs/built-in.a|pcs-xpcs-wx.o"
+            "drivers/net/pcs/built-in.a|pcs-xpcs-rk.o"
+            "drivers/regulator/built-in.a|rk808-regulator.o"
+            "drivers/soc/rockchip/built-in.a|io-domain.o"
           )
+
           : > work/output/R7-PREP-OBJECTS-SHA256.txt
-          for object in "${OBJECTS[@]}"; do
-            test -s "$OUT/$object" || {
-              echo "::error::Expected built-in object missing: $object"
+          : > work/output/R7-PREP-BUILTIN-ARCHIVES-SHA256.txt
+          declare -A CHECKED_ARCHIVES=()
+          for entry in "${REQUIRED_MEMBERS[@]}"; do
+            archive="${entry%%|*}"
+            member="${entry##*|}"
+            object="$(dirname "$archive")/$member"
+
+            test -s "$OUT/$archive" || {
+              echo "::error::Required built-in archive missing: $archive"
               exit 1
             }
-            sha256sum "$OUT/$object" >> work/output/R7-PREP-OBJECTS-SHA256.txt
-          done
+            test -s "$OUT/$object" || {
+              echo "::error::Required primitive object missing: $object"
+              exit 1
+            }
+            if ! ar t "$OUT/$archive" | awk -F/ -v want="$member" '$NF == want { found=1 } END { exit !found }'; then
+              echo "::error::Primitive object is not a member of built-in archive: $archive contains no $member"
+              exit 1
+            fi
 
-          nm -a work/output/vmlinux > work/logs/r7-prep-vmlinux-symbols.txt
-          for sym in rk_gmac_probe stmmac_dvr_probe stmmac_xmit stmmac_mdio_register \
-                     phy_probe rtl8211f_config_init; do
-            if ! grep -q "$sym" work/logs/r7-prep-vmlinux-symbols.txt; then
-              echo "::warning::Expected symbol not found in vmlinux: $sym (inspect object symbol table; do not infer hardware failure)"
+            sha256sum "$OUT/$object" >> work/output/R7-PREP-OBJECTS-SHA256.txt
+            if [ -z "${CHECKED_ARCHIVES[$archive]+x}" ]; then
+              sha256sum "$OUT/$archive" >> work/output/R7-PREP-BUILTIN-ARCHIVES-SHA256.txt
+              CHECKED_ARCHIVES[$archive]=1
             fi
           done
+
+          # Verify key implementation symbols in the exact primitive objects
+          # which Kbuild placed in built-in archives; local/static symbols are
+          # intentionally checked here rather than relying only on vmlinux.
+          require_object_symbol() {
+            local object="$1" symbol="$2"
+            if ! nm -a "$OUT/$object" | awk -v want="$symbol" '$NF == want { found=1 } END { exit !found }'; then
+              echo "::error::Required symbol $symbol missing from $object"
+              exit 1
+            fi
+          }
+          require_object_symbol drivers/net/ethernet/stmicro/stmmac/dwmac-rk.o rk_gmac_probe
+          require_object_symbol drivers/net/ethernet/stmicro/stmmac/stmmac_main.o stmmac_dvr_probe
+          require_object_symbol drivers/net/ethernet/stmicro/stmmac/stmmac_main.o stmmac_xmit
+          require_object_symbol drivers/net/ethernet/stmicro/stmmac/stmmac_mdio.o stmmac_mdio_register
+          require_object_symbol drivers/net/phy/phy_device.o phy_probe
+          require_object_symbol drivers/net/phy/realtek/realtek_main.o rtl8211f_config_init
+
+          nm -a work/output/vmlinux > work/logs/r7-prep-vmlinux-symbols.txt
           nm -a "$OUT/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.o" > work/logs/r7-prep-dwmac-rk-symbols.txt
-          nm -a "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac.o" > work/logs/r7-prep-stmmac-symbols.txt
-          nm -a "$OUT/drivers/net/phy/realtek/realtek.o" > work/logs/r7-prep-realtek-symbols.txt
+          nm -a "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o" > work/logs/r7-prep-stmmac-main-symbols.txt
+          nm -a "$OUT/drivers/net/phy/realtek/realtek_main.o" > work/logs/r7-prep-realtek-main-symbols.txt
 
           mkdir -p work/output/dtb/rockchip
           cp work/reference/g4-p2-panther-x2.dtb work/output/dtb/rockchip/rk3566-panther-x2.dtb
