@@ -165,3 +165,21 @@ G4-P1 provider readiness（CONDITIONAL PASS）
 ### 9.6 授权状态更新（2026-11-28）
 
 用户已明确同意本报告 §9.5 所述单次 G4-P2 硬件验证。授权范围仅限：SU08G 8GB TF、Etcher 写入本报告指定 PREPARE-ONLY 镜像、一次 RAM-only boot session、只读 dmesg/sysfs/deferred-probe 采集。授权不包含 SN64G/eMMC、任何持久存储挂载/写入、raw PMIC/GRF 访问、GMAC/MDIO/PHY 启用、netdev open 或 TX 测试。授权已授予但物理操作尚未执行；runtime 仍为 NOT VERIFIED。
+
+## 10. 2026-11-28 G4-P2 RAM-only 实机验证结果（覆盖 §9.4–§9.6 的待执行状态）
+
+用户已完成一次授权的 SU08G RAM-only boot，并提交串口与运行采集日志。详见新增报告：PANTHER-X2-G4-P2-FULL-SUPPLY-RUNTIME-RESULT-20261128.md。
+
+结果：
+- Linux 6.18.63+ 正常进入 RAM initramfs，Panther X2 / 4GiB / 4 CPUs 识别正常；
+- 九路 IO-domain supply 属性全部存在；
+- fdc20000.syscon:io-domains 成功绑定 rockchip-iodomain；
+- rk808-regulator.3.auto 成功绑定 rk808-regulator；
+- regulator class 对象与软件状态/电压值已采集；
+- settled deferred-probe 中没有 IO-domain 设备；
+- GMAC/MDIO/PHY 保持 disabled，没有 netdev open 或 TX；
+- collector 未挂载持久文件系统、未执行 raw PMIC/PMUGRF 访问。
+
+**G4-P2 full-supply probe/binding = PASS；runtime = PASS-CONDITIONAL。** 未进行 PMUGRF selector readback、总线事务追踪或物理 rail 测量；驱动未充分检查 selector regmap_write 返回值，因此这些硬件层结果仍 NOT VERIFIED。
+
+本阶段授权已使用完毕。不得重复启动 G4-P2；下一阶段转为 R7-prep build-only。R7-prep kernel config/source 以 G4-P0 frozen build artifact 为基础，但 DTB 必须继承本次已验证的 G4-P2 full-supply DTB（SHA256 41253336c0e69b7431e0d095573724c087734bb310143e1848d8da7639a7c9be），保留九路 supply phandle；不能回退到 G4-P0 的九路 supply 缺失 DTB。GMAC/MDIO/PHY 仍 disabled。
