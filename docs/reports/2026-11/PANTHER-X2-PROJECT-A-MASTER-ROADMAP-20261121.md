@@ -997,3 +997,8 @@ WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 pow
 ### 2026-11-29 STMMAC core-side suspend rollback 候选设计
 
 固定 6.18.63 的 stmmac_main.c 证实 platform suspend callback 在 STMMAC 已 detach netdev、停止 queues/DMA、处理 EEE/SerDes、关闭 MAC/切换 pinctrl（非 WoL）、挂起 phylink 并停止 MMSV verification timer 后才调用。当前 callback 错误直接返回，没有 core-side rollback。候选设计是抽取共享 core-resume body：platform suspend 失败时先调用 platform resume/recover，再复用同一 core-resume body；interface-down 只恢复 Glue，WoL 必须保留 PHY/Glue resources 并清 PMT；rollback 失败则保持 detached/fault，不能伪装成功。现有 resume 不是逐位恢复：会重置 queues/descriptors、重做 hw setup，且 timer/EEE/MMSV 是否重新启动需额外验证。详见专项报告第 17 节。该设计尚未实现或验证。
+
+
+### 2026-11-29 Timer/phylink 恢复闭环审计
+
+第 18 节新增结论：TX queue hrtimer 在 resume 的 stmmac_init_coalesce() 中重新 hrtimer_setup；EEE software timer 使用 timer_delete_sync，可重新 arm，但依赖 EEE negotiation/TX cleanup，不能无条件重启；FPE MMSV 的 ethtool_mmsv_stop() 使用 timer_shutdown_sync，而 link-up/set_mm 后续仍尝试 mod_timer，timer core 明确 shutdown 后 mod_timer 被忽略，形成固定源码生命周期冲突，需区分可恢复 pause 与最终 shutdown。phylink suspend/prepare_resume/resume 均要求 RTNL，WoL 与 non-WoL 分支不同。Panther 是否启用 FPE/MMSV 分支尚未实机确认。Patch A/B 总规格暂不冻结。
