@@ -620,3 +620,52 @@ This confirms the G4-P0 artifact layout and key DTB identity match the workflow'
 - Physical TF write, boot, selector transaction: **NOT AUTHORIZED**.
 
 The workflow remains manual-dispatch only. Do not mark G4-P1 build PASS until an Actions run completes and the uploaded artifact, hashes, supply target map, MMC statuses and full DTB diff have all been independently checked.
+
+
+## 19. G4-P1 DTB-only workflow execution and artifact audit (2026-11-29)
+
+### 19.1 Actions execution
+
+- Run: `46271031596`
+- Job: `141371764095`
+- Job conclusion: **SUCCESS**
+- Checkout commit: `8df9dbd47748bccf955f50a37de33ac706f4dcc0`
+- All seven substantive steps completed: checkout, tool installation, G3 artifact download, G4-P0 artifact download, candidate construction/audit, artifact upload.
+- Artifact: `panther-x2-g4-p1-mixed-boot-dtb-only-build`
+- Artifact ID: `15314067627`
+- ZIP size: 12,216,148 bytes
+- GitHub artifact SHA256: `e4813b197d04f3b4e7e162131d8a3d3d4f568d4a99781ad6f20e88757ffcb862`
+- Retention expiry: 2026-12-29.
+
+### 19.2 Independent downloaded artifact verification
+
+The artifact ZIP was downloaded and unpacked independently. It contains exactly nine files: manifest, supply phandle map, reused Image, SHA256SUMS, candidate DTB, kernel.config, full G4-P0/G4-P1 decompiled DTS files and the unified DTB diff.
+
+All five files covered by the output SHA256SUMS verified successfully.
+
+Key hashes:
+- Candidate DTB: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`
+- Reused Image: `92b4321d4e2a5ec6d8461a07b78209de3e0d4de9873fda900baa5e68bff1ca9e`
+- Reused kernel.config: `c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2`
+
+The unified DTS diff was independently inspected. It contains exactly:
+- nine additions: `pmuio1/2-supply` and `vccio1..7-supply`, with values copied from G3;
+- eMMC `/mmc@fe310000` status `disabled → okay`;
+- TF `/mmc@fe2b0000` status `disabled → okay`.
+
+No other DTS node/property changes appear in the diff. The SDIO host and GMAC-related disabled states remain untouched from G4-P0. The workflow log independently resolves all nine phandles to the intended regulator node names: LDO_REG6, SWITCH_REG1 and DCDC_REG5.
+
+### 19.3 Workflow log caveat
+
+The workflow completed successfully but emitted harmless GNU grep warnings because the loop pattern used `^+` in an extended regular expression. The full diff itself and the exact 13-line change count are correct, and all per-property checks still passed. Before reusing this workflow for later candidate generations, change the pattern to `^[+]` to remove warnings. This is a workflow hygiene fix, not a reason to invalidate this artifact.
+
+### 19.4 Updated gate status
+
+- G4-P1 DTB-only CI build: **PASS**.
+- Candidate DTB and exact semantic delta: **PASS**.
+- Kernel Image/config reuse: **PASS** (manifest and artifact hashes recorded).
+- Physical TF write: **NOT DONE**.
+- Panther boot / Linux MMC host initialization / PMIC runtime behavior: **NOT TESTED**.
+- G4-P1 hardware boot and runtime probe: **NOT AUTHORIZED**.
+
+The output is a DTB-only candidate artifact, not a flashable image. The next step is a separate read-only packaging/boot-chain compatibility review and an explicit physical test authorization gate. Do not write SU08G or start the board merely because this CI job passed.
