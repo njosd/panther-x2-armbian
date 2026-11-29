@@ -338,3 +338,58 @@ resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继�
 这进一步确认第 13 节的保留意见：目前没有证据可以断言 RK809 SWITCH_REG1 的 regulator class suspend callback 与 Panther GMAC/eMMC consumer suspend callback 的先后次序。后续若必须回答该顺序，需要追踪设备枚举/父子关系、实际 device links、PM domain/bus 层次及 DPM list 排序；在没有必要的前提下，不扩大为全系统 PM 排序审计。
 
 **结论等级：** regulator core 创建 consumer→regulator link 且 flags 仅为 `DL_FLAG_STATELESS`，为固定源码确认；该 link 不提供 PM_RUNTIME flag。全局 DPM callback 具体先后顺序仍 UNKNOWN。
+
+
+## 15. Panther vcc_3v3 regulator_disable 分支收敛与 WoL powerdown（2026-11-29）
+
+### 15.1 固定源码下的 regulator_disable 失败点
+
+固定 `drivers/regulator/core.c` 的 `_regulator_disable()`：
+
+1. 若当前 consumer handle 的 `enable_count == 0`，直接返回 `-EIO`，没有递减。
+2. 若该 consumer 是最后一个 enable reference，且 regulator 总 `use_count == 1)、约束允许关闭，则先执行 PRE_DISABLE notifier，再调用 provider `.disable`。
+3. PRE_DISABLE notifier 阻止或 provider `.disable` 返回错误时，函数立即返回；尚未清零 rdev use_count，也尚未执行 consumer enable_count decrement。
+4. provider disable 成功后才清 rdev use_count，再递减 consumer enable_count。
+5. consumer count 递减后，DRMS load update 或 coupling voltage balance 可能再返回错误；这类错误会出现在引用已经递减之后。
+6. consumer 引用释放后，如果 rdev use_count 为 0 且存在上游 supply，再递归 disable upstream；上游失败也可能使顶层返回错误，但 child consumer 引用已经递减。
+
+因此此前“regulator_disable 负返回不一定能判断引用状态”的通用结论正确，但 Panther 固定拓扑可进一步收敛。
+
+### 15.2 Panther vcc_3v3 的静态拓扑条件
+
+固定 Panther DTS 和 RK809 regulator driver：
+
+- `vcc_3v3` 是 RK809 SWITCH_REG1，provider ops 为 `rk817_switch_ops`，`.disable = regulator_disable_regmap`，`.is_enabled = rk8xx_is_enabled_wmsk_regmap`。
+- SWITCH_REG1 上游为 `vcc3v3_sys`；该 fixed regulator 声明 `regulator-always-on` 与 `regulator-boot-on`。
+- `vcc_3v3` DTS 未声明 always-on、boot-on、regulator-coupled、regulator-system-load 或 regulator-allow-set-load。
+- 已审计的 Panther DTS 未给 vcc_3v3 配置 consumer load；当前已知 consumers 是 GMAC PHY、IO-domain supplies 和 SDHCI vmmc。
+- 当前 DTS 未给 vcc_3v3 配置 regulator coupling group。
+
+在上述固定 DTS 条件下，正常 regulator core 使用路径中的 DRMS load-update 与 coupled-voltage-balance 后置失败分支没有已知触发条件；上游 fixed supply 又是 always-on。故对 Panther 当前静态配置，若最后一个 SWITCH_REG1 consumer 的 `regulator_disable()` 因 RK809 regmap disable 写失败而返回负值，失败发生在 consumer count 递减之前，该 consumer 引用应仍保持。
+
+**但此结论有边界：** 它是 DTS + 固定驱动 + regulator core 控制流的静态推导，不是运行时 consumer count 实测；不能排除其他内核 consumer 动态调用 `regulator_set_load()`、外部 notifier 或未来 DTS/驱动修改。正式实现必须保留 fault 记录和禁止盲目二次 disable 的防线，不得把当前拓扑结论推广为通用 regulator API 规则。
+
+### 15.3 对 Patch A regulator 状态机的修订
+
+在 Panther 当前 DTS 不变且没有额外 load/coupling/notifier 的前提下：
+
+- `regulator_disable()` 返回 0：本次 consumer reference 已释放，清除 `phy_supply_enabled`。
+- `regulator_disable()` 返回负值：按当前已知拓扑，视为本次引用仍持有；保留 `phy_supply_enabled`，进入 powerdown fault，不能重复 disable，也不能假装电源已关闭。
+- 后续若拓扑、consumer load、coupling 或 notifier 条件变化，必须重新审计此映射；不可将其写成不带条件的通用 helper 语义。
+
+### 15.4 WoL 与非 WoL suspend 路径
+
+固定 `dwmac-rk.c`：
+
+- `rk_gmac_suspend()` 在 `device_may_wakeup(dev) == true` 时不调用 `rk_gmac_powerdown()`，保持 PHY supply、clocks、Glue runtime-PM reference 及 integrated PHY 状态，以支持 WoL。
+- 非 WoL 路径调用 `rk_gmac_powerdown()`，当前实现无返回值，并依次调用 integrated PHY powerdown、`pm_runtime_put_sync()`、`regulator_disable()`、关闭 clocks；后续操作不依据前一步返回状态决定是否执行。
+- `rk_gmac_resume()` 在 WoL 路径不 powerup；非 WoL 路径调用 `rk_gmac_powerup()`，但当前忽略返回值并总返回 0。
+
+**Patch A 要求：**
+- WoL 路径不得释放上述资源；状态保持 active/retained，resume 不重复 get/enable。
+- 非 WoL powerdown 必须按 ownership 逐项释放；一个资源释放失败时仍尝试清理其他独立资源，但保留失败资源状态并将设备标记为 fault。
+- 由于 STMMAC 在调用 glue suspend 前已停止 MAC/DMA，而 PM core 不会对返回错误的设备自动调用 resume，Patch A 不能在资源部分释放后简单返回错误。若 powerdown 失败，必须有可证明的本地恢复事务（重新获取已释放的资源、恢复 GRF pending/commit 状态和电源时序），或设计为不使设备处于不可恢复状态的安全 suspend 策略。
+- 当前 callback 签名可返回 int，但现有 `rk_gmac_powerdown()` 为 void；实现需要显式错误收集/恢复结果，不能只加状态标志。
+- resume 只有在 powerup 全部成功后才报告成功；失败必须向 STMMAC/PM core 传播，且不能伪装为 active。
+
+**结论等级：** regulator core 错误分支、RK809 SWITCH ops、Panther DTS 静态约束、WoL/non-WoL glue 分支均为固定源码确认；运行时动态 load/notifier 状态和实际电源输出未实测。
