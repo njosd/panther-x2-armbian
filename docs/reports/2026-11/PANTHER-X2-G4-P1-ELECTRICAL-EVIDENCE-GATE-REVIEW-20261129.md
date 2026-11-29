@@ -497,8 +497,7 @@ All nine phandles resolve to the expected regulator nodes. Their mapping matches
 ### 16.2 Critical correction: G3 is more isolated than the desired G4-P1 mixed-boot candidate
 
 The embedded G3 manifest and DTB both explicitly show:
-- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;- DTB `&sdhci` status=`disabled`;- DTB `&sdmmc0` status=`disabled`;
-- DTB `&sdmmc1` status=`disabled`.
+- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;- DTB `&sdhci` status=`disabled`;- DTB `&sdmmc0` status=`disabled`;- DTB `&sdmmc1` status=`disabled`.
 
 Therefore the earlier §15 assumption that the frozen G3 artifact DTB already has eMMC and TF hosts enabled is false. The original G3 DTB is a provider-only isolation input, not a ready-to-use mixed-boot DTB. This also means G4-P0, which derives its DTB from G3, cannot be assumed to preserve the known-good Linux eMMC/TF host statuses.
 
@@ -997,8 +996,7 @@ A focused search of the complete supplied log found none of these source-defined
 The log does show RK809 child activity (FAN53555 regulator detection, PWRKEY input registration and RTC registration), but these lines alone do not report IO-domain supply voltages.
 ### 29.2 Source-controlled interpretation
 For this exact source:
-- Missing GRF regmap, regulator-get errors other than `-EPROBE_DEFER`, negative `regulator_get_voltage()`, voltage above 3.6V, and notifier registration failure have explicit error/critical log sites.
-- A negative `regulator_get_voltage()` or voltage above 3.6V aborts probe.
+- Missing GRF regmap, regulator-get errors other than `-EPROBE_DEFER`, negative `regulator_get_voltage()`, voltage above 3.6V, and notifier registration failure have explicit error/critical log sites.- A negative `regulator_get_voltage()` or voltage above 3.6V aborts probe.
 - The observed bound driver symlink and `DRIVER=rockchip-iodomain` therefore provide the decisive evidence that probe returned success; the absence of those error strings is consistent with that result.
 - The RK3568 callback `rk3568_iodomain_write()` calls `regmap_write()` for its selector transactions but ignores both return values and returns 0. Consequently the driver's outer probe cannot detect or log failures from those individual selector writes. Their absence from the log is not evidence that the writes succeeded.
 - The normal initial probe path does not emit the per-supply `dev_dbg` messages used by the regulator notifier callback. No notifier event is evidenced by this boot log.
@@ -1300,3 +1298,51 @@ A debugfs register dump may enumerate many addresses and is therefore not automa
 - **UNCHANGED SAFETY BOUNDARY:** no live register read, debugfs activation, config change, reboot, GMAC1 enablement, or storage modification is authorized by this section.
 
 This correction supersedes the interim W=write-only interpretation. It does not invalidate §33's separate conclusions about ignored `regmap_write()` return values and the absence of hardware acknowledgement from the MMIO write API.
+
+## 35. PMU_GRF syscon resource and IO-domain parent-regmap path (2026-11-29)
+
+This section verifies the static device-tree resource chain used by the fixed 6.18.63 IO-domain driver. It does not inspect a live device tree or perform MMIO.
+
+### 35.1 SoC-level PMU_GRF resource
+
+In fixed source `arch/arm64/boot/dts/rockchip/rk356x-base.dtsi`:
+- `pmugrf: syscon@fdc20000` has compatible `rockchip,rk3568-pmugrf`, `syscon`, `simple-mfd`.
+- Its resource is `reg = <0x0 0xfdc20000 0x0 0x10000>`.
+- The child `pmu_io_domains: io-domains` has compatible `rockchip,rk3568-pmu-io-voltage-domain` and generic SoC default `status = "disabled"`.
+- The separate main-GRF node is `grf: syscon@fdc60000`, resource `0xfdc60000 + 0x10000`; it is not the PMU_GRF window.
+
+The PMU_GRF resource spans `0xFDC20000–0xFDC2FFFF`. Therefore the three IO_VSEL offsets `0x0140`, `0x0144`, and `0x0148` fall within this declared resource. Their absolute addresses are `0xFDC20140`, `0xFDC20144`, and `0xFDC20148`.
+
+### 35.2 Panther board-level enablement and supply map
+
+The fixed Panther board DTS `arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts` extends `&pmu_io_domains` with the nine supply properties and sets `status = "okay"`. The same file declares the eMMC `&sdhci` node separately, with `vmmc-supply = <&vcc_3v3>` and `vqmmc-supply = <&vcc_1v8>`.
+
+This confirms the source DTS layering:
+1. The SoC DTSI defines the PMU_GRF syscon resource and its IO-domain child.
+2. The Panther board DTS enables the child and supplies the nine regulator phandles.
+3. The fixed G4-P1 runtime report records that the candidate DTB enabled this IO-domain node and that the driver bound.
+
+The source DTS is not itself a byte-for-byte inspection of the G4-P1 runtime FDT. The runtime binding evidence is taken from the previously recorded G4-P1 boot, not inferred from this source comparison.
+
+### 35.3 Driver parent and regmap resolution
+
+The fixed `drivers/soc/rockchip/io-domain.c` probe first checks the platform device's parent. When the parent has an OF node, it calls `syscon_node_to_regmap(parent->of_node)`; it uses the legacy `rockchip,grf` phandle lookup only when that parent/OF-node path is absent.
+
+Given the DTS nesting of `io-domains` beneath `pmugrf`, the intended parent node is the `pmugrf` syscon node at `0xFDC20000`. The resulting syscon regmap is therefore associated with the PMU_GRF resource, not the main GRF at `0xFDC60000`.
+
+The `syscon_node_to_regmap()` path validates/creates the syscon regmap for the supplied syscon node; the MMIO map is created over the node's declared resource. The IO-domain callback's offsets `0x0140/0x0144/0x0148` are consequently relative to PMU_GRF base `0xFDC20000`.
+
+### 35.4 Readback feasibility decision
+
+The static resource chain is internally consistent:
+- **PASS-STATIC:** PMU_GRF base and size are explicitly declared in the SoC DTSI.
+- **PASS-STATIC:** all three IO_VSEL offsets lie within the PMU_GRF resource.
+- **PASS-STATIC:** the IO-domain child is nested under the PMU_GRF syscon node.
+- **PASS-STATIC:** the fixed driver uses the parent syscon node for regmap resolution in this binding.
+- **PASS-STATIC:** Panther board DTS enables the child and provides the nine supplies.
+- **NOT VERIFIED:** the exact live G4-P1 FDT bytes, live syscon resource mapping, runtime register interface availability, and actual selector register contents.
+- **NOT VERIFIED:** physical IO-bank voltage, PCB connectivity, and signal integrity.
+
+**Decision:** a future narrow read-only observation of the three PMU_GRF selector words is now supported by both the documented register semantics (§34) and the source-level address/parent mapping established here. The observation remains a separate, explicitly authorized hardware step. Do not use a broad debugfs dump, do not access main-GRF `0xFDC60000` for these selector values, and do not write any register.
+
+No new boot, live FDT inspection, MMIO read/write, kernel/config change, GMAC1/MDIO/PHY enablement, or storage modification was performed or authorized by this static review.
