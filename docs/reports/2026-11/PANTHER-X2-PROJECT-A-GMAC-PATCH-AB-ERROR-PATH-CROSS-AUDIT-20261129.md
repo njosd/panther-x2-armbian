@@ -324,3 +324,17 @@ resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继�
 因此第 12 节结论只证明：RK809 SWITCH_REG1 配置了 sleep-disable policy，且该 policy 与 consumer enable_count/use_count 是不同状态；不证明它在 GMAC/eMMC callback 前还是后生效，也不证明物理 rail 的切断时点。
 
 **结论等级：** regulator class PM callback 类型、RK817 SWITCH ops 缺少 resume callback、sleep bit 配置路径为固定源码确认；DPM 排序、PMIC 物理时序和板级 rail 输出仍 UNKNOWN。
+
+
+## 14. Regulator consumer device-link flags（2026-11-29）
+
+继续核对固定 `drivers/regulator/core.c` 与 `include/linux/device.h`：
+
+- `_regulator_get_common()` 在建立 consumer handle 时调用 `device_link_add(dev, &rdev->dev, DL_FLAG_STATELESS)`。
+- 该链接只带 `DL_FLAG_STATELESS`，没有 `DL_FLAG_PM_RUNTIME`，也没有其它显式 PM-runtime ordering flag。
+- 因而不能把 regulator consumer handle 与 regulator class device 之间的这个 link 当作“系统 suspend 时 consumer 必定先于 provider suspend”的证据。
+- DTS `*-supply` phandle 本身也不能替代对实际 DPM ordering 的证明。
+
+这进一步确认第 13 节的保留意见：目前没有证据可以断言 RK809 SWITCH_REG1 的 regulator class suspend callback 与 Panther GMAC/eMMC consumer suspend callback 的先后次序。后续若必须回答该顺序，需要追踪设备枚举/父子关系、实际 device links、PM domain/bus 层次及 DPM list 排序；在没有必要的前提下，不扩大为全系统 PM 排序审计。
+
+**结论等级：** regulator core 创建 consumer→regulator link 且 flags 仅为 `DL_FLAG_STATELESS`，为固定源码确认；该 link 不提供 PM_RUNTIME flag。全局 DPM callback 具体先后顺序仍 UNKNOWN。
