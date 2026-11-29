@@ -813,3 +813,27 @@ Commits:
 - Restore golden automatic devtmpfs behavior: `46ddf117dd0a89f0e791b2c52e7cdcfa14847732`.
 
 The G4-P1 package workflow is still not executed. The actual G4-P1 kernel.config checks and cpio device-node checks will be decided by CI; the source baseline strongly supports the required boot-critical config, but the exact frozen G4-P1 artifact has not yet been downloaded and inspected in this review. No hardware authorization is implied.
+
+
+## 25. First G4-P1 PREPARE-ONLY workflow attempt: isolated permission failure (2026-11-29)
+
+Run: `46273615452`; job: `141379803670`; workflow revision: `28cf43376cf916dd731a140428bbb8ea0b3f9eb9`.
+
+Outcome: failed in step "Build passive RAM initramfs and U-Boot script". All preceding input downloads, SHA256 verification, provenance checks, frozen config checks, DTB assertions, and initramfs assembly through uInitrd creation succeeded. The G4-P1 and B1 source artifacts were accepted and verified. Recorded source hashes:
+- G4-P1 Image: `92b4321d4e2a5ec6d8461a07b78209de3e0d4de9873fda900baa5e68bff1ca9e`
+- G4-P1 DTB: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`
+- G4-P1 kernel.config: `c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2`
+- BusyBox: `2d77cb64f5ab5ca33efae040083abe31912ab02677dd21c1b79ade6ed0e98b15`
+- JP-TvBox U-Boot: `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`
+
+Failure was solely during archive extraction for offline verification:
+`cpio: dev/console: Cannot mknod: Operation not permitted`
+`cpio: dev/null: Cannot mknod: Operation not permitted`
+
+The archive had been created successfully after privileged `sudo mknod`; uInitrd was also created and its AArch64 ramdisk header verified. The subsequent extraction command used unprivileged `cpio -idm`, which could not recreate character devices. This is a runner permission issue in the verifier, not evidence of a kernel, DTB, PMIC, or Panther hardware failure.
+
+Correction committed after this run:
+- Workflow extraction now uses `sudo cpio -idm --quiet` so the archive's character device nodes can be faithfully materialized for verification.
+- Commit: `e0b6fe393b70606e1ff84ec86f2e5b642fd3f107`.
+
+The run did not reach image creation, GPT/ext4 checks, final SHA256 inventory, or artifact upload. It produced no distributable PREPARE-ONLY image. No physical media was touched. The corrected workflow has not yet been rerun; next action is a new workflow_dispatch on the updated main branch with the same G4-P1 input run ID `46271031596` and frozen B1 input. Only after a successful run should the complete image undergo offline audit. No SU08G write or hardware boot authorization is implied.
