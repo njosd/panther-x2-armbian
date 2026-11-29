@@ -1166,3 +1166,10 @@ G4-P0 build-only PASS；运行时准入清单的候选下载哈希复核、SU08G
 - GMAC1/MDIO/PHY、ABCD：不属于 G4-P0，保持未启用/未测试。
 
 下一步只进入 G4-P0 operational admission checklist 的最终复核：目标介质身份、UART 与外部 DC stop topology、现场连接状态和允许观察范围。完成后仍须用户针对该 exact artifact + SU08G + 单次 boot 明确授权，才可进入实机；不得自动写卡或启动。
+
+
+### 2026-11-29 G4-P1 mixed-boot candidate correction (latest authoritative status)
+
+Directly downloaded and parsed both frozen DTB artifacts. G3 artifact `15192123549` contains all nine original IO-domain supply phandles and all nine resolve to the intended RK809 regulators, but its Linux eMMC `&sdhci` and TF `&sdmmc0` nodes are disabled. G4-P0 artifact `15309164787` also has both Linux MMC hosts disabled; its IO-domain node is enabled with all nine supplies removed. This explains why G4-P0's successful mixed boot proves the eMMC SPL → TF U-Boot → TF kernel/initramfs chain before Linux handoff, but does not prove Linux-side eMMC/TF host initialization.
+
+The earlier proposal to disable eMMC in G4-P1 is withdrawn. The first G4-P1 mixed-boot candidate must instead make exactly these three node-level changes relative to G4-P0: (1) restore all nine verified golden IO-domain supply phandles while retaining IO-domain status=okay; (2) set Linux eMMC `&sdhci` status=okay; (3) set Linux TF `&sdmmc0` status=okay. Keep SDIO `&sdmmc1`, GMAC1, MDIO1 and RTL8211F PHY disabled. Preserve SPL/U-Boot, bootargs, initramfs and all other G4-P0 isolation settings. Reuse G4-P0 Image/config; only a DTB-only candidate build is needed. eMMC VMMC/SWITCH_REG1 interaction is intentionally retained and must be observed, not preemptively isolated. Candidate not yet built; no physical write/boot/probe authorization.
