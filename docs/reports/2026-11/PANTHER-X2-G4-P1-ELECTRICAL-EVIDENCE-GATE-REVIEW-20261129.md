@@ -1027,3 +1027,64 @@ These do not identify an IO-domain regulator-get or probe failure and should not
 - **NO IO-domain probe error reported:** the complete supplied log contains none of the source-defined probe error strings listed above.
 - **NOT VERIFIED:** actual regulator output voltage, SoC pin voltage, PMUGRF selector readback, and success of each individual GRF selector bus transaction.
 - **No new device-side command is justified.** Continue host-side design review; do not repeat the boot, manually access GRF/PMIC, change regulator controls, or enable GMAC/PHY as part of this gate.
+
+
+## 30. G4-P1 runtime reconciled with SWITCH_REG1 upstream supply and active eMMC consumer (2026-11-29)
+
+This section reconciles the first physical G4-P1 boot with the fixed source/DTS chain and supersedes any earlier statement that the full mapping must fail at supply index 2. The earlier index-2 failure/partial-write prediction was already withdrawn in §9; this section records the runtime consistency evidence and clarifies the eMMC/VCCIO5 relationship.
+
+### 30.1 Why SWITCH_REG1 voltage lookup succeeds
+
+Fixed-source and board-DTS chain:
+- RK809 `SWITCH_REG1` descriptor uses `supply_name = "vcc9"` and `rk817_switch_ops`; those ops have no direct voltage getter.
+- The Panther RK809 PMIC node declares `vcc9-supply = <&vcc3v3_sys>`.
+- `vcc3v3_sys` is a fixed regulator constrained to 3,300,000 uV.
+- The RK809 regulator provider is registered in the PMIC I2C device's OF context; regulator core resolves the matching `vcc9-supply` and falls back to its upstream provider when SWITCH_REG1 has no direct voltage operation.
+
+Therefore the IO-domain driver can obtain a software voltage of 3.3V for `vcc_3v3`. The absent SWITCH_REG1 sysfs `microvolts` attribute is not evidence of an API failure. The 3.3V is inherited from the upstream fixed-regulator declaration, not a direct measurement of SWITCH_REG1 output.
+
+### 30.2 Runtime evidence consistent with the corrected chain
+
+From the same G4-P1 RAM-initramfs session:
+- `rockchip-iodomain` is bound to `fdc20000.syscon:io-domains`; probe returned success.
+- All four unique RK809 regulator provider links were resolved; `vcc_3v3` is `regulator.19` and reported `state=enabled`.
+- The boot log shows the eMMC SDHCI host/card initialization, eMMC identification and HS200 operation.
+- The eMMC and IO-domain observations occurred in the same boot with the full nine-supply mapping present.
+
+This runtime outcome is consistent with successful upstream voltage resolution for the SWITCH_REG1-backed IO-domain supplies. It contradicts the old prediction that the probe necessarily aborts at index 2.
+
+### 30.3 eMMC and VCCIO5: shared regulator, distinct SoC IO-domain attribution
+
+The board DTS defines:
+- eMMC `&sdhci`: `vmmc-supply = <&vcc_3v3>` and `vqmmc-supply = <&vcc_1v8>`.
+- IO-domain `vccio5-supply = <&vcc_3v3>`.
+- GMAC1 `phy-supply = <&vcc_3v3>`, with GMAC1 disabled during this G4-P1 run.
+- Rockchip RK3568 Hardware Design Guide plus Panther GMAC1 M0 pin groups attribute VCCIO5 to GMAC1 M0 / GPIO3.
+
+Consequently:
+- eMMC VMMC and the VCCIO5/GMAC1 PHY software supply references share the same RK809 SWITCH_REG1 provider (`vcc_3v3`).
+- eMMC VQMMC is a separate 1.8V provider (`vcc_1v8`).
+- This does **not** establish that eMMC signal pins belong to the VCCIO5 SoC bank. The available project evidence specifically attributes VCCIO5 to GMAC1 M0; eMMC's own signal-bank attribution is not asserted here.
+- No board schematic/netlist has established physical PCB copper connectivity or direct voltage at the eMMC/PHY/SoC pins.
+
+The eMMC host is an active shared consumer in this runtime, not isolated by the absence of filesystem mounts. The log's eMMC initialization/HS200 result confirms Linux host/card operation; it does not independently expose regulator enable_count or exact inter-driver probe ordering. The regulator state read was a point-in-time framework observation only.
+
+### 30.4 Selector consequence and evidence boundary
+
+For VCCIO5 (RK3568 IO-domain supply index 6), the fixed 6.18.63 handler calculates bit index 5 and, for the inherited 3.3V software value, issues:
+- PMU GRF IO_VSEL0 offset `0x0140`, hiword-mask value `0x00200000`;
+- PMU GRF IO_VSEL1 offset `0x0144`, hiword-mask value `0x00200020`.
+
+These are selector writes for the VCCIO5 SoC IO domain. They do not enable SWITCH_REG1; they program the SoC's voltage-domain selection based on the regulator framework's reported voltage.
+
+The complete probe's successful binding plus all nine resolved supplies establish software probe completion. They do not establish that each of the 14 individual `regmap_write()` transactions succeeded, because the RK3568 callback discards the return values. No selector readback, bus trace or physical rail measurement was obtained. The eMMC's concurrent use of the shared VMMC provider makes the shared-consumer behavior real, but does not itself prove a harmful conflict or identify exact probe ordering.
+
+### 30.5 Updated status and next gate
+
+- **PASS-RUNTIME:** full nine-supply IO-domain consumer bound and probe returned success in G4-P1.
+- **PASS-RUNTIME:** eMMC host/card enumerated and reached HS200 in the same boot.
+- **PASS-STATIC:** SWITCH_REG1 voltage fallback through `vcc9` to fixed 3.3V `vcc3v3_sys`; same relevant supply chain exists in both golden baselines.
+- **PASS-STATIC:** eMMC VMMC shares SWITCH_REG1 with VCCIO5/GMAC1 PHY supply reference; eMMC VQMMC uses separate 1.8V `vcc_1v8`.
+- **NOT VERIFIED:** actual selector register values, individual selector transaction success, physical VCC_3V3 rail voltage/stability, PCB copper topology, exact MMC/IO-domain probe ordering, and regulator enable reference counts.
+- The G4-P1 physical boot already exercised the full mapping with the eMMC host enabled. Do not repeat the same boot or treat a second run as necessary to prove mapping/binding.
+- Do not enable GMAC/MDIO/PHY, perform network tests, read/write GRF manually, alter regulator state, or change the eMMC node in the already-tested artifact. Any later experiment must have a distinct objective, exact DTB diff, and separate explicit authorization.
