@@ -117,7 +117,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: work/kernel-out
-          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment', '.github/workflows/build-panther-x2-g4-p0-iodomain.yml') }}
+          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment') }}
           restore-keys: |
             panther-x2-g3-provider-${{ env.KERNEL_SOURCE_COMMIT }}-
 
@@ -163,6 +163,31 @@ jobs:
           file work/output/Image | tee work/output/kernel-image-file.txt
           MAGIC="$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \\n')"
           test "$MAGIC" = "41524d64"
+
+      # Persist the expensive compile result before any later audit can fail.
+      # The cache key depends on source + inherited G3 config + G4-P0 Kconfig delta,
+      # deliberately NOT on workflow/audit script text.
+      - name: Save reusable G4-P0 kernel objects immediately after Image build
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: work/kernel-out
+          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment') }}
+
+      - name: Upload reusable G4-P0 kernel checkpoint
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g4-p0-kernel-checkpoint
+          path: |
+            work/output/Image
+            work/output/System.map
+            work/output/vmlinux
+            work/output/kernel.config
+            work/output/kernel-image-file.txt
+            work/logs/g4-p0-kernel-build.log
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Audit IO-domain objects, symbols and exact DTB delta
         run: |
@@ -251,13 +276,6 @@ jobs:
           } | tee work/output/G4-P0-BUILD-MANIFEST.txt
           cp work/g3/output/G3-BUILD-MANIFEST.txt work/output/G3-INHERITED-MANIFEST.txt
           (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
-
-      - name: Save G4-P0 incremental kernel object cache
-        if: success()
-        uses: actions/cache/save@v4
-        with:
-          path: work/kernel-out
-          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment', '.github/workflows/build-panther-x2-g4-p0-iodomain.yml') }}
 
       - name: Upload G4-P0 build-only artifact
         if: success()
