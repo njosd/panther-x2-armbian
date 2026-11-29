@@ -334,3 +334,48 @@ This creates a deliberate two-node DTB delta relative to G4-P0:
 This is a proposed isolation candidate, not yet validated against the final compiled DTB or boot artifact. Before build-only, inspect the resolved `&sdhci` node's compatible, status, aliases, dependencies and any board boot dependency; prove the active TF controller remains enabled and that no eMMC-backed initramfs/kernel/rootfs path exists. Compare this exact two-node candidate against both golden DTS versions and record the intentional eMMC-host disable as a test-only deviation, not as a new golden configuration.
 
 No candidate build, TF write, boot, regulator operation or selector transaction is authorized by this source audit.
+
+
+## 13. eMMC host / TF host dependency audit (source-only, 2026-11-29)
+
+### 13.1 Controller identity from the exact 6.18.63 DTS
+
+The Panther board DTS includes `rk3566.dtsi` and declares aliases:
+- Linux `mmc0 = &sdhci` (eMMC);
+- Linux `mmc1 = &sdmmc0` (TF/SD);
+- Linux `mmc2 = &sdmmc1` (SDIO).
+
+The inherited RK356x base DTSI defines:
+- `sdhci: mmc@fe310000`, compatible `rockchip,rk3568-dwcmshc`, initially disabled;
+- `sdmmc0: mmc@fe2b0000`, compatible `rockchip,rk3568-dw-mshc` / `rockchip,rk3288-dw-mshc`, initially disabled;
+- `sdmmc1: mmc@fe2c0000`, a separate SDIO-capable controller, initially disabled.
+
+The Panther board DTS explicitly enables both `&sdhci` and `&sdmmc0`. It configures `&sdhci` as 8-bit, non-removable, with VMMC=`vcc_3v3` and VQMMC=`vcc_1v8`; `&sdmmc0` is 4-bit removable SD/TF with `broken-cd`, pinctrl for SDMMC0, and VQMMC=`vccio_sd`. This confirms the board's intended Linux-controller distinction: eMMC is SDHCI at FE310000; TF is SDMMC0 at FE2B0000. Do not confuse Linux aliases with U-Boot's `mmc 1:1` numbering.
+
+### 13.2 Impact of disabling only `&sdhci`
+
+At source level, changing only `&sdhci { status = "disabled"; } ` leaves `&sdmmc0` status and all its TF pinctrl/supply properties unchanged. The TF controller is a distinct MMIO controller with its own clocks, interrupt and reset. No DTS phandle dependency from `&sdmmc0` to `&sdhci` was found in the board-node definitions reviewed.
+
+The existing boot chain is U-Boot proper on TF → kernel Image/initrd/DTB from TF → RAM initramfs. The G4-P0 runtime report confirms the tested kernel/initramfs booted and IO-domain driver bound, but its captured evidence does not provide a Linux MMC enumeration transcript. Thus the boot-chain source and physical test history support that eMMC is not the Linux kernel/rootfs source for this experiment, but the exact Linux-side TF enumeration under the proposed modified DTB remains to be verified in a future controlled runtime.
+
+### 13.3 Alias and bootloader caveat
+
+Disabling `&sdhci` removes Linux's eMMC host node, but it does not alter U-Boot proper, its environment, or the already completed pre-kernel reads. The board DTS aliases are Linux device aliases and do not define U-Boot's internal MMC numbering. The frozen U-Boot boot path must therefore remain unchanged. No evidence in this source audit supports changing U-Boot environment or MMC numbering.
+
+### 13.4 Candidate DT delta and gate
+
+The proposed candidate DTB delta relative to G4-P0 is now specified as:
+1. Restore the original `&pmu_io_domains` status and all nine supply phandles, byte-for-byte matching the 6.18.63 source DTS and both golden DTS endpoints.
+2. Set only the Panther board's `&sdhci` status to `disabled` to remove the Linux eMMC host/VMMC consumer during this selector-focused experiment.
+3. Preserve `&sdmmc0` status=`okay`, its SD/TF pinctrl and `vccio_sd` supply, and preserve the existing disabled state of `&sdmmc1`, GMAC1, MDIO1 and RTL8211F PHY.
+
+This is a source-level two-node candidate definition. The final compiled DTB must be decompiled and compared against the frozen G4-P0 DTB; acceptance requires that only the listed properties differ. The build must also verify the final DTB still contains enabled SDMMC0 and disabled SDHCI. No candidate build has been run, no physical TF write has occurred, and no runtime probe is authorized by this audit.
+
+Status:
+- Controller identity and separation: **PASS-STATIC**.
+- TF node remains enabled in candidate definition: **PASS-STATIC**.
+- No eMMC kernel/rootfs dependency in the established boot chain: **PASS for known boot chain**.
+- Linux TF enumeration under candidate DTB: **NOT YET VERIFIED**.
+- Exact compiled candidate DTB delta: **NOT YET VERIFIED**.
+- G4-P1 build-only: **NOT STARTED**.
+- Physical boot / selector writes: **NOT AUTHORIZED**.
