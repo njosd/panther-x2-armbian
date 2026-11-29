@@ -108,6 +108,22 @@ Even after a future external power-removal method is established, source review 
 This is not blanket advice to abruptly remove power from a normally operating system. The candidate is RAM-only and `/init` does not mount persistent filesystems, but PMIC hardware state is a separate concern.
 
 
+
+### Previously uploaded user PCB photos — retrospective review (2026-11-21)
+
+The user had already supplied the actual Panther X2 / BROWAN H1GW V04 board images in the 2026-11-21 project conversation. Do not ask the user to upload the same board-wide images again.
+
+Recorded observations from that photo review:
+- Front/top image: PCB marking `BROWAN_H1GW_V04`; DC input, TF slot, USB connectors and a four-pin header marked `GND/SDA/SCL/VCC` were visible. The header's VCC direction/function was not established; it must not be treated as an alternate power input.
+- Back image: central-left SoC BGA fanout, vias, passive networks and test/position pads were visible. No clearly identifiable large active power-switch IC, eMMC-specific load switch, reset controller or boot-source selector could be established from appearance alone. Internal-layer connectivity could not be traced.
+- Front-side close-up: SanDisk eMMC marking `SDINADF4-32G` was identified and matched to the 32GB eMMC. A nearby `2R2` marking/inductor area was noted as a DC-DC converter region, but the converter IC/top marking, input/output rails and downstream load were not identified in the archived visual review.
+- The photo review did not establish the DC jack's downstream power path, PMIC input rail, regulator topology, capacitor discharge time, or which rails remain energized after DC removal.
+
+Evidence status:
+- The user now confirms DC input is the sole board power source and USB-UART back-power is absent. These confirmations close the question of alternate external supply paths.
+- The already-uploaded photos are still useful visual evidence, but do not justify inferring electrical connectivity or residual-power behavior.
+- No need to repeat whole-board photography. Any further image review should be limited to already uploaded close-ups if available; do not ask for a duplicate upload. A new close-up should only be requested if a specific component marking or trace is unreadable and the missing detail materially affects the conclusion.
+
 ### Power-topology evidence review (2026-11-29)
 
 Read-only review of the existing P2 board report and G0 RK809/regulator reports, plus a targeted public search for H1GW V04 schematics, did not locate a board-revision-matched schematic, PCB netlist, BOM or traceable power-tree document.
