@@ -935,3 +935,10 @@ G4-P0 静态设计审计完成（尚未构建/启动）。Linux 6.18.63 OF defau
 必要配置除 `CONFIG_OF=y`、`CONFIG_ROCKCHIP_IODOMAIN=y` 外，还必须 `CONFIG_MFD_SYSCON=y`：若未启用，syscon.h stub 返回 -ENOTSUPP；MFD_SYSCON selects REGMAP_MMIO。建议 built-in IODOMAIN=y。注意 probe 会通过 syscon_node_to_regmap -> of_iomap 建立 PMUGRF MMIO 映射和 regmap 对象，但在无 supply 路径中 IO-domain driver 不调用 regmap_read/write；准确边界是“无 selector 寄存器事务”，不是“完全无 MMIO 映射”。
 
 DTB 只允许 io-domains status=okay 并删除九个 supply properties；其余 G3 资产/硬件隔离保持不变。build 后必须核验 config、compatible、status、九个属性全部缺失，并反编译审计 DTB diff。G4-P0 静态设计 PASS，可进入独立 PREPARE-ONLY build workflow 设计；artifact 尚未构建，实体启动/probe 未执行且未授权。详见 G4-P 报告第 15 节。
+
+
+## 2026-11-29 Patch A/B 设计状态同步
+
+本日新增静态审计报告：[Patch A/B 错误路径交叉审计](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)。交叉审计将资源获取顺序、失败清理、GRF 事务提交边界、suspend/resume 幂等性及 PM 引用所有权统一到一套状态模型：GRF prepare 成功后保持 pending，只有完整 powerup 成功才 commit；后续失败回滚本轮快照；清理失败保留仍持有资源的状态并继续清理其他独立资源；STMMAC core 与 Rockchip glue 的 PM 引用不得交叉释放。
+
+**阶段结论：** Patch A1/A2/A3 与 Patch B 的设计规格已形成；仍需在正式编码前逐行复核 regulator_disable、runtime-PM put/enable 错误语义及锁/并发边界。SWITCH_REG1/vcc_3v3 共享供电仍是首次 GMAC probe 硬阻断。未修改源码、未构建、未访问设备、未写 TF/eMMC，GMAC/MDIO/PHY 保持禁用。
