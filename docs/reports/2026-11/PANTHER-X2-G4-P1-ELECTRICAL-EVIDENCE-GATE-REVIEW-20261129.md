@@ -379,3 +379,42 @@ Status:
 - Exact compiled candidate DTB delta: **NOT YET VERIFIED**.
 - G4-P1 build-only: **NOT STARTED**.
 - Physical boot / selector writes: **NOT AUTHORIZED**.
+
+
+## 14. Correction: preserve eMMC during the first G4-P1 mixed-boot candidate
+
+The previous §12.6 and §13.4 proposal to disable the Linux `&sdhci` node in the first G4-P1 candidate is withdrawn. It prematurely introduced an additional boot-environment variable before validating the intended mixed-boot configuration.
+
+The established Panther boot chain is:
+1. Boot ROM loads/executes the SPL from eMMC.
+2. The existing SPL chain loads the TF-resident JP-TvBox U-Boot proper.
+3. U-Boot proper loads Image, uInitrd and DTB from the TF.
+4. Linux starts the RAM initramfs.
+
+Therefore eMMC is part of the actual boot chain even though the Linux kernel/initramfs are loaded from TF. A Linux DT `&sdhci { status = "disabled"; }` property would not retroactively affect the already completed Boot ROM/SPL/U-Boot reads, but it would change Linux's eMMC host initialization and remove a device that is part of the known-good mixed-boot environment. That is an unnecessary variable for the first G4-P1 validation and must not be applied at this point.
+
+### 14.1 Revised first candidate
+
+The first G4-P1 candidate shall:
+- restore the exact golden `&pmu_io_domains` status and nine supply phandles;
+- preserve `&sdhci` enabled exactly as in the known-good Panther DTS;
+- preserve `&sdmmc0` enabled for TF;
+- preserve `&sdmmc1`, GMAC1, MDIO1 and RTL8211F PHY disabled according to the current project isolation boundary;
+- leave U-Boot, SPL, boot order, bootargs and initramfs unchanged.
+
+This is a one-node DT restoration relative to G4-P0, not the previously proposed two-node change. It deliberately retains the shared eMMC SWITCH_REG1 consumer. The MMC regulator audit remains relevant: eMMC may perform VMMC regulator operations during Linux host/card initialization, and the relative ordering versus IO-domain probe is not yet established. The first test must observe and document this real mixed-boot interaction rather than suppress it in advance.
+
+### 14.2 Staged isolation policy
+
+Do not disable eMMC at the beginning. First establish the golden-aligned IO-domain behavior under the existing mixed-boot configuration and collect the available evidence (boot log, MMC host/card enumeration, IO-domain bind/probe result, regulator state observations that are already exposed without forcing state, and any safe selector evidence specifically authorized for that phase).
+
+Only if this first stage reveals a concrete eMMC/VMMC interaction that prevents an interpretable result may a later, separately reviewed candidate consider changing Linux `&sdhci` status. Such a later candidate must preserve the eMMC SPL → TF U-Boot chain and must be treated as a distinct experiment with a new DTB diff and explicit authorization. No runtime unbind, regulator force, manual register write, or power sequencing is implied.
+
+### 14.3 Corrected gate
+
+- First candidate DT delta: restore `&pmu_io_domains` only; keep eMMC and TF hosts enabled as in the known-good DTS.
+- eMMC/VMMC shared-consumer interaction: known source-level behavior, runtime ordering/outcome not yet observed.
+- Candidate build-only: not started.
+- Physical TF write / boot / selector transaction: not authorized.
+
+This correction supersedes the eMMC-disable recommendation in §§12.6 and 13.4. Those sections remain as historical reasoning explaining why the shared consumer was identified, but their proposed first-candidate disable action is withdrawn.
