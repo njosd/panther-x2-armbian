@@ -1,0 +1,188 @@
+name: Panther X2 Project A G4-P1 mixed-boot DTB-only build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-g4-p1-dtb-only
+  cancel-in-progress: false
+
+env:
+  G3_RUN_ID: "45984035650"
+  G3_ARTIFACT_NAME: "panther-x2-g3-rk809-regulator-provider-build-only"
+  G4_P0_RUN_ID: "46257195677"
+  G4_P0_ARTIFACT_NAME: "panther-x2-g4-p0-iodomain-binding-only-build"
+
+jobs:
+  g4-p1-dtb-only:
+    name: Restore golden IO domains and mixed-boot MMC hosts; no hardware access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact project revision
+        uses: actions/checkout@v6
+
+      - name: Install DTB inspection tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler python3
+
+      - name: Download frozen G3 provider artifact (golden supply phandles)
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G3_ARTIFACT_NAME }}
+          path: work/g3
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G3_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download exact successful G4-P0 build artifact (base Image/config/DTB)
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G4_P0_ARTIFACT_NAME }}
+          path: work/g4-p0
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G4_P0_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen inputs and construct G4-P1 candidate DTB
+        id: candidate
+        run: |
+          set -euo pipefail
+          G3=work/g3/output/dtb/rockchip/rk3566-panther-x2.dtb
+          BASE=work/g4-p0/output/dtb/rockchip/rk3566-panther-x2.dtb
+          test -s "$G3"
+          test -s "$BASE"
+          test -s work/g4-p0/output/Image
+          test -s work/g4-p0/output/kernel.config
+          (cd work/g3/output && sha256sum --check SHA256SUMS)
+          (cd work/g4-p0/output && sha256sum --check SHA256SUMS)
+
+          NODE=/syscon@fdc20000/io-domains
+          MMC_EMMC=/mmc@fe310000
+          MMC_TF=/mmc@fe2b0000
+          MMC_SDIO=/mmc@fe2c0000
+          PROPS="pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply vccio4-supply vccio5-supply vccio6-supply vccio7-supply"
+
+          test "$(fdtget -t s "$G3" / model)" = "Panther X2"
+          test "$(fdtget -t s "$BASE" / model)" = "Panther X2"
+          test "$(fdtget -t s "$G3" "$NODE" compatible)" = "rockchip,rk3568-pmu-io-voltage-domain"
+          test "$(fdtget -t s "$BASE" "$NODE" status)" = "okay"
+          test "$(fdtget -t s "$G3" "$NODE" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$MMC_EMMC" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$MMC_TF" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$MMC_SDIO" status)" = "disabled"
+
+          mkdir -p work/output/dtb/rockchip work/logs
+          cp work/g4-p0/output/Image work/output/Image
+          cp work/g4-p0/output/kernel.config work/output/kernel.config
+          cp "$BASE" work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          DTB=work/output/dtb/rockchip/rk3566-panther-x2.dtb
+
+          : > work/output/G4-P1-SUPPLY-PHANDLE-MAP.txt
+          for prop in $PROPS; do
+            value="$(fdtget -t x "$G3" "$NODE" "$prop")"
+            test -n "$value"
+            if fdtget "$BASE" "$NODE" "$prop" >/dev/null 2>&1; then
+              echo "::error::G4-P0 base unexpectedly contains $prop"; exit 1
+            fi
+            fdtput -t x "$DTB" "$NODE" "$prop" "$value"
+            printf '%s=%s\n' "$prop" "$value" | tee -a work/output/G4-P1-SUPPLY-PHANDLE-MAP.txt
+          done
+
+          fdtput -t s "$DTB" "$MMC_EMMC" status okay
+          fdtput -t s "$DTB" "$MMC_TF" status okay
+
+          test "$(fdtget -t s "$DTB" "$NODE" status)" = "okay"
+          for prop in $PROPS; do
+            test "$(fdtget -t x "$DTB" "$NODE" "$prop")" = "$(fdtget -t x "$G3" "$NODE" "$prop")"
+          done
+          test "$(fdtget -t s "$DTB" "$MMC_EMMC" status)" = "okay"
+          test "$(fdtget -t s "$DTB" "$MMC_TF" status)" = "okay"
+          test "$(fdtget -t s "$DTB" "$MMC_SDIO" status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
+
+          # Resolve every restored phandle to the same target node in G3 and candidate.
+          python3 - <<'PY'
+          import subprocess
+          g3 = "work/g3/output/dtb/rockchip/rk3566-panther-x2.dtb"
+          out = "work/output/dtb/rockchip/rk3566-panther-x2.dtb"
+          node = "/syscon@fdc20000/io-domains"
+          props = "pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply vccio4-supply vccio5-supply vccio6-supply vccio7-supply".split()
+          def get(*args):
+              return subprocess.check_output(["fdtget", *args], text=True).strip()
+          def path_for(dtb, phandle):
+              tree = subprocess.check_output(["dtc", "-I", "dtb", "-O", "dts", dtb], text=True)
+              import re
+              matches = re.findall(r"(?m)^\s*([^\s{}]+)\s*\{[^}]*?phandle = <0x([0-9a-fA-F]+)>;", tree, re.S)
+              found = [path for path, value in matches if int(value, 16) == int(phandle, 16)]
+              if len(found) != 1:
+                  raise SystemExit(f"phandle {phandle}: expected one target, found {found}")
+              return found[0]
+          for prop in props:
+              a = get("-t", "x", g3, node, prop)
+              b = get("-t", "x", out, node, prop)
+              if a != b:
+                  raise SystemExit(f"{prop}: phandle changed {a} != {b}")
+              pa, pb = path_for(g3, a), path_for(out, b)
+              if pa != pb:
+                  raise SystemExit(f"{prop}: target changed {pa} != {pb}")
+              print(f"{prop}: phandle={a} target={pa}")
+          PY
+
+          dtc -I dtb -O dts -o work/logs/G4-P0.dts "$BASE"
+          dtc -I dtb -O dts -o work/logs/G4-P1.dts "$DTB"
+          diff -u work/logs/G4-P0.dts work/logs/G4-P1.dts > work/logs/G4-P1-DTB.diff || test "$?" -eq 1
+          test "$(grep -cE '^[+-][^+-]' work/logs/G4-P1-DTB.diff)" -eq 13
+          for prop in $PROPS; do
+            grep -Eq "^+.*$prop" work/logs/G4-P1-DTB.diff
+          done
+          grep -Fq 'status = "disabled";' work/logs/G4-P1-DTB.diff
+          grep -Fq 'status = "okay";' work/logs/G4-P1-DTB.diff
+
+          {
+            echo "candidate=G4-P1-mixed-boot-DTB-only"
+            echo "base_g4_p0_run_id=${G4_P0_RUN_ID}"
+            echo "base_g4_p0_dtb_sha256=$(sha256sum "$BASE" | awk '{print $1}')"
+            echo "g3_run_id=${G3_RUN_ID}"
+            echo "g3_dtb_sha256=$(sha256sum "$G3" | awk '{print $1}')"
+            echo "candidate_dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "kernel_Image_sha256=$(sha256sum work/output/Image | awk '{print $1}')"
+            echo "kernel_config_sha256=$(sha256sum work/output/kernel.config | awk '{print $1}')"
+            echo "io_domains_status=okay"
+            echo "io_domain_supply_properties=all_nine_restored_from_verified_G3_DTB"
+            echo "linux_emmc_sdhci_status=okay"
+            echo "linux_tf_sdmmc0_status=okay"
+            echo "linux_sdio_sdmmc1_status=disabled"
+            echo "gmac1_mdio_phy=disabled"
+            echo "boot_chain=eMMC_SPL_to_TF_U-Boot_proper_to_TF_kernel_initramfs"
+            echo "kernel_rebuild=none_reused_G4-P0_Image"
+            echo "hardware_access=none"
+            echo "pmic_register_access=none"
+            echo "physical_media_writes=none"
+            echo "boot_authorization=not_granted"
+            echo "runtime_probe_authorization=not_granted"
+          } | tee work/output/G4-P1-BUILD-MANIFEST.txt
+
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+          {
+            echo "candidate_dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "candidate_diff_changed_lines=$(grep -cE '^[+-][^+-]' work/logs/G4-P1-DTB.diff)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload G4-P1 DTB-only build artifact (no boot image, no hardware access)
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g4-p1-mixed-boot-dtb-only-build
+          path: |
+            work/output/
+            work/logs/G4-P1-DTB.diff
+            work/logs/G4-P0.dts
+            work/logs/G4-P1.dts
+          if-no-files-found: error
+          retention-days: 30
