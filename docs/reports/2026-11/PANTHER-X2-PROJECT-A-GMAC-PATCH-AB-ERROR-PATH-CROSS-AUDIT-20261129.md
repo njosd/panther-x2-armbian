@@ -393,3 +393,53 @@ resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继�
 - resume 只有在 powerup 全部成功后才报告成功；失败必须向 STMMAC/PM core 传播，且不能伪装为 active。
 
 **结论等级：** regulator core 错误分支、RK809 SWITCH ops、Panther DTS 静态约束、WoL/non-WoL glue 分支均为固定源码确认；运行时动态 load/notifier 状态和实际电源输出未实测。
+
+
+## 16. STMMAC runtime-PM 与 Rockchip GMAC clocks 的实际交错（2026-11-29）
+
+本节继续固定 6.18.63 的 `stmmac_platform.c`、`dwmac-rk.c` 与 `runtime.c`，明确 system-sleep 与 runtime-PM 的两层时序。
+
+### 16.1 两组 clock ownership 不可混为一谈
+
+Rockchip glue 的 `gmac_clk_enable()` 管理 `rk_clocks[]`：
+- `aclk_mac`
+- `pclk_mac`
+- `mac_clk_tx`
+- `clk_mac_speed`
+
+STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmmac_clk` 和 `plat_dat->pclk`。这两组是不同 API handle/consumer；是否存在共同父级由 CRU clock tree 决定，不能因为名称相近就合并 ownership。Panther 当前 RGMII 的 RK bulk clocks 仍由 Rockchip glue 显式开关；runtime-PM callback 负责 STMMAC platform bus clocks。
+
+### 16.2 非 WoL system suspend 的顺序
+
+固定 STMMAC PM ops：
+- 普通 system suspend/resume：`stmmac_suspend()` / `stmmac_resume()`。
+- noirq system suspend/resume：`stmmac_pltfr_noirq_suspend()` / `stmmac_pltfr_noirq_resume()`。
+- runtime suspend/resume：`stmmac_runtime_suspend()` / `stmmac_runtime_resume()`。
+
+非 WoL suspend 的已确认调用链：
+
+1. `stmmac_suspend()` detach netdev、停止 DMA、关闭 MAC、选择 pinctrl sleep、挂起 phylink。
+2. 调用 Rockchip `rk_gmac_suspend()`。
+3. `rk_gmac_powerdown()` 先 `pm_runtime_put_sync()`，若 usage count 到 0，则触发 STMMAC runtime suspend callback；该 callback 关闭 `plat_dat->stmmac_clk` 和 `plat_dat->pclk`。
+4. 随后 Rockchip glue disable PHY supply，并关闭 `rk_clocks[]`。
+5. noirq suspend callback 再调用 `pm_runtime_force_suspend()`。若 runtime status 已 suspended，则不再执行 runtime_suspend callback；若未 suspended，则 force suspend 会 disable runtime PM 并执行 callback。
+6. resume noirq 的 `pm_runtime_force_resume()` 对已 suspended 且不需要 force-resume 的设备不会主动 runtime-resume，只重新 enable runtime PM。
+7. 普通 `stmmac_resume()` 先调用 Rockchip glue resume；`rk_gmac_powerup()` 重新启用 Rockchip clocks、GRF/interface、PHY supply，最后 `pm_runtime_get_sync()` 触发 STMMAC runtime resume，重新 enable platform bus clocks；随后 STMMAC 才恢复 pinctrl、PHY reset、phylink、MAC/DMA。
+
+该顺序说明：Rockchip glue PM 引用与 STMMAC runtime PM 引用虽共享同一 device usage counter，但两者释放/获取时会触发另一层 platform bus-clock callback。Patch A 必须按真实顺序处理，不能只记录 Glue 的 `rk_clocks[]`。
+
+### 16.3 Runtime-PM 错误路径的进一步约束
+
+- `stmmac_runtime_suspend()` 当前忽略 `stmmac_bus_clks_config(false)` 的返回值并返回 0；该 disable 路径中 clock disable API 本身无返回值。
+- `stmmac_runtime_resume()` 返回 `stmmac_bus_clks_config(true)` 的结果；若启用 `pclk` 失败，会回滚刚启用的 `stmmac_clk`；若平台 clks_config 存在且失败，也会关闭已启用的两路 platform clocks。
+- 当前 Rockchip glue 未给 STMMAC `plat_dat->clks_config` 设置额外回调；Panther 这条 runtime-resume 失败主要来自 platform stmmac_clk/pclk enable。
+- `pm_runtime_get_sync()` 的负返回仍增加 usage count；Patch A 必须在失败路径对本次 get 执行 `pm_runtime_put_noidle()`，并记录 runtime-resume 失败。
+- 由于 `rk_gmac_powerup()` 的 PM get 位于 regulator enable 之后，runtime-resume 失败时，PHY supply 与 Rockchip clocks 已经取得；必须按 A2 unwind 顺序回滚它们，同时配平 PM usage reference。不能将失败仅记录后继续 STMMAC probe。
+
+### 16.4 suspend callback 失败恢复仍未闭环
+
+如果 `rk_gmac_powerdown()` 中的 regulator disable 失败，当前 Panther 静态拓扑推导 consumer ref 仍持有；但在它之前 Glue PM reference 已 put，platform bus clocks 可能已 runtime-suspend，后续 Rockchip clocks 尚未关闭（按当前顺序）。要恢复设备必须重新建立 runtime PM reference/平台 bus clocks，并处理 STMMAC core 已停止 DMA/MAC、切换 pinctrl、挂起 phylink 的状态；单独恢复 regulator 或 clocks 不足以恢复完整 netdev。
+
+因此第 15 节的“本地恢复事务”必须跨越 STMMAC core 与 Rockchip glue 两层；若不修改 STMMAC suspend error unwind，Patch A 不得在部分 powerdown 后简单返回错误。该问题继续列为 Patch A suspend 实现阻断项。
+
+**结论等级：** PM ops 注册、runtime clock callback、RK bulk clock 名称与调用顺序为固定源码确认；运行时 clock parent 共同引用计数与实际系统 suspend 行为未在 Panther 实机验证。
