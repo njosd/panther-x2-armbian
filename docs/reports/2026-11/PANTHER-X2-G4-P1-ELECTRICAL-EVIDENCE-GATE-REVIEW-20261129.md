@@ -1346,3 +1346,37 @@ The static resource chain is internally consistent:
 **Decision:** a future narrow read-only observation of the three PMU_GRF selector words is now supported by both the documented register semantics (§34) and the source-level address/parent mapping established here. The observation remains a separate, explicitly authorized hardware step. Do not use a broad debugfs dump, do not access main-GRF `0xFDC60000` for these selector values, and do not write any register.
 
 No new boot, live FDT inspection, MMIO read/write, kernel/config change, GMAC1/MDIO/PHY enablement, or storage modification was performed or authorized by this static review.
+
+## 36. Existing regmap debugfs interface is not a three-register narrow-read interface (2026-11-30)
+
+This section checks whether the fixed kernel's existing regmap debugfs interface can safely read only IO_VSEL0/1/2 without reading a broad register window or changing kernel configuration. Static source review only; no target device access.
+
+### 36.1 What the existing debugfs files do
+
+In fixed source `drivers/base/regmap/regmap-debugfs.c`:
+- The `registers` file's read handler calls `regmap_read_debugfs(map, 0, map->max_register, ...)`, i.e. the complete readable register span of that regmap, not a caller-selected register address.
+- The `range` files are created for range nodes already present in the regmap's configured range tree. Their read handler uses the pre-existing `range_min` and `range_max`; userspace cannot supply arbitrary start/end offsets to this file.
+- The `range` top-level file reports configured readable ranges; it is not a command interface for selecting a new range.
+- The `access` file reports the regmap's access classification. It does not perform a hardware register read and cannot provide selector values.
+- The `registers` file is mode 0400 in the fixed source because `REGMAP_ALLOW_WRITE_DEBUGFS` is explicitly undefined before the optional write implementation. The code comments state that write support would require direct source modification and can be dangerous.
+
+Therefore, the stock regmap debugfs interface does not provide a safe, user-selectable three-address read operation. Reading its `registers` file would enumerate the full readable PMU_GRF regmap span and is rejected for this narrowly scoped task.
+
+### 36.2 No source-authorized shortcut
+
+The audited kernel source does not provide a dedicated IO-domain sysfs attribute that returns only IO_VSEL0/1/2. The regulator/IO-domain runtime evidence already recorded does not include selector readback.
+
+A direct physical-memory reader such as `/dev/mem` or a `devmem` utility is not accepted as an automatic fallback: it bypasses the intended regmap ownership path, may be restricted by kernel policy, and has not been validated against the current runtime mapping. Installing a utility or enabling a new interface would violate the current no-install/no-config-change boundary.
+
+### 36.3 Decision
+
+- **PASS-STATIC:** stock regmap debugfs `registers` reads the complete readable map span.
+- **PASS-STATIC:** `range` only exposes ranges preconfigured by the regmap; it is not an arbitrary address/length selector.
+- **PASS-STATIC:** `access` reports permissions/classification, not register values.
+- **PASS-STATIC:** write support is disabled in the fixed source unless the source is modified.
+- **NO-GO for current interface:** do not read the PMU_GRF `registers` dump for this task.
+- **NO-GO for workaround:** do not install/use devmem or access `/dev/mem` as a shortcut under the present constraints.
+- **NOT VERIFIED:** whether this exact running image exposes debugfs, whether any configured PMU_GRF subrange happens to isolate the selector words, and the actual selector values.
+- **UNCHANGED SAFETY BOUNDARY:** no live register read/write, debugfs mount or activation, utility installation, kernel/config modification, reboot, GMAC1 enablement, or storage modification was performed or authorized.
+
+**Conclusion:** the existing stock interface does not meet the required three-address-only observation boundary. Do not perform a live read in the current setup. If selector readback later becomes necessary, it requires a separately reviewed and explicitly authorized mechanism that can issue exactly three aligned 32-bit reads through a controlled kernel-owned path; otherwise retain the selector state as unverified and proceed using the existing runtime evidence.
