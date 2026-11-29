@@ -856,3 +856,72 @@ timer callback 后续会检查 MMSV status；这可能限制实际硬件动作�
 | 6.18 通用 interface-selection 先行写入 | 6.18 新实现变化 | 纳入 RK3568 专用事务，避免重复/拆分写入 |
 
 本节证据为固定 commit 的源码静态读取；没有执行编译、运行时故障注入、锁验证或硬件访问。SWITCH_REG1 / `vcc_3v3` 共享供电仍是首次 GMAC probe 的独立硬阻断。Patch A/B 仍为设计规格，未形成可运行补丁，也没有 TX 根因结论。
+
+
+## 24. Patch A/B 最终实现前置条件审计：regulator、PM status 与 GRF 并发（2026-11-29）
+
+### 24.1 A2 regulator-disable：当前 Panther 静态拓扑结论已收敛，不重复扩大
+
+结合 §15 的固定源码和 DTS 审计，本项不再需要泛化重做：
+- vcc_3v3 对应 RK809 SWITCH_REG1，upstream 为 always-on fixed vcc3v3_sys；当前 DTS 未声明 regulator-coupled、consumer load、system load 或 load-adjust 约束。
+- 在当前固定拓扑与没有额外动态 load/notifier 的前提下，最后 consumer 的 RK809 SWITCH_REG1 provider disable 写入失败发生在 consumer enable_count 递减之前；可条件性保留 phy_supply_enabled，进入 powerdown fault，禁止自动二次 disable。
+- 这仍不是 runtime consumer count 或真实 rail 的测量；任何 DTS、consumer、notifier、regulator driver 变化都要求重新审计。
+- eMMC、IO-domain 与 GMAC 共享该 regulator provider；不能把 GMAC 自身 consumer reference 的状态等同于物理 rail 可关闭。SWITCH_REG1 共享供电仍阻断首次 GMAC probe。
+
+因此 A2 的 regulator 处理已有足够的条件性静态实现依据，但不解除板级供电安全阻断，也不授权硬件 probe。
+
+### 24.2 A3：pm_runtime_set_active() 失败路径的精确 PM 账本
+
+固定 6.18.63 STMMAC probe 顺序为：
+1. pm_runtime_get_noresume(device)：增加 STMMAC core 本次 probe usage reference；不会执行 runtime resume。
+2. pm_runtime_set_active(device)：尝试将 runtime status 标记为 active；本身不取得 usage reference。
+3. 若当前尚未启用，再调用 pm_runtime_enable(device)。
+4. 随后才进入 MDIO/PCS/phylink/devlink/netdev 等初始化。
+
+实现要求：
+- pm_runtime_set_active() 返回负值时必须立即进入 core probe error unwind，不得继续注册 MDIO/PHY，也不得假定 runtime status 已变为 active。
+- 该失败不代表 get_noresume() 的 usage reference 自动消失；A3 必须只对步骤 1 本次取得的 core ref 做一次 pm_runtime_put_noidle()，然后清除对应 ownership。
+- 因为步骤 3 尚未执行，不能在该失败分支无条件调用 pm_runtime_disable()；也不能清理 Rockchip glue 的 PM ref。
+- 若步骤 3 成功后后续 probe 失败，则只撤销本次由 STMMAC core enable 的 runtime-PM 状态，并配平 core 自己的 usage ref；不得假定 pm_runtime_disable() 可替代 usage ref put。
+- pm_runtime_set_active() 的内部 disable-depth 保护按 API 自身配对；调用者不能再额外 enable/disable 一次去“修复”该内部临时状态。
+
+A3 结论：失败路径可以在不触碰 Glue ownership 的情况下明确配平；实现时需要独立记录 core_pm_ref_acquired 与 core_pm_enabled_here，并让每个错误标签按实际已完成阶段清理。当前仅为源码设计审计，尚未修改 core。
+
+### 24.3 B：regmap 单操作锁不等于 GRF 多寄存器事务锁
+
+固定 6.18.63 drivers/base/regmap/regmap.c 的 regmap_read() 与 regmap_write()：
+- 每次单独 read/write 都调用该 regmap 实例的 lock，完成一次底层访问后立即 unlock。
+- 因此单次读或写不会与同一 regmap 上的另一单次访问同时进入底层操作。
+- 但 CON0 snapshot、CON1 snapshot、CON0 write、CON1 write、readback、rollback 是多次独立 API 调用；regmap 不会自动把这些调用合并成一个不可交错事务。
+
+这产生一个此前 Patch B 规格尚未显式写出的边界：
+- Patch A 在 rk_priv_data 内增加的 transition mutex，只能串行化本驱动自己的 powerup/powerdown/suspend/resume/exit。
+- 它不能阻止其他 syscon/GRF consumer 在两次 regmap 调用之间写入同一 GRF 寄存器。
+- 若其他 writer 在 snapshot 后、rollback 前修改了同一字段，Patch B 按旧 snapshot 回滚可能覆盖对方的新值；“有 snapshot + 有 readback”本身不构成跨 consumer 原子性。
+- 不应尝试从驱动外部手动持有 regmap 内部 mutex；该内部锁不是此多调用事务的公开所有权接口，也不能解决未知外部 writer 的事务协调。
+
+### 24.4 GRF 字段所有权审计结果与 B 的准入门槛
+
+固定 DT 与 driver 已确认：
+- Panther X2 的 &gmac1 继承 RK3568 SoC DWMAC 节点的 rockchip,grf = <&grf>，Rockchip glue 通过 syscon 获取共享 GRF regmap。
+- 固定 6.18.63 dwmac-rk.c 中 RK3568 GMAC1 使用 GRF offsets 0x0388（CON0）和 0x038c（CON1）；字段目标与 write-mask 规则见 §6/§23。
+- 对上述两个 GMAC1 专用 offset 的代码搜索没有发现额外匹配结果，但该搜索不是完整、可证明无写入者的全仓库数据流证明；不能据此宣称 GRF 字段已获单一软件 writer 所有权。
+- rockchip_grf_init() 通过同一 syscon regmap 写入 SoC GRF 初始化表；本轮没有证明其初始化表是否触及 GMAC1 CON0/CON1，也没有完成所有可能 syscon consumer 的全量写入者清单。
+
+因此 Patch B 进入编码前必须满足以下至少一种条件：
+1. 完成固定源码全树审计，证明 GMAC1 CON0/CON1 的目标字段只有本 Rockchip GMAC glue writer，并确认 GRF init table、pinctrl/其他 syscon consumer 不会写相同字段；或
+2. 若存在其他 writer，先设计可协调的共享所有权/锁协议，使其覆盖所有写入者；仅给 GMAC glue 增加私有 mutex 不够。
+
+在满足上述条件前，B 的 snapshot/rollback 只能称为“本驱动内部失败恢复”，不能称为对共享 GRF 的原子事务。若无法证明字段独占或建立全局协调机制，应将 rollback 降级为 best-effort，并在发现外部字段变化时进入 fault，禁止用旧快照无条件覆盖。
+
+### 24.5 最终前置条件状态
+
+| 项目 | 本轮结论 | 实施准入 |
+|---|---|---|
+| A2 regulator-disable | 当前 Panther 固定拓扑可作有条件静态判断；动态 notifier/load 未测 | 可进入实现设计，必须保留 fault 防线 |
+| A3 set_active 失败 | core ref 与 PM enable 状态可分开配平 | 可进入独立实现设计 |
+| B regmap 单次访问 | 每次 read/write 单独锁定 | 不能据此宣称多寄存器事务原子 |
+| B 外部 writer 排除 | 当前未完成全树单一 writer 证明 | 暂缓冻结 B 的原子 rollback 规格 |
+| SWITCH_REG1 板级共享供电 | 物理负载和 consumer 时序仍未知 | 首次硬件 GMAC probe 继续 BLOCKED |
+
+本节仅为固定 commit 源码与仓库既有 DTS/驱动研究的只读审计。未修改内核源码、未构建、未访问 Panther X2、未操作 TF/eMMC，也未进行硬件 probe。
