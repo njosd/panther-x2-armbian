@@ -472,3 +472,8 @@ WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 pow
 固定 6.18.63 的 stmmac_platform.c、dwmac-rk.c 与 runtime.c 后，补全非 WoL system suspend/resume 调用链：Rockchip glue 的 pm_runtime_put_sync() 在 usage count 归零时触发 STMMAC runtime suspend，关闭 plat_dat->stmmac_clk/pclk；随后 glue 关闭 PHY supply 与 RK bulk clocks。noirq force_suspend 对已 runtime-suspended 设备不重复 suspend；noirq force_resume 对已 suspended 且无需 force-resume 的设备不主动 runtime-resume。普通 resume 先由 Glue 重新打开 RK clocks/PHY supply，再通过 pm_runtime_get_sync() 触发 STMMAC runtime resume 恢复 platform bus clocks，最后 STMMAC 恢复 MAC/DMA。
 
 两组 clocks ownership 不可混为一谈。runtime resume 失败时 pm_runtime_get_sync() 仍增加 usage count，需 put_noidle 配平，并 unwind 已取得的 PHY supply/RK clocks。若 suspend 中 regulator disable 失败，虽然 consumer ref 按 Panther 静态拓扑仍持有，但 PM ref 与 platform bus clocks 可能已释放；完整恢复必须跨 STMMAC core 与 Rockchip glue 两层，当前仍为 Patch A suspend 实现阻断项。详见专项报告第 16 节。
+
+
+### 2026-11-29 STMMAC core-side suspend rollback 候选设计
+
+固定 6.18.63 的 stmmac_main.c 证实 platform suspend callback 在 STMMAC 已 detach netdev、停止 queues/DMA、处理 EEE/SerDes、关闭 MAC/切换 pinctrl（非 WoL）、挂起 phylink 并停止 MMSV verification timer 后才调用。当前 callback 错误直接返回，没有 core-side rollback。候选设计是抽取共享 core-resume body：platform suspend 失败时先调用 platform resume/recover，再复用同一 core-resume body；interface-down 只恢复 Glue，WoL 必须保留 PHY/Glue resources 并清 PMT；rollback 失败则保持 detached/fault，不能伪装成功。现有 resume 不是逐位恢复：会重置 queues/descriptors、重做 hw setup，且 timer/EEE/MMSV 是否重新启动需额外验证。详见专项报告第 17 节。该设计尚未实现或验证。
