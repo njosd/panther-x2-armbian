@@ -55,7 +55,8 @@ Artifact retention expiry reported by GitHub: 2026-12-29. Recheck availability a
 - [ ] Immediately before any future media operation, identify and independently verify the physical target as SU08G. SN64G and eMMC remain out of scope for writes.
 - [ ] Confirm the current UART console path, capture storage, power supply arrangement and operator stop responsibilities before any boot.
 - [x] User-confirmed hardware conditions: DC input is the Panther X2 board's sole power source; USB-UART does not back-power the board. These are user confirmations, not independently measured by this review.
-- [ ] Validate the board's behavior after DC disconnection and establish a board-specific external stop/recovery procedure. The sole-source confirmation does not by itself prove that disconnecting DC fully de-energizes the board or clears retained PMIC state.
+- [x] External emergency-stop source identified from user-confirmed topology: remove the sole DC input supply. USB-UART back-power is user-confirmed absent. This defines the external stop action; it does not claim a measured discharge time or immediate PMIC state reset.
+- [ ] Define the post-stop recovery/inspection procedure for a later session; after an abnormal DC cut, mark PMIC state UNKNOWN and do not automatically repeat the probe.
 - [ ] Separately review and approve the exact frozen candidate, exact media and single probe session.
 - [ ] Obtain a separate explicit user authorization. Build/package success is not authorization.
 
@@ -89,19 +90,19 @@ Forbidden during any future G2-PROBE session:
 
 Reason: `rk8xx_i2c_driver.shutdown` invokes `rk8xx_shutdown()` unconditionally for a bound RK809; this writes `RK817_SYS_CFG(3)`. Suspend/resume callbacks also write that register.
 
-### External power removal is not yet validated
+### External stop action and post-stop state
 
 User-confirmed hardware conditions:
 - DC input is the Panther X2 board's sole power source.
 - The USB-UART adapter does not back-power the board.
 
-These confirmations close the previously open question about alternate external supply paths for this review; they are user-reported conditions, not independently measured by the assistant. The existing board research identifies the PCB as BROWAN H1GW V04 and shows a DC input, but does not provide a verified power-tree schematic/netlist.
+These are user-reported hardware confirmations. They close the alternate-supply-path question for this review. The external emergency-stop action for a G2 RAM-only session is therefore to remove the sole DC input supply. No other power connector, button, pad or shorting point is involved or prescribed.
 
-Operational boundary for G2: DC input is the sole external supply, so removal of DC is the external power-cut action; USB-UART back-power is absent per user confirmation. Do not spend further effort tracing each DC-derived rail for source identification. The only remaining distinction is post-cut behavior (capacitor discharge / possible PMIC retained state), which is separate from identifying the supply source. No specific discharge wait time or PMIC-clear behavior is claimed without evidence.
+This defines how external power is removed; it does not claim a measured capacitor-discharge interval, that every rail reaches 0 V instantaneously, or that all PMIC retained state is cleared. Those are post-stop electrical/recovery observations, not prerequisites for identifying the external stop action. Do not spend further effort tracing each DC-derived rail for source identification.
 
 The board button is documented as a SARADC Channel 0 Loader-mode button, separate from the RK809 PWRKEY Linux input path. It must not be treated as a power switch or a safe shutdown control.
 
-Therefore this checklist does **not** prescribe unplugging a particular connector, pressing a button, or shorting any pad. The exact external stop method remains an unresolved hardware prerequisite. No board-level power action should be inferred from this software review.
+After an externally stopped or abnormal session, mark PMIC state UNKNOWN. Do not automatically repeat the probe; a later session requires a separate recovery/inspection decision. No specific discharge wait time or PMIC-clear behavior is claimed without evidence.
 
 Even after a future external power-removal method is established, source review cannot prove every PMIC register or retained state is restored. Following an abnormal stop, PMIC state remains **UNKNOWN** until separately assessed. Do not repeat the probe automatically.
 
@@ -211,9 +212,10 @@ Minimum evidence:
 | Regulator exclusion | STATIC CONFIGURATION ASSERTION; runtime still must verify provider absence |
 | GMAC/MDIO/PHY isolation | STATIC DTB/Kconfig ASSERTIONS; runtime still must verify no bind |
 | Alternate supply paths | USER-CONFIRMED: DC is sole supply; USB-UART back-power absent |
-| DC-disconnect behavior / external stop-recovery method | NOT VALIDATED — HARD GATE |
+| External emergency-stop action (remove sole DC input) | USER-CONFIRMED / DEFINED |
+| Post-stop discharge timing and PMIC retained-state recovery | NOT VERIFIED; separate recovery review, not a supply-source blocker |
 | SU08G physical write | NOT AUTHORIZED |
 | G2 candidate boot | NOT AUTHORIZED |
 | RK809/RTC/PWRKEY hardware probe | NOT AUTHORIZED |
 
-**Decision: HOLD.** The build and package milestones are complete. The remaining gate is no longer another build: it is a board-specific power-source/stop/recovery review, followed by a separate explicit authorization decision. Do not write SU08G, modify eMMC, or boot the candidate based only on these CI passes.
+**Decision: HOLD.** Build and PREPARE-ONLY package milestones are complete. The external emergency-stop action is now defined as removing the sole DC input, based on user-confirmed hardware topology. Remaining pre-probe gates are the exact target-media identity check, final UART/log-capture readiness, operator/session boundaries, a concise post-stop PMIC-UNKNOWN recovery rule, and a separate explicit authorization decision. Do not write SU08G, modify eMMC, or boot the candidate based only on these CI passes.
