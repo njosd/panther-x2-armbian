@@ -56,7 +56,7 @@ Artifact retention expiry reported by GitHub: 2026-12-29. Recheck availability a
 - [x] UART connected and complete boot/runtime output supplied by user. Capture storage location was not independently established in this conversation.
 - [x] User-confirmed hardware conditions: DC input is the Panther X2 board's sole power source; USB-UART does not back-power the board. These are user confirmations, not independently measured by this review.
 - [x] External emergency-stop source identified from user-confirmed topology: remove the sole DC input supply. USB-UART back-power is user-confirmed absent. This defines the external stop action; it does not claim a measured discharge time or immediate PMIC state reset.
-- [ ] Define the post-stop recovery/inspection procedure for a later session; after an abnormal DC cut, mark PMIC state UNKNOWN and do not automatically repeat the probe.
+- [x] Define the administrative post-stop rule: preserve the final UART log and stop timestamp; after external DC removal or any abnormal termination, mark PMIC state UNKNOWN, do not invoke another PMIC transition, and do not automatically re-run G2. Any later probe requires a fresh review and separate explicit authorization. This rule does not claim that PMIC state has been electrically verified or reset.
 - [x] Exact frozen candidate and single G2 boot/probe session explicitly authorized by user in chat.
 - [x] Separate explicit user authorization obtained before G2 boot. Authorization was limited to this single G2 session; it does not authorize retries or G3.
 
@@ -102,9 +102,13 @@ This defines how external power is removed; it does not claim a measured capacit
 
 The board button is documented as a SARADC Channel 0 Loader-mode button, separate from the RK809 PWRKEY Linux input path. It must not be treated as a power switch or a safe shutdown control.
 
-After an externally stopped or abnormal session, mark PMIC state UNKNOWN. Do not automatically repeat the probe; a later session requires a separate recovery/inspection decision. No specific discharge wait time or PMIC-clear behavior is claimed without evidence.
+After an externally stopped or abnormal session:
+1. Preserve the complete UART capture, final visible console state and stop timestamp.
+2. Record that the sole DC input was removed externally (or record the actual abnormal termination if different).
+3. Mark PMIC state **UNKNOWN**. Do not claim that all PMIC registers or retained state were restored.
+4. Do not automatically re-run G2, issue PMIC writes, or proceed to G3. A later session requires a separate review and explicit authorization.
 
-Even after a future external power-removal method is established, source review cannot prove every PMIC register or retained state is restored. Following an abnormal stop, PMIC state remains **UNKNOWN** until separately assessed. Do not repeat the probe automatically.
+This is an administrative containment rule, not a measured discharge procedure. No specific wait interval or PMIC-clear behavior is claimed.
 
 This is not blanket advice to abruptly remove power from a normally operating system. The candidate is RAM-only and `/init` does not mount persistent filesystems, but PMIC hardware state is a separate concern.
 
@@ -229,7 +233,8 @@ See `PANTHER-X2-G2-STOCK-PMIC-RUNTIME-RESULT-20261129.md` for the complete trans
 | GMAC isolation | RUNTIME PASS for GMAC1 DT status `disabled`; no physical TX performed. MDIO/PHY child status/bind not independently fully enumerated in supplied output |
 | Alternate supply paths | USER-CONFIRMED: DC is sole supply; USB-UART back-power absent |
 | External emergency-stop action (remove sole DC input) | USER-CONFIRMED / DEFINED |
-| Post-stop discharge timing and PMIC retained-state recovery | NOT VERIFIED; separate recovery review, not a supply-source blocker |
+| Post-stop administrative containment rule | DEFINED; preserve log, mark PMIC UNKNOWN, no automatic retry |
+| Actual discharge timing / PMIC retained-state clearance | NOT VERIFIED; no claim of reset or restoration |
 | SU08G physical write | COMPLETED for this authorized G2 session (user-reported) |
 | G2 candidate boot | COMPLETED: booted to interactive RAM shell |
 | RK809/RTC/PWRKEY hardware probe | COMPLETED for one session; runtime observations recorded |
