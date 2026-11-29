@@ -942,3 +942,13 @@ DTB 只允许 io-domains status=okay 并删除九个 supply properties；其余 
 本日新增静态审计报告：[Patch A/B 错误路径交叉审计](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)。交叉审计将资源获取顺序、失败清理、GRF 事务提交边界、suspend/resume 幂等性及 PM 引用所有权统一到一套状态模型：GRF prepare 成功后保持 pending，只有完整 powerup 成功才 commit；后续失败回滚本轮快照；清理失败保留仍持有资源的状态并继续清理其他独立资源；STMMAC core 与 Rockchip glue 的 PM 引用不得交叉释放。
 
 **阶段结论：** Patch A1/A2/A3 与 Patch B 的设计规格已形成；仍需在正式编码前逐行复核 regulator_disable、runtime-PM put/enable 错误语义及锁/并发边界。SWITCH_REG1/vcc_3v3 共享供电仍是首次 GMAC probe 硬阻断。未修改源码、未构建、未访问设备、未写 TF/eMMC，GMAC/MDIO/PHY 保持禁用。
+
+
+### 2026-11-29 API 计数语义复核修订
+
+对固定 6.18.63 源码继续核对后，修正 Patch A 的两条清理规则：
+
+- `pm_runtime_put_sync()` 即使返回负值，usage counter 也已递减；调用后清除本次 ownership，不得再次 put。负值只记录 idle/runtime-suspend 错误。
+- `regulator_disable()` 负返回不总能证明 consumer 引用仍在：若 regulator 本体关闭失败，consumer count 尚未递减；若失败发生在后续上游 supply disable，则 consumer count 可能已经递减。不得仅凭错误返回盲目二次 disable。Panther vcc_3v3 的 SWITCH_REG1→always-on vcc3v3_sys 供电关系需按固定拓扑处理，未知状态进入 fault/stop。
+
+详细分支与证据见 [Patch A/B 错误路径交叉审计报告](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md) 第 10 节。该修订仍是静态源码结论；没有错误注入或硬件验证。
