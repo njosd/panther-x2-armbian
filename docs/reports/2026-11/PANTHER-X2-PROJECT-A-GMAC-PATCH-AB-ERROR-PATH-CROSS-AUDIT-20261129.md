@@ -242,3 +242,69 @@ Panther X2 外置 RTL8211F RGMII 路径的设计顺序：
 resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继续恢复 pinctrl/PHY reset/MAC/DMA；因此 Patch A 必须将本次 resume 失败保持为明确的 fault/partial state，并提供可审计的回退结果。
 
 **结论等级：** STMMAC callback 顺序、`priv->lock` 释放时点及 resume 错误传播为固定源码静态确认；PM core 对本设备 suspend callback 失败后的具体回滚保证尚未在本报告内完成全链路审计。未访问硬件。
+
+
+## 12. Linux device-PM suspend abort 与 RK809 SWITCH_REG1 sleep-state（2026-11-29）
+
+### 12.1 GMAC platform suspend 返回错误后，PM core 不会替该设备调用 resume
+
+固定 `drivers/base/power/main.c` 的 `device_suspend()`：
+
+- 执行设备 system-suspend callback。
+- 只有 callback 返回 0，才设置 `dev->power.is_suspended = true`。
+- callback 返回错误时，设备不被标记为已挂起；后续 `device_resume()` 首先检查 `is_suspended`，为 false 即跳过该设备的 resume callback。
+- `dpm_suspend()` 会中止后续 suspend，并对已经成功挂起的设备执行回滚 resume；但失败 callback 对应设备本身不属于“成功挂起后回滚”的对象。
+- 这不是 PM core 漏洞，而是 driver callback 的事务责任：失败返回前，callback 必须使本设备回到 callback 进入前可工作的状态，或确保上层 driver core 显式恢复。
+
+### 12.2 STMMAC 在调用 Rockchip glue suspend 前已经改变设备状态
+
+固定 `drivers/net/ethernet/stmicro/stmmac/stmmac_main.c` 的 `stmmac_suspend()`：
+
+- 对运行中的 netdev，先 detach netdev、停止队列与 TX/RX DMA、关闭 SerDes；
+- 非 WoL 路径还关闭 MAC 并切换 pinctrl sleep state；
+- 然后释放 `priv->lock`，挂起 phylink；
+- 最后才调用 `priv->plat->suspend()`，并直接返回 glue callback 的结果。
+- 因此若 Rockchip glue suspend 返回错误，STMMAC 没有在该错误分支中恢复 netdev attach、DMA、MAC、pinctrl 或 phylink；PM core 也会跳过该设备的 resume callback。
+
+**实现要求：** Patch A 不能只在 `rk_gmac_suspend()` 内部增加“返回错误”而假设 PM core 会自动恢复。正式实现必须二选一并明确验证：
+1. STMMAC core 在 platform suspend callback 失败时提供完整逆向恢复路径（netdev、DMA、MAC、pinctrl、phylink、SerDes/WoL 状态均需配平）；或
+2. Rockchip glue suspend 设计为可安全完成/保留资源的非失败路径，遇到可容忍的 powerdown 失败时保留 ownership 和硬件安全状态，记录错误但不把设备交给 PM core 作为 suspend 失败设备。
+
+不得采用“部分 powerdown 后返回负值、等待 PM core 自动 resume”的设计。若错误导致资源 ownership 不确定，则应进入明确 fault 状态并由经过设计的恢复路径处理，不能伪装成普通成功。
+
+### 12.3 SWITCH_REG1 的 regulator-off-in-suspend 是 PMIC sleep policy，不是 consumer disable
+
+固定 Panther DTS：
+- RK809 `SWITCH_REG1` 节点名为 `vcc_3v3`；
+- 具有 `regulator-state-mem { regulator-off-in-suspend; };`；
+- 上游 supply 为 `vcc3v3_sys`。
+
+固定 Linux 6.18 `drivers/regulator/rk808-regulator.c`：
+- RK809 SWITCH_REG1 使用 `rk817_switch_ops`；
+- ops 包含 `set_suspend_disable = rk817_set_suspend_disable`；
+- 该函数通过 `regmap_update_bits()` 清除对应 `RK817_POWER_SLP_EN_REG` sleep-enable bit，配置 PMIC 在 suspend state 下关闭该 switch 输出。
+- 这条 sleep-state 配置由 regulator framework 的 regulator device suspend callback 应用；它不等同于对某个 consumer 调用 `regulator_disable()`，不会替 consumer 清除其 enable_count/use_count。
+- RK817 SWITCH ops 没有在该 ops 表中提供独立 `.resume` callback；该位属于 PMIC sleep-state 配置机制。实际 PMIC 进入/退出 sleep 时的物理输出行为仍需板级/PMIC 电气证据，不能仅凭软件配置宣称已实测。
+
+### 12.4 eMMC 与 GMAC 的共享 consumer 关系及 suspend 风险边界
+
+固定 Panther DTS 的 `&sdhci` 以 `vmmc-supply = <&vcc_3v3>` 引用同一 regulator；固定 MMC/SDHCI 路径通过 `mmc_regulator_set_ocr()` 在需要供电时 enable/disable vmmc consumer reference。GMAC 则以 `phy-supply = <&vcc_3v3>` 取得另一 consumer handle。
+
+因此需严格区分：
+- DTS 共享 regulator provider；
+- 各 consumer handle 的 enable_count；
+- regulator device 的总 use_count；
+- RK809 SWITCH_REG1 硬件 enable bit；
+- PMIC sleep-enable bit；
+- 板上实际物理 rail 与负载连接。
+
+这些状态不可互相替代。DTS 已证明 eMMC 与 GMAC 指向同一 regulator provider，但不能证明某个时间点 eMMC 一定持有 enable reference，也不能证明 PCB 上的实际供电走线。SWITCH_REG1 在 suspend state 被配置为 off，意味着 PMIC 睡眠策略需要把 eMMC/PHY 等共享负载的掉电可接受性作为整体板级问题评估，不能由 GMAC 单一 consumer 的 powerdown 决策代替。
+
+### 12.5 对 Patch A/B 的修订
+
+- Patch A 的 suspend callback 错误语义列为实现前阻断项；必须设计 callback 失败时的本设备恢复，或明确采用安全的非失败 suspend 策略。
+- Patch A 的 regulator ownership 仍以 consumer reference 为单位；PMIC sleep-enable bit 是另一项配置状态，不得与 regulator enable_count 混淆。
+- 不得为了 GMAC suspend 试验而修改 `regulator-state-mem`、切换 SWITCH_REG1、触发 eMMC 掉电或进行硬件试验。
+- SWITCH_REG1 共享供电硬阻断维持不变。
+
+**结论等级：** PM core 对失败设备跳过 resume、STMMAC suspend 操作顺序、RK817 SWITCH_REG1 sleep-disable 实现和 DTS 的 eMMC/GMAC 共享 regulator 引用均为固定源码静态确认；PMIC 实际 sleep 输出和板级供电走线仍未验证。
