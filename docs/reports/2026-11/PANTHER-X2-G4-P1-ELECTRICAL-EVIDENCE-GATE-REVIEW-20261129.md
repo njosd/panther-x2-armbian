@@ -447,8 +447,7 @@ Preferred build-only path:
 2. Reuse the original Panther DTB from the frozen G3 provider artifact (run `45984035650`, artifact `15192123549`), not the stripped G4-P0 DTB, because G4-P0 deliberately deleted the nine supply phandles.
 3. Verify the G3 source DTB's IO-domain compatible and all nine original supply phandles against the pinned 6.18.63 Panther DTS and golden 6.1.65/6.1.116 DTS before transformation.
 4. Change only `/syscon@fdc20000/io-domains/status` from the G3 isolation value to `okay`; retain all nine original supply properties byte-for-byte as phandle values. Do not alter `&sdhci`, `&sdmmc0`, U-Boot, bootargs, initramfs or any other DT node.
-5. Decompile G4-P0 and candidate DTBs and prove the complete semantic diff is limited to the nine restored supply properties plus the IO-domain status transition. Separately compare candidate against the pinned source DTS and both golden DTS versions for the IO-domain and MMC host nodes.
-6. Upload a build-only DT candidate artifact with complete provenance and hashes. No kernel compile, no physical TF write, no boot and no selector runtime action.
+5. Decompile G4-P0 and candidate DTBs and prove the complete semantic diff is limited to the nine restored supply properties plus the IO-domain status transition. Separately compare candidate against the pinned source DTS and both golden DTS versions for the IO-domain and MMC host nodes.6. Upload a build-only DT candidate artifact with complete provenance and hashes. No kernel compile, no physical TF write, no boot and no selector runtime action.
 
 The package stage, if later required, should reuse the same verified G4-P0 kernel Image and frozen B1 boot-support inputs, substitute only the audited candidate DTB, and remain explicitly PREPARE-ONLY. Its manifest must continue to state that eMMC SPL is retained and Linux `&sdhci` and `&sdmmc0` are both enabled.
 
@@ -898,7 +897,6 @@ For RK3568, the callback writes selector registers for indices 1, 2, 4, 5, 6, 7 
 Consequently, although no manual GRF/PMIC write command was issued from the shell, **G4-P1 boot did invoke the IO-domain driver's automatic probe-time GRF selector write path**. This is expected driver behavior and must be included in the physical-runtime record. It is not evidence of an accidental manual write by the operator.
 
 ### 27.3 MMC enumeration
-
 Read-only sysfs queries returned:
 - `/sys/bus/mmc/devices/mmc0:0001/name` → `DF4032`
 - `/sys/bus/mmc/devices/mmc0:0001/type` → `MMC`
@@ -1139,3 +1137,54 @@ This comparison establishes source-level continuity; it does not provide runtime
 - **UNCHANGED SAFETY BOUNDARY:** no manual register access, new boot, consumer activation, GMAC1/MDIO/PHY enablement, media write, or eMMC change is authorized by this static audit.
 
 G4-P1 remains complete for the already-observed full-map driver binding and MMC enumeration, but selector transaction correctness and electrical validation remain unverified. The full mapping is not being re-authorized or proposed for repetition.
+
+## 32. GMAC1 M0 GPIO3 pin-group cross-check against fixed and golden DTS sources (2026-11-29)
+
+This is a bounded source-level cross-check of the pin assignments associated with VCCIO5. It does not enable GMAC1 or test pin electrical behavior.
+
+### 32.1 Exact DTS source comparison
+
+The complete `arch/arm64/boot/dts/rockchip/rk3568-pinctrl.dtsi` file was fetched at these exact source endpoints:
+- 6.18.63 fixed source: `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`.
+- 6.1.65 golden candidate: `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`.
+- 6.1.116 golden source: `unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`.
+
+The relevant GMAC1 M0 group definitions and pin ordering are identical at all three endpoints:
+
+| DTS group | Pin order and function |
+|---|---|
+| `gmac1m0_miim` | GPIO3_PC4 MDC; GPIO3_PC5 MDIO |
+| `gmac1m0_clkinout` | GPIO3_PC0 CLKINOUT |
+| `gmac1m0_rx_bus2` | GPIO3_PB1 RXD0; GPIO3_PB2 RXD1; GPIO3_PB3 RXDV/CRS |
+| `gmac1m0_tx_bus2` | GPIO3_PB5 TXD0; GPIO3_PB6 TXD1; GPIO3_PB7 TXEN |
+| `gmac1m0_rgmii_clk` | GPIO3_PA7 RXCLK; GPIO3_PA6 TXCLK |
+| `gmac1m0_rgmii_bus` | GPIO3_PA4 RXD2; GPIO3_PA5 RXD3; GPIO3_PA2 TXD2; GPIO3_PA3 TXD3 |
+
+All these pin tuples use GPIO bank 3 and mux value 3 in the DTS. The group order above is also the exact order in the source file; it is relevant to the previously archived first-pin error-handling analysis, but does not establish that any runtime mux write failed.
+
+### 32.2 Hardware Design Guide cross-check
+
+Rockchip RK3568 Hardware Design Guide Rev V1.2 §2.3.12 / Figure 2-165 explicitly labels the GMAC1 M0 pin group as **VCCIO5 Domain**, with operating voltage 1.8V/3.3V. This independently supports the bank/domain attribution used by the Panther software mapping.
+
+Caution: the text extraction of the guide's pin-assignment table appears to associate some PA3/PA5 signal rows differently from the exact Linux DTS pinctrl labels. The three exact Linux source endpoints agree with one another. This report therefore uses the DTS source for Linux pin-function labels and the guide's explicit Figure 2-165 domain label for the VCCIO5 attribution; it does not silently reconcile the extracted table discrepancy or claim that extracted text is a substitute for visual inspection of the original diagram.
+
+### 32.3 Relationship to IO_VSEL
+
+The cross-check strengthens the software-level relationship:
+- IO-domain supply index 6 is `vccio5`, with Panther DTS supply `vcc_3v3`.
+- The fixed RK3568 IO-domain handler maps index 6 to selector bit 5 in IO_VSEL0/IO_VSEL1.
+- The hardware guide identifies the GMAC1 M0 group as VCCIO5.
+- The pinctrl DTS places the GMAC1 M0 group on GPIO3 and uses mux value 3.
+
+These are separate layers: regulator/IO-domain supply mapping, IO-bank voltage selector, and pin-function mux. A correct selector bit does not program the pin mux, and a pinctrl group declaration does not prove the physical selector state or electrical waveform.
+
+### 32.4 Gate update
+
+- **PASS-STATIC:** fixed 6.18.63, 6.1.65 and 6.1.116 source endpoints have identical relevant GMAC1 M0 pin-group assignments and ordering.
+- **PASS-STATIC:** the Rockchip Hardware Design Guide identifies GMAC1 M0 as VCCIO5 domain.
+- **PASS-STATIC:** the pin groups use GPIO3 pins and mux value 3 in all three inspected DTS source endpoints.
+- **DOCUMENTATION CAVEAT:** extracted guide table text and DTS labels differ for some PA3/PA5 assignments; this discrepancy is explicitly retained rather than hidden.
+- **NOT VERIFIED:** actual hardware IOMUX state, actual IO_VSEL register contents, physical VCCIO5 voltage, PCB connectivity, and RGMII waveform.
+- **UNCHANGED SAFETY BOUNDARY:** no new boot, pinctrl activation, register read/write, GMAC1 enablement, PHY operation, or TX test is authorized by this source audit.
+
+This closes the source-endpoint comparison for the relevant GMAC1 M0 pin groups. It does not change G4-P1's runtime evidence status or authorize the next hardware activation gate.
