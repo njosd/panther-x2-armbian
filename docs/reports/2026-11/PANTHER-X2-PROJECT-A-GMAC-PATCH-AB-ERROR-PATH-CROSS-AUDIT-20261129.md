@@ -512,3 +512,60 @@ STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmm
 - rollback failure：保留 fault flags 和原始/恢复错误，保持 netdev detached、DMA/MAC 安全关闭；不伪装为普通 suspend 成功，也不盲目重复 get/enable。
 
 **本节的定位：** 这是基于现有 resume 路径形成的候选设计，不是已实现或已验证的 patch。必须进一步审计 timer/EEE/MMSV 恢复和 runtime-PM 状态组合，再冻结实现规格。
+
+
+## 18. Timer 与 phylink 恢复闭环复核（2026-11-29）
+
+固定 `aee4e352a15d636cbc484f56819c6e59474dfd9`，补核 STMMAC、ethtool MMSV、timer core 与 phylink。
+
+### 18.1 TX queue hrtimer：resume 中会重新初始化
+
+- suspend 对每个 TX queue 调用 `hrtimer_cancel()`。
+- `stmmac_resume()` 的 core-resume body 在硬件 setup 成功后调用 `stmmac_init_coalesce()`。
+- `stmmac_init_coalesce()` 对每个 TX queue 调用 `hrtimer_setup()`，重新初始化 `txtimer` callback/clock/mode。
+- 因此 TX queue hrtimer 不是遗漏恢复项；共享 core-resume body 必须保留该步骤，且只对实际 running-netdev resume 执行。
+
+### 18.2 EEE software timer：可重新 arm，但启动依赖 EEE 路径
+
+- suspend 仅在 `eee_sw_timer_en` 时调用 `timer_delete_sync(&eee_ctrl_timer)`。
+- 这不是 shutdown；timer core 允许后续 `mod_timer()` 重新 arm。
+- EEE software timer 可由 `stmmac_restart_sw_lpi_timer()` 重新启动；现有触发点包括 `stmmac_mac_enable_tx_lpi()` 和 TX cleanup path。
+- `stmmac_resume()` 本身没有无条件重启 EEE timer；恢复依赖 phylink/EEE 重新协商调用 MAC EEE enable 路径，或后续 TX cleanup 触发。
+- 因此不能在通用 resume helper 中无条件 mod_timer：必须检查 `eee_sw_timer_en`、EEE 是否仍 enabled/active、link state 与 LPI state，并避免对 hardware-timer mode 启动软件 timer。此项列为条件性恢复核验，不是 timer 不可重启问题。
+
+### 18.3 FPE MMSV timer：发现固定源码中的不可重启冲突
+
+固定 `net/ethtool/mm.c` 与 `kernel/time/timer.c`：
+
+- `ethtool_mmsv_stop()` 调用 `timer_shutdown_sync()`。
+- timer core 明确规定 shutdown 后 callback function 被清空，之后的 `mod_timer()` 会被静默忽略；只有重新 `timer_setup()` 才能重新初始化 timer。
+- 但同一 `ethtool_mmsv_link_state_handle()` 的顺序是先调用 `ethtool_mmsv_stop()`，随后在 link-up + verify_enabled 时通过 `ethtool_mmsv_apply()` -> `ethtool_mmsv_verify_timer_arm()` -> `mod_timer()` 尝试重新 arm。
+- STMMAC 的 `stmmac_mac_link_down()`、`stmmac_mac_link_up()` 分别调用 `ethtool_mmsv_link_state_handle(false/true)`；system suspend 也调用 `ethtool_mmsv_stop()`。FPE init 只在 `stmmac_fpe_init()` 调用一次 `ethtool_mmsv_init()`，没有发现 resume 时重新 timer_setup 的路径。
+- 因而一旦 MMSV timer 被 stop/shutdown，后续 link-up 或 set_mm 的 mod_timer 重启尝试将被忽略。此问题不只是 suspend rollback 新增的风险，而是固定源码的 API 生命周期冲突；实际影响限于 `stmmac_fpe_supported(priv)` 为 true 且 MMSV verification 需要运行的配置，Panther RK3566 是否进入该分支仍需以其实际 DMA capability/runtime evidence 确认。
+
+**修复设计要求：**
+- 将“可恢复的 stop/pause”与“对象生命周期终结的 shutdown”分离。
+- 可恢复 stop 路径需采用可重启语义，并用状态/锁防止 timer callback 或并发配置在 pause 后重新 arm；仅机械替换 `timer_shutdown_sync()` 为 `timer_delete_sync()`，若没有并发 arm 门控，不能证明 race-free。
+- 只有 MMSV 对象最终销毁时才使用 shutdown；或在有严格序列化证明的情况下重新 `timer_setup()` 后再恢复。
+- suspend rollback/resume 不应每次无条件调用 `ethtool_mmsv_init()`，因为它还重置 MMSV configuration/status/lock，不是单纯 timer reinit。
+
+### 18.4 phylink suspend/resume 与 RTNL 配对
+
+固定 `drivers/net/phy/phylink.c`：
+
+- `phylink_suspend()`、`phylink_prepare_resume()`、`phylink_resume()` 均要求调用者持有 RTNL（`ASSERT_RTNL()`）。
+- STMMAC 在调用 `phylink_suspend()` 前显式 `rtnl_lock()`，调用后 unlock；resume 在同一 RTNL 临界区内执行 `phylink_prepare_resume()`、MAC/DMA setup 和 `phylink_resume()`。
+- 非 WoL suspend 的 `phylink_suspend()` 调用 `phylink_stop()`；恢复通过 `phylink_resume()` -> `phylink_start()`。
+- WoL suspend 设置 `PHYLINK_DISABLE_MAC_WOL` 并保留 link；resume 走 MAC-WoL 分支重新配置 MAC 并重新 resolve，不可误走普通 stop/start。
+- platform suspend 失败 rollback 应复用 STMMAC core-resume body，并让该 helper 自己持有唯一 RTNL 区间；调用者不得在已持有 RTNL 时再次进入该 helper。
+- 若回滚发生在 phylink_suspend 前，则不得调用 phylink_resume；必须由明确 phase flag 决定是否配对。
+
+### 18.5 对第 17 节候选方案的修订
+
+- TX hrtimer：resume core body 的 `stmmac_init_coalesce()` 已覆盖。
+- EEE timer：允许重新 arm，但必须依赖/验证 EEE negotiation state，不可无条件重启。
+- MMSV timer：存在独立源码生命周期缺陷，必须先修复 reusable-stop/shutdown API 语义，再把 core rollback 方案视为完整。
+- phylink：RTNL 要求与 WoL/non-WoL 分支明确，采用阶段标志避免重复/错配。
+- 在 MMSV timer 生命周期冲突得到修复设计并核对 FPE capability 影响前，Patch A/B 总体实施规格不冻结。
+
+**结论等级：** timer shutdown 语义、MMSV 调用链、TX hrtimer setup、EEE timer delete、phylink RTNL/WoL 分支均为固定源码确认；Panther FPE capability 与 EEE runtime 配置未由本轮设备实测确认。
