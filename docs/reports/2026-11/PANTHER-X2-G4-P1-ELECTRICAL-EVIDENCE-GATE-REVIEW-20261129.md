@@ -397,8 +397,7 @@ Therefore eMMC is part of the actual boot chain even though the Linux kernel/ini
 
 The first G4-P1 candidate shall:
 - restore the exact golden `&pmu_io_domains` status and nine supply phandles;
-- preserve `&sdhci` enabled exactly as in the known-good Panther DTS;
-- preserve `&sdmmc0` enabled for TF;
+- preserve `&sdhci` enabled exactly as in the known-good Panther DTS;- preserve `&sdmmc0` enabled for TF;
 - preserve `&sdmmc1`, GMAC1, MDIO1 and RTL8211F PHY disabled according to the current project isolation boundary;
 - leave U-Boot, SPL, boot order, bootargs and initramfs unchanged.
 
@@ -797,7 +796,6 @@ G4-P1 packaging remains **NOT RUN / NOT PASS**.
 ## 24. Golden initramfs behavior reconciliation and packaging corrections (2026-11-29)
 
 The previous review's proposed explicit `mount -t devtmpfs devtmpfs /dev` was withdrawn. Frozen B1/G4-P0 behavior relies on `CONFIG_DEVTMPFS=y` and `CONFIG_DEVTMPFS_MOUNT=y` for kernel-managed automatic mounting; the established `/init` mounts procfs and sysfs, not devtmpfs. G4-P1 now preserves that golden behavior rather than introducing a redundant mount attempt.
-
 Golden baseline evidence from repository records:
 - B1 kernel config fragment and verifier require `CONFIG_DEVTMPFS=y`, `CONFIG_DEVTMPFS_MOUNT=y`, `CONFIG_TTY=y`, `CONFIG_SERIAL_8250=y`, `CONFIG_SERIAL_8250_CONSOLE=y`, and serial platform/earlycon support.
 - G4-P0 offline artifact review records the same devtmpfs and serial console config and confirms its init mounts procfs/sysfs only before entering the shell.
@@ -1088,3 +1086,56 @@ The complete probe's successful binding plus all nine resolved supplies establis
 - **NOT VERIFIED:** actual selector register values, individual selector transaction success, physical VCC_3V3 rail voltage/stability, PCB copper topology, exact MMC/IO-domain probe ordering, and regulator enable reference counts.
 - The G4-P1 physical boot already exercised the full mapping with the eMMC host enabled. Do not repeat the same boot or treat a second run as necessary to prove mapping/binding.
 - Do not enable GMAC/MDIO/PHY, perform network tests, read/write GRF manually, alter regulator state, or change the eMMC node in the already-tested artifact. Any later experiment must have a distinct objective, exact DTB diff, and separate explicit authorization.
+
+## 31. RK3568 IO_VSEL selector bit mapping and register-domain separation (2026-11-29)
+
+This addendum completes the static selector-address audit from §10 and clarifies the distinction between IO-voltage selection and pin-function routing. It is based on the fixed source `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`, the existing Panther X2 DTS mapping, and the already-recorded golden-source comparison. No hardware register was read or written for this review.
+
+### 31.1 Selector register and bit mapping
+
+The RK3568 IO-domain callback uses three selector registers for the nine Panther supply indices:
+
+| IO-domain index | Supply | Selector register(s) | Bit position |
+|---:|---|---|---|
+| 0 | pmuio1 | none | no selector write |
+| 1 | pmuio2 | PMU_GRF IO_VSEL2 (`0x0148`) | bit 1 and bit 5, in two separate hiword-mask writes |
+| 2 | vccio1 | GRF IO_VSEL0 (`0x0140`), IO_VSEL1 (`0x0144`) | bit 1 in each |
+| 3 | vccio2 | none | no selector write |
+| 4 | vccio3 | GRF IO_VSEL0, IO_VSEL1 | bit 3 in each |
+| 5 | vccio4 | GRF IO_VSEL0, IO_VSEL1 | bit 4 in each |
+| 6 | vccio5 | GRF IO_VSEL0, IO_VSEL1 | bit 5 in each |
+| 7 | vccio6 | GRF IO_VSEL0, IO_VSEL1 | bit 6 in each |
+| 8 | vccio7 | GRF IO_VSEL0, IO_VSEL1 | bit 7 in each |
+
+For indices 2 and 4–8, the selector bit is calculated as `index - 1`. The 3.3V/1.8V selection is derived from the regulator framework voltage using the fixed-source threshold `uV > 1,980,000`. The current Panther DTS/provider chain supplies software voltage declarations for the fixed 1.8V and 3.3V providers; the `vccio_sd` value remains runtime/provider-dependent within its DTS constraint range and must not be inferred from the range alone.
+
+The exact 14-write sequence and values for the current full mapping are already tabulated in §10. This section records the bit-level interpretation, not a second independent runtime observation.
+
+### 31.2 Do not confuse IO_VSEL with GMAC1 route selection
+
+The IO-domain selector registers at offsets `0x0140`, `0x0144` and `0x0148` configure voltage-selection fields for IO banks. They are distinct from the GRF route register at offset `0x0300` used for GMAC1 pin-route selection.
+
+In particular:
+- VCCIO5 selector bit 5 in IO_VSEL0/IO_VSEL1 is an IO-bank voltage-selection field.
+- GMAC1 M0 pin routing is a separate GRF route/IOMUX concern.
+- A selector write to VCCIO5 does not select GMAC1 M0, enable GMAC1, enable MDIO, power up the PHY, or establish link/TX operation.
+- Conversely, evidence about the GMAC1 route field at `0x0300` does not establish the IO_VSEL0/1 selector state.
+
+The existing Rockchip RK3568 domain attribution and Panther pin-group evidence associates VCCIO5 with GMAC1 M0/GPIO3. That association is a SoC/software mapping; it does not prove the board's physical copper routing or measured bank voltage.
+
+### 31.3 Golden-baseline comparison and scope
+
+The already-inspected 6.1.65 and 6.1.116 golden endpoints use identical IO-domain driver blobs and identical Panther DTS blobs for the relevant mapping. Their RK3568 selector algorithm therefore provides the same software mapping described above. The fixed 6.18.63 source retains that algorithm for these indices.
+
+This comparison establishes source-level continuity; it does not provide runtime selector readback from either golden boot. No new golden hardware test is proposed or required.
+
+### 31.4 Evidence and gate update
+
+- **PASS-STATIC:** selector register offsets and index-to-bit mapping are identified from the fixed RK3568 handler.
+- **PASS-STATIC:** IO_VSEL voltage-selection registers are distinct from the GMAC1 route register at `0x0300`.
+- **PASS-STATIC:** the same relevant IO-domain implementation and Panther DTS mapping are present in both golden source endpoints.
+- **NOT VERIFIED:** actual PMU_GRF/GRF selector register contents, individual `regmap_write()` transaction success, physical IO-bank voltage, PCB connectivity, and GMAC1 electrical/link/TX behavior.
+- **UNCHANGED DEFECT:** the RK3568 callback ignores `regmap_write()` return values; driver binding cannot certify individual selector transaction success.
+- **UNCHANGED SAFETY BOUNDARY:** no manual register access, new boot, consumer activation, GMAC1/MDIO/PHY enablement, media write, or eMMC change is authorized by this static audit.
+
+G4-P1 remains complete for the already-observed full-map driver binding and MMC enumeration, but selector transaction correctness and electrical validation remain unverified. The full mapping is not being re-authorized or proposed for repetition.
