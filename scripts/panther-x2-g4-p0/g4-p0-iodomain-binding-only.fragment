@@ -1,0 +1,20 @@
+# G4-P0: IO-domain binding-only candidate; build-only, no hardware access.
+# Inherit the complete, audited G3 configuration and add only the minimum
+# IO-domain + parent syscon/regmap-MMIO dependencies.
+CONFIG_MFD_SYSCON=y
+CONFIG_REGMAP=y
+CONFIG_REGMAP_MMIO=y
+CONFIG_ROCKCHIP_IODOMAIN=y
+
+# No GMAC/MDIO/PHY or wireless/Bluetooth in this stage.
+# CONFIG_STMMAC_ETH is not set
+# CONFIG_DWMAC_ROCKCHIP is not set
+# CONFIG_MDIO_BUS is not set
+# CONFIG_PHYLIB is not set
+# CONFIG_REALTEK_PHY is not set
+# CONFIG_BT is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_WLAN is not set
+# CONFIG_CFG80211 is not set
+# CONFIG_MAC80211 is not set
+# CONFIG_RFKILL is not set
