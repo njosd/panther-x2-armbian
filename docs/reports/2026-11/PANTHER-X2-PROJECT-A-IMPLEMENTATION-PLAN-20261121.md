@@ -482,3 +482,8 @@ WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 pow
 ### 2026-11-29 Timer/phylink 恢复闭环审计
 
 第 18 节新增结论：TX queue hrtimer 在 resume 的 stmmac_init_coalesce() 中重新 hrtimer_setup；EEE software timer 使用 timer_delete_sync，可重新 arm，但依赖 EEE negotiation/TX cleanup，不能无条件重启；FPE MMSV 的 ethtool_mmsv_stop() 使用 timer_shutdown_sync，而 link-up/set_mm 后续仍尝试 mod_timer，timer core 明确 shutdown 后 mod_timer 被忽略，形成固定源码生命周期冲突，需区分可恢复 pause 与最终 shutdown。phylink suspend/prepare_resume/resume 均要求 RTNL，WoL 与 non-WoL 分支不同。Panther 是否启用 FPE/MMSV 分支尚未实机确认。Patch A/B 总规格暂不冻结。
+
+
+### 2026-11-29 MMSV timer 结论纠正
+
+复核 net/ethtool/mm.c 后撤回“FPE MMSV timer shutdown 后不可恢复”的判断：ethtool_mmsv_verify_timer_arm() 每次 arm 前先 timer_setup() 再 mod_timer()；link-up 与 set_mm 在 stop 后通过 apply 调用该 helper，具备显式重新初始化路径。因此此前将其列为固定源码生命周期缺陷不成立。仍需审计 stop/state-update/rearm 在不同调用上下文中的并发序列化，不能仅凭 MMSV spinlock 认定整个事务原子。详见专项报告第 18.3 节修订。
