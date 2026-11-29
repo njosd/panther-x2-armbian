@@ -138,6 +138,25 @@ Directly visible:
 
 This image does not show a clearly readable `2R2` inductor or the DC-input power-conversion path. It must not be used to identify the DC-DC controller or infer power-rail connectivity. The earlier priority to identify the controller next to `2R2` remains dependent on the separate, previously uploaded power-area close-up, not this Ethernet image.
 
+
+### DC-input power-stage close-up review (user upload, 2026-11-29)
+
+The newly uploaded image `IMG_92CCC0C7-B38B-44DD-B129-A52800D677C1.jpeg` clearly covers the DC jack and nearby power-conversion area. After rotation/cropping, the following markings/components are legible:
+- DC input jack, with nearby diode marked `SS34`.
+- One electrolytic capacitor marked `100 25V VT` near the DC-input region.
+- Two distinct power inductors marked `6R8` and `4R7`.
+- Each inductor is adjacent to a small multi-pin controller IC and surrounding passive components.
+- Two additional electrolytic capacitors are marked `100 10V VT`, one near each inductor region.
+
+Assessment:
+- The layout strongly supports at least two switching-converter stages in the DC-input power area.
+- The exact controller IC part numbers are not readable in this image.
+- The actual input/output nets, output voltages, enable/power-good signals, and downstream loads are not established by visual proximity.
+- Do not assign either converter to RK809, `vcc3v3_pmu`, `vcc_3v3`, VCCIO5, or any other named rail without schematic/net tracing or measurements.
+- The `SS34` marking identifies the visible diode package marking; its exact circuit role/orientation in the power path is not established from this photograph alone.
+
+This image materially advances the visual power-stage inventory. It does not validate DC-removal discharge behavior or PMIC retained-state behavior. No physical test is authorized by this photo review.
+
 ### Power-topology evidence review (2026-11-29)
 
 Read-only review of the existing P2 board report and G0 RK809/regulator reports, plus a targeted public search for H1GW V04 schematics, did not locate a board-revision-matched schematic, PCB netlist, BOM or traceable power-tree document.
