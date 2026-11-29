@@ -95,18 +95,19 @@ A future staged design must:
 
 ## 6. Gate decision
 
-**G4-P1 host-side regulator/supply-chain audit: PASS for voltage-resolution semantics. G4-P selector runtime remains BLOCKED pending a bounded selector-side-effect review. G4-P full mapping remains NO-GO pending that review.**
+**G4-P1 host-side supply-chain and first selector-source audit: PASS. G4-P selector runtime remains BLOCKED pending bounded-design review and separate authorization. G4-P full mapping remains NO-GO.**
 
 Blocking evidence:
-- The exact selector write set/order and write-return handling still require a focused audit; a successful bind is not sufficient evidence that each regmap write succeeded.
+- The RK3568 handler ignores regmap_write return values, and probe failure does not roll back selectors already written. A successful bind is not sufficient evidence that each transaction succeeded.
 - No verified PMUGRF VSEL readback interface; do not use debugfs/devmem or trigger selector writes merely to obtain a reading.
+- Shared eMMC/GMAC1/IO-domain references to SWITCH_REG1 require a bounded consumer/order review. GMAC1 remains disabled in the current planned stage.
 - Exact physical rail voltage/ripple has not been directly measured; retain this as an evidence limitation, not as a blocker to software-source comparison.
 
 The G4-P0 success does not waive any of these blockers.
 
 ## 7. Next actionable input
 
-The next useful evidence is a selector-only source audit across the exact 6.1.65, 6.1.116 and 6.18.63 implementations: enumerate every index that writes VSEL0/1/2, exact mask/value pairs for each inherited supply voltage, notifier registration/rollback behavior, ignored regmap_write return codes, and whether the current board's default/bootloader selector state can be inferred from existing evidence. Do not trigger the consumer to discover these facts.
+The selector-only source audit is now recorded in §10: the complete 14-write sequence, voltage inputs, ignored return values, notifier path and lack of rollback are documented. The next useful work is a bounded-design review: determine whether a narrowly scoped selector candidate can avoid changing unrelated banks/consumers, whether any further software-only evidence can establish the required preconditions, and what evidence would be needed to prove transaction success without an unsafe read/write experiment. Do not trigger the consumer to discover these facts.
 
 Existing user-supplied board photos have already been reviewed; do not request duplicate board-wide photos. A new image is useful only if it exposes a specific unreadable component marking or trace needed after a netlist-based review.
 
@@ -128,13 +129,13 @@ Revised G4-P1 host-side work order:
 1. Treat the fixed Linux 6.18.63 Panther DTS and exact G4-P0 DTB as the current board software description.
 2. Cross-check the nine IO-domain supply mappings against both golden baselines (6.1.65 and 6.1.116), including RK809 regulator descriptors, regulator constraints, supply phandles, pin groups/domain attribution, and the relevant IO-domain driver implementation.
 3. Use the working golden integration evidence to infer the intended and operational 3.3V domain: GMAC1 M0/VCCIO5 and PHY supply share SWITCH_REG1/vcc_3v3. Clearly label this as golden-software/integration inference, not a meter measurement.
-4. Use the software-derived topology to assess whether any narrowly scoped, no-unrelated-consumer G4-P1 design can avoid partial selector updates and PMIC side effects. Do not activate the full nine-supply mapping.
+4. Use the completed selector table and shared-consumer topology to assess a narrowly scoped G4-P1 design, accounting for ignored regmap_write errors, no rollback, notifier callbacks and eMMC's shared SWITCH_REG1 consumer. Do not activate the full nine-supply mapping.
 5. Only after the host-side comparison is complete, decide whether the available evidence supports a safe next experiment or whether a specific independent electrical fact remains essential.
 
 Status interpretation:
-- Current project phase: G4-P1 host-side electrical-evidence and software-to-board cross-check.
+- Current project phase: G4-P1 bounded selector-design review after completed supply-chain and selector-source audit.
 - G4-P0: COMPLETE / PASS for binding-only runtime objective; no repeat required.
-- G4-P1 electrical/selector runtime: BLOCKED pending a separately reviewed safe design and sufficient rail evidence.
+- G4-P1 selector runtime: BLOCKED pending a separately reviewed bounded design and separate explicit authorization.
 - G4-P full nine-supply mapping: NO-GO.
 - No build, physical probe, selector transaction, PMIC operation, or media write is authorized by this addendum.
 
