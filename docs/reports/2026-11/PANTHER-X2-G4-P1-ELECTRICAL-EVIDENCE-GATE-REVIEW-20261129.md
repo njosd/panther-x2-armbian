@@ -584,3 +584,39 @@ The workflow is manual-dispatch only and is designed to:
 Important status distinction: the workflow file is authored and committed, but has NOT been dispatched or executed. Its shell/Python audits, actual CI artifact downloads, and generated DTB diff remain unverified until a manual workflow run completes. No physical TF write, hardware boot, PMIC access or selector transaction has occurred or been authorized.
 
 Potential audit hardening before first dispatch: inspect the phandle-target resolution script against the actual decompiled G3 DTB structure and validate the workflow YAML/action inputs with a workflow linter or GitHub's workflow parser. Do not treat workflow creation as build PASS.
+
+
+## 18. G4-P1 workflow hardening and frozen-input recheck (2026-11-29)
+
+### 18.1 Phandle resolver hardening
+
+The original workflow's phandle-target resolver used a regular expression over decompiled DTS text. That was too fragile for nested node structure and did not independently assert the regulator node names. It has been replaced with a brace-aware node-stack parser.
+
+For each of the nine IO-domain supply properties, the updated audit now:
+- reads the phandle from the frozen G3 DTB and candidate DTB;
+- requires the numeric phandle to remain identical;
+- resolves the phandle independently in both DTBs;
+- requires the target node basename to match the expected RK809 regulator: LDO_REG6, SWITCH_REG1 or DCDC_REG5.
+
+Workflow hardening commit: `b7f4d21a1f3a0f4941f0957e5d044105b725e98b`.
+
+### 18.2 Frozen G4-P0 artifact recheck
+
+The exact G4-P0 artifact `15309164787` was downloaded again and inspected:
+- ZIP size: 211,542,164 bytes.
+- ZIP SHA256: `ca49bf801968738fcb93a52abb95330743e4099b551ca72997b5d9376ba14c82`.
+- Contains `output/Image`, `output/kernel.config`, `output/dtb/rockchip/rk3566-panther-x2.dtb`, and `output/SHA256SUMS` at the exact paths consumed by the G4-P1 workflow.
+- Embedded G4-P0 DTB SHA256 remains `c967aff4bb99748828fdf083a8e1701b915966e47c6828375399bef5e0048ff8`.
+- Embedded manifest explicitly records build-only, no hardware access, no PMIC register access and no physical media writes.
+
+This confirms the G4-P0 artifact layout and key DTB identity match the workflow's declared inputs. The previously inspected G3 artifact remains the source for the nine verified phandles.
+
+### 18.3 Remaining validation boundary
+
+- Workflow source and phandle audit: **HARDENED / STATIC REVIEWED**.
+- G3/G4-P0 artifact existence and G4-P0 file paths: **DIRECTLY VERIFIED**.
+- Full workflow execution on GitHub Actions: **NOT YET RUN**.
+- Candidate DTB and exact 13-line semantic diff: **NOT YET GENERATED / VERIFIED**.
+- Physical TF write, boot, selector transaction: **NOT AUTHORIZED**.
+
+The workflow remains manual-dispatch only. Do not mark G4-P1 build PASS until an Actions run completes and the uploaded artifact, hashes, supply target map, MMC statuses and full DTB diff have all been independently checked.
