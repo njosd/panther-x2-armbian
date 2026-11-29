@@ -107,32 +107,54 @@ jobs:
           test "$(fdtget -t s "$DTB" "$MMC_SDIO" status)" = "disabled"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
 
-          # Resolve every restored phandle to the same target node in G3 and candidate.
+          # Resolve phandles using a brace-aware DTS node parser. Verify regulator
+          # node basenames, not merely equal numeric phandles in two DTBs.
           python3 - <<'PY'
           import subprocess
           g3 = "work/g3/output/dtb/rockchip/rk3566-panther-x2.dtb"
           out = "work/output/dtb/rockchip/rk3566-panther-x2.dtb"
           node = "/syscon@fdc20000/io-domains"
-          props = "pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply vccio4-supply vccio5-supply vccio6-supply vccio7-supply".split()
+          expected = {
+              "pmuio1-supply": "LDO_REG6",
+              "pmuio2-supply": "LDO_REG6",
+              "vccio1-supply": "SWITCH_REG1",
+              "vccio2-supply": "DCDC_REG5",
+              "vccio3-supply": "LDO_REG5",
+              "vccio4-supply": "DCDC_REG5",
+              "vccio5-supply": "SWITCH_REG1",
+              "vccio6-supply": "SWITCH_REG1",
+              "vccio7-supply": "SWITCH_REG1",
+          }
           def get(*args):
               return subprocess.check_output(["fdtget", *args], text=True).strip()
-          def path_for(dtb, phandle):
-              tree = subprocess.check_output(["dtc", "-I", "dtb", "-O", "dts", dtb], text=True)
-              import re
-              matches = re.findall(r"(?m)^\s*([^\s{}]+)\s*\{[^}]*?phandle = <0x([0-9a-fA-F]+)>;", tree, re.S)
-              found = [path for path, value in matches if int(value, 16) == int(phandle, 16)]
-              if len(found) != 1:
-                  raise SystemExit(f"phandle {phandle}: expected one target, found {found}")
-              return found[0]
-          for prop in props:
-              a = get("-t", "x", g3, node, prop)
-              b = get("-t", "x", out, node, prop)
+          def phandle_targets(dtb):
+              source = subprocess.check_output(["dtc", "-I", "dtb", "-O", "dts", dtb], text=True)
+              stack, targets = [], {}
+              for raw in source.splitlines():
+                  line = raw.strip()
+                  if not line or line.startswith("/") or line.startswith("};"):
+                      if line == "};" and stack:
+                          stack.pop()
+                      continue
+                  if line.endswith("{"):
+                      name = line[:-1].strip()
+                      stack.append(name)
+                      continue
+                  if line.startswith("phandle") and "=" in line:
+                      value = line.split("<", 1)[1].split(">", 1)[0].strip()
+                      targets[int(value, 16)] = "/" + "/".join(stack)
+              return targets
+          maps = {g3: phandle_targets(g3), out: phandle_targets(out)}
+          for prop, regulator in expected.items():
+              a = int(get("-t", "x", g3, node, prop), 16)
+              b = int(get("-t", "x", out, node, prop), 16)
               if a != b:
-                  raise SystemExit(f"{prop}: phandle changed {a} != {b}")
-              pa, pb = path_for(g3, a), path_for(out, b)
-              if pa != pb:
-                  raise SystemExit(f"{prop}: target changed {pa} != {pb}")
-              print(f"{prop}: phandle={a} target={pa}")
+                  raise SystemExit(f"{prop}: phandle changed {a:#x} != {b:#x}")
+              for dtb in (g3, out):
+                  target = maps[dtb].get(a)
+                  if not target or target.rsplit("/", 1)[-1] != regulator:
+                      raise SystemExit(f"{prop}: {dtb} phandle {a:#x} resolves to {target}, expected regulator {regulator}")
+              print(f"{prop}: phandle={a:#x} regulator={regulator}")
           PY
 
           dtc -I dtb -O dts -o work/logs/G4-P0.dts "$BASE"
