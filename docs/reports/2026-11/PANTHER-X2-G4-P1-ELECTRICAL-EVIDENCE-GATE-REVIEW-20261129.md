@@ -941,3 +941,41 @@ G4-P1's first-boot and basic enumeration objectives are complete. Do not repeat 
 The next action remains host-side, read-only analysis: reconcile the runtime supplier devlinks with the nine DTS supply properties and regulator-provider identities, then inspect the captured boot log for IO-domain/regulator probe diagnostics (voltage-query errors, missing supplies, over-voltage warnings, or GRF errors). Do not manually bind/unbind the driver, access GRF/PMIC registers, use devmem/debugfs for selector probing, change regulator controls, or trigger another consumer probe.
 
 G4-P1 is **PASS for first boot, IO-domain driver binding and MMC enumeration**, but **NOT PASS for selector transaction correctness or electrical voltage validation**. G4-P full mapping and any subsequent selector experiment remain gated on a separately reviewed bounded design and explicit authorization.
+
+
+## 28. G4-P1 runtime regulator-provider identity and state (2026-11-29)
+
+Follow-up read-only sysfs observations from the same G4-P1 RAM initramfs session resolve all four unique regulator supplier devlinks attached to `fdc20000.syscon:io-domains`.
+
+Observed:
+- I2C device `/sys/bus/i2c/devices/0-0020/name` → `rk809`.
+- `regulator.9/name` → `vcc_1v8`; `state` → `enabled`.
+- `regulator.14/name` → `vccio_sd`; `state` → `enabled`.
+- `regulator.15/name` → `vcc3v3_pmu`; `state` → `enabled`.
+- `regulator.19/name` → `vcc_3v3`; `state` → `enabled`.
+- All four class devices resolve beneath the RK809 `rk808-regulator.3.auto` provider.
+
+Reconciled nine-supply mapping (fixed Linux 6.18.63 RK3568 index order and Panther DTS):
+| Index | IO-domain supply | Provider name | Runtime state |
+|---:|---|---|---|
+| 0 | pmuio1 | vcc3v3_pmu | enabled |
+| 1 | pmuio2 | vcc3v3_pmu | enabled |
+| 2 | vccio1 | vcc_3v3 | enabled |
+| 3 | vccio2 | vcc_1v8 | enabled |
+| 4 | vccio3 | vccio_sd | enabled |
+| 5 | vccio4 | vcc_1v8 | enabled |
+| 6 | vccio5 | vcc_3v3 | enabled |
+| 7 | vccio6 | vcc_3v3 | enabled |
+| 8 | vccio7 | vcc_3v3 | enabled |
+
+Interpretation:
+- All nine DTS supply references are resolved through four unique RK809 regulator providers in the live G4-P1 runtime.
+- The provider identities and enabled states agree with the pre-existing static DTS/source mapping.
+- Multiple IO domains intentionally share providers; nine supply properties do not represent nine independent rails.
+- The `state=enabled` sysfs attribute is regulator-framework state, not a direct measurement of voltage at the regulator output or SoC pin.
+- This query did not read `microvolts`, selector registers, or physical rail voltages. No selector readback or transaction-success evidence is added by this observation.
+
+Updated gate:
+- **PASS-RUNTIME:** all nine supply references resolve to the expected four RK809 provider identities; all four report enabled.
+- **NOT VERIFIED:** actual rail voltages, ripple/transient behavior, PMUGRF selector readback, and individual `regmap_write()` transaction success.
+- No further hardware boot is needed for this mapping result. Continue with host-side source/log reconciliation only; no manual bind/unbind, register access, regulator control, or network enablement.
