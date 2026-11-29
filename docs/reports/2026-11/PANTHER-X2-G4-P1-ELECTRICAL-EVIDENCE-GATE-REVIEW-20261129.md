@@ -497,8 +497,7 @@ All nine phandles resolve to the expected regulator nodes. Their mapping matches
 ### 16.2 Critical correction: G3 is more isolated than the desired G4-P1 mixed-boot candidate
 
 The embedded G3 manifest and DTB both explicitly show:
-- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;
-- DTB `&sdhci` status=`disabled`;
+- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;- DTB `&sdhci` status=`disabled`;
 - DTB `&sdmmc0` status=`disabled`;
 - DTB `&sdmmc1` status=`disabled`.
 
@@ -997,7 +996,6 @@ A focused search of the complete supplied log found none of these source-defined
 - `Voltage too high`
 
 The log does show RK809 child activity (FAN53555 regulator detection, PWRKEY input registration and RTC registration), but these lines alone do not report IO-domain supply voltages.
-
 ### 29.2 Source-controlled interpretation
 
 For this exact source:
@@ -1188,3 +1186,60 @@ These are separate layers: regulator/IO-domain supply mapping, IO-bank voltage s
 - **UNCHANGED SAFETY BOUNDARY:** no new boot, pinctrl activation, register read/write, GMAC1 enablement, PHY operation, or TX test is authorized by this source audit.
 
 This closes the source-endpoint comparison for the relevant GMAC1 M0 pin groups. It does not change G4-P1's runtime evidence status or authorize the next hardware activation gate.
+
+## 33. Regmap/MMIO write observability and safe evidence limits (2026-11-29)
+
+This section audits the fixed 6.18.63 source path from the RK3568 IO-domain callback through syscon/regmap-MMIO. It determines what software-visible success and optional readback can establish. No hardware register was accessed during this source review.
+
+### 33.1 Error propagation in the RK3568 IO-domain callback
+
+The RK3568-specific `rk3568_iodomain_write()` issues two `regmap_write()` calls for each applicable supply index, but discards both return values and unconditionally returns 0 after the switch. The generic `rockchip_iodomain_write()` path does capture the return value, logs `Couldn't write to GRF`, and returns the error; that generic path is not the RK3568-specific callback selected for this SoC.
+
+Consequences:
+- Initial probe cannot fail because one of these RK3568 selector `regmap_write()` calls returned an error, because the callback does not propagate that error.
+- The regulator notifier also cannot reject a PRE_VOLTAGE_CHANGE due to a selector write error when using this callback, because it receives the callback's unconditional 0.
+- Absence of the generic `Couldn't write to GRF` message is not evidence that the RK3568-specific writes succeeded; that log is in the different generic callback.
+- The probe's successful binding therefore does not certify all 14 initial selector write calls.
+
+### 33.2 What the syscon MMIO regmap return value means
+
+The fixed source's syscon path maps the GRF resource and constructs an MMIO regmap. For a 32-bit MMIO write, `regmap_mmio_write()` calls the configured MMIO write function (the normal little-endian path uses `writel()`) and returns 0 after the call, unless a software-side prerequisite such as clock enable fails.
+
+The low-level `writel()` API is a void-returning MMIO accessor. It does not return a peripheral acknowledgement or a hardware-level write status. Thus, even if the RK3568 callback were corrected to propagate `regmap_write()` errors, a zero return from this syscon MMIO path would establish successful completion of the software accessor path, not independent confirmation that the selector latch changed as intended.
+
+This is distinct from regmap transports such as I2C/SPI, where bus-transfer errors can be surfaced by the transport implementation. The Panther GRF/PMUGRF syscon path audited here is MMIO, not an I2C/SPI register transport.
+
+### 33.3 Optional regmap debugfs readback: capabilities and limitations
+
+The fixed source's regmap debugfs implementation creates a `registers` file with read-only mode by default. The code explicitly undefines `REGMAP_ALLOW_WRITE_DEBUGFS`; enabling write access would require modifying source. The `registers` read handler calls `regmap_read()` for each readable register, and the MMIO read path uses `readl()` and returns 0 after the accessor.
+
+This provides a possible future, read-only software observation route **only if** the running kernel has debugfs and regmap debugfs enabled, the relevant syscon map is registered, the target offsets are readable, and the actual device exposes meaningful readback for those fields. None of those runtime availability/readback properties has been established for the current boot by this source audit.
+
+Important limits:
+- A readback matching the intended selector bits would be stronger evidence of the register's observed state at read time, but it would not prove the earlier write transaction was acknowledged or identify which actor established that state.
+- A readback mismatch would be useful diagnostic evidence, but interpretation would require checking register semantics, hiword-mask behavior, reset defaults, other writers, and whether the register is genuinely readable.
+- Reading through debugfs is still an actual hardware MMIO read; it is not a passive inspection of an existing log. It must not be run in the current environment without a separately reviewed, explicitly authorized test plan.
+- Debugfs is optional and not a guaranteed production interface. Do not enable it, change kernel configuration, or modify the device tree merely to obtain this observation.
+- The debugfs write path is disabled in this source by default and is explicitly documented as potentially dangerous; no debugfs write is proposed.
+
+### 33.4 Evidence hierarchy and decision
+
+| Observation | What it can establish | What it cannot establish |
+|---|---|---|
+| IO-domain driver bound / probe returned success | Probe did not fail through the errors it actually checks | RK3568 selector write return values or physical selector state |
+| Absence of generic `Couldn't write to GRF` log | No such generic-path log was emitted | RK3568 callback write success |
+| Regmap trace/log of a write, if configured | Software reached a regmap write instrumentation point | Hardware latch state or peripheral acknowledgement |
+| `regmap_write()` return 0 on this MMIO map | Software MMIO accessor path returned success | Hardware acceptance/readback of the selector state |
+| Read-only register readback, if safely authorized and available | Register value observed at the time of read | Historical write acknowledgement, physical rail voltage, or PCB connectivity |
+| Independent voltage measurement | Physical rail voltage at the measurement point | Correct mux selection or actual signal integrity by itself |
+
+### 33.5 Gate update
+
+- **PASS-STATIC:** RK3568 callback discards both `regmap_write()` return values and returns 0.
+- **PASS-STATIC:** syscon uses MMIO regmap; the normal 32-bit accessor uses `writel()`, which has no hardware acknowledgement return value.
+- **PASS-STATIC:** fixed-source regmap debugfs register dump is read-only by default; write support is compiled out unless source is modified.
+- **POSSIBLE FUTURE OBSERVATION, NOT YET AUTHORIZED:** read-only GRF/PMUGRF register readback may be considered only after checking actual debugfs/config availability, register read semantics, and a no-side-effect test plan.
+- **NOT VERIFIED:** actual selector register values, any individual write's hardware acceptance, physical IO-bank voltage, and board-level electrical state.
+- **UNCHANGED SAFETY BOUNDARY:** no debugfs access, direct MMIO/register read, register write, kernel/config change, reboot, GMAC1 activation, or storage modification is authorized by this audit.
+
+**Conclusion:** There is no source-only mechanism in the current G4-P1 runtime evidence that can retroactively certify the selector writes. The safe next step is not to read registers immediately; first complete a static review of the RK3568 TRM register semantics and the actual DT resource/syscon mapping, then decide whether a narrowly scoped read-only observation is necessary and safe. G4-P1 remains unchanged and no physical validation gate is opened by §33.
