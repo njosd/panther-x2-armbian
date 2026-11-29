@@ -437,3 +437,12 @@ G2-B 已通过（run `45924949130`）。现已新增 PREPARE-ONLY runtime packag
 ### 2026-11-29 STMMAC suspend/resume 锁边界补充
 
 进一步核对 STMMAC core 后确认：其 `priv->lock` 在调用 Rockchip glue suspend callback 前已释放；resume 则先调用 glue resume，之后才恢复 pinctrl/PHY/MAC/DMA。因此 Patch A 不能依赖 STMMAC 的 netdev mutex 保护 glue 资源状态，需在 `rk_priv_data` 中设计独立状态转换 mutex。suspend callback 失败时，STMMAC 本层没有直接恢复此前已停止的 DMA/MAC/pinctrl 状态；该场景的完整 PM core 回滚语义仍待专项只读核对。详见 Patch A/B 错误路径交叉审计报告第 11 节。
+
+
+### 2026-11-29 PM abort 与 RK809 sleep-state 新结论
+
+固定 6.18.63 的 device PM core 确认：设备 system-suspend callback 返回错误时，该设备不会被标记为 is_suspended，后续 PM core resume 会跳过它；只会回滚此前已成功挂起的其他设备。STMMAC 在调用 Rockchip glue suspend 前已 detach netdev、停止 DMA、关闭 MAC/切换 pinctrl sleep（非 WoL），而 glue callback 错误直接向上返回且 STMMAC 本层没有恢复这些状态。因此 Patch A 不能“部分 powerdown 后返回错误并等待 PM core 自动恢复”，必须由驱动显式回滚，或设计为安全的非失败 suspend 路径。
+
+另确认 Panther RK809 SWITCH_REG1 的 `regulator-off-in-suspend` 由 RK817 switch ops 的 `set_suspend_disable` 实现，写 PMIC sleep-enable bit；这与 regulator consumer enable_count/use_count 无关。eMMC SDHCI 与 GMAC 均引用 vcc_3v3 provider，但具体时刻 eMMC 是否持有 enable reference、物理负载走线仍未知。不得将 PMIC sleep policy 当作 consumer disable 或硬件供电实测。
+
+详见专项报告第 12 节。SWITCH_REG1 共享供电阻断不变。
