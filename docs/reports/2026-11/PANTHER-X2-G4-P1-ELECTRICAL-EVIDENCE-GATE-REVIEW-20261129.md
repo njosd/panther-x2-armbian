@@ -979,3 +979,51 @@ Updated gate:
 - **PASS-RUNTIME:** all nine supply references resolve to the expected four RK809 provider identities; all four report enabled.
 - **NOT VERIFIED:** actual rail voltages, ripple/transient behavior, PMUGRF selector readback, and individual `regmap_write()` transaction success.
 - No further hardware boot is needed for this mapping result. Continue with host-side source/log reconciliation only; no manual bind/unbind, register access, regulator control, or network enablement.
+
+
+## 29. G4-P1 boot-log reconciliation with IO-domain probe failure paths (2026-11-29)
+
+Sources:
+- User-provided complete G4-P1 boot log, captured 2026-11-29.
+- Fixed source `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`, `drivers/soc/rockchip/io-domain.c`.
+
+### 29.1 Log findings
+
+The captured kernel log contains no IO-domain success banner. This is expected: the normal RK3568 IO-domain probe path in the fixed source does not emit a success-level message for each supply or for successful probe completion.
+
+A focused search of the complete supplied log found none of these source-defined error strings:
+- `couldn't find grf regmap`
+- `couldn't get regulator`
+- `Can't determine voltage`
+- `is too high. May damage SoC`
+- `regulator notifier request failed`
+- `Couldn't write to GRF`
+- `Voltage too high`
+
+The log does show RK809 child activity (FAN53555 regulator detection, PWRKEY input registration and RTC registration), but these lines alone do not report IO-domain supply voltages.
+
+### 29.2 Source-controlled interpretation
+
+For this exact source:
+- Missing GRF regmap, regulator-get errors other than `-EPROBE_DEFER`, negative `regulator_get_voltage()`, voltage above 3.6V, and notifier registration failure have explicit error/critical log sites.
+- A negative `regulator_get_voltage()` or voltage above 3.6V aborts probe.
+- The observed bound driver symlink and `DRIVER=rockchip-iodomain` therefore provide the decisive evidence that probe returned success; the absence of those error strings is consistent with that result.
+- The RK3568 callback `rk3568_iodomain_write()` calls `regmap_write()` for its selector transactions but ignores both return values and returns 0. Consequently the driver's outer probe cannot detect or log failures from those individual selector writes. Their absence from the log is not evidence that the writes succeeded.
+- The normal initial probe path does not emit the per-supply `dev_dbg` messages used by the regulator notifier callback. No notifier event is evidenced by this boot log.
+
+### 29.3 Other log messages kept separate
+
+The log includes unrelated warnings/errors:
+- DRM: no available VOP for display-subsystem.
+- USB PHY: runtime-PM usage-count underflow (twice).
+- SCMI: malformed reply and SOC_ID unsupported.
+- eMMC: clock cannot be reduced below 52MHz in HS200/HS400 mode (three occurrences); eMMC nevertheless enumerated and entered HS200.
+
+These do not identify an IO-domain regulator-get or probe failure and should not be conflated with the selector transaction result. They remain separate platform observations, not newly diagnosed here.
+
+### 29.4 Gate update
+
+- **PASS-RUNTIME:** RK809-backed regulator provider resolution and enabled states (see §28); IO-domain platform driver bound; probe returned success.
+- **NO IO-domain probe error reported:** the complete supplied log contains none of the source-defined probe error strings listed above.
+- **NOT VERIFIED:** actual regulator output voltage, SoC pin voltage, PMUGRF selector readback, and success of each individual GRF selector bus transaction.
+- **No new device-side command is justified.** Continue host-side design review; do not repeat the boot, manually access GRF/PMIC, change regulator controls, or enable GMAC/PHY as part of this gate.
