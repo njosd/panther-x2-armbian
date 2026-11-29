@@ -308,3 +308,19 @@ resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继�
 - SWITCH_REG1 共享供电硬阻断维持不变。
 
 **结论等级：** PM core 对失败设备跳过 resume、STMMAC suspend 操作顺序、RK817 SWITCH_REG1 sleep-disable 实现和 DTS 的 eMMC/GMAC 共享 regulator 引用均为固定源码静态确认；PMIC 实际 sleep 输出和板级供电走线仍未验证。
+
+
+## 13. Regulator class PM callback 的阶段与证据边界（2026-11-29）
+
+继续核对固定 `drivers/regulator/core.c`：
+
+- regulator provider 的 regulator class device 使用普通 `.suspend = regulator_suspend` / `.resume = regulator_resume` PM callback，不是 regulator core 自己注册的 late/noirq callback。
+- `regulator_suspend()` 根据目标 suspend state 读取约束，并调用 RK809 SWITCH_REG1 的 `set_suspend_disable`，将 sleep-enable bit 清零。
+- `regulator_resume()` 只有在 regulator ops 提供 `.resume` 时才调用；RK817 SWITCH ops 当前没有 `.resume` 项，因此 framework callback 不会在 resume 时主动调用 RK817 switch resume 操作。
+- 该实现表达的是 PMIC 的 sleep-state 配置；实际何时进入/退出 PMIC sleep state、输出何时关闭/恢复，依赖 PMIC/system 电源时序，不能将 framework suspend callback 执行等同于 rail 当场掉电。
+
+**重要边界：** 本轮没有完成 regulator class device 与 GMAC/eMMC consumer 在 DPM list 中的完整依赖排序证明，也没有证明二者的 suspend callback 先后次序。不能仅凭“regulator 是 supplier”或 DTS supply phandle 就推断具体 DPM 排序；如要判断 PMIC sleep bit 写入与 GMAC/eMMC suspend 的先后关系，必须继续核对 regulator consumer device link 建立路径及实际 DPM ordering 规则。
+
+因此第 12 节结论只证明：RK809 SWITCH_REG1 配置了 sleep-disable policy，且该 policy 与 consumer enable_count/use_count 是不同状态；不证明它在 GMAC/eMMC callback 前还是后生效，也不证明物理 rail 的切断时点。
+
+**结论等级：** regulator class PM callback 类型、RK817 SWITCH ops 缺少 resume callback、sleep bit 配置路径为固定源码确认；DPM 排序、PMIC 物理时序和板级 rail 输出仍 UNKNOWN。
