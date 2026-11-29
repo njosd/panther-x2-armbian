@@ -528,3 +528,36 @@ The first candidate deliberately retains the mixed-boot eMMC Linux host. It does
 - Corrected mixed-boot G4-P1 DTB: **not yet built**.
 - Kernel rebuild: **not required for this DT-only change**.
 - Physical TF write / boot / selector transaction: **not authorized**.
+
+
+### 16.5 Direct G4-P0 artifact confirmation
+
+The exact G4-P0 build artifact was also downloaded and parsed directly:
+- Run `46257195677`, artifact `15309164787`.
+- DTB size: 116,146 bytes.
+- DTB SHA256: `c967aff4bb99748828fdf083a8e1701b915966e47c6828375399bef5e0048ff8`.
+- `/mmc@fe310000` (`&sdhci`, eMMC) status: `disabled`.
+- `/mmc@fe2b0000` (`&sdmmc0`, TF) status: `disabled`.
+- `/mmc@fe2c0000` (`&sdmmc1`, SDIO) status: `disabled`.
+- `/syscon@fdc20000/io-domains` status: `okay`; all nine supply properties absent.
+
+This confirms that both frozen G3 and G4-P0 DTBs intentionally disable the Linux eMMC and TF hosts. The known G4-P0 mixed boot succeeded using eMMC SPL and TF U-Boot/kernel loading before Linux DT-controlled host drivers were initialized; it does not demonstrate Linux-side eMMC/TF host operation.
+
+### 16.6 Final first-candidate DTB delta relative to G4-P0
+
+To preserve the user's required mixed-boot configuration through Linux handoff, the first G4-P1 candidate must make the following three-node semantic changes relative to the exact G4-P0 DTB:
+
+1. `/syscon@fdc20000/io-domains`: restore the nine verified G3/golden supply phandles; retain `status = "okay"`.
+2. `/mmc@fe310000` (`&sdhci`, eMMC): set `status = "okay"`.
+3. `/mmc@fe2b0000` (`&sdmmc0`, TF): set `status = "okay"`.
+
+Keep `/mmc@fe2c0000` (`&sdmmc1`, SDIO) disabled; keep GMAC1/MDIO1/RTL8211F PHY disabled; preserve all other G3/G4-P0 isolation settings. The G3 DTB supplies all original nine phandle values, while G4-P0 provides the matching kernel Image/config. The candidate must be generated from the exact G4-P0 DTB (restore nine properties and enable two MMC hosts) or from the G3 DTB with an independently proven exact equivalent set of node states. Preferred approach is G4-P0 DTB as the base to minimize provenance ambiguity.
+
+This intentionally reintroduces Linux eMMC and TF host initialization while retaining the already-established eMMC SPL → TF U-Boot proper → TF kernel/initramfs mixed boot. eMMC's VMMC regulator interaction is not suppressed; it is part of the real target configuration and must be captured in the next authorized runtime observation.
+
+The compiled DTB acceptance diff must show only:
+- nine IO-domain supply-property additions;
+- eMMC `&sdhci` status `disabled` → `okay`;
+- TF `&sdmmc0` status `disabled` → `okay`.
+
+No other node/property/config/Image change is allowed. This is a DTB-only candidate; reuse G4-P0 Image and kernel.config. No build has yet been run for this corrected candidate.
