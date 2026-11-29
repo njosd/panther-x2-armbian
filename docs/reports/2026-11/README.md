@@ -131,3 +131,5 @@
 第 22 节完成 Patch A/B 初始化与失败清理矩阵，区分 Rockchip glue、STMMAC probe、netdev open、remove 临时四类 PM 引用，列明 GRF/regulator/clock unwind 和当前硬阻断。
 
 - [Patch A/B 与 6.1.65、6.1.116 黄金基线固定 commit 交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：新增 §23，逐项对照固定 6.18.63 / 6.1.65 / 6.1.116 源码；确认两条黄金基线的 Rockchip `dwmac-rk.c` 完全相同；区分 6.18 exit/drvdata 生命周期新风险、黄金版本已有 regulator 错误传播与 STMMAC PM 清理历史缺陷，以及三版本共有的 GRF 写入错误不可见问题；修订 RK3568 Patch B 要求，将 interface selection 纳入专用事务并保持黄金 CON0→CON1 写入顺序。仅源码只读审计，未修改内核源码、构建或访问设备。
+
+- [Patch A/B 最终实现前置条件审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：新增 §24，收敛 Panther SWITCH_REG1 当前静态 disable 失败条件，明确 STMMAC pm_runtime_set_active() 失败时只配平 core 自己的 get_noresume 引用，并确认 regmap read/write 仅逐次加锁、不提供 CON0/CON1 多调用事务锁。GMAC1 GRF 字段的全树单一 writer 证明尚未完成，因此 Patch B 原子 rollback 规格暂缓冻结；共享供电仍阻断硬件 probe。只读源码/文档审计，无构建、无设备访问。
