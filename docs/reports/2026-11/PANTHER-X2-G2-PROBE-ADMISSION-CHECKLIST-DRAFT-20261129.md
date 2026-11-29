@@ -107,6 +107,23 @@ Even after a future external power-removal method is established, source review 
 
 This is not blanket advice to abruptly remove power from a normally operating system. The candidate is RAM-only and `/init` does not mount persistent filesystems, but PMIC hardware state is a separate concern.
 
+
+### Power-topology evidence review (2026-11-29)
+
+Read-only review of the existing P2 board report and G0 RK809/regulator reports, plus a targeted public search for H1GW V04 schematics, did not locate a board-revision-matched schematic, PCB netlist, BOM or traceable power-tree document.
+
+Evidence boundaries:
+- The user confirms DC input is the board's sole external power source and confirms USB-UART does not back-power the board. These are user-reported hardware conditions, not independently measured by this review.
+- Existing top-side H1GW V04 imagery shows the DC input and some power components, but cannot establish the DC jack path, PMIC input rail, regulator enable dependencies, capacitor discharge behavior or residual rail timing.
+- Existing Panther DTS describes a software regulator topology: `vcc3v3_pmu` maps to RK809 LDO_REG6 (DTS says 3.3 V, always-on/boot-on); `vcc_3v3` maps to RK809 SWITCH_REG1 and is referenced by VCCIO5 and GMAC1 PHY supply. These phandles and constraints are software intent, not proof of PCB wiring or measured voltage.
+- G0 static review found RK809 MFD pre-init writes but no direct SWITCH_REG1 enable/selector entry in that pre-init table. Stock regulator registration/constraint application is a separate stage with potential rail side effects.
+- G2 deliberately omits `CONFIG_REGULATOR_RK808`; therefore the G2 candidate does not include the RK809 regulator provider probe/constraint application path. This narrows G2's software-side rail-control surface, but does not prove board power behavior after DC removal or rollback of PMIC state.
+
+Current conclusion:
+- Alternate external supply path: user-confirmed absent.
+- DC disconnect electrical behavior, discharge time, PMIC retained-state behavior and a board-specific external stop/recovery procedure: **NOT VERIFIED**.
+- No connector, button, test pad, shorting point or wait interval is prescribed by this review.
+
 ## 5. Additional runtime boundaries
 
 - Boot chain: existing eMMC SPL -> TF JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB -> RAM initramfs.
