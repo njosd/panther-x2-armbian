@@ -8,7 +8,7 @@
 
 ## 项目 A：当前权威文档
 
-- [Patch A/B 错误路径交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；第 10 节补正 get/put 计数与 regulator_disable 分支语义，第 11 节补充 STMMAC 锁边界，第 12 节补充 PM suspend-abort 与 RK809 sleep-state，第 13 节明确 regulator class PM callback 排序证据边界，第 14 节核对 consumer device link 仅为 DL_FLAG_STATELESS。仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
+- [Patch A/B 错误路径交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；第 10 节补正 get/put 计数与 regulator_disable 分支语义，第 11 节补充 STMMAC 锁边界，第 12 节补充 PM suspend-abort 与 RK809 sleep-state，第 13 节明确 regulator class PM callback 排序证据边界，第 14 节核对 consumer device link 仅为 DL_FLAG_STATELESS，第 15 节收敛 Panther vcc_3v3 disable 与 WoL/non-WoL 路径。仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
 
 - [G0–G10 硬件准入与 ABCD-TX 分层验证计划（2026-11-26）](./PANTHER-X2-G0-G10-HARDWARE-ACTIVATION-AND-ABCD-TX-PLAN-20261126.md)：冻结硬件激活门序、provider/consumer 依赖、ABCD 同帧发送验证边界及后续 RX/ARP/IP/TCP/UDP 放行步骤。
 - [G0.1 Provider/Consumer 依赖矩阵（2026-11-26）](./PANTHER-X2-G0-1-PROVIDER-CONSUMER-DEPENDENCY-MATRIX-20261126.md)：归并 R2–R6 现有证据，列出已通过、静态条件通过、阻塞及未验证资源。
