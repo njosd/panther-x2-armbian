@@ -31,7 +31,7 @@ uname -a
 
 echo
 echo "--- Device model ---"
-if [ -r /proc/device-tree/model ]; then
+if test -r /proc/device-tree/model; then
     cat /proc/device-tree/model
     echo
 else
@@ -48,9 +48,9 @@ cat /proc/meminfo
 
 echo
 echo "--- Network interfaces (no physical NIC expected; RK809 PMIC is expected to probe) ---"
-if [ -d /sys/class/net ]; then
+if test -d /sys/class/net; then
     for item in /sys/class/net/*; do
-        [ -e "$item" ] && echo "${item##*/}"
+        test -e "$item" && echo "${item##*/}"
     done
 else
     echo "sysfs network class unavailable"
@@ -78,9 +78,9 @@ for node in \
     /proc/device-tree/usb2phy@fe8a0000/otg-port/status \
     /proc/device-tree/usb2phy@fe8b0000/status; do
     parent=${node%/status}
-    if [ -d "$parent" ]; then
+    if test -d "$parent"; then
         echo "$node:"
-        if [ -r "$node" ]; then
+        if test -r "$node"; then
             cat "$node"
             echo
         else
@@ -94,19 +94,19 @@ done
 echo
 echo "--- RK809 child-device observations ---"
 echo "RTC class:"
-if [ -d /sys/class/rtc ]; then
+if test -d /sys/class/rtc; then
     ls -l /sys/class/rtc
 else
     echo "RTC class unavailable"
 fi
 echo "Input class:"
-if [ -d /sys/class/input ]; then
+if test -d /sys/class/input; then
     ls -l /sys/class/input
 else
     echo "Input class unavailable"
 fi
 echo "I2C devices:"
-if [ -d /sys/bus/i2c/devices ]; then
+if test -d /sys/bus/i2c/devices; then
     ls -l /sys/bus/i2c/devices
 else
     echo "I2C device bus unavailable"
