@@ -500,3 +500,6 @@ Panther DTS 没有 FPE enable 属性。STMMAC FPE 实际支持取决于 DMA feat
 phylink_stop() 的 run_resolve_and_disable 在首次 disable 时 flush_work，故 ndo_stop/non-WoL suspend 的 resolve worker 会先排空，再调用 MMSV stop；WoL 则使用专门 disable bit 保留链路。该边界不解决运行态 ethtool set_mm 与 phylink callback 的交错。
 
 建议 state_lock transition mutex 覆盖 link_state_handle、set_mm、stop 的完整 stop -> update -> optional timer_setup/rearm；timer callback/IRQ event handler 只取 spinlock，不得取 mutex；不得持有 spinlock 调用 timer_shutdown_sync；锁序限定为外层 phylink/RTNL/netdev_ops -> transition mutex -> MMSV spinlock。该方案仍需完整 lockdep/调用者审计，尚未实机复现。详见专项报告第 20 节。
+### 2026-11-29 MMSV transition 锁依赖审计收敛
+
+固定源码确认 timer callback 与 IRQ event handler 只获取 MMSV spinlock，不反向获取 task-context transition mutex；STMMAC MMSV ops 的 MMIO/irq_ctrl_lock 嵌套方向未发现反向进入 MMSV 锁的路径。phylink resolve 持有 phylink mutex 后进入 MMSV callback；ethtool set 持有 RTNL/netdev_ops lock 后进入 MMSV transition。候选锁序只允许外层锁 -> transition mutex -> MMSV spinlock，transition mutex 内禁止反向获取外层锁。phylink_stop 的 flush_work 必须在获取 transition mutex 前完成。suspend detach 后 ethnl_ops_begin 检查 netif_device_present 并拒绝 set_mm。实现必须提供内部 __stop_locked() 与公开加锁 stop()，避免 set_mm/link_state handler 持 mutex 后递归调用公开 stop 导致自锁。仍待 legacy ioctl detach 检查、全调用者和 lockdep/KCSAN 验证。详见专项报告第 21 节。
