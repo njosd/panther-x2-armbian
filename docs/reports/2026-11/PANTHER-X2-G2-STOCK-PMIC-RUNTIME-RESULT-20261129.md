@@ -139,9 +139,17 @@ Until external stop and post-stop observation are recorded, PMIC retained state/
 | Initramfs conditional diagnostics | INVALID due missing `[` applet |
 | Post-DC-cut PMIC state/recovery | PENDING / UNKNOWN |
 
+## Session closure observation (user report, 2026-11-29)
+
+- User reports that the sole DC input was removed.
+- UART disconnected after DC removal.
+- This matches the pre-agreed external stop action.
+- No Linux shutdown/reboot/poweroff, suspend/hibernate, or physical board-button action was used for session stop, per the user's report.
+- PMIC retained state and complete rail-discharge behavior remain **UNKNOWN / NOT VERIFIED**. UART disconnection alone does not prove complete discharge or PMIC reset.
+- No automatic retry or second probe is authorized. Do not power the board back on as part of this session.
+
 ## Next step
 
-1. Finish this one session only by the previously agreed external stop action: remove the sole DC input. Do not use Linux shutdown/reboot/poweroff, suspend/hibernate, or the physical board button.
-2. Record the observed board response after DC removal; mark PMIC state UNKNOWN. Do not automatically repeat the probe.
-3. Update the initramfs diagnostic script and applet checks in a future build, without changing unrelated kernel/DTB variables.
-4. Review the G2 report/checklist and only then decide the next controlled Project-A step. G3 and network TX remain out of scope until separately planned and authorized.
+1. Treat the single G2 hardware session as closed; retain PMIC state as UNKNOWN.
+2. Update the initramfs diagnostic script and applet checks in a future build, without changing unrelated kernel/DTB variables.
+3. Review the G2 report/checklist and only then decide the next controlled Project-A step. G3 and network TX remain out of scope until separately planned and authorized.
