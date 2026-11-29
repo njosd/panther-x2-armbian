@@ -837,3 +837,35 @@ Correction committed after this run:
 - Commit: `e0b6fe393b70606e1ff84ec86f2e5b642fd3f107`.
 
 The run did not reach image creation, GPT/ext4 checks, final SHA256 inventory, or artifact upload. It produced no distributable PREPARE-ONLY image. No physical media was touched. The corrected workflow has not yet been rerun; next action is a new workflow_dispatch on the updated main branch with the same G4-P1 input run ID `46271031596` and frozen B1 input. Only after a successful run should the complete image undergo offline audit. No SU08G write or hardware boot authorization is implied.
+
+
+## 26. G4-P1 PREPARE-ONLY package successfully built and independently inspected (2026-11-29)
+
+Workflow run: `46274025751`; job: `141381092098`; source revision: `4376ed7b1d84733aba8f6d12c390b9a43d25dd71`.
+- Job conclusion: success; all 10 substantive steps passed.
+- Artifact: `panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY`
+- Artifact ID: `15314962736`
+- Artifact ZIP size: 26,372,116 bytes
+- Artifact ZIP SHA256: `c694aa6d38f2c0a469c1c304c174b8b79a6b327f16e9c3679805284dda6d46ff`
+- Artifact expires: 2026-12-29.
+- [Workflow run](https://github.com/njosd/panther-x2-armbian/actions/runs/46274025751)
+- [Artifact](https://github.com/njosd/panther-x2-armbian/actions/runs/46274025751/artifacts/15314962736)
+
+Independent local artifact inspection:
+- Downloaded ZIP SHA256 matched the GitHub artifact digest.
+- All 14 entries in artifact `SHA256SUMS` verified.
+- Compressed image zstd integrity test passed; decompressed size exactly 7,948,206,080 bytes.
+- Decompressed image SHA256: `f787cb61f51177977f0d5bee9538f44dc37e3440954f706e0dfd18ed18069fda`.
+- Compressed image SHA256: `1d05862952165ec4f34c8252ae643aaa3fde253e13961e9d3bd56f075751a1d9`.
+- GPT primary and backup signatures are present; primary header points to backup LBA 15,523,839; partition 1 is `PANTHER_BOOT`, LBA 32,768–15,523,806; capacity 15,523,840 sectors × 512 bytes.
+- Alignment warning remains: partition end is not aligned to a 2048-sector boundary, with 32,734 free sectors after it. This geometry was intentionally preserved from the frozen image design and not silently changed.
+- uInitrd header identifies AArch64 Linux RAMDisk, gzip compressed, data size 496,006 bytes, load/entry address 0.
+- Actual frozen kernel.config independently confirms `DEVTMPFS=y`, `DEVTMPFS_MOUNT=y`, `TTY=y`, `SERIAL_8250=y`, `SERIAL_8250_CONSOLE=y`, `SERIAL_8250_DW=y`, `SERIAL_OF_PLATFORM=y`, `SERIAL_EARLYCON=y`, `MFD_RK8XX_I2C=y`, `REGULATOR_RK808=y`, `RTC_DRV_RK808=y`, `INPUT_RK805_PWRKEY=y`, and `ROCKCHIP_IODOMAIN=y`.
+
+Manifest boundary:
+- Linux eMMC and TF hosts are `okay`; SDIO and GMAC1/MDIO/PHY remain disabled.
+- Init does not mount persistent filesystems.
+- PMIC probe/register writes are expected; IO-domain selector transactions require runtime observation.
+- Manifest records `physical_media_writes=none`, `hardware_access=none`, and `boot_authorization=not_granted`.
+
+Status: G4-P1 full PREPARE-ONLY image creation and artifact integrity are PASS. This is not yet a physical-media write authorization or a G4-P1 hardware runtime PASS. Before any hardware boot, complete the separate admission review of image contents, exact SU08G identity, mixed eMMC-SPL/TF-U-Boot boot chain, PMIC effects, external stop/recovery method, and explicit user authorization. Do not disable the eMMC SPL source; Linux eMMC host remains enabled as required by the mixed-boot plan.
