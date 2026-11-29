@@ -1,0 +1,107 @@
+#!/bin/sh
+# Project-A G4-P1 mixed-boot IO-domain runtime.
+# Passive observations only; inherited RK809 probe side effects still occur.
+PATH=/bin:/sbin
+HOME=/
+PS1='(panther-x2-project-a-g4-p1) # '
+export PATH HOME PS1
+
+echo
+echo "=== Panther X2 Project-A G4-P1 mixed-boot IO-domain runtime ==="
+echo "G4-P1 enables the IO-domain child with all nine golden supply properties restored."
+echo "Linux eMMC and TF hosts are enabled; SDIO, GMAC1, MDIO and RTL8211F remain disabled."
+echo "IO-domain selector/regulator interactions and MMC host initialization require runtime observation."
+echo "Inherited RK809 MFD/IRQ/RTC/PWRKEY/regulator probe and PMIC register writes remain expected."
+echo "RAM initramfs only; no persistent filesystem mount or block-device write is performed by /init."
+echo "This is a single-session observation shell; do not reboot, suspend, poweroff, or actuate PWRKEY."
+
+mkdir -p /proc /sys /dev /run
+
+if ! mount -t proc proc /proc; then
+    echo "WARNING: could not mount procfs"
+fi
+if ! mount -t sysfs sysfs /sys; then
+    echo "WARNING: could not mount sysfs"
+fi
+
+echo
+echo "--- Kernel and command line ---"
+uname -a
+cat /proc/cmdline
+
+echo
+echo "--- Device model ---"
+if test -r /proc/device-tree/model; then
+    cat /proc/device-tree/model
+    echo
+else
+    echo "Device-tree model unavailable"
+fi
+
+echo
+echo "--- G4-P1 IO-domain device-tree node ---"
+NODE=/sys/firmware/devicetree/base/syscon@fdc20000/io-domains
+if test -d "$NODE"; then
+    echo "IO-domain node exists"
+    if test -r "$NODE/status"; then
+        cat "$NODE/status"
+        echo
+    else
+        echo "status property unavailable (implicit status may be okay)"
+    fi
+    echo "IO-domain node properties:"
+    ls -l "$NODE"
+else
+    echo "STOP: IO-domain device-tree node is absent"
+fi
+
+echo
+echo "--- PMUGRF parent syscon ---"
+PARENT=/sys/bus/platform/devices/fdc20000.syscon
+if test -d "$PARENT"; then
+    echo "PMUGRF syscon platform device exists"
+    ls -l "$PARENT"
+else
+    echo "PMUGRF syscon platform device not found under expected name"
+fi
+
+echo
+echo "--- IO-domain platform devices and driver ---"
+if test -d /sys/bus/platform/devices; then
+    ls -l /sys/bus/platform/devices
+fi
+if test -d /sys/bus/platform/drivers/rockchip-iodomain; then
+    ls -l /sys/bus/platform/drivers/rockchip-iodomain
+else
+    echo "rockchip-iodomain driver directory absent"
+fi
+
+echo
+echo "--- Linux MMC host and block-device enumeration ---"
+for path in /sys/bus/platform/devices/fe310000.mmc /sys/bus/platform/devices/fe2b0000.mmc; do
+    if test -d "$path"; then
+        echo "$path exists"
+        ls -l "$path"
+    else
+        echo "$path not found under expected platform-device name"
+    fi
+done
+if test -d /sys/class/block; then
+    ls -l /sys/class/block
+fi
+
+echo
+echo "--- Persistent storage boundary ---"
+echo "No persistent filesystem is mounted by /init. eMMC/TF host enumeration is enabled and may occur."
+if test -r /proc/mounts; then
+    cat /proc/mounts
+fi
+
+echo
+echo "--- Last kernel messages ---"
+dmesg | tail -n 160
+
+echo
+echo "G4-P1 passive observation shell ready."
+echo "Do not write PMIC/GRF registers, use regulator controls, set RTC, press PWRKEY, or reboot."
+exec /bin/sh -i
