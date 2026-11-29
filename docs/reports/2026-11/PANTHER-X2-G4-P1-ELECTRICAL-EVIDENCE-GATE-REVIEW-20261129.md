@@ -497,8 +497,7 @@ All nine phandles resolve to the expected regulator nodes. Their mapping matches
 ### 16.2 Critical correction: G3 is more isolated than the desired G4-P1 mixed-boot candidate
 
 The embedded G3 manifest and DTB both explicitly show:
-- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;- DTB `&sdhci` status=`disabled`;
-- DTB `&sdmmc0` status=`disabled`;
+- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;- DTB `&sdhci` status=`disabled`;- DTB `&sdmmc0` status=`disabled`;
 - DTB `&sdmmc1` status=`disabled`.
 
 Therefore the earlier §15 assumption that the frozen G3 artifact DTB already has eMMC and TF hosts enabled is false. The original G3 DTB is a provider-only isolation input, not a ready-to-use mixed-boot DTB. This also means G4-P0, which derives its DTB from G3, cannot be assumed to preserve the known-good Linux eMMC/TF host statuses.
@@ -997,7 +996,6 @@ A focused search of the complete supplied log found none of these source-defined
 
 The log does show RK809 child activity (FAN53555 regulator detection, PWRKEY input registration and RTC registration), but these lines alone do not report IO-domain supply voltages.
 ### 29.2 Source-controlled interpretation
-
 For this exact source:
 - Missing GRF regmap, regulator-get errors other than `-EPROBE_DEFER`, negative `regulator_get_voltage()`, voltage above 3.6V, and notifier registration failure have explicit error/critical log sites.
 - A negative `regulator_get_voltage()` or voltage above 3.6V aborts probe.
@@ -1243,3 +1241,62 @@ Important limits:
 - **UNCHANGED SAFETY BOUNDARY:** no debugfs access, direct MMIO/register read, register write, kernel/config change, reboot, GMAC1 activation, or storage modification is authorized by this audit.
 
 **Conclusion:** There is no source-only mechanism in the current G4-P1 runtime evidence that can retroactively certify the selector writes. The safe next step is not to read registers immediately; first complete a static review of the RK3568 TRM register semantics and the actual DT resource/syscon mapping, then decide whether a narrowly scoped read-only observation is necessary and safe. G4-P1 remains unchanged and no physical validation gate is opened by §33.
+
+## 34. TRM access-attribute clarification and selector readback feasibility (2026-11-29)
+
+This section corrects an ambiguity in the initial reading of the RK3568 TRM register summary and records the resulting readback assessment. It is a document/source review only; no Panther hardware register was accessed.
+
+### 34.1 Important correction: summary-column W means word width, not write-only
+
+The RK3568 TRM Part 1 Rev 1.3 register summary lists PMU_GRF_IO_VSEL0/1/2 with `Size = W`. The note immediately below the summary defines size encodings: `B` = byte (8-bit) access, `HW` = half-word (16-bit) access, `W` = word (32-bit) access, and `DW` = double-word (64-bit) access.
+
+Therefore, the summary's `W` does **not** mean write-only. The previous interim interpretation in the conversation that treated this column as an access permission was incorrect and is withdrawn.
+
+The detailed register bit tables separately specify the access attributes:
+- IO_VSEL0 fields include RW selector fields and RO reserved fields.
+- IO_VSEL1 fields include RW IDDQ/selector fields and RO reserved fields.
+- IO_VSEL2 fields include RW PMUIO2 control fields and RO reserved fields.
+
+The Rockchip RK3566/RK3568 IO Domain Configuration Developer Guide V1.0.2 reproduces these detailed bit attributes and explicitly provides read commands and example values for addresses `0xFDC20140`, `0xFDC20144`, and `0xFDC20148`. This independently confirms that the vendor documentation intends these registers to be inspected by readback in the documented environment.
+
+### 34.2 Address and semantic boundary
+
+The vendor guide gives the PMU_GRF IO_VSEL register addresses as:
+- IO_VSEL0: `0xFDC20140`
+- IO_VSEL1: `0xFDC20144`
+- IO_VSEL2: `0xFDC20148`
+
+These correspond to PMU_GRF base `0xFDC20000` plus offsets `0x0140`, `0x0144`, and `0x0148`. They are PMU_GRF registers, not the separate main-GRF GMAC1 route register at offset `0x0300`.
+
+The detailed field definitions support register readback as a documented observation method. A matching readback can establish the observed logical selector bits at the time of reading. It still cannot prove the physical rail voltage, PCB routing, voltage tolerance, or signal integrity.
+
+### 34.3 Reconciliation of the two Rockchip documents
+
+The apparent conflict arose from confusing the register summary's access width column with the detailed bit-level access-attribute column:
+- TRM summary: `Size = W` means a 32-bit word access.
+- Detailed register description: individual fields are marked `RW` or `RO`.
+- Rockchip IO-domain guide: gives explicit read commands and sample values for all three registers.
+
+There is no remaining basis to classify these registers as write-only solely from the summary table.
+
+The guide is based on a Rockchip RK3566/RK3568 SDK Kernel 4.19 EVB workflow and its sample values belong to the EVB example, not Panther X2. The sample values must not be copied as expected Panther values.
+
+### 34.4 Revised safe-observation assessment
+
+A future narrowly scoped, read-only observation of these three 32-bit PMU_GRF addresses is technically plausible and vendor-documented. It is not automatically authorized or required. Before any live read, the test plan must still confirm:
+1. The running Panther DTB maps the expected PMU_GRF syscon resource and the IO-domain driver's `grf` regmap resolves to that same PMU_GRF window.
+2. The runtime exposes an already-enabled, read-only observation interface; no debugfs/configuration enablement or new kernel build is needed.
+3. The exact read mechanism performs only aligned 32-bit reads at the three documented addresses, with no write, read-modify-write, or broad register dump.
+4. The read is scheduled only after an explicit authorization and a review of the current boot's safety/operational constraints.
+
+A debugfs register dump may enumerate many addresses and is therefore not automatically equivalent to the narrow three-address plan. If the only available interface performs a broad dump, do not use it for this purpose.
+
+### 34.5 Gate update and correction to §33
+
+- **CORRECTED:** §33's statement that the TRM summary marks IO_VSEL0/1/2 as write-only was based on a misreading of the `Size` column. `W` means 32-bit word access.
+- **PASS-DOCUMENTATION:** detailed TRM fields are RW/RO, and Rockchip's IO-domain guide explicitly demonstrates read commands for all three addresses.
+- **POSSIBLE FUTURE OBSERVATION:** narrow read-only 32-bit reads of `0xFDC20140`, `0xFDC20144`, and `0xFDC20148` are supported by vendor documentation, subject to runtime resource mapping and explicit authorization.
+- **NOT VERIFIED:** Panther's live selector values, actual runtime read interface availability, physical rail voltages, and board-level electrical behavior.
+- **UNCHANGED SAFETY BOUNDARY:** no live register read, debugfs activation, config change, reboot, GMAC1 enablement, or storage modification is authorized by this section.
+
+This correction supersedes the interim W=write-only interpretation. It does not invalidate §33's separate conclusions about ignored `regmap_write()` return values and the absence of hardware acknowledgement from the MMIO write API.
