@@ -41,7 +41,7 @@ jobs:
       - name: Download G4-P1 build-only artifact
         uses: actions/download-artifact@v6
         with:
-          name: panther-x2-g4-p1-iodomain-binding-only-build
+          name: panther-x2-g4-p1-mixed-boot-dtb-only-build
           path: work/g4
           repository: ${{ github.repository }}
           run-id: ${{ env.G4_P1_RUN_ID }}
@@ -109,7 +109,7 @@ jobs:
 
           {
             echo "g4_p1_build_run_id=$G4_P1_RUN_ID"
-            echo "g4_p1_build_artifact=panther-x2-g4-p1-iodomain-binding-only-build"
+            echo "g4_p1_build_artifact=panther-x2-g4-p1-mixed-boot-dtb-only-build"
             echo "g4_p1_image_sha256=$(sha256sum work/boot/Image | cut -c1-64)"
             echo "g4_p1_dtb_sha256=$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | cut -c1-64)"
             echo "g4_p1_config_sha256=$(sha256sum work/output/kernel.config | cut -c1-64)"
