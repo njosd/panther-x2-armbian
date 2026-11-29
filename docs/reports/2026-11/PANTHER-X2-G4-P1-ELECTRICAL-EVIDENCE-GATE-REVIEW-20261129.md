@@ -722,3 +722,32 @@ A separate G4-P1 PREPARE-ONLY packaging workflow is therefore required. It shoul
 - Hardware boot authorization: **NOT GRANTED**.
 
 Next controlled action: author a separate G4-P1 PREPARE-ONLY packaging workflow and audit it statically before dispatch. Do not modify the G4-P0 package/workflow or reuse its output as a G4-P1 image.
+
+
+## 21. G4-P1 PREPARE-ONLY packaging workflow authored (2026-11-29)
+
+Added a separate packaging path; the G4-P0 package workflow is not reused or modified.
+
+Files:
+- `.github/workflows/package-panther-x2-g4-p1-runtime.yml`
+- `scripts/panther-x2-g4-p1-runtime/boot.cmd`
+- `scripts/panther-x2-g4-p1-runtime/init`
+
+Commits:
+- Workflow: `53731d420ca6f0bc8ad64a035e834f0677df16d1`, then artifact-name correction `8d38713b4030e839e15b43998f2b0465781a4018`.
+- G4-P1 boot script: `c94f72aebaecdad8605bc7699f8f3d5fe1ec1a35`.
+- G4-P1 init script: `82b20f6af777bbbcef6fcfed9b6ca5f07abd0acd`.
+
+The new manual workflow accepts a G4-P1 build run ID, downloads the exact G4-P1 DTB-only artifact and frozen B1 boot-support artifact, verifies their internal SHA256SUMS and frozen BusyBox/U-Boot hashes, then assembles a runner-local SU08G-sized PREPARE-ONLY image. It reuses the existing eMMC SPL → TF JP-TvBox U-Boot proper chain, the same raw U-Boot offset, GPT/ext4 geometry, kernel Image, BusyBox and boot memory addresses. It substitutes the G4-P1 DTB and G4-P1-labelled boot/init scripts.
+
+The G4-P1 init script remains RAM-only and does not mount persistent filesystems or write block devices. It explicitly reports Linux eMMC/TF host and block-device enumeration because G4-P1 enables both Linux MMC hosts; enumeration/partition scanning may occur and is not described as “no eMMC access”. The script adds observation of the expected MMC platform devices and `/sys/class/block`, while avoiding writes to PMIC/GRF, regulator controls, RTC, PWRKEY, or storage.
+
+The package workflow checks:
+- Panther X2 DTB model and IO-domain status okay;
+- all nine IO-domain supply properties present;
+- Linux eMMC `/mmc@fe310000` and TF `/mmc@fe2b0000` status okay;
+- SDIO `/mmc@fe2c0000` and GMAC1 disabled;
+- inherited RK809 probe/PMIC side effects disclosed;
+- image capacity, GPT geometry, U-Boot raw LBA 16384, read-only filesystem verification, and output SHA256 inventory.
+
+**Important:** the workflow and scripts are authored but have not yet been dispatched or executed. This is not a packaging PASS and produces no authorized physical write/boot. Static review must still validate the full workflow for stale paths, correct artifact identity, labels, and all DTB/config assertions before first dispatch.
