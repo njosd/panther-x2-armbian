@@ -952,3 +952,8 @@ DTB 只允许 io-domains status=okay 并删除九个 supply properties；其余 
 - `regulator_disable()` 负返回不总能证明 consumer 引用仍在：若 regulator 本体关闭失败，consumer count 尚未递减；若失败发生在后续上游 supply disable，则 consumer count 可能已经递减。不得仅凭错误返回盲目二次 disable。Panther vcc_3v3 的 SWITCH_REG1→always-on vcc3v3_sys 供电关系需按固定拓扑处理，未知状态进入 fault/stop。
 
 详细分支与证据见 [Patch A/B 错误路径交叉审计报告](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md) 第 10 节。该修订仍是静态源码结论；没有错误注入或硬件验证。
+
+
+### 2026-11-29 STMMAC suspend/resume 锁边界补充
+
+进一步核对 STMMAC core 后确认：其 `priv->lock` 在调用 Rockchip glue suspend callback 前已释放；resume 则先调用 glue resume，之后才恢复 pinctrl/PHY/MAC/DMA。因此 Patch A 不能依赖 STMMAC 的 netdev mutex 保护 glue 资源状态，需在 `rk_priv_data` 中设计独立状态转换 mutex。suspend callback 失败时，STMMAC 本层没有直接恢复此前已停止的 DMA/MAC/pinctrl 状态；该场景的完整 PM core 回滚语义仍待专项只读核对。详见 Patch A/B 错误路径交叉审计报告第 11 节。
