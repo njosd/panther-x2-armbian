@@ -1058,3 +1058,18 @@ G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 prov
 - 当前状态：**workflow/config 已提交；Actions 是否触发及构建结果尚未由运行记录确认；artifact 尚未审计；G4-P0 实机启动仍未授权**。
 
 实现复核时确认 `regmap-mmio.o` 位于 `drivers/base/regmap/`，已在 workflow 中修正对象路径。DTB diff 检查仅统计实际新增/删除行（排除 diff 文件头），并对以连字符开头的 grep pattern 使用 `--` 防止被解析为选项。
+
+
+### 2026-11-29 G4-P0 首次 CI 构建结果与审计脚本修正
+
+用户提供 Actions Job：run `46253404295` / job `141316951208`，对应 commit `9dca590a59058fac0216cc335e2df4eacf4a4b74`。
+
+- G3 frozen artifact 下载与 provenance/SHA256 校验：PASS。
+- 固定 Linux source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f` 与兼容补丁：PASS。
+- G3 config merge 与 G4-P0 Kconfig gate：PASS。
+- Linux 6.18.63 Image build：PASS。
+- 审计步骤进入对象/符号与 DTB 验证；job 在 DTB diff 文本匹配处失败。失败表达式使用固定 tab 字面量，而 dtc 反编译输出缩进并不保证是 tab；这属于审计脚本匹配错误，不能判定 DTB 变更错误。
+- Failed diagnostics artifact：`panther-x2-g4-p0-iodomain-binding-only-failed-diagnostics`，ID `15307863157`，ZIP SHA256 `a930d4d5ca9c95e6459d1a8b71e3f8c87eb84c34a3f43d1f04ecca3e9dddda3c`。
+- 正式 build artifact 未上传；因此 G4-P0 build gate 仍未通过。
+
+已在 workflow 中将 status diff 检查改为允许任意空白的正则：删除行匹配 `^-([[:space:]]*)status = "disabled";`，新增行匹配 `^\\+([[:space:]]*)status = "okay";`。修改 commit：`202ae4b7d383ad5c93feaa5a4087229ee3b246dc`。下一次 CI 必须重新跑完整审计步骤；若仍失败，按新日志定位，不重跑硬件测试。当前 G4-P0 仍为 build-only pending，实机启动未授权。
