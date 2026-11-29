@@ -129,3 +129,5 @@
 - [G2 stock-runtime workflow 二次审计与修正（2026-11-27）](./PANTHER-X2-G0-OVERALL-REVIEW-AND-G2-CONTROLLED-PLAN-20261127.md)：补齐 RTC_CLASS、INPUT/INPUT_MISC、RK3x I2C、GPIO/pinctrl/IRQ 等真实依赖；关闭 RTC 自动校时/回写；修复失败 artifact 上传、缓存保存条件和打包 workflow 跨 step hash 变量作用域。新增 G2 stock PMIC runtime 独立 PREPARE-ONLY packaging workflow。所有 workflow 仍未执行，未产生新候选 artifact。
 
 第 22 节完成 Patch A/B 初始化与失败清理矩阵，区分 Rockchip glue、STMMAC probe、netdev open、remove 临时四类 PM 引用，列明 GRF/regulator/clock unwind 和当前硬阻断。
+
+- [Patch A/B 与 6.1.65、6.1.116 黄金基线固定 commit 交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：新增 §23，逐项对照固定 6.18.63 / 6.1.65 / 6.1.116 源码；确认两条黄金基线的 Rockchip `dwmac-rk.c` 完全相同；区分 6.18 exit/drvdata 生命周期新风险、黄金版本已有 regulator 错误传播与 STMMAC PM 清理历史缺陷，以及三版本共有的 GRF 写入错误不可见问题；修订 RK3568 Patch B 要求，将 interface selection 纳入专用事务并保持黄金 CON0→CON1 写入顺序。仅源码只读审计，未修改内核源码、构建或访问设备。
