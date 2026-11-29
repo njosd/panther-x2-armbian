@@ -5,6 +5,7 @@
 - 文档角色：唯一权威总路线图
 - 配套执行文档：[项目 A 分阶段实施计划](PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)
 - 当前状态（2026-11-27）：G4-S PASS、G4-B PASS；G4-P NO-GO（尚未放行 IO-domain consumer probe/selector 写入），不实施 G4-P-SAFE patch。G3 provider runtime 只读观察已归档：RK809 regulator provider 已绑定；16 个 regulator 名称完成盘点，PMU IO-domain 九路 supply 对应四个对象；四个对象 state 均报告 enabled，其中三路 microvolts 软件回报为 3.3V/1.8V/3.3V，SWITCH_REG1/vcc_3v3 无 microvolts 属性。未读取 PMU GRF VSEL0/1/2，未确认 IO-domain consumer 最终 bind/selector 状态；上述软件回报不等于 rail 物理测量。详见 G4-P-R 只读运行时报告。此前 R1–R6 与 G0 证据边界保持不变。
+- 2026-11-29 G4-P0 首次实机运行结果：PASS。使用 PREPARE-ONLY artifact `15309568796` 在 SU08G 启动 Linux 6.18.63，进入 RAM initramfs 交互 shell；IO-domain DT 节点 status=okay、PMUGRF syscon 与 IO-domain platform device 存在，`/sys/bus/platform/drivers/rockchip-iodomain/` 下存在指向该设备的 symlink，确认 driver binding。无持久文件系统挂载；本日志未检查 block-device enumeration。无 selector 事务仅为精确源码/DTB 静态预期，未做运行时 MMIO trace；不得升级为运行时证明。GMAC/MDIO/PHY 仍 disabled，未测 TX。G4-P full mapping 仍 NO-GO。详见 [G4-P0 首次实机运行观察报告](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)。
 - 2026-11-29 补充研究索引：[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。仅补充静态源码证据与待验证项，不改变 G0–G10 阶段状态、G2-PROBE HOLD、G4-P NO-GO 或任何硬件操作授权；R5/R6 精确黄金对照报告仍为权威依据。
 
 ## 0. 统一项目定义
