@@ -185,3 +185,41 @@ Panther X2 外置 RTL8211F RGMII 路径的设计顺序：
 - **未验证：** Panther 实机 GRF 读回、回滚结果、PHY 电气状态、真实 TX。
 - **仍阻断：** SWITCH_REG1 共享供电所有权/物理供电安全。
 - **未执行：** 源码修改、构建、硬件 probe、TF/eMMC 写入。
+
+
+## 10. API 计数语义复核补充（2026-11-29）
+
+本节按固定 commit 的 `include/linux/pm_runtime.h`、`drivers/base/power/runtime.c` 与 `drivers/regulator/core.c` 继续只读核对，修正“返回错误即可推断资源仍持有”的过度简化。
+
+### 10.1 Runtime PM get/put
+
+- `pm_runtime_get_sync()` 的头文件注释明确：无论返回成功或错误，usage counter 都保持递增。因此 Rockchip glue 若检查其负返回，必须对本次调用执行一次 `pm_runtime_put_noidle()`，不能直接进入不配平的 unwind。
+- `pm_runtime_put_sync()` 的头文件注释明确：usage counter 在所有返回情况下均已递减。故调用后必须清除本次引用 ownership 标志，即使 put_sync 返回负值；负值表示 idle/suspend 操作失败，不表示 usage reference 仍在。不得重试 put，否则可能错误递减其他 consumer（例如 STMMAC core）的引用。
+- `pm_runtime_set_active()` 通过 `__pm_runtime_set_status()` 实现。它可能因 runtime PM 已启用返回 `-EAGAIN`，也可能因 parent 状态不允许而返回 `-EBUSY`；内部会配对恢复自己的 disable-depth 操作。调用者仍须检查返回值，但不能把该失败误当成额外持久 PM usage reference。
+- `pm_runtime_resume_and_get()` 会在 resume 失败时自行 put_noidle，但 Rockchip glue 的当前 init 调用时序早于 STMMAC core 设置 runtime PM active/enabled；是否可替换仍须单独证明，不在本轮改动范围。
+
+### 10.2 Regulator disable 的错误返回不总能反推出 consumer 引用状态
+
+固定 `_regulator_disable()` 路径表明：
+
+- 当本 consumer 的最后一次 enable 要求关闭 regulator，且 `_regulator_do_disable()` 失败时，函数在 `_regulator_handle_consumer_disable()` 之前直接返回；consumer enable_count/use_count 尚未递减。本次引用仍在，不能清除 ownership。
+- 但后续路径可能先递减本 consumer 的 enable_count/use_count，再递归 disable 上游 supply；如果上游 disable 失败，顶层 `regulator_disable()` 仍可能返回错误，而本 consumer 的引用已经递减。仅凭返回值保留标志并重试，会有 unbalanced disable 风险。
+- Panther 的 `vcc_3v3` 上游为 DTS 中 always-on 的 `vcc3v3_sys`，当前 RK809 SWITCH_REG1 regulator 未见 consumer load/coupling 配置；在已审计的 Panther 拓扑下，典型的末端开关关闭失败发生在 consumer count 递减前。但这不构成对所有 regulator 错误路径的通用保证，也没有实机注入错误验证。
+
+**修订实现要求：** regulator ownership 状态不能只靠 `regulator_disable()` 的返回值进行通用推断。正式补丁应把 Panther 实际 regulator constraints/supply/coupling/load 条件固定纳入实现前检查；对无法确定引用是否已递减的错误路径，禁止盲目重复 disable。若无法从现有 regulator API 可靠区分，应将其作为显式 fault 状态并停止自动重试，而不是伪造“仍持有”或“已释放”。
+
+### 10.3 修订后的状态标记规则
+
+| API 操作 | 返回结果 | usage/consumer 引用事实 | 状态处理 |
+|---|---|---|---|
+| `pm_runtime_get_sync` | 负值 | 本次 usage counter 仍已增加 | 立即 `put_noidle` 配平 |
+| `pm_runtime_put_sync` | 负值 | 本次 usage counter 仍已递减 | 清除本次 ownership；记录 suspend/idle 错误，不重试 put |
+| `regulator_disable` | 负值 | 依失败分支而定，可能未递减，也可能已递减 | 不可通用地按返回值保留/清除；需结合固定 regulator 拓扑，未知则 fault/stop |
+| `pm_runtime_set_active` | 负值 | 本身不是 usage get；内部 disable-depth 有配对恢复 | 检查并退出 core probe 错误路径，不额外 put 该调用 |
+
+### 10.4 对 Patch A/B 规格的影响
+
+- A2 的 PM 清理规则由“put 失败保留 ownership”修订为“调用 `pm_runtime_put_sync` 后引用已递减，ownership 必须清除；错误另行记录”。
+- A2 的 regulator 清理规则保留为受约束实现：针对 Panther SWITCH_REG1/vcc_3v3 拓扑继续核验；禁止仅凭 regulator_disable 负返回盲目二次 disable。
+- A3 必须将 `pm_runtime_set_active()` 的失败作为独立错误分支，但不得重复释放 PM usage reference。
+- 本轮仍未修改源码、未构建、未访问设备或启动 GMAC。SWITCH_REG1 共享供电仍阻断首次硬件 probe。
