@@ -418,3 +418,57 @@ Only if this first stage reveals a concrete eMMC/VMMC interaction that prevents 
 - Physical TF write / boot / selector transaction: not authorized.
 
 This correction supersedes the eMMC-disable recommendation in §§12.6 and 13.4. Those sections remain as historical reasoning explaining why the shared consumer was identified, but their proposed first-candidate disable action is withdrawn.
+
+
+## 15. Build workflow reuse audit after preserving mixed boot (2026-11-29)
+
+### 15.1 Existing G4-P0 workflow facts
+
+The current `.github/workflows/build-panther-x2-g4-p0-iodomain.yml`:
+- pins Linux 6.18.63 at `aee4e352a15d636cbc484f56819c6e59474dfd9`;
+- downloads the frozen G3 provider artifact from run `45984035650`, artifact `15192123549`;
+- verifies G3 Image/config/DTB/manifests and the inherited RK809 provider config;
+- restores the reusable G3 kernel object cache;
+- merges the G4-P0 Kconfig fragment and builds the kernel Image;
+- saves the expensive G4-P0 kernel object cache and uploads a kernel checkpoint;
+- starts the G4-P0 DTB from the G3 artifact DTB, sets IO-domain status to okay, then deletes all nine IO-domain supply properties;
+- audits the resulting G4-P0 DTB and uploads the build-only artifact.
+
+The G4-P0 package workflow consumes that build artifact plus the frozen B1 boot-support artifact and creates a runner-local PREPARE-ONLY image. It preserves the established mixed boot description in TEST-INFO: existing eMMC SPL → TF JP-TvBox U-Boot proper → TF Image/uInitrd/DTB → RAM initramfs. No physical media is written by either workflow.
+
+### 15.2 Reuse strategy for the corrected first G4-P1 candidate
+
+A full kernel rebuild is not needed for the current first candidate because:
+- the G4-P0 kernel config already has `CONFIG_ROCKCHIP_IODOMAIN=y` and the required provider/RTC/PWRKEY dependencies;
+- the kernel Image and all kernel objects are independent of the DTB supply-property restoration;
+- the first G4-P1 candidate changes only the IO-domain DT node and intentionally preserves the enabled eMMC and TF hosts.
+
+Preferred build-only path:
+1. Reuse the verified G4-P0 kernel Image, kernel.config, vmlinux/System.map if needed, and build provenance from the frozen successful G4-P0 artifact/checkpoint.
+2. Reuse the original Panther DTB from the frozen G3 provider artifact (run `45984035650`, artifact `15192123549`), not the stripped G4-P0 DTB, because G4-P0 deliberately deleted the nine supply phandles.
+3. Verify the G3 source DTB's IO-domain compatible and all nine original supply phandles against the pinned 6.18.63 Panther DTS and golden 6.1.65/6.1.116 DTS before transformation.
+4. Change only `/syscon@fdc20000/io-domains/status` from the G3 isolation value to `okay`; retain all nine original supply properties byte-for-byte as phandle values. Do not alter `&sdhci`, `&sdmmc0`, U-Boot, bootargs, initramfs or any other DT node.
+5. Decompile G4-P0 and candidate DTBs and prove the complete semantic diff is limited to the nine restored supply properties plus the IO-domain status transition. Separately compare candidate against the pinned source DTS and both golden DTS versions for the IO-domain and MMC host nodes.
+6. Upload a build-only DT candidate artifact with complete provenance and hashes. No kernel compile, no physical TF write, no boot and no selector runtime action.
+
+The package stage, if later required, should reuse the same verified G4-P0 kernel Image and frozen B1 boot-support inputs, substitute only the audited candidate DTB, and remain explicitly PREPARE-ONLY. Its manifest must continue to state that eMMC SPL is retained and Linux `&sdhci` and `&sdmmc0` are both enabled.
+
+### 15.3 Critical source-DTB precondition
+
+The G4-P0 build workflow verifies that the G3 DTB has IO-domain status disabled, but its current script conditionally deletes the nine supply properties without asserting that all nine existed before deletion. Therefore the fact that the G4-P0 DTB lacks the supplies does not, by itself, prove that the G3 artifact DTB contains all nine correct golden phandles.
+
+Before authoring/running a G4-P1 workflow, add explicit pre-transform assertions on the frozen G3 artifact DTB:
+- each of the nine supply properties must exist;
+- each phandle must resolve to the expected RK809 regulator node/name;
+- the values must match the pinned source DTS / golden DTS semantic mapping;
+- `&sdhci` and `&sdmmc0` must both be enabled in the G3 input DTB.
+
+If any assertion fails, stop and reconstruct the DTB from the pinned source DTS in a separate reviewed step. Do not silently guess phandle values or copy them from a different board DTB.
+
+### 15.4 Current gate
+
+- G4-P0 kernel Image/config artifact reuse: **AVAILABLE / source workflow supports reuse**.
+- G3 original DTB artifact: **AVAILABLE**, but nine-supply presence/value assertions are **NOT YET EXECUTED**.
+- Corrected G4-P1 candidate DTB: **NOT BUILT**.
+- eMMC and TF host preservation in candidate: required; not yet verified in a candidate artifact.
+- Physical media write / hardware boot / selector transaction: **NOT AUTHORIZED**.
