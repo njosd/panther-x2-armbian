@@ -925,3 +925,60 @@ A3 结论：失败路径可以在不触碰 Glue ownership 的情况下明确配�
 | SWITCH_REG1 板级共享供电 | 物理负载和 consumer 时序仍未知 | 首次硬件 GMAC probe 继续 BLOCKED |
 
 本节仅为固定 commit 源码与仓库既有 DTS/驱动研究的只读审计。未修改内核源码、未构建、未访问 Panther X2、未操作 TF/eMMC，也未进行硬件 probe。
+
+
+## 25. GMAC1 IOMUX route 与 CON0/CON1 地址空间交叉核对（2026-11-29）
+
+### 25.1 0x0300 的寄存器身份
+
+按 RK3568 TRM Part 1（GRF_IOFUNC_SEL0 寄存器表）：
+- SYS_GRF base = 0xFDC60000；
+- offset 0x0300 = GRF_IOFUNC_SEL0；
+- bit 8 = gmac1_iomux_sel；
+- bit 8 = 0 选择 GMAC1 M0，bit 8 = 1 选择 GMAC1 M1；
+- bit 24 是 bit 8 对应的高 16 位 write-enable mask。
+
+Linux RK3568 pinctrl 的 `rk3568_mux_route_data` 也将 GMAC1 M0/M1 路由映射到 offset 0x0300、bit 8：
+- GPIO3_PB1 / GMAC1 M0：bit 8 写 0；
+- GPIO4_PA7 / GMAC1 M1：bit 8 写 1。
+相关上游 pinctrl route 修正说明 RK3568 的多路 IOMUX 选择由 PMU_GRF_SOC_CON4 与 GRF_IOFUNC_SEL0-5 配置；该选择不是 GMAC1 CON0/CON1 内的控制字段。
+
+### 25.2 与 Panther X2 当前配置的关系
+
+仓库既有 Panther X2 DTS/运行时证据已记录当前 GMAC1 使用 M0 pinctrl groups；既有实机 pinmux 记录也确认 RX/TX 与 clkinout 对应 M0。故当前板级预期 route 为：
+- GRF_IOFUNC_SEL0 bit 8 = 0（GMAC1 M0）；
+- 对应 write-enable bit 24；
+- M0 引脚组由 GPIO3 bank 承载。
+
+该结论与 6.18.63 Rockchip glue 使用的 GMAC1 CON0/CON1 配置属于不同层次：route 选择物理引脚组；CON0/CON1 配置 MAC 侧 RGMII delay、delay enable 和 interface mode。
+
+### 25.3 地址与字段重叠结论
+
+| 寄存器 | SYS_GRF offset | 目标字段 | 对应高字写使能 |
+|---|---:|---|---|
+| GRF_IOFUNC_SEL0 | 0x0300 | bit 8：GMAC1 M0/M1 route | bit 24 |
+| GRF_MAC1_CON0 | 0x0388 | RX delay [14:8]、TX delay [6:0] | 对应字段高 16 位 mask |
+| GRF_MAC1_CON1 | 0x038c | interface [6:4]、mode bit 7、delay enable [1:0] | 对应字段高 16 位 mask |
+
+0x0300、0x0388、0x038c 是三个不同的寄存器地址；GMAC1 route bit 8 不与 CON0/CON1 的字段地址重叠。pinctrl 对 0x0300 bit 8 的写入，不会因寄存器地址或 write-mask 字段而直接覆盖 0x0388/0x038c。
+
+因此：
+- Patch B 的 CON0/CON1 snapshot、write、readback、rollback 不应把 0x0300 route 字段误纳入同一寄存器事务；
+- route 字段由 pinctrl 路径负责，Patch B 不应重复写入或改变当前 M0 选择；
+- 这项发现缩小了此前 §24.4 的 writer 审计范围，但不替代对 CON0/CON1 全部潜在 writer（包括 GRF init table 与其他 syscon consumer）的固定源码全树审计；
+- 也不证明 Linux 接管前的 SPL/U-Boot 没有短暂写过 route 字段；历史 U-Boot 与 Linux pinctrl handoff 仍须按既有证据边界处理。
+
+### 25.4 状态与后续边界
+
+- **已由 TRM/上游 pinctrl 定义确认：** 0x0300 是 GRF_IOFUNC_SEL0；GMAC1 route 在 bit 8；M0/M1 分别对应 0/1。
+- **仓库已有证据支持：** Panther X2 当前使用 GMAC1 M0 pinctrl groups，实机 pinmux 曾确认 M0。
+- **静态地址分析结论：** 0x0300 与 GMAC1 CON0/CON1 不存在地址或字段重叠；无需将 route 写入并入 Patch B。
+- **仍未验证：** 本轮没有读取 Panther 实机 0x0300 当前值；也没有进行 SPL/U-Boot 到 Linux 的瞬时寄存器跟踪。
+- **不改变原阻断：** Patch B 的 CON0/CON1 writer ownership 全树审计仍未完成；SWITCH_REG1 / vcc_3v3 共享供电仍阻断首次 GMAC 硬件 probe。
+
+参考：
+- RK3568 TRM Part 1, GRF_IOFUNC_SEL0, SYS_GRF offset 0x0300：https://opensource.rock-chips.com/images/2/26/Rockchip_RK3568_TRM_Part1_V1.3-20220930P.PDF
+- Linux pinctrl RK3568 route table / route 修正说明：https://lore.kernel.org/linux-rockchip/20230110084636.1141740-1-jonas@kwiboo.se/
+- 仓库既有报告：`PANTHER-X2-RGMII-TX-PINCTRL-STATIC-AUDIT-AND-VALIDATION-PLAN-20261119.md`、`PANTHER-X2-G0-3-IODOMAIN-SUPPLIER-AND-GMAC1-VCCIO5-MAPPING-20261126.md`、`PANTHER-X2-BOOT-MEDIA-AND-SOFTWARE-INVENTORY-20261117.md`。
+
+本节为文档与固定资料的静态交叉核对；未修改 Linux 源码、未构建、未访问 Panther X2、未操作 TF/eMMC，也未启用 GMAC/MDIO/PHY。
