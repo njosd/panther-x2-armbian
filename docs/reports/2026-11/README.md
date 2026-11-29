@@ -127,3 +127,5 @@
 - [G2 RK809 IRQ 语义与 stock runtime 准入修订（2026-11-27）](./PANTHER-X2-G2-PROBE-SIDE-EFFECT-AND-RTC-CHILD-REVIEW-20261127.md)：追加 §10，按 RK809 Rev 2.5 与 Linux regmap-irq 源码厘清 0xFC RC/W1C 初始化语义；不再将其作为 build 候选阻塞，也不修改 stock IRQ map。G2-PROBE 仍需独立授权。
 - [G2 stock-runtime candidate build workflow](../../../.github/workflows/build-panther-x2-g2-stock-runtime.yml)：新增独立 build-only 候选，启用 RK809 MFD、RTC、PWRKEY，保留 regulator 与 GMAC/MDIO/PHY disabled；工作流尚未执行，未产生新 artifact，不得用于实机启动。
 - [G2 stock-runtime workflow 二次审计与修正（2026-11-27）](./PANTHER-X2-G0-OVERALL-REVIEW-AND-G2-CONTROLLED-PLAN-20261127.md)：补齐 RTC_CLASS、INPUT/INPUT_MISC、RK3x I2C、GPIO/pinctrl/IRQ 等真实依赖；关闭 RTC 自动校时/回写；修复失败 artifact 上传、缓存保存条件和打包 workflow 跨 step hash 变量作用域。新增 G2 stock PMIC runtime 独立 PREPARE-ONLY packaging workflow。所有 workflow 仍未执行，未产生新候选 artifact。
+
+第 22 节完成 Patch A/B 初始化与失败清理矩阵，区分 Rockchip glue、STMMAC probe、netdev open、remove 临时四类 PM 引用，列明 GRF/regulator/clock unwind 和当前硬阻断。
