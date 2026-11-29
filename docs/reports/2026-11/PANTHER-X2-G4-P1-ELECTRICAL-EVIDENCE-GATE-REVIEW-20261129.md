@@ -669,3 +669,56 @@ The workflow completed successfully but emitted harmless GNU grep warnings becau
 - G4-P1 hardware boot and runtime probe: **NOT AUTHORIZED**.
 
 The output is a DTB-only candidate artifact, not a flashable image. The next step is a separate read-only packaging/boot-chain compatibility review and an explicit physical test authorization gate. Do not write SU08G or start the board merely because this CI job passed.
+
+
+## 20. G4-P1 boot-chain compatibility review (2026-11-29)
+
+Scope: read-only comparison of the successful G4-P0 PREPARE-ONLY package contract, the checked-in G4-P0 `boot.cmd` and `init`, the G4-P0 packaging workflow, and the successful G4-P1 DTB-only artifact. No hardware access or media operation.
+
+### 20.1 Boot chain compatibility
+
+The checked-in G4-P0 boot script performs the following fixed sequence:
+- sets the existing serial/earlycon/rdinit bootargs;
+- selects `mmc 1`;
+- loads `/Image` from `mmc 1:1` at `0x00280000`;
+- loads `/uInitrd` from `mmc 1:1` at `0x0a200000`;
+- loads `/dtb/rockchip/rk3566-panther-x2.dtb` from `mmc 1:1` at `0x0a100000`;
+- invokes `booti 0x00280000 0x0a200000 0x0a100000`;
+- on load/boot return, holds in a loop and does not save the U-Boot environment or perform an automatic reset/fallback.
+
+The G4-P1 candidate preserves the same Image and kernel.config as G4-P0 and changes only the DTB. The DTB filename/path and load address are unchanged. The nine IO-domain properties and two Linux MMC host statuses do not change the U-Boot script parser, legacy uInitrd format, kernel Image format, or booti argument contract.
+
+Thus the existing eMMC SPL → TF JP-TvBox U-Boot proper → TF Image/uInitrd/DTB → RAM initramfs chain is **statically compatible** with the G4-P1 DTB-only candidate. This is not evidence of a successful G4-P1 hardware boot.
+
+### 20.2 Initramfs behavior and Linux MMC enablement
+
+The existing G4-P0 `/init` mounts procfs and sysfs, prints device-tree/platform/driver/mount/dmesg observations, and enters an interactive shell. It does not mount persistent filesystems or issue block-device write operations.
+
+G4-P1 changes Linux eMMC `&sdhci` and TF `&sdmmc0` from disabled to okay. Consequently, Linux may enumerate the eMMC and TF block devices and their partitions. The initramfs script itself still does not mount or write them. Enumeration is not equivalent to a block write; however, this candidate intentionally enables the Linux eMMC host and therefore does not claim that the kernel will never access eMMC. Driver initialization, card detection, partition scanning, and any host/controller side effects must be observed at runtime.
+
+The existing `/init` text and `boot.cmd` banner identify G4-P0. They are descriptive labels, not boot-critical parameters. A G4-P1 package should use G4-P1-labelled copies for clear provenance, while preserving the functional commands, bootargs, addresses, stop loop, and initramfs observation behavior byte-for-byte except for those labels. No change to the eMMC SPL or TF U-Boot proper is indicated by the DTB-only delta.
+
+### 20.3 Packaging gap
+
+The G4-P1 DTB-only artifact contains:
+- reused G4-P0 Image;
+- reused G4-P0 kernel.config;
+- G4-P1 DTB;
+- supply phandle map, build manifest, SHA256SUMS and decompiled DTS/diff audit files.
+
+It does **not** contain a complete TF PREPARE-ONLY image, `boot.scr`, `uInitrd`, JP-TvBox U-Boot proper, or the frozen B1 BusyBox support payload. The existing G4-P0 packaging workflow hard-codes the G4-P0 build artifact and G4-P0 runtime scripts, so it must not be reused unchanged: it would package the old G4-P0 DTB and misleading G4-P0 labels.
+
+A separate G4-P1 PREPARE-ONLY packaging workflow is therefore required. It should consume the exact G4-P1 DTB-only artifact and frozen B1 boot-support artifact, reuse the same G4-P0 boot chain, BusyBox, initramfs behavior, image geometry and U-Boot raw offset, substitute only the G4-P1 DTB, and independently verify the final TF filesystem and image hashes. It must remain runner-local and explicitly record `physical_media_writes=none`.
+
+### 20.4 Gate status
+
+- Bootargs / load paths / load addresses / booti contract: **STATICALLY COMPATIBLE**.
+- eMMC SPL and TF U-Boot proper: **unchanged; no new boot-stage binary required**.
+- G4-P1 Image/config reuse: **DIRECTLY VERIFIED by G4-P1 artifact manifest and hashes**.
+- G4-P1 DTB path and filename: **compatible with existing TF layout**.
+- G4-P1 initramfs / full TF PREPARE-ONLY package: **NOT YET BUILT**.
+- G4-P1 physical boot / Linux MMC enumeration / RK809 runtime behavior: **NOT TESTED**.
+- SU08G physical write: **NOT DONE**; balenaEtcher remains the only permitted physical image-writing method.
+- Hardware boot authorization: **NOT GRANTED**.
+
+Next controlled action: author a separate G4-P1 PREPARE-ONLY packaging workflow and audit it statically before dispatch. Do not modify the G4-P0 package/workflow or reuse its output as a G4-P1 image.
