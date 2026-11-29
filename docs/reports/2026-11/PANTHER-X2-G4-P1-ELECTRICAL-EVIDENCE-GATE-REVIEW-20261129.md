@@ -561,3 +561,26 @@ The compiled DTB acceptance diff must show only:
 - TF `&sdmmc0` status `disabled` → `okay`.
 
 No other node/property/config/Image change is allowed. This is a DTB-only candidate; reuse G4-P0 Image and kernel.config. No build has yet been run for this corrected candidate.
+
+
+## 17. G4-P1 DTB-only workflow authored (2026-11-29)
+
+Workflow added:
+`.github/workflows/build-panther-x2-g4-p1-dtb-only.yml`
+Commit: `e1282b650875c22f667cf8b4ee9b049e1713c1cf`.
+
+The workflow is manual-dispatch only and is designed to:
+- download frozen G3 artifact `15192123549` for the verified nine IO-domain supply phandles;
+- download G4-P0 artifact from run `46257195677`, artifact `15309164787`, as the exact DTB/Image/config base;
+- verify both input SHA256SUMS;
+- assert G3 IO-domain compatible/status and G4-P0 IO-domain/MMC node starting states;
+- restore all nine supply properties using the exact G3 phandle values;
+- set Linux eMMC `/mmc@fe310000` and TF `/mmc@fe2b0000` status to okay;
+- retain SDIO `/mmc@fe2c0000`, GMAC1, MDIO1 and PHY disabled;
+- compare decompiled G4-P0 and candidate DTBs, requiring exactly 13 changed text lines (nine added supply properties and two status replacements, each represented by removal/addition);
+- reuse G4-P0 Image and kernel.config without a kernel build;
+- upload a DTB-only build artifact, explicitly stating no hardware access, physical writes, boot authorization or runtime probe authorization.
+
+Important status distinction: the workflow file is authored and committed, but has NOT been dispatched or executed. Its shell/Python audits, actual CI artifact downloads, and generated DTB diff remain unverified until a manual workflow run completes. No physical TF write, hardware boot, PMIC access or selector transaction has occurred or been authorized.
+
+Potential audit hardening before first dispatch: inspect the phandle-target resolution script against the actual decompiled G3 DTB structure and validate the workflow YAML/action inputs with a workflow linter or GitHub's workflow parser. Do not treat workflow creation as build PASS.
