@@ -869,3 +869,75 @@ Manifest boundary:
 - Manifest records `physical_media_writes=none`, `hardware_access=none`, and `boot_authorization=not_granted`.
 
 Status: G4-P1 full PREPARE-ONLY image creation and artifact integrity are PASS. This is not yet a physical-media write authorization or a G4-P1 hardware runtime PASS. Before any hardware boot, complete the separate admission review of image contents, exact SU08G identity, mixed eMMC-SPL/TF-U-Boot boot chain, PMIC effects, external stop/recovery method, and explicit user authorization. Do not disable the eMMC SPL source; Linux eMMC host remains enabled as required by the mixed-boot plan.
+
+
+## 27. G4-P1 first physical runtime: IO-domain binding and storage enumeration (2026-11-29)
+
+This addendum records the first G4-P1 real-board boot and the subsequent read-only shell inspection. It supersedes the pre-boot runtime status in earlier sections where those sections say that G4-P1 physical boot or MMC enumeration had not yet occurred. It does not waive the selector transaction safety gate.
+
+### 27.1 Observed boot and IO-domain device
+
+- G4-P1 successfully booted the 6.18.63 kernel into the RAM initramfs interactive UART shell.
+- The DTB IO-domain node is present and `okay`; all nine supply properties are present.
+- The platform device is `fdc20000.syscon:io-domains`, with compatible `rockchip,rk3568-pmu-io-voltage-domain`.
+- Its sysfs `driver` symlink resolves to `/sys/bus/platform/drivers/rockchip-iodomain`.
+- Its `uevent` reports `DRIVER=rockchip-iodomain`.
+- Its device directory exposes regulator supplier devlinks and an I2C supplier devlink.
+
+**Interpretation:** the platform driver is bound, which means the platform probe returned success. This is stronger than merely observing the DT node or platform device. It is not proof that every GRF selector write succeeded: the fixed RK3568 handler discards the return values from its `regmap_write()` calls and returns success regardless. Nor does binding prove physical rail voltages or selector readback.
+
+### 27.2 Important probe-side-effect clarification
+
+The fixed-source `drivers/soc/rockchip/io-domain.c` probe path:
+1. obtains each declared optional regulator supply;
+2. calls `regulator_get_voltage()`;
+3. validates the returned software voltage;
+4. invokes the SoC-specific IO-domain write callback for each acquired supply;
+5. registers a regulator notifier.
+
+For RK3568, the callback writes selector registers for indices 1, 2, 4, 5, 6, 7 and 8; indices 0 and 3 have no selector write in this implementation. The callback does not propagate `regmap_write()` failures. Therefore the successful driver binding establishes that the probe completed its software path, but not that the selector bus transactions completed successfully.
+
+Consequently, although no manual GRF/PMIC write command was issued from the shell, **G4-P1 boot did invoke the IO-domain driver's automatic probe-time GRF selector write path**. This is expected driver behavior and must be included in the physical-runtime record. It is not evidence of an accidental manual write by the operator.
+
+### 27.3 MMC enumeration
+
+Read-only sysfs queries returned:
+- `/sys/bus/mmc/devices/mmc0:0001/name` → `DF4032`
+- `/sys/bus/mmc/devices/mmc0:0001/type` → `MMC`
+- `/sys/bus/mmc/devices/mmc1:e624/name` → `SU08G`
+- `/sys/bus/mmc/devices/mmc1:e624/type` → `SD`
+
+This confirms Linux enumerated the eMMC and the intended SU08G TF card. The earlier boot log also showed their block devices and partitions.
+
+### 27.4 Persistent storage boundary
+
+`/proc/mounts` contained only:
+- RAM `rootfs`;
+- `proc`;
+- `sysfs`.
+
+No eMMC or TF filesystem was mounted by the initramfs. This confirms the intended no-persistent-filesystem-mount behavior. It does not mean the eMMC was untouched: its host was enabled, and card identification / block enumeration / partition scanning occurred. No persistent block write was observed in the supplied log or these read-only checks; this is not a hardware write-block guarantee.
+
+### 27.5 Runtime status update
+
+| Check | Result |
+|---|---|
+| G4-P1 kernel reaches interactive RAM initramfs | **PASS-RUNTIME** |
+| IO-domain DT node and nine supply properties | **PASS-RUNTIME** |
+| `rockchip-iodomain` platform driver binding / probe completion | **PASS-RUNTIME** |
+| Regulator supplier links present | **OBSERVED**; individual voltage values not measured |
+| Probe-time selector write path | **EXECUTED BY DRIVER**; individual transaction success not verified |
+| Actual selector register values / physical rail voltages | **NOT VERIFIED** |
+| eMMC and SU08G TF identification | **PASS-RUNTIME** |
+| Persistent filesystem mounts | **NONE OBSERVED** |
+| Persistent block writes | **NONE OBSERVED**; not a write-block guarantee |
+| GMAC1 / MDIO / PHY and SDIO networking | **DISABLED; NOT TESTED** |
+| Wired TX / DHCP / network acceptance | **NOT TESTED** |
+
+### 27.6 Next gate
+
+G4-P1's first-boot and basic enumeration objectives are complete. Do not repeat this boot merely to reproduce the same observations.
+
+The next action remains host-side, read-only analysis: reconcile the runtime supplier devlinks with the nine DTS supply properties and regulator-provider identities, then inspect the captured boot log for IO-domain/regulator probe diagnostics (voltage-query errors, missing supplies, over-voltage warnings, or GRF errors). Do not manually bind/unbind the driver, access GRF/PMIC registers, use devmem/debugfs for selector probing, change regulator controls, or trigger another consumer probe.
+
+G4-P1 is **PASS for first boot, IO-domain driver binding and MMC enumeration**, but **NOT PASS for selector transaction correctness or electrical voltage validation**. G4-P full mapping and any subsequent selector experiment remain gated on a separately reviewed bounded design and explicit authorization.
