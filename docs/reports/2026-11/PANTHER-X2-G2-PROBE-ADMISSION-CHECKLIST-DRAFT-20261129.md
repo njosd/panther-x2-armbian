@@ -114,9 +114,9 @@ This is not blanket advice to abruptly remove power from a normally operating sy
 The user had already supplied the actual Panther X2 / BROWAN H1GW V04 board images in the 2026-11-21 project conversation. Do not ask the user to upload the same board-wide images again.
 
 Recorded observations from that photo review:
-- Front/top image: PCB marking `BROWAN_H1GW_V04`; DC input, TF slot, USB connectors and a four-pin header marked `GND/SDA/SCL/VCC` were visible. The header's VCC direction/function was not established; it must not be treated as an alternate power input.
+- Front/top image: PCB marking `BROWAN_H1GW_V04`, date `2021/10/28`, and additional silkscreen `D1217 1701W KLT`; DC input is at the right side, SoC heatsink near the center, TF/SD area toward the upper-right, and USB connectors are visible. A four-pin header is marked `GND/SDA/SCL/VCC`; the VCC direction/function was not established and it is not treated as an alternate power input, consistent with the user's confirmation that DC is the sole supply.
 - Back image: central-left SoC BGA fanout, vias, passive networks and test/position pads were visible. No clearly identifiable large active power-switch IC, eMMC-specific load switch, reset controller or boot-source selector could be established from appearance alone. Internal-layer connectivity could not be traced.
-- Front-side close-up: SanDisk eMMC marking `SDINADF4-32G` was identified and matched to the 32GB eMMC. A nearby `2R2` marking/inductor area was noted as a DC-DC converter region, but the converter IC/top marking, input/output rails and downstream load were not identified in the archived visual review.
+- Front-side close-up: the upper of two independent packages near the SoC was identified from its marking as SanDisk `SDINADF4-32G` (32GB eMMC 5.0); the lower nearby IC remains unidentified. A visible `2R2` inductor and adjacent controller IC with multiple capacitors form a plausible DC-DC converter cluster. Its controller marking, input/output rails, power-good/enable signals and downstream load remain unverified; it cannot yet be tied to RK809 input or any named DTS rail.
 - The photo review did not establish the DC jack's downstream power path, PMIC input rail, regulator topology, capacitor discharge time, or which rails remain energized after DC removal.
 
 Evidence status:
