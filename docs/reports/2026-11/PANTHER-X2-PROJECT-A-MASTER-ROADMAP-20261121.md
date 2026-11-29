@@ -4,10 +4,23 @@
 - 项目统一名称：**项目 A（Panther X2 最小系统与基础网络验证）**
 - 文档角色：唯一权威总路线图
 - 配套执行文档：[项目 A 分阶段实施计划](PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)
-- 当前阶段（2026-11-29）：**G4-P0 COMPLETE / PASS；当前推进 G4-P1 host-side electrical evidence and software-to-board cross-check。** G3 provider runtime 已完成并归档：RK809 regulator provider 绑定、16 个 regulator 名称盘点，九路 IO-domain supply 映射到四个 regulator 对象；四个对象的软件状态均报告 enabled，其中三路有 microvolts 回报，SWITCH_REG1/vcc_3v3 无电压遥测属性。G4-P0 已完成 build-only、PREPARE-ONLY 离线审计及 SU08G 实机 RAM 启动；IO-domain child platform device 创建且 rockchip-iodomain driver binding 有 sysfs symlink 证据。G4-P0 未测量电源轨、未启用 GMAC/MDIO/PHY、未测 TX；selector 无事务仍是静态源码/DTB 预期，不是 runtime MMIO trace。G4-P1 电气/selector runtime 仍 BLOCKED；G4-P full nine-supply mapping 仍 NO-GO。
+- 当前阶段（2026-11-29）：**G4-P0 COMPLETE / PASS；当前推进 G4-P1 selector-side-effect and golden-baseline source audit。** G3 provider runtime 已完成并归档：RK809 provider 绑定、16 个 regulator 名称盘点，九路 IO-domain supply 映射到四个 regulator 对象。SWITCH_REG1 虽无直接 voltage ops / sysfs microvolts，但其 descriptor `supply_name=vcc9`，Panther PMIC 节点 `vcc9-supply` 指向固定 3.3V `vcc3v3_sys`；regulator core 可递归解析上游电压。此前“index 2 必然 voltage query 失败、造成 partial-write”的判断已撤回。G4-P0 已完成 build-only、PREPARE-ONLY 离线审计及 SU08G 实机 RAM 启动，IO-domain driver binding 有 sysfs symlink 证据；未测 selector MMIO、未启用 GMAC/MDIO/PHY、未测 TX。G4-P1 当前已完成 SWITCH_REG1 upstream-voltage resolution 的静态审计，下一步核对 selector 写入顺序/返回值/notifier 和消费者副作用；G4-P full nine-supply mapping 暂继续 NO-GO，等待该项只读审计完成。
 - 2026-11-29 G4-P0 首次实机运行结果：PASS。使用 PREPARE-ONLY artifact `15309568796` 在 SU08G 启动 Linux 6.18.63，进入 RAM initramfs 交互 shell；IO-domain DT 节点 status=okay、PMUGRF syscon 与 IO-domain platform device 存在，`/sys/bus/platform/drivers/rockchip-iodomain/` 下存在指向该设备的 symlink，确认 driver binding。无持久文件系统挂载；本日志未检查 block-device enumeration。无 selector 事务仅为精确源码/DTB 静态预期，未做运行时 MMIO trace；不得升级为运行时证明。GMAC/MDIO/PHY 仍 disabled，未测 TX。G4-P full mapping 仍 NO-GO。详见 [G4-P0 首次实机运行观察报告](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)。
 - 2026-11-29 相关阶段报告：[G4-P0 首次实机观察](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)、[G4-P1 电气证据门审查](PANTHER-X2-G4-P1-ELECTRICAL-EVIDENCE-GATE-REVIEW-20261129.md)、[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。后续按 G4-P1 工作顺序推进；G4-P0 不重复，未获得单独授权不得执行新的硬件操作。
 
+
+### 2026-11-29 G4-P1 关键纠错：SWITCH_REG1 电压可沿上游 supply 解析
+
+此前 2026-11-27 G4-P 分析认为 SWITCH_REG1 没有 `get_voltage`，所以 `regulator_get_voltage()` 必然失败。2026-11-29 对精确 6.1.65、6.1.116 和 6.18.63 源码/DTS 复核后，该结论已正式撤回：
+- RK809 SWITCH_REG1 descriptor 的 `supply_name="vcc9"`；
+- Panther RK809 PMIC 父节点定义 `vcc9-supply = <&vcc3v3_sys>`；
+- `vcc3v3_sys` 是固定 3.3V regulator；
+- RK809 regulator driver 的 `config.dev` 为 PMIC I2C client，regulator core 通过该 parent device 的 OF 节点解析 `vcc9-supply`；
+- regulator core 在 regulator 无直接 voltage op 时递归读取已解析的上游 regulator。
+
+因此 SWITCH_REG1 无 sysfs `microvolts` 不等于 regulator API 不可读；“index 2 必然失败”及对应 partial-write 风险预测均不成立。6.1.65/6.1.116 两个黄金源码端点的 RK809 regulator、IO-domain 和 Panther DTS 文件 blob 完全相同；6.18.63 保留相同相关供电链及 regulator-core fallback。
+
+当前 G4-P1 应转向 selector 专项只读审计：逐索引列出 PMUGRF VSEL0/1/2 写入、mask/value、regmap_write 返回值处理、notifier 注册/失败 unwind，以及所有共享 consumer 的启用可能性。不得把 G4-P0 driver bind 当作 selector 写成功证据，也不得直接启动 full mapping。详见 G4-P1 电气证据门报告 §9（commit 47bda9537ce62767c2f317bfc6f87da68d0ce758）。
 
 ### 2026-11-29 当前阶段顺序校正：G4-P0 已完成，转入 G4-P1
 
