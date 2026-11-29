@@ -676,3 +676,48 @@ timer callback 后续会检查 MMSV status；这可能限制实际硬件动作�
 - **静态推演：** 20.2 的 link-down 与 set_mm 交错。
 - **未验证：** 实机是否启用 FPE/MMSV、竞态是否能在 Panther 目标运行环境实际触发、是否引起可观察的网络影响。
 - **建议：** 在通用 STMMAC/MMSV 修复中统一 transition mutex，先做 lockdep/并发验证，再进入 Project A 首次 GMAC 硬件验证。
+
+
+## 21. MMSV transition 锁依赖闭环与实现接口修订（2026-11-29）
+
+### 21.1 timer callback 不反向获取 transition mutex
+
+固定 `net/ethtool/mm.c`：
+- verify timer callback 只获取 `mmsv->lock`，在锁内更新状态、调用 MMSV ops、按需 `mod_timer()`；不获取 task-context transition mutex。
+- IRQ event handler 只获取 `mmsv->lock`，不获取 transition mutex。
+- 因此 task-context transition 在持有 mutex 时调用 `timer_shutdown_sync()`，等待 callback 结束，不会因 callback 反向等待该 mutex而形成 mutex<->timer callback 死锁。
+- callback 通过 STMMAC MMSV ops 执行的操作是寄存器读写；`configure_pmac` 额外获取 `hw->irq_ctrl_lock`。已核对的 DW MAC interrupt-mask RMW 路径也只获取 `irq_ctrl_lock`，未发现持有该锁再进入 MMSV spinlock/transition mutex 的反向路径。该结论限于本轮检查的 STMMAC FPE/IRQ 控制调用路径，不等同全驱动 lockdep 证明。
+
+### 21.2 phylink / ethtool 外层锁与 transition mutex
+
+- phylink resolve 顺序为 `phydev_mutex -> optional phy->lock -> state_mutex -> MAC callback -> MMSV transition`。
+- ethtool netlink set 顺序为 RTNL + `netdev_lock_ops()` -> `stmmac_set_mm()` -> MMSV transition。
+- transition mutex 内部只执行 timer shutdown、MMSV 状态处理、寄存器 ops 和 MMSV spinlock，不应再获取 RTNL、netdev ops lock、phylink mutex。
+- `phylink_stop()` 的 `flush_work(&pl->resolve)` 必须在取得 MMSV transition mutex 之前完成；当前 STMMAC ndo_stop 和 non-WoL suspend 的调用顺序满足这一点。
+- suspend 先 `netif_device_detach()`；`ethnl_ops_begin()` 明确检查 `netif_device_present()`，detached 期间 set_mm 返回 `-ENODEV`。因此 ethtool netlink set 不会在 suspend detach 后与最终 MMSV stop 继续并发。legacy ioctl 路径仍需在编码前复核相同的 device-present 拒绝条件。
+- `get_mm()` 只取 MMSV spinlock 读取状态，不调用 timer shutdown/arm，不需要 transition mutex；避免给只读查询增加不必要的睡眠锁。
+
+### 21.3 必须采用 locked/unlocked 双层 stop API，避免递归锁
+
+若在 `struct ethtool_mmsv` 增加 transition mutex，不能让 `set_mm()` 和 `link_state_handle()` 持锁后再调用同样会获取 mutex 的公开 `ethtool_mmsv_stop()`。应拆分：
+- 内部 `__ethtool_mmsv_stop_locked()`：要求调用者已持有 transition mutex，只负责 `timer_shutdown_sync()`。
+- 公开 `ethtool_mmsv_stop()`：获取 transition mutex，调用内部 locked helper，再释放 mutex。
+- `ethtool_mmsv_set_mm()` / `ethtool_mmsv_link_state_handle()`：获取 transition mutex，调用内部 locked stop helper，执行状态转换和按需 arm，再释放 mutex。
+- `ethtool_mmsv_init()` 初始化 transition mutex；不得在 stop 或 resume 中重新初始化 mutex。
+- `get_mm()` 和 IRQ event handler 仍只使用 spinlock。
+
+此接口拆分是防止新增 mutex 后自锁的必要条件，不是可选优化。
+
+### 21.4 callback ops 与 spinlock 嵌套
+
+- MMSV verify timer callback 在持有 `mmsv->lock` 时调用 `send_mpacket` / `configure_tx`；STMMAC 实现只做 MMIO 和状态字段更新。
+- link-state / set_mm 路径在持有 `mmsv->lock` 时调用 `configure_pmac`；STMMAC 实现再获取 `hw->irq_ctrl_lock` 做 interrupt-enable register RMW。
+- `stmmac_fpe_irq_status()` 读取 clear-on-read FPE status 后进入 MMSV event handler；本路径不先持有 `irq_ctrl_lock`，event handler 只取 `mmsv->lock`。
+- 当前检查未发现 `irq_ctrl_lock -> mmsv->lock` 的反向嵌套；仍应在补丁验证阶段用 lockdep 覆盖 FPE event、link transition、ethtool set 三类路径。
+
+### 21.5 锁审计结论与边界
+
+- **已由源码确认：** timer callback/IRQ event 不获取 transition mutex；phylink resolve 与 ethtool set 的外层锁不同；phylink stop flush resolve worker；netlink set 在 device detach 后被拒绝；MMSV ops 的 STMMAC 实现及 irq_ctrl_lock 嵌套方向。
+- **候选方案可收敛：** transition mutex + locked/unlocked stop API；mutex 不向 callback/IRQ 暴露；外层锁只向内进入 transition mutex，不反向获取。
+- **仍待补丁验证：** legacy ioctl 的 detach 检查、所有 MMSV API 外部调用者、lockdep、KCSAN/并发压力验证，以及硬件 FPE runtime capability。
+- **不再把 MMSV timer 列为 Project A 首次 TX 的硬阻断。** 这属于通用 FPE/MMSV 健壮性修复；Panther 是否使用该路径仍未知。
