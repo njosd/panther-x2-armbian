@@ -472,3 +472,59 @@ If any assertion fails, stop and reconstruct the DTB from the pinned source DTS 
 - Corrected G4-P1 candidate DTB: **NOT BUILT**.
 - eMMC and TF host preservation in candidate: required; not yet verified in a candidate artifact.
 - Physical media write / hardware boot / selector transaction: **NOT AUTHORIZED**.
+
+
+## 16. Direct G3 artifact DTB inspection (2026-11-29)
+
+The frozen G3 artifact `panther-x2-g3-rk809-regulator-provider-build-only` (run `45984035650`, artifact `15192123549`) was downloaded and inspected directly, rather than inferred from its report.
+
+Artifact ZIP SHA256 (GitHub artifact digest): `f7eb3922cb75da5802d1660c4756627c8500aa93d51dcca8ca8d26017adeee90`.
+Embedded DTB: `output/dtb/rockchip/rk3566-panther-x2.dtb`, 116,294 bytes, SHA256 `9364c6d7aadddb8520388418e8db570e0b4020a38c5ceb8acbd2343165bb5209`.
+
+### 16.1 What is actually present in the G3 DTB
+
+A direct FDT structure parse confirms the IO-domain node contains all nine expected supply properties:
+- `pmuio1-supply` → phandle `0x18` → RK809 `LDO_REG6`
+- `pmuio2-supply` → phandle `0x18` → RK809 `LDO_REG6`
+- `vccio1-supply` → phandle `0x19` → RK809 `SWITCH_REG1`
+- `vccio2-supply` → phandle `0x1a` → RK809 `DCDC_REG5`
+- `vccio3-supply` → phandle `0x1b` → RK809 `LDO_REG5`
+- `vccio4-supply` → phandle `0x1a` → RK809 `DCDC_REG5`
+- `vccio5-supply` → phandle `0x19` → RK809 `SWITCH_REG1`
+- `vccio6-supply` → phandle `0x19` → RK809 `SWITCH_REG1`
+- `vccio7-supply` → phandle `0x19` → RK809 `SWITCH_REG1`
+
+All nine phandles resolve to the expected regulator nodes. Their mapping matches the pinned 6.18.63 Panther DTS. The node compatible is `rockchip,rk3568-pmu-io-voltage-domain`; its status in G3 is `disabled`.
+
+### 16.2 Critical correction: G3 is more isolated than the desired G4-P1 mixed-boot candidate
+
+The embedded G3 manifest and DTB both explicitly show:
+- `emmc_sdhci=disabled`, `tf_sdmmc0=disabled`, `sdio_sdmmc1=disabled`;
+- DTB `&sdhci` status=`disabled`;
+- DTB `&sdmmc0` status=`disabled`;
+- DTB `&sdmmc1` status=`disabled`.
+
+Therefore the earlier §15 assumption that the frozen G3 artifact DTB already has eMMC and TF hosts enabled is false. The original G3 DTB is a provider-only isolation input, not a ready-to-use mixed-boot DTB. This also means G4-P0, which derives its DTB from G3, cannot be assumed to preserve the known-good Linux eMMC/TF host statuses.
+
+### 16.3 Corrected candidate transformation
+
+The G4-P1 first candidate must preserve the known mixed-boot arrangement, while changing only what is necessary relative to the frozen G4-P0 DTB:
+1. Restore `/syscon@fdc20000/io-domains` status to `okay` and retain the nine verified supply phandles exactly as above.
+2. Set Panther `&sdhci` status to `okay` (eMMC Linux host).
+3. Set Panther `&sdmmc0` status to `okay` (TF Linux host).
+4. Keep `&sdmmc1`, GMAC1, MDIO1 and RTL8211F PHY disabled.
+
+This is a three-node semantic delta relative to G4-P0/G3-derived isolation, not the previously claimed one-node restoration. It is still not a kernel rebuild: the existing kernel Image/config can be reused, but the DTB must be reconstructed/audited with these three node states.
+
+The first candidate deliberately retains the mixed-boot eMMC Linux host. It does not suppress the shared VMMC consumer; runtime ordering and interaction remain observations to collect, not assumptions to preemptively remove.
+
+### 16.4 Verification boundary
+
+- G3 artifact nine supply properties: **DIRECTLY VERIFIED**.
+- All nine phandle targets resolve to RK809 regulators: **DIRECTLY VERIFIED**.
+- Supply mapping matches pinned 6.18.63 Panther DTS: **VERIFIED**.
+- G3 eMMC/TF host nodes disabled: **DIRECTLY VERIFIED**.
+- G4-P0 eMMC/TF status: **must inspect its exact artifact DTB before finalizing the delta**; do not infer solely from G3 manifest.
+- Corrected mixed-boot G4-P1 DTB: **not yet built**.
+- Kernel rebuild: **not required for this DT-only change**.
+- Physical TF write / boot / selector transaction: **not authorized**.
