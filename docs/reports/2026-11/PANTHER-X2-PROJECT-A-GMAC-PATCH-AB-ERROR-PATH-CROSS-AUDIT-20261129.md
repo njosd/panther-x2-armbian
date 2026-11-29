@@ -624,3 +624,55 @@ STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmm
 - 第 18.3 节已纠正：MMSV timer 可通过 `timer_setup()` 重新初始化，不再列为永久不可恢复的生命周期缺陷。
 - 当前待办收敛为跨入口 transition serialization 的静态锁审计，以及未来 runtime capability snapshot。
 - 不因此扩大为 FPE 功能启用或配置研究；FPE 对 Panther 网络基本 TX 路径不是当前优先变量。
+
+## 20. MMSV 并发交错实例与锁方案收敛（2026-11-29）
+
+### 20.1 已确认的并发入口
+
+固定源码确认：
+- `phylink_resolve()` 在 `phydev_mutex`、可选 PHY lock、`state_mutex` 保护下调用 MAC link callbacks；STMMAC 的 `stmmac_mac_link_up/down()` 在该路径调用 `ethtool_mmsv_link_state_handle()`。
+- ethtool netlink set 路径在 RTNL + `netdev_lock_ops()` 保护下调用 driver set hook；legacy ioctl 路径也在 RTNL + netdev ops lock 下执行。
+- 两类入口锁不同，phylink resolve worker 不自动取得 RTNL/netdev ops lock。
+- MMSV `spinlock` 只包围 state/config update 和 `ethtool_mmsv_apply()`；而每个 transition API 都在取得 spinlock 前单独调用 `ethtool_mmsv_stop()`。因此 shutdown 与后续状态更新不是同一临界区。
+- `ethtool_mmsv_verify_timer_arm()` 在 MMSV spinlock 持有期间执行 `timer_setup()` + `mod_timer()`；timer callback 也使用同一 spinlock，并在 callback 内部通过 `mod_timer()` rearm。
+
+### 20.2 具体可交错顺序
+
+以下是代码结构允许的并发交错（静态推演，尚无 runtime/lockdep 复现）：
+
+1. 线程 A：link-down handler 调用 `ethtool_mmsv_stop()`，shutdown 返回；
+2. 线程 B：ethtool set_mm handler 调用 `ethtool_mmsv_stop()`，shutdown 返回；
+3. 线程 B 先取得 MMSV spinlock，更新为启用 verification 的配置，执行 `timer_setup()+mod_timer()`，释放 spinlock；
+4. 线程 A 后取得 spinlock，更新 link-down 状态并关闭 pMAC/TX，但不会再次 shutdown timer；
+5. 最终状态可能是 link-down，而 verification timer 仍处于 armed 状态。
+
+timer callback 后续会检查 MMSV status；这可能限制实际硬件动作，但不能替代 transition 顺序正确性。该交错足以说明“shutdown 与状态更新/arm”缺少统一串行化；不能据此断言必然造成数据包或链路故障。
+
+### 20.3 phylink stop 对生命周期边界的作用
+
+- `phylink_stop()` 调用 `phylink_run_resolve_and_disable()`。
+- 当此前没有 disable bit 时，该 helper 设置 disable bit、queue resolve work 并 `flush_work(&pl->resolve)`。
+- 因此普通 ndo_stop 与非-WoL suspend 在 phylink stop 返回后，已有 resolve worker 已被同步排空；随后 STMMAC 才调用 `ethtool_mmsv_stop()`。
+- WoL suspend 分支则在 `state_mutex` 下设置 `PHYLINK_DISABLE_MAC_WOL`，并避免主动 link-down，以保留 WoL 链路。
+- 这使 ndo_stop/suspend 的最终 stop 边界较明确，但不能解决 ethtool set_mm 与仍运行的 phylink link callback 之间的交错；ethtool 与 link callback 使用不同外层锁。
+
+### 20.4 锁方案收敛及必要约束
+
+候选 `state_lock` transition mutex 仍合理，但要以以下规则实现，而非只给部分 API 加锁：
+- `ethtool_mmsv_link_state_handle()`、`ethtool_mmsv_set_mm()`、`ethtool_mmsv_stop()` 都必须持有同一个 transition mutex，覆盖完整的 stop -> state update -> optional timer_setup/rearm。
+- transition mutex 获取后调用 `timer_shutdown_sync()`；该函数等待 timer callback 完成。timer callback 只获取现有 MMSV spinlock，不获取 transition mutex，因此不得形成 callback -> mutex 反向等待。
+- transition mutex 内再获取 MMSV spinlock；spinlock 释放后再释放 mutex。不得在持有 spinlock 时执行 shutdown_sync。
+- 现有 `ethtool_mmsv_event_handle()` 和 timer callback 继续只使用 spinlock，不获取 transition mutex。
+- 所有 transition API 的调用上下文须维持 task context；`link_state_handle()` 明确要求 interrupts enabled，`stop()`/set_mm 也来自 task-context ndo/PM/ethtool paths。
+- 锁序候选：phylink locks 或 RTNL/netdev ops locks -> MMSV transition mutex -> MMSV spinlock。transition mutex 持有期间禁止反向获取 phylink locks、RTNL 或 netdev ops lock。
+- `phylink_stop()` 的 flush_work 发生在调用 MMSV stop 之前；不能把 transition mutex 提前拿到 phylink_stop/flush_work 外层，否则可能让 resolve worker等待该 mutex而形成死锁。
+- 需对 `ethtool_mmsv_init()` 初始化 transition mutex；最终销毁仍由 netdev/MMSV 对象生命周期负责，不能在 stop 中销毁 mutex。
+
+该方案仍须在实现前完成全调用者、锁依赖和 lockdep 审计；当前结论是“存在可静态构造的 transition race，建议统一串行化”，不是已证明硬件故障。
+
+### 20.5 本轮结论等级
+
+- **源码确认：** phylink resolve 锁、ethtool RTNL/netdev ops 锁、MMSV spinlock 范围、timer setup/rearm 位置、phylink stop 的 flush_work、STMMAC ndo_stop/suspend 中 MMSV stop 的调用顺序。
+- **静态推演：** 20.2 的 link-down 与 set_mm 交错。
+- **未验证：** 实机是否启用 FPE/MMSV、竞态是否能在 Panther 目标运行环境实际触发、是否引起可观察的网络影响。
+- **建议：** 在通用 STMMAC/MMSV 修复中统一 transition mutex，先做 lockdep/并发验证，再进入 Project A 首次 GMAC 硬件验证。
