@@ -124,6 +124,20 @@ Evidence status:
 - The already-uploaded photos are still useful visual evidence, but do not justify inferring electrical connectivity or residual-power behavior.
 - No need to repeat whole-board photography. Any further image review should be limited to already uploaded close-ups if available; do not ask for a duplicate upload. A new close-up should only be requested if a specific component marking or trace is unreadable and the missing detail materially affects the conclusion.
 
+
+### Additional user-uploaded close-up review (IMG_2449.jpeg, 2026-11-29)
+
+The newly supplied close-up is an Ethernet-area image, not a DC-DC/2R2 power-converter close-up.
+
+Directly visible:
+- PCB silkscreen `H1GW_V04` and date fragment `10/28`.
+- `ETH` silkscreen beside a multi-pin IC. Its package marking includes a logo-like graphic and faint characters, but the full part number is not reliably legible; do not assign an exact model from this image.
+- A second square IC and a row of passive components are visible nearby.
+- A white board connector and several test/component pads are visible.
+- The edge of the SoC heatsink appears at the opposite side of the image.
+
+This image does not show a clearly readable `2R2` inductor or the DC-input power-conversion path. It must not be used to identify the DC-DC controller or infer power-rail connectivity. The earlier priority to identify the controller next to `2R2` remains dependent on the separate, previously uploaded power-area close-up, not this Ethernet image.
+
 ### Power-topology evidence review (2026-11-29)
 
 Read-only review of the existing P2 board report and G0 RK809/regulator reports, plus a targeted public search for H1GW V04 schematics, did not locate a board-revision-matched schematic, PCB netlist, BOM or traceable power-tree document.
