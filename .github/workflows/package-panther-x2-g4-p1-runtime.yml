@@ -154,7 +154,7 @@ jobs:
           mkimage -l work/boot/uInitrd | tee work/output/uinitrd-header.txt
           grep -qi AArch64 work/output/uinitrd-header.txt
           mkdir -p work/initramfs-check
-          gzip -dc work/output/initramfs.cpio.gz | (cd work/initramfs-check && cpio -idm --quiet)
+          gzip -dc work/output/initramfs.cpio.gz | (cd work/initramfs-check && sudo cpio -idm --quiet)
           cmp scripts/panther-x2-g4-p1-runtime/init work/initramfs-check/init
           cmp work/output/busybox work/initramfs-check/bin/busybox
           test -c work/initramfs-check/dev/console
