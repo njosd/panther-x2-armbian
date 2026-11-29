@@ -456,3 +456,12 @@ G2-B 已通过（run `45924949130`）。现已新增 PREPARE-ONLY runtime packag
 ### 2026-11-29 regulator consumer device-link flag 核验
 
 Regulator core 的 `_regulator_get_common()` 为 consumer→regulator provider 建立的 device link 仅带 `DL_FLAG_STATELESS`，没有 `DL_FLAG_PM_RUNTIME`。因此不能将 regulator supply handle/device link 当作 consumer 在 system suspend 中必定先于 regulator class provider suspend 的证据；具体 DPM 排序仍 UNKNOWN。详见专项报告第 14 节。
+
+
+### 2026-11-29 Panther vcc_3v3 disable 与 WoL 路径细化
+
+进一步按固定 6.18.63 的 regulator core、RK809 regulator ops、Panther DTS 和 dwmac-rk.c 收敛：当前 DTS 下 vcc_3v3 没有 always-on、load、coupling 或 regulator-system-load 配置；其上游 vcc3v3_sys 为 always-on fixed regulator。regulator_disable 的主要 provider-disable 失败发生在 consumer enable_count/use_count 递减前；在当前静态拓扑假设下，负返回可暂按“consumer 引用仍持有”处理，但这只是有条件的静态推导，不是 runtime 计数实测，且需防范动态 load/notifier 或未来 DTS 改动。
+
+WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 powerdown。当前 dwmac-rk.c 的 powerdown 为 void、忽略 PM put/clock-disable 结果，resume 也忽略 powerup 错误。Patch A 必须显式区分 WoL-retained 与 non-WoL-off 状态；非 WoL 部分失败不能假设 PM core 自动恢复，必须设计本地恢复事务或经过证明的安全完成策略。
+
+详见专项报告第 15 节。未进行运行时 regulator 注入或硬件验证。
