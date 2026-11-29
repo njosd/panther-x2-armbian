@@ -1007,3 +1007,9 @@ WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 pow
 ### 2026-11-29 MMSV timer 结论纠正
 
 复核 net/ethtool/mm.c 后撤回“FPE MMSV timer shutdown 后不可恢复”的判断：ethtool_mmsv_verify_timer_arm() 每次 arm 前先 timer_setup() 再 mod_timer()；link-up 与 set_mm 在 stop 后通过 apply 调用该 helper，具备显式重新初始化路径。因此此前将其列为固定源码生命周期缺陷不成立。仍需审计 stop/state-update/rearm 在不同调用上下文中的并发序列化，不能仅凭 MMSV spinlock 认定整个事务原子。详见专项报告第 18.3 节修订。
+
+### 2026-11-29 MMSV 跨入口串行化与 Panther FPE 适用性
+
+固定 6.18.63 的 ethtool netlink/ioctl 与 phylink 调用链显示：ethtool set_mm 由 RTNL + netdev ops lock 保护；phylink resolve worker 使用 phydev_mutex/state_mutex，不由上述 RTNL 自动串行化。MMSV spinlock 只保护状态字段/事件，不覆盖 stop -> update -> timer_setup -> rearm 全事务。候选方案是在 task-context transition mutex 下串行化 set_mm、link-state handler、stop/shutdown 与 arm；timer callback/IRQ event 不得获取该 mutex，且需审计锁顺序与所有调用上下文。
+
+Panther DTS 没有 FPE enable 属性。STMMAC FPE 实际支持取决于 DMA feature fpesel、匹配 MAC entry 的 fpe_reg 和 MAC ops 的 map-preemption callback 三者。GMAC 目前必须保持 disabled，故 Panther 实际 capability 未验证；不能为此提前 probe。首次授权 probe 后应只读记录 capability。MMSV timer 已确认可通过 timer_setup 重新初始化，先前“永久不可恢复”的判断已撤回。详见专项审计报告第 18.3、19 节。
