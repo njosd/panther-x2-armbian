@@ -2,9 +2,9 @@
 
 ## Status
 
-**G2 build-only: PASS. PREPARE-ONLY packaging: PASS. G2-PROBE: HOLD / NOT AUTHORIZED.**
+**G2 build-only: PASS. PREPARE-ONLY packaging: PASS. G2-PROBE: BOOTED; runtime observation completed; external-stop/recovery record pending.**
 
-This is still a source-derived admission checklist, not a procedure validated on hardware. Neither the PREPARE-ONLY image nor its contents have been written to a physical TF/eMMC, and the candidate has not been booted.
+This checklist now includes the first G2 hardware runtime observation on the dedicated SU08G TF. The candidate was written to SU08G and booted with explicit user authorization. No eMMC write was performed. The runtime result is recorded in `PANTHER-X2-G2-STOCK-PMIC-RUNTIME-RESULT-20261129.md`.
 
 Fixed Linux source: `ophub/linux-6.18.y` commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`.
 
@@ -52,13 +52,13 @@ Artifact retention expiry reported by GitHub: 2026-12-29. Recheck availability a
 - [x] Final runtime image, Image, DTB, uInitrd, boot.scr, boot.cmd, BusyBox and U-Boot hashes recorded.
 - [x] Candidate DTB checked: RK809 node `okay`; GMAC1/MDIO/RTL8211F disabled; SDIO/Wi-Fi disabled; TF/eMMC and USB host boundary checked.
 - [x] Final Kconfig checked: RK8xx MFD/I2C, RTC and PWRKEY built-in; `CONFIG_REGULATOR_RK808`, RTC HCTOSYS/SYSTOHC, GMAC/MDIO/PHY and USB NIC drivers absent.
-- [ ] Immediately before any future media operation, identify and independently verify the physical target as SU08G. SN64G and eMMC remain out of scope for writes.
-- [ ] Confirm the current UART console path, capture storage, power supply arrangement and operator stop responsibilities before any boot.
+- [x] User reports SU08G was read, written and inserted for this authorized G2 session. SN64G and eMMC remained out of scope; no eMMC write was performed.
+- [x] UART connected and complete boot/runtime output supplied by user. Capture storage location was not independently established in this conversation.
 - [x] User-confirmed hardware conditions: DC input is the Panther X2 board's sole power source; USB-UART does not back-power the board. These are user confirmations, not independently measured by this review.
 - [x] External emergency-stop source identified from user-confirmed topology: remove the sole DC input supply. USB-UART back-power is user-confirmed absent. This defines the external stop action; it does not claim a measured discharge time or immediate PMIC state reset.
 - [ ] Define the post-stop recovery/inspection procedure for a later session; after an abnormal DC cut, mark PMIC state UNKNOWN and do not automatically repeat the probe.
-- [ ] Separately review and approve the exact frozen candidate, exact media and single probe session.
-- [ ] Obtain a separate explicit user authorization. Build/package success is not authorization.
+- [x] Exact frozen candidate and single G2 boot/probe session explicitly authorized by user in chat.
+- [x] Separate explicit user authorization obtained before G2 boot. Authorization was limited to this single G2 session; it does not authorize retries or G3.
 
 Any changed input hash, DTB status, config option, boot chain, target media or physical power arrangement invalidates the corresponding review and requires re-review.
 
@@ -200,7 +200,23 @@ Minimum evidence:
 - Before stop: final UART log/timestamp, process and mount state, explicit record of whether probe completed or failed partway.
 - After stop: exact externally applied power-removal method and board behavior; PMIC state marked UNKNOWN.
 
-## 7. Gate result
+## 7. First hardware runtime observation (2026-11-29)
+
+See `PANTHER-X2-G2-STOCK-PMIC-RUNTIME-RESULT-20261129.md` for the complete transcript-derived report. Summary:
+
+- G2 kernel 6.18.63 booted from the SU08G TF boot chain into the RAM initramfs interactive shell.
+- I2C device `0-0020` exists; its `driver` symlink resolves to `rk8xx-i2c`.
+- MFD children `rk808-rtc.5.auto`, `rk805-pwrkey.4.auto`, and `rk808-regulator.3.auto` were created.
+- RTC class `rtc0` and input `input0/event0` are registered under the PMIC child path.
+- RK809 regulator child has no `driver` symlink; regulator class contains only fixed rails, dummy, and FAN53555 at I2C address `0-001c`, with no RK809 provider.
+- GMAC1 DT `status` reads `disabled`. No physical Ethernet activation/TX was performed.
+- `/proc/partitions` showed only `ram0`; `/proc/mounts` showed rootfs, proc and sysfs only. No persistent filesystem was mounted.
+- The original `/init` diagnostics were partly invalid because the static BusyBox image lacks the `[` applet. Reported `node absent` / `class unavailable` messages from those failed tests are false negatives and must not be used as hardware conclusions. Fix the diagnostic script/applet in a later build before relying on its conditional checks.
+- `/sys/class/regulator` is not empty: regulator entries exist for `vcc3v3-sys-regulator`, `vbus-regulator`, FAN53555 (`0-001c`) and dummy. The RK809 regulator provider specifically remained absent as intended.
+- The PMIC was probed and register writes were expected/occurred by design. No RTC read/write test, PWRKEY press test, suspend, shutdown, reboot, manual PMIC write or regulator operation was performed.
+- External DC removal and post-stop observation have not yet been reported. Until then, this session's PMIC retained state is not characterized.
+
+## 8. Gate result
 
 | Item | Result |
 |---|---|
@@ -208,14 +224,14 @@ Minimum evidence:
 | G2 build-only | PASS |
 | PREPARE-ONLY package | PASS |
 | Image integrity / GPT / read-only filesystem verification | PASS; end-of-partition alignment caution retained in packaging report |
-| RTC/PWRKEY probe behavior | STATICALLY REVIEWED; not hardware-tested |
-| Regulator exclusion | STATIC CONFIGURATION ASSERTION; runtime still must verify provider absence |
-| GMAC/MDIO/PHY isolation | STATIC DTB/Kconfig ASSERTIONS; runtime still must verify no bind |
+| RTC/PWRKEY probe behavior | RUNTIME REGISTERED: RTC0 and PWRKEY input child observed; no functional time/key test |
+| RK809 regulator exclusion | RUNTIME PASS: child device exists but no driver binding; no RK809 regulator provider in regulator class |
+| GMAC isolation | RUNTIME PASS for GMAC1 DT status `disabled`; no physical TX performed. MDIO/PHY child status/bind not independently fully enumerated in supplied output |
 | Alternate supply paths | USER-CONFIRMED: DC is sole supply; USB-UART back-power absent |
 | External emergency-stop action (remove sole DC input) | USER-CONFIRMED / DEFINED |
 | Post-stop discharge timing and PMIC retained-state recovery | NOT VERIFIED; separate recovery review, not a supply-source blocker |
-| SU08G physical write | NOT AUTHORIZED |
-| G2 candidate boot | NOT AUTHORIZED |
-| RK809/RTC/PWRKEY hardware probe | NOT AUTHORIZED |
+| SU08G physical write | COMPLETED for this authorized G2 session (user-reported) |
+| G2 candidate boot | COMPLETED: booted to interactive RAM shell |
+| RK809/RTC/PWRKEY hardware probe | COMPLETED for one session; runtime observations recorded |
 
-**Decision: HOLD.** Build and PREPARE-ONLY package milestones are complete. The external emergency-stop action is now defined as removing the sole DC input, based on user-confirmed hardware topology. Remaining pre-probe gates are the exact target-media identity check, final UART/log-capture readiness, operator/session boundaries, a concise post-stop PMIC-UNKNOWN recovery rule, and a separate explicit authorization decision. Do not write SU08G, modify eMMC, or boot the candidate based only on these CI passes.
+**Decision: G2 runtime observation completed; session closure pending external DC removal and recovery record.** Do not repeat the probe, retry the boot, or proceed to G3. The user-confirmed external stop is removal of the sole DC input. After DC removal, record observed behavior and mark PMIC state UNKNOWN; no automatic repeat. The `/init` diagnostic script must be corrected in a subsequent artifact before its conditional checks are trusted. eMMC remains untouched.
