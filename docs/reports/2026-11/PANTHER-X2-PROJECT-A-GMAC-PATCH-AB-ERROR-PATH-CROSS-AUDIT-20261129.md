@@ -721,3 +721,65 @@ timer callback 后续会检查 MMSV status；这可能限制实际硬件动作�
 - **候选方案可收敛：** transition mutex + locked/unlocked stop API；mutex 不向 callback/IRQ 暴露；外层锁只向内进入 transition mutex，不反向获取。
 - **仍待补丁验证：** legacy ioctl 的 detach 检查、所有 MMSV API 外部调用者、lockdep、KCSAN/并发压力验证，以及硬件 FPE runtime capability。
 - **不再把 MMSV timer 列为 Project A 首次 TX 的硬阻断。** 这属于通用 FPE/MMSV 健壮性修复；Panther 是否使用该路径仍未知。
+
+
+## 22. Patch A/B 初始化与失败清理矩阵（2026-11-29）
+
+本节按固定 Linux 6.18.63 commit `aee4e352a15d636cbc484f56819c6e59474dfd9`，结合 Rockchip glue 与 STMMAC core 调用顺序整理。它是实现规格审计，不是补丁实现或硬件验证。
+
+### 22.1 初始化阶段和失败清理矩阵
+
+| 阶段 / 失败点 | 已取得资源或已发生副作用 | 必须执行的处理 | 明确禁止 |
+|---|---|---|---|
+| `rk_gmac_check_ops()` | 无 clocks / regulator / PM ref；但当前 default 分支记录错误后仍返回 0 | 修正不支持 interface 的 default 为 `-EINVAL`；直接返回，无 unwind | 不得让未知 interface 继续进入 powerup |
+| bulk clocks enable 失败 | clock framework 的 bulk helper 负责其内部部分 enable unwind；`clk_enabled` 尚未置位 | 保留 helper 内部回滚；外层只处理此前已成功取得的状态 | 不得因 flag=false 再次 disable bulk clocks |
+| optional `clk_phy` enable 失败 | bulk clocks 已 enable；当前函数内部显式 bulk disable；`clk_enabled` 尚未置位 | 保留内部 rollback；若重构为统一 unwind，必须将内部/外部所有权改成唯一一处 | 不得双重 disable |
+| PHY interface selector / clock GRF 写失败 | clocks 已启用；GRF 写可能已触及硬件（不能仅因 regmap 返回错误断言没有副作用） | 在首次写尝试前建立本轮 GRF snapshot/pending；失败时回滚并读回；再释放 clocks | 不得只在写返回 0 后才标记 GRF touched |
+| RK3568 RGMII callback | clocks 已启用；当前 callback 返回 void，两个 `regmap_write()` 返回值均未检查；CON0/CON1 可能部分更新 | Patch B 应改为可返回错误的 checked callback；snapshot 覆盖 interface selector + CON0/CON1；任一写/读回失败均恢复并验证 | 不得把 callback 返回 void 当成成功；不得只回滚最后一个寄存器 |
+| `regulator_enable(phy)` 失败 | clocks 已启用；GRF 已修改；本次 regulator 引用未成功取得 | A unwind：回滚 GRF pending，再关闭 clocks；regulator flag 保持 false | 不得调用 `regulator_disable()`；不得让 GRF 留在新配置 |
+| `pm_runtime_get_sync()` 失败 | clocks、GRF、PHY regulator 已成功取得；PM API **即使返回负错误，usage_count 仍已增加** | 先 `pm_runtime_put_noidle()` 配平本次 get，再按逆序释放 regulator、回滚 GRF、关闭 clocks；错误返回上层 | 不得因返回错误直接不 put；不得用普通 `pm_runtime_put_sync()` 在失败路径触发额外 idle/suspend |
+| integrated PHY powerup | Panther 外置 RTL8211F 不进入此分支；其他 SoC callback 当前为 void | 通用实现若要纳入严格状态机，需先把 callback 改为可返回错误或明确其不可失败；成功后置状态位 | 不得假设 void callback 可报告成功/失败；不得在未置位时 powerdown |
+| Rockchip glue init 成功 | clocks、GRF transaction、regulator、PM ref、适用时 integrated PHY 均持有；GRF 事务方可 commit | 记录独立所有权状态；STMMAC core 随后执行自己的初始化 | 不得把 STMMAC core PM ref 与 Rockchip glue PM ref 合并 |
+| STMMAC core PM get 后 MDIO/PCS/phylink/devlink/netdev 失败 | Glue 全部资源仍由 Rockchip 持有；STMMAC 自己额外 `pm_runtime_get_noresume()` 已增加一份 ref | A3 释放 STMMAC 自己的 ref；外层 `stmmac_dvr_probe()` 调用 plat exit，由 A1/A2 释放 Glue 状态 | Glue exit 不得替 STMMAC 释放其 PM ref；A3 不得 put Glue ref |
+| STMMAC core 在 PM get 前失败 | Glue init 已成功并持有自身资源；STMMAC core PM ref 尚未取得 | 外层仍调用 plat exit，A1/A2 释放 Glue 状态；A3 不做 PM put | 不得无条件 put STMMAC PM ref |
+| Rockchip `rk_gmac_init()` 本身失败 | 失败发生在 STMMAC core probe 之前；`stmmac_dvr_probe()` 对 init 失败直接返回，不调用 `plat_dat->exit` | `rk_gmac_powerup()` 必须自己完整 unwind；setup 阶段获取的 devm 资源由 devres 管理 | 不得依赖 `rk_gmac_exit()` 收尾 |
+| 正常 remove | STMMAC remove 自己临时 get；unregister_netdev 释放 open 时持有的 core ref；Glue ref 仍存在 | core 临时 ref 按现有 get/put_noidle 配平；plat exit 只释放 Glue flags；devres 最终释放托管资源 | 不得无条件释放未持有的 regulator/PM/clocks；不得在 remove 无条件恢复历史 GRF 快照 |
+
+### 22.2 Runtime-PM 引用必须分成三类
+
+固定 6.18.63 API 头文件明确：
+- `pm_runtime_get_sync()` 在所有返回情况下都会增加 usage counter，包括返回错误；
+- `pm_runtime_resume_and_get()` 只在 resume 成功后保留 usage counter，失败会通过 `pm_runtime_put_noidle()` 配平；
+- `pm_runtime_put_sync()` 无论返回结果都会减少 usage counter。
+
+因此补丁应分别记录：
+1. **Rockchip glue ref**：在 `rk_gmac_powerup()` 中取得，只有 A2 可释放；
+2. **STMMAC probe ref**：`__stmmac_dvr_probe()` 的 `pm_runtime_get_noresume()` 取得，只有 A3 错误路径或成功路径对应 put 可释放；
+3. **STMMAC netdev-open ref**：`stmmac_open()` 用 `pm_runtime_resume_and_get()` 取得，open 错误/close 路径自行配平；
+4. **remove 临时 ref**：`stmmac_dvr_remove()` 自己取得，remove 内部配平。
+
+特别重要：Rockchip glue `init` 发生在 STMMAC core 执行 `pm_runtime_set_active()` / `pm_runtime_enable()` 之前。不能只因现代 API 更整洁就把 glue 的 `pm_runtime_get_sync()` 机械替换为 `pm_runtime_resume_and_get()`；必须先明确该早期调用时 runtime PM disabled 的预期语义及后续 core enable 时 usage-count 所有权。若保留 get_sync 并检查错误，负返回必须先 put_noidle，再 unwind。
+
+### 22.3 A2 资源状态机的唯一所有权规则
+
+建议每个资源只由一处状态字段表示并由一处清理函数释放：
+- `clk_enabled`：继续使用现有字段；gmac_clk_enable 内部失败回滚后保持 false。
+- `grf_config_pending`：Patch B 创建 snapshot、执行写入和读回；只有 A 确认后续 regulator/PM/integrated-PHY 阶段全部成功才 commit；失败由 A 请求 B rollback。
+- `phy_supply_enabled`：仅 regulator_enable 成功后置 true；disable 成功后清 false。
+- `runtime_pm_acquired`：get_sync 调用确实增加 ref；若返回错误，立即 put_noidle 并清 false；成功则由 powerdown 释放。
+- `integrated_phy_powered`：只有 callback 有可靠成功语义后才可设置。
+- powerup 只能从 all-off 状态进入；中途失败按实际置位 flags 逆序 unwind；powerdown 幂等；suspend 重复调用不得重复 put/disable；resume 失败必须向上返回且保持 all-off/部分状态已正确 unwind。
+
+不能让 `rk_phy_powerup()` 自己关闭 clocks、同时再让外层 A2 unwind 关闭一次。建议将局部 helper 改成只报告本步骤结果，所有跨资源 unwind 统一在一个状态机入口完成。
+
+### 22.4 仍然存在的独立硬阻断与实现前置条件
+
+- SWITCH_REG1 / `vcc_3v3` 是共享供电，当前没有证明 GMAC 可安全 enable/disable；首次硬件 probe 继续 BLOCKED。
+- RK3568 GRF RGMII callback 当前 void 且忽略 regmap_write 错误；Patch B checked callback + snapshot/rollback/verify 是实现前置条件。
+- `rk_gmac_resume()` 当前忽略 `rk_gmac_powerup()` 返回值并始终返回 0；必须修正错误传播。
+- `rk_gmac_exit()` 当前通过 `dev_get_drvdata()` 解引用 netdev，早期 probe 失败时可能无 drvdata；A1 必须改为只依赖 `bsp_priv`。
+- `rk_gmac_powerdown()` 当前无条件 integrated-PHY powerdown、PM put、regulator disable、clock disable；必须改为基于成功取得状态的幂等清理。
+- `rk_gmac_check_ops()` 对未知 interface 当前 default 记录错误但最终返回 0；修正为 `-EINVAL`。
+- STMMAC core PM get 后失败标签没有释放自身 PM ref；A3 必须只回收 core 自己的 ref。
+- `stmmac_dvr_remove()` 当前无条件 `pm_runtime_disable()`，与 probe “仅在 disabled 时 enable”不对称；A3 需记录是否由 STMMAC 本次启用，remove 只撤销本次 enable。
+- A/B 代码实现、构建和 lockdep 测试均尚未执行；本节不代表补丁已存在或问题已在硬件复现。
