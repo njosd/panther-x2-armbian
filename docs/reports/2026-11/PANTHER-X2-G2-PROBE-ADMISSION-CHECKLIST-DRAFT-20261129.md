@@ -54,7 +54,8 @@ Artifact retention expiry reported by GitHub: 2026-12-29. Recheck availability a
 - [x] Final Kconfig checked: RK8xx MFD/I2C, RTC and PWRKEY built-in; `CONFIG_REGULATOR_RK808`, RTC HCTOSYS/SYSTOHC, GMAC/MDIO/PHY and USB NIC drivers absent.
 - [ ] Immediately before any future media operation, identify and independently verify the physical target as SU08G. SN64G and eMMC remain out of scope for writes.
 - [ ] Confirm the current UART console path, capture storage, power supply arrangement and operator stop responsibilities before any boot.
-- [ ] Establish a board-specific external power-removal procedure, including every possible source of back-power, and confirm the USB-UART adapter does not feed board VCC.
+- [x] User-confirmed hardware conditions: DC input is the Panther X2 board's sole power source; USB-UART does not back-power the board. These are user confirmations, not independently measured by this review.
+- [ ] Validate the board's behavior after DC disconnection and establish a board-specific external stop/recovery procedure. The sole-source confirmation does not by itself prove that disconnecting DC fully de-energizes the board or clears retained PMIC state.
 - [ ] Separately review and approve the exact frozen candidate, exact media and single probe session.
 - [ ] Obtain a separate explicit user authorization. Build/package success is not authorization.
 
@@ -90,7 +91,13 @@ Reason: `rk8xx_i2c_driver.shutdown` invokes `rk8xx_shutdown()` unconditionally f
 
 ### External power removal is not yet validated
 
-The existing board research identifies the PCB as BROWAN H1GW V04 and shows a DC input, but does not provide a verified power-tree schematic/netlist or prove that DC input is the only possible source of board power. The serial adapter's VCC wiring and any USB back-power path also have to be ruled out.
+User-confirmed hardware conditions:
+- DC input is the Panther X2 board's sole power source.
+- The USB-UART adapter does not back-power the board.
+
+These confirmations close the previously open question about alternate external supply paths for this review; they are user-reported conditions, not independently measured by the assistant. The existing board research identifies the PCB as BROWAN H1GW V04 and shows a DC input, but does not provide a verified power-tree schematic/netlist.
+
+Still unresolved: the board's actual behavior when DC is disconnected, whether any stored energy or PMIC retained state persists, and a validated external stop/recovery procedure. Do not infer that DC disconnection immediately clears all board/PMIC state.
 
 The board button is documented as a SARADC Channel 0 Loader-mode button, separate from the RK809 PWRKEY Linux input path. It must not be treated as a power switch or a safe shutdown control.
 
@@ -136,7 +143,8 @@ Minimum evidence:
 | RTC/PWRKEY probe behavior | STATICALLY REVIEWED; not hardware-tested |
 | Regulator exclusion | STATIC CONFIGURATION ASSERTION; runtime still must verify provider absence |
 | GMAC/MDIO/PHY isolation | STATIC DTB/Kconfig ASSERTIONS; runtime still must verify no bind |
-| External stop/recovery method | NOT VALIDATED — HARD GATE |
+| Alternate supply paths | USER-CONFIRMED: DC is sole supply; USB-UART back-power absent |
+| DC-disconnect behavior / external stop-recovery method | NOT VALIDATED — HARD GATE |
 | SU08G physical write | NOT AUTHORIZED |
 | G2 candidate boot | NOT AUTHORIZED |
 | RK809/RTC/PWRKEY hardware probe | NOT AUTHORIZED |
