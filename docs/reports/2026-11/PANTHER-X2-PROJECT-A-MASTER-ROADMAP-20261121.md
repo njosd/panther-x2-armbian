@@ -1043,3 +1043,18 @@ G2 实机记录确认冻结 BusyBox 不含 `[` applet，导致原 `/init` 中使
 G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 provider runtime 的历史实机证据继续有效。G4-P full nine-supply mapping 仍 NO-GO，原因是 SWITCH_REG1 电压不可读导致可预测 partial-write 风险。G4-P0 binding-only 设计静态 PASS，但 build artifact 尚未生成、实机启动未授权。
 
 下一步仅设计并运行 G4-P0 build-only / PREPARE-ONLY：从可追溯的 G3 冻结资产派生，启用 `CONFIG_ROCKCHIP_IODOMAIN=y`，仅将 `/syscon@fdc20000/io-domains/status` 设为 `okay`，删除九个 `*-supply` 属性；保持 GMAC1/MDIO/PHY、存储控制器等既定隔离边界。必须验证配置、节点、九属性缺失及 DTB diff；构建成功不构成实机启动授权。准确副作用边界：PMUGRF MMIO mapping/regmap object 可建立，但不得发生 selector register read/write。
+
+
+### 2026-11-29 G4-P0 build-only workflow 已提交（等待 Actions 结果）
+
+已新增独立 G4-P0 配置增量与 build-only workflow，当前仅完成仓库提交，不能提前记为 build PASS：
+
+- 配置增量：`scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment`，commit `cf55e7d05ebcedd0d8a575d8ca7c0844604ae406`。
+- Workflow：`.github/workflows/build-panther-x2-g4-p0-iodomain.yml`，初始 commit `e577f9f8d1ff2e0c419b57883bdffe7d854d00ad`；随后修正 regmap-mmio object path 与 DTB diff 检查，commit `ea3452796b8dea2499b3d38eb4f76370505ce2c4`。
+- 输入固定为 G3 build-only run `45984035650` 的 artifact `panther-x2-g3-rk809-regulator-provider-build-only`；要求校验 G3 内部 SHA256SUMS、manifest、G3 IO-domain disabled 状态及 RK809 provider built-in。
+- Linux source 固定 `aee4e352a15d636cbc484f56819c6e59474dfd9f`，复用 G3 cache restore prefix；仅增加 `CONFIG_MFD_SYSCON=y`、`CONFIG_REGMAP=y`、`CONFIG_REGMAP_MMIO=y`、`CONFIG_ROCKCHIP_IODOMAIN=y`。
+- DTB 仅将 IO-domain child status 设为 okay，并删除九个 supply properties；GMAC1/MDIO/PHY 保持 disabled。构建后要求精确 compatible/status、九属性缺失、DTB 反编译差异及关键对象/符号审计。
+- Workflow 不写实体 TF/eMMC、不启动设备、不访问 PMIC/GRF；artifact 目标为 build-only，不包含自动写卡/实机启动动作。
+- 当前状态：**workflow/config 已提交；Actions 是否触发及构建结果尚未由运行记录确认；artifact 尚未审计；G4-P0 实机启动仍未授权**。
+
+实现复核时确认 `regmap-mmio.o` 位于 `drivers/base/regmap/`，已在 workflow 中修正对象路径。DTB diff 检查仅统计实际新增/删除行（排除 diff 文件头），并对以连字符开头的 grep pattern 使用 `--` 防止被解析为选项。
