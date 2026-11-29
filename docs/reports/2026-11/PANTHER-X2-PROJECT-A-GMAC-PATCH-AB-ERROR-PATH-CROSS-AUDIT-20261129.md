@@ -443,3 +443,72 @@ STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmm
 因此第 15 节的“本地恢复事务”必须跨越 STMMAC core 与 Rockchip glue 两层；若不修改 STMMAC suspend error unwind，Patch A 不得在部分 powerdown 后简单返回错误。该问题继续列为 Patch A suspend 实现阻断项。
 
 **结论等级：** PM ops 注册、runtime clock callback、RK bulk clock 名称与调用顺序为固定源码确认；运行时 clock parent 共同引用计数与实际系统 suspend 行为未在 Panther 实机验证。
+
+
+## 17. STMMAC platform-suspend 失败的 core-side rollback 设计（2026-11-29）
+
+### 17.1 失败发生在 STMMAC core 已完成 quiesce 之后
+
+固定 `stmmac_main.c`：
+
+- 对 running netdev，`stmmac_suspend()` 在调用 `priv->plat->suspend()` 之前已完成：
+  1. `netif_device_detach()`
+  2. `stmmac_disable_all_queues()`
+  3. cancel 各 TX queue hrtimer
+  4. 停止 EEE software timer（若启用）
+  5. `stmmac_stop_all_dma()`
+  6. legacy SerDes power-down
+  7. WoL: 配置 PMT + irq_wake；非 WoL: 关闭 MAC + pinctrl sleep
+  8. `phylink_suspend()`
+  9. `ethtool_mmsv_stop()`
+- 然后才调用 platform glue suspend；当前代码直接返回 glue 的错误，没有 core-side rollback。
+- 对 netdev 未 running 的情况，core 跳过上述 quiesce，但仍进入 platform glue suspend。
+
+所以 platform callback 错误并非“尚未改动设备状态”；它发生在 STMMAC core 已经进入 suspend 状态之后。
+
+### 17.2 现有 STMMAC resume 是可复用的恢复主体，但不能未经修改直接认定完整
+
+固定 `stmmac_resume()`：
+
+- 首先调用 platform glue resume；失败即返回，不触碰 core resume。
+- netdev 未 running 时，platform resume 成功后直接返回。
+- running netdev 则清 WoL PMT 或恢复 pinctrl default、reset MDIO PHY；
+- 恢复 legacy SerDes；
+- 在 RTNL 下执行 `phylink_prepare_resume()`、重置 queue 参数、清理 TX skb/descriptors、`stmmac_hw_setup()`；
+- 恢复 timestamp/EST、coalesce、RX mode、queues、DMA IRQ；
+- 最后 `phylink_resume()` 和 `netif_device_attach()`。
+
+这条路径已经包含了大部分 suspend 后 core 重建步骤，因此**候选方案**是在 `stmmac_suspend()` 的 platform callback 返回错误时，调用一条共享的 core-resume helper 完成回滚，而不是手写第二套 DMA/MAC/PHY 恢复逻辑。
+
+推荐重构边界：
+- 将 `stmmac_resume()` 拆成“platform resume wrapper”与“core resume body”；
+- 普通系统 resume：先 platform resume，再 core resume body；
+- platform suspend 失败回滚：platform callback 已返回失败，调用 platform resume 尝试把 Glue 恢复到 active，再调用同一 core resume body；
+- 对 netdev 未 running，回滚只需调用 platform resume；
+- 若 platform resume 或 core resume body 再次失败，记录双重错误并进入明确的 suspended/fault 状态；不得 attach netdev 或声称回滚成功。
+
+### 17.3 回滚不是原状态逐位复原，且存在必须保留的副作用处理
+
+- `stmmac_resume()` 会 reset queue counters、释放残留 TX skb、清理 descriptor 并重新执行硬件 setup；它是重建可运行状态，不是恢复 suspend 前 DMA descriptor 的逐位快照。
+- legacy SerDes power-up 可能失败；硬件 setup、timestamp init、EST setup 也可能失败。现有 resume error labels 会停止 DMA/关闭 MAC（适用时）、关闭 SerDes 并返回错误，不会 attach netdev。
+- `ethtool_mmsv_stop()` 调用 `timer_shutdown_sync()`；这是 shutdown 语义，不是普通 timer delete。正常 link-up callback `stmmac_mac_link_up()` 会调用 `ethtool_mmsv_link_state_handle(..., true)`，该路径可通过 timer_setup 重新建立 verification timer。回滚方案需验证 link-up callback 是否实际发生；不能只假设调用 phylink_resume 就必定重启 MMSV timer。
+- TX queue hrtimer 和 EEE software timer 在 suspend 被取消/删除；恢复时需确认它们是否由正常 queue/link/EEE 状态路径重新启动。当前源码中 resume body 没有对每个 timer 做显式一一恢复，因此 rollback 验证清单必须覆盖这些 timer。
+- `phylink_suspend()` / `phylink_resume()` 成对关系必须保持；不能在 RTNL 已持有时再次调用会自行获取 RTNL 的 helper。
+
+### 17.4 WoL 与 interface-down 两种边界
+
+- WoL：core suspend 使用 PMT/irq_wake，Glue suspend 保留 PHY/Glue resources。若 Glue callback 异常，回滚应通过 platform resume + core resume body 清除 PMT 并恢复 phylink；不可误调用非 WoL powerdown。
+- interface down：STMMAC core 不停止 DMA、不切 pinctrl、不 suspend phylink；但 Glue suspend 仍会 powerdown（非 WoL）。失败回滚只需恢复 Glue，不应执行 running-netdev 的 core setup。
+- platform callback success 后才算设备完成普通 suspend；callback error 时必须同步执行 rollback，不能留给 PM core resume。
+
+### 17.5 Patch A/B 实现要求与状态结果
+
+建议增加显式阶段状态：
+- STMMAC core：`core_quiesced`、`phylink_suspended`、`netdev_detached`、`wol_pmt_armed`、`queue_timers_stopped`、`eee_timer_stopped`；
+- Rockchip Glue：沿用 A2 的各资源 ownership flags 及 B 的 `grf_config_pending/committed` 状态；
+- suspend success：两层状态均进入 suspended/retained（WoL）终态；
+- platform suspend failure：先按 Glue 状态机执行 platform resume/recover，再按 STMMAC core helper 恢复 core；
+- rollback success：清除本次 suspend phase flags，`stmmac_suspend()` 返回原始 platform error，PM core 不标记设备 suspended，但网卡恢复可运行；
+- rollback failure：保留 fault flags 和原始/恢复错误，保持 netdev detached、DMA/MAC 安全关闭；不伪装为普通 suspend 成功，也不盲目重复 get/enable。
+
+**本节的定位：** 这是基于现有 resume 路径形成的候选设计，不是已实现或已验证的 patch。必须进一步审计 timer/EEE/MMSV 恢复和 runtime-PM 状态组合，再冻结实现规格。
