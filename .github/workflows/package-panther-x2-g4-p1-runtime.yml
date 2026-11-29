@@ -68,6 +68,9 @@ jobs:
           done
           (cd work/g4/output && sha256sum --check SHA256SUMS)
           (cd work/b1/output && sha256sum --check SHA256SUMS)
+          grep -Fxq "candidate=G4-P1-mixed-boot-DTB-only" work/g4/output/G4-P1-BUILD-MANIFEST.txt
+          grep -Fxq "base_g4_p0_run_id=46257195677" work/g4/output/G4-P1-BUILD-MANIFEST.txt
+          grep -Fxq "g3_run_id=45984035650" work/g4/output/G4-P1-BUILD-MANIFEST.txt
           test "$(sha256sum work/b1/output/busybox | cut -c1-64)" = "$B1_BUSYBOX_SHA256"
           test "$(sha256sum work/b1/output/JP-TvBox-u-boot.itb | cut -c1-64)" = "$JP_UBOOT_SHA256"
 
@@ -183,7 +186,7 @@ jobs:
           sudo mkdir -p work/tf-mnt/dtb/rockchip
           sudo install -m 0644 work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb
           printf '%s\n' \
-            "Panther X2 Project-A G4-P1 IO-domain binding-only; PREPARE-ONLY." \
+            "Panther X2 Project-A G4-P1 mixed-boot IO-domain runtime; PREPARE-ONLY." \
             "No physical TF/eMMC write has been performed; hardware boot is not authorized." \
             "G4-P1 has all nine golden IO-domain supply properties restored; PMUGRF mapping expected; selector/regulator interactions require runtime observation." \
             "Inherited RK809 probe and PMIC register writes are expected if booted." \
@@ -210,7 +213,7 @@ jobs:
           sudo partprobe "$LOOP"
           sleep 2
           PART="${LOOP}p1"
-          sudo mount -o ro "$PART" work/tf-mnt
+          sudo mount -o ro,noload "$PART" work/tf-mnt
           for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do
             test -s "work/tf-mnt/$item"
           done
@@ -231,7 +234,7 @@ jobs:
           set -euo pipefail
           {
             echo "status=PASS_PREPARE_ONLY"
-            echo "purpose=G4-P1 IO-domain binding-only RAM runtime; package and offline verification only"
+            echo "purpose=G4-P1 mixed-boot IO-domain RAM runtime; package and offline verification only"
             echo "g4_p1_build_run_id=$G4_P1_RUN_ID"
             echo "b1_run_id=$B1_RUN_ID"
             echo "kernel_version=6.18.63"
