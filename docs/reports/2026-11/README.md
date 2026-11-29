@@ -8,6 +8,8 @@
 
 ## 项目 A：当前权威文档
 
+- [Patch A/B 错误路径交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
+
 - [G0–G10 硬件准入与 ABCD-TX 分层验证计划（2026-11-26）](./PANTHER-X2-G0-G10-HARDWARE-ACTIVATION-AND-ABCD-TX-PLAN-20261126.md)：冻结硬件激活门序、provider/consumer 依赖、ABCD 同帧发送验证边界及后续 RX/ARP/IP/TCP/UDP 放行步骤。
 - [G0.1 Provider/Consumer 依赖矩阵（2026-11-26）](./PANTHER-X2-G0-1-PROVIDER-CONSUMER-DEPENDENCY-MATRIX-20261126.md)：归并 R2–R6 现有证据，列出已通过、静态条件通过、阻塞及未验证资源。
 - [G0.2 RK809 MFD/Regulator 副作用审计（2026-11-26）](./PANTHER-X2-G0-2-RK809-MFD-REGULATOR-SIDE-EFFECTS-20261126.md)：已识别 6.18 probe 写入路径；最终决策为 HOLD，等待黄金实现对照，不再沿用“stock NO-GO”作为最终结论。
