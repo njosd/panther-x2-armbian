@@ -1,6 +1,7 @@
 name: Panther X2 Project A G4-P0 IO-domain binding-only build
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
