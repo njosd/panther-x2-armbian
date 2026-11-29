@@ -503,3 +503,8 @@ phylink_stop() 的 run_resolve_and_disable 在首次 disable 时 flush_work，�
 ### 2026-11-29 MMSV transition 锁依赖审计收敛
 
 固定源码确认 timer callback 与 IRQ event handler 只获取 MMSV spinlock，不反向获取 task-context transition mutex；STMMAC MMSV ops 的 MMIO/irq_ctrl_lock 嵌套方向未发现反向进入 MMSV 锁的路径。phylink resolve 持有 phylink mutex 后进入 MMSV callback；ethtool set 持有 RTNL/netdev_ops lock 后进入 MMSV transition。候选锁序只允许外层锁 -> transition mutex -> MMSV spinlock，transition mutex 内禁止反向获取外层锁。phylink_stop 的 flush_work 必须在获取 transition mutex 前完成。suspend detach 后 ethnl_ops_begin 检查 netif_device_present 并拒绝 set_mm。实现必须提供内部 __stop_locked() 与公开加锁 stop()，避免 set_mm/link_state handler 持 mutex 后递归调用公开 stop 导致自锁。仍待 legacy ioctl detach 检查、全调用者和 lockdep/KCSAN 验证。详见专项报告第 21 节。
+### 2026-11-29 Patch A/B 初始化失败矩阵完成
+
+专项报告第 22 节按固定 6.18.63 源码整理了 rk_gmac_powerup、STMMAC probe、PM runtime、remove、suspend/resume 的失败路径矩阵。重点明确四类 PM 引用必须独立配平：Rockchip glue ref、STMMAC probe ref、netdev open ref、remove 临时 ref。pm_runtime_get_sync 即使返回错误仍增加 usage_count，失败时必须 put_noidle；不得机械替换为 resume_and_get，因为 glue init 早于 STMMAC runtime-PM enable。
+
+矩阵新增/重申的源码缺陷：rk_gmac_check_ops 未知 interface 分支最终仍返回 0；rk_gmac_resume 忽略 powerup 错误；rk_gmac_powerdown 无条件 put/disable；RK3568 RGMII callback 为 void 且忽略 regmap_write 返回值；STMMAC core PM get 后失败标签未释放自身 ref。A1/A2/A3 与 B 的唯一所有权和逆序 unwind 规则已明确。SWITCH_REG1 共享供电仍为首次 GMAC probe 硬阻断。详见专项报告第 22 节。
