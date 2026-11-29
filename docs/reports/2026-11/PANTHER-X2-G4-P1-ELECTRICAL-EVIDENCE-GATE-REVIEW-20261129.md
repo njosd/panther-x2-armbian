@@ -214,3 +214,48 @@ Status after this audit:
 - Selector transaction success/readback at runtime: **NOT VERIFIED**.
 - Rollback of prior selector writes on later probe failure: **NOT IMPLEMENTED**.
 - G4-P full mapping: remains **NO-GO** pending a bounded design that addresses ignored write errors, partial side effects, shared eMMC consumer, and evidence/authorization boundaries. No probe or register access is authorized by this audit.
+
+
+## 11. Golden-baseline-first bounded-design result
+
+This section applies the project rule: when a 6.18 behavior or hardware interpretation is uncertain, inspect the known-working 6.1.65 and 6.1.116 software first; do not invent a new electrical model or ask for unavailable original schematics as the default.
+
+### 11.1 Exact golden comparison
+
+At both golden endpoints:
+- `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc` (6.1.65)
+- `unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e` (6.1.116)
+
+The following files have identical Git blob identities:
+- Panther X2 board DTS: `1e3153c392d8de617f72b3133eaeddf45569bde8`
+- RK3568 IO-domain driver: `6619256c2d1180f2a24e5c1a595bafe1d2c65c16`
+- RK809 regulator driver: `127dc2e2e6903bfc92c2a1abad12a720c7f26626`
+
+The exact 6.18.63 Panther DTS retains the same relevant supply declarations and values:
+- PMUIO1/2 → RK809 LDO_REG6 `vcc3v3_pmu`, 3.3V;
+- VCCIO1/5/6/7 → RK809 SWITCH_REG1 `vcc_3v3`, whose vcc9 input resolves to fixed `vcc3v3_sys` 3.3V;
+- VCCIO2/4 → `vcc_1v8`, 1.8V;
+- VCCIO3 → `vccio_sd`, whose DTS range is 1.8–3.3V and whose G3 provider runtime observation reported 3.3V.
+
+The 6.18.63 `rk3568_iodomain_write()` selector algorithm is the same as the golden implementation for the relevant indices. The 6.18.63 DTS and the frozen G4-P0 DTB differ only at `/syscon@fdc20000/io-domains`: G4-P0 changes status from okay to disabled and removes its nine supply properties. No other DTB node/property difference was recorded in the frozen-input audit.
+
+### 11.2 What the golden operation proves—and does not prove
+
+The archived 6.1.116 runtime evidence establishes a working Panther wired-network integration, including GMAC/RTL8211F link at 1Gbps Full. Both golden kernels use the exact same IO-domain driver and board DTS topology. This is strong system-level evidence that the unmodified golden software/DT configuration is a valid reference and that the 6.18 supply topology should not be redesigned speculatively.
+
+However, the existing archived evidence explicitly does **not** contain an isolated IO-domain probe trace, PMUGRF selector readback, or measured VCCIO rail voltage. Therefore it does not prove which selector writes occurred on that particular boot or independently verify the resulting selector state. The inherited ignored-`regmap_write()`-return and no-rollback behavior is present in the working golden code too; it is a pre-existing limitation, not a 6.18 regression. Do not silently patch only 6.18 and thereby diverge from the known-working baseline without evidence that the divergence is needed.
+
+### 11.3 Bounded design decision
+
+The safest software candidate is not a custom partial supply map and not a guessed fixed-regulator alias. It is a controlled restoration of the exact golden `&pmu_io_domains` node: `status = "okay"` plus the same nine supply phandles and ordering already present in the 6.18.63 source DTS and both golden DTS blobs. This is a single DT-node delta from the frozen G4-P0 isolation DTB.
+
+That candidate is **not yet authorized for runtime**. Before any candidate build or probe, the review must establish:
+1. the final candidate DTB diff is exactly that one node and no unrelated node changes;
+2. GMAC1/MDIO/PHY remain disabled, so this phase does not become an Ethernet test;
+3. the current eMMC/shared SWITCH_REG1 consumer and MMC host behavior are explicitly understood; no mount or filesystem write is introduced;
+4. the runtime objective is limited to observing the IO-domain driver bind and any available non-invasive evidence; it must not claim selector write success without readback/trace evidence;
+5. a failure/stop/recovery boundary is agreed before physical execution.
+
+The existing golden driver behavior should remain unchanged in this candidate unless a separate source-level defect-fix experiment is proposed and reviewed. No PMUGRF devmem/debugfs access, no manual selector write, no regulator force operation, no poweroff/reboot/suspend, and no GMAC TX test are authorized by this source audit.
+
+Current decision: **G4-P1 bounded DT candidate design = SOURCE-ALIGNED / REVIEWABLE; runtime = HOLD pending exact diff review and separate user authorization. G4-P full mapping is not a new electrical experiment; it is the golden DT mapping restored under a controlled isolated runtime boundary.**
