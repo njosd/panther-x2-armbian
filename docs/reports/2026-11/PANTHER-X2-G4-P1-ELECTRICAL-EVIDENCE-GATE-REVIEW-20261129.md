@@ -303,3 +303,34 @@ Do not combine these two objectives. For the current G4-P1 question, keep the go
 - Physical TF write / boot / selector probe: not authorized.
 
 The next host-side task is to inspect whether the eMMC host can be excluded for the selector-only candidate without changing any other functional dependency, and to determine the minimal auditable DTB delta if exclusion is justified. If exclusion is not safe or would compromise the board's boot/runtime context, stop and document that the full golden map necessarily coexists with an active shared eMMC consumer; do not claim consumer isolation.
+
+
+### 12.5 Golden-baseline MMC regulator behavior (confirmed)
+
+The shared-consumer concern was checked against both golden kernels rather than inferred from 6.18 alone.
+
+Exact 6.1.65 and 6.1.116 source results:
+- `drivers/mmc/host/dw_mmc-rockchip.c` is identical at both endpoints (blob `b07190ba4b7acbcb67d0b6bd87956828a2add33f`). The platform driver uses `PROBE_PREFER_ASYNCHRONOUS`.
+- `drivers/mmc/core/regulator.c` differs between the two endpoints, but both implementations call `devm_regulator_get_optional(dev, "vmmc")` and `devm_regulator_get_optional(dev, "vqmmc")`; the 6.1.116 version's relevant behavior is also present in 6.18.63.
+- In the MMC host `set_ios()` path, `MMC_POWER_UP` calls `mmc_regulator_set_ocr()` for VMMC. The MMC regulator helper may call `regulator_set_voltage()` and then `regulator_enable()` when the host changes power state. `MMC_POWER_OFF` can call the corresponding regulator disable path.
+- `dw_mci_register` obtains the regulator handles before `mmc_add_host()`; adding the host starts the MMC core's card-detection/initialization flow. Thus “no filesystem mount” does not mean the eMMC regulator consumer remains inactive.
+
+Panther's board DTS maps the non-removable 8-bit `&sdhci` host to `vmmc-supply = <&vcc_3v3>` and `vqmmc-supply = <&vcc_1v8>`. This is the same RK809 SWITCH_REG1 provider used by the IO-domain's VCCIO1/5/6/7 supply references. The golden board DTS is identical at 6.1.65 and 6.1.116.
+
+Interpretation:
+- **Verified:** the eMMC host has a VMMC regulator consumer; MMC core power transitions can actively operate that regulator. Its host probe is asynchronous-preferred.
+- **Not established:** exact relative runtime ordering between IO-domain probe and eMMC host probe on the Panther boot; DTS source order does not establish that ordering.
+- **Not established:** whether the eMMC host reaches MMC_POWER_UP during the proposed RAM-only G4-P1 boot, or whether VMMC regulator state changes in that session. Existing G4-P0 runtime report explicitly did not inspect block-device enumeration.
+- **Not acceptable:** treating “no mount” as proof that the eMMC regulator is untouched.
+
+### 12.6 Candidate isolation decision
+
+For a selector-focused G4-P1 experiment, the eMMC host should not be left as an uncontrolled concurrent SWITCH_REG1 consumer. Since Project A boots the kernel and initramfs from SU08G TF via U-Boot and does not use eMMC as its kernel/rootfs source, the next candidate design should evaluate disabling only the Panther `&sdhci` eMMC host node while restoring the exact golden `&pmu_io_domains` nine-supply mapping. The TF `&sdmmc0` host must remain enabled; SDIO/Wi-Fi remains disabled according to the existing Project A boundary.
+
+This creates a deliberate two-node DTB delta relative to G4-P0:
+1. Restore the exact original `&pmu_io_domains` node (status and nine supply properties).
+2. Disable `&sdhci` only, to remove the eMMC MMC-core consumer from this experiment.
+
+This is a proposed isolation candidate, not yet validated against the final compiled DTB or boot artifact. Before build-only, inspect the resolved `&sdhci` node's compatible, status, aliases, dependencies and any board boot dependency; prove the active TF controller remains enabled and that no eMMC-backed initramfs/kernel/rootfs path exists. Compare this exact two-node candidate against both golden DTS versions and record the intentional eMMC-host disable as a test-only deviation, not as a new golden configuration.
+
+No candidate build, TF write, boot, regulator operation or selector transaction is authorized by this source audit.
