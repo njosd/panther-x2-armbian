@@ -571,3 +571,56 @@ STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmm
 - 在 MMSV timer 生命周期冲突得到修复设计并核对 FPE capability 影响前，Patch A/B 总体实施规格不冻结。
 
 **结论等级：** timer shutdown 语义、MMSV 调用链、TX hrtimer setup、EEE timer delete、phylink RTNL/WoL 分支均为固定源码确认；Panther FPE capability 与 EEE runtime 配置未由本轮设备实测确认。
+
+## 19. MMSV timer transition serialization 与 Panther 适用性边界（2026-11-29）
+
+### 19.1 stop/setup/rearm 的入口锁并不相同
+
+固定 6.18.63：
+
+- ethtool netlink `ethnl_set_mm()` 通过 `ethnl_ops_begin()` 后调用 driver `set_mm`；其通用 set transaction 外层持有 RTNL 和 `netdev_lock_ops(dev)`。
+- legacy ioctl `dev_ethtool()` 同样在调用 ethtool handler 前持有 RTNL。
+- phylink `phylink_resolve()` 在 system_power_efficient_wq 中运行，持有 `pl->phydev_mutex`、PHY lock（若存在）和 `pl->state_mutex`，然后调用 `mac_link_up/down` callback；这条路径不是由 RTNL/netdev_ops lock 自动串行化。
+- `stmmac_suspend()`/`stmmac_release()` 另有 stop 调用路径；不能仅凭 ethtool set 的 RTNL 锁推导它们和所有 link callback 的完整互斥关系。
+- MMSV 自身 `spinlock_t lock` 保护状态字段及事件处理，但 `ethtool_mmsv_stop()` 在取得该 spinlock 前执行 `timer_shutdown_sync()`；`ethtool_mmsv_set_mm()`、`ethtool_mmsv_link_state_handle()` 也各自先 stop，再 lock/update/apply/unlock。因此 spinlock 并未覆盖整个 stop -> state update -> timer_setup -> mod_timer transaction。
+
+结论：目前不能证明多个调用入口之间具有统一串行化。shutdown 后可由 `timer_setup()` 重初始化的事实已确认，但如果 link callback 与 set_mm/suspend 交错，仍需防止较早的 stop 晚于另一个入口的 reinitialization，或配置状态更新顺序颠倒。
+
+### 19.2 候选修复边界
+
+优先考虑在 `struct ethtool_mmsv` 增加 task-context transition mutex（示意名 `state_lock`），串行化以下完整事务：
+- `ethtool_mmsv_set_mm()`：stop/wait callback -> update config -> apply/rearm；
+- `ethtool_mmsv_link_state_handle()`：stop/wait callback -> update link-dependent state -> apply/rearm；
+- `ethtool_mmsv_stop()`：最终 stop/shutdown；
+- 如 suspend 需要可恢复暂停，应将 pause 与 final shutdown 语义分开，且由同一 transition mutex 保护。
+
+要求：
+- transition mutex 不能在 timer callback 或 IRQ event handler 中获取；timer callback/event handler 继续只用现有 spinlock。
+- `timer_shutdown_sync()` 等待 callback 时，callback 不得反向等待 transition mutex，避免 ABBA/deadlock。
+- transition mutex 保护所有 `timer_setup()`/`mod_timer()`/shutdown 入口，保证同一 timer instance 的 lifecycle 操作串行。
+- 必须审计锁顺序：phylink state_mutex -> MMSV transition mutex；ethtool RTNL/netdev_ops lock -> MMSV transition mutex；suspend/ndo_stop 调用路径 -> MMSV transition mutex。MMSV transition mutex 持有期间不得再获取 RTNL、phylink state_mutex 或 netdev ops lock。
+- 需确认所有调用入口均为可睡眠 task context；IRQ event handler 和 timer callback 不进入该 mutex。
+- 对 `timer_shutdown_sync()` 后重用的情况，必须在 transition mutex 内先 shutdown，再由唯一 arm helper `timer_setup()` + `mod_timer()`；不能由多个 helper 各自随意重初始化。
+
+这是候选锁模型，仍需做全调用点和 lockdep 依赖审计后才能编码；不宣称现有实现已证实存在可触发的竞态。
+
+### 19.3 Panther FPE/MMSV 是否实际启用：当前不能从 DTS 判定
+
+固定 Panther DTS 的 `&gmac1` 只描述 RGMII、clocks、PHY supply、reset GPIO、delay 和 PHY handle；没有 FPE enable 属性。STMMAC 的 `stmmac_fpe_supported()` 需要三个条件同时成立：
+1. `priv->dma_cap.fpesel`：由 GMAC DMA hardware feature register 探测；
+2. `priv->fpe_cfg.reg`：由匹配的 MAC hardware implementation entry 提供；
+3. `priv->hw->mac->fpe_map_preemption_class`：对应 MAC ops 提供实现。
+
+`stmmac_fpe_init()` 即使 FPE 不可用也会初始化 MMSV timer state，但 `stmmac_fpe_supported()` 为 false 时 link callback、suspend stop 和 ethtool FPE paths 不会使用它。
+
+因此：
+- “Panther 一定启用 FPE/MMSV”——未证实；
+- “Panther 一定不启用 FPE/MMSV”——未证实；
+- 唯一可靠判定需读取目标 GMAC 的 DMA HW feature decode/runtime capability 与实际 MAC ops match。当前 Project A 前置阶段 GMAC 必须保持 disabled，故不能为了确认 FPE 而提前 probe GMAC。
+- 首次 GMAC 获准启动后，FPE capability 应作为只读首轮 runtime snapshot 记录；在该证据到手前，MMSV 修复仍属于通用 STMMAC 健壮性工作，不构成 Panther 首次 TX 验证的已确认阻断项。
+
+### 19.4 本轮状态修订
+
+- 第 18.3 节已纠正：MMSV timer 可通过 `timer_setup()` 重新初始化，不再列为永久不可恢复的生命周期缺陷。
+- 当前待办收敛为跨入口 transition serialization 的静态锁审计，以及未来 runtime capability snapshot。
+- 不因此扩大为 FPE 功能启用或配置研究；FPE 对 Panther 网络基本 TX 路径不是当前优先变量。
