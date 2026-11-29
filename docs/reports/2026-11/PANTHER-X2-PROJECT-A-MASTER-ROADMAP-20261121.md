@@ -1098,3 +1098,40 @@ G4-P0 build-only PASS；运行时准入清单的候选下载哈希复核、SU08G
 - `.github/workflows/package-panther-x2-g4-p0-runtime.yml`（commit `f08b6bc0`）：workflow_dispatch-only，下载 G4-P0 build artifact 与冻结 B1 support artifact，校验哈希/config/DTB/BusyBox/U-Boot，runner-local 构建 SU08G 几何 PREPARE-ONLY image，离线只读验证后上传。
 
 该 workflow **尚未由 GitHub Actions 执行**，YAML/runner 结果、最终 image 与 artifact 哈希均未验证；目前只有脚本和 workflow 草案，不是可用启动包。下一步只运行这条 runner-only packaging workflow，核对结果并修正问题；不写实体 TF、不动 SN64G/eMMC、不启动 Panther。G4-P0 实机仍 NOT AUTHORIZED；G4-P full mapping 仍 NO-GO；GMAC/MDIO/PHY 保持禁用。
+
+### 2026-11-29 G4-P0 PREPARE-ONLY artifact packaging and offline review — PASS
+
+用户提供 Actions run `46260215060` / job `141337931337`。runner-only packaging workflow 成功，产物：
+- Artifact：`panther-x2-project-a-g4-p0-runtime-PREPARE-ONLY`
+- Artifact ID：`15309568796`，GitHub API digest / 独立下载 ZIP SHA-256：`aafcd0f5d418fed18b791846d60eac8fb14eaab42c1482d498d82bfe6a54a58d`
+- 压缩 TF image SHA-256：`592d3a8cbc5a933fe506bd701dbf595236e4fa553d1107ce1cea9ca8429e5437`
+- raw image SHA-256：`6745a8f2e48919dd6649e1a1bf8a792515094df408376a56f4225b2f050cbd57`
+- Image SHA-256：`92b4321d4e2a5ec6d8461a07b78209de3e0d4de9873fda900baa5e68bff1ca9e`
+- DTB SHA-256：`c967aff4bb99748828fdf083a8e1701b915966e47c6828375399bef5e0048ff8`
+- kernel.config SHA-256：`c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2`
+- BusyBox / JP U-Boot proper 沿用冻结 B1 哈希，没有重建。
+
+离线独立复核完成：
+- ZIP digest 与 GitHub artifact API digest 一致；包内 SHA256SUMS 15 项全部 PASS。
+- Zstandard integrity PASS；解压大小 7,948,206,080 bytes，与 SU08G 固定容量一致。
+- GPT primary header、partition entry CRC 独立复核 PASS；PANTHER_BOOT 起始 LBA 32768，结束 LBA 15523806；JP U-Boot proper 在 raw LBA 16384，独立 readback hash 匹配。
+- uInitrd AArch64 gzip RAMDisk header、boot.scr U-Boot script header、initramfs 内容、静态 BusyBox、/init 与 boot.cmd 已审查。
+- /init 仅挂载 procfs/sysfs，不挂载持久化文件系统、不读取 PMUGRF selector registers、不发出 PMIC/regulator 控制命令；继承的 RK809 probe/PMIC register writes 仍会发生。
+- G4-P0 DTB 边界仍为 IO-domain enabled、九路 supply properties 全缺失、GMAC1 disabled。PMUGRF MMIO mapping/regmap creation 预期；IO-domain selector transactions 不预期（这是静态设计结论，不是 runtime 证据）。
+- boot chain 保持 eMMC SPL -> TF JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB -> RAM initramfs；无自动 fallback。
+- 本次复核没有写实体 TF、没有访问 Panther 硬件、没有触碰 SN64G/eMMC。
+
+详细报告：`docs/reports/2026-11/PANTHER-X2-G4-P0-PREPARE-ONLY-OFFLINE-ARTIFACT-REVIEW-20261129.md`（commit `988cd493f1a824afe947f5f3ad7d05d0d8fdc79e`）。
+
+**重要纠错：**前一轮对话曾将 raw image SHA-256 误写为错误值；以上 manifest 值 `6745a8f2...` 才是正确值，已由包内 `tf-image-sha256.txt` 和 `RUNTIME-MANIFEST.txt` 相互印证。压缩 image hash `592d3a8c...` 未变。
+
+阶段状态：
+- G4-P0 build-only：PASS。
+- G4-P0 PREPARE-ONLY package：PASS。
+- ZIP/internal hashes/GPT primary geometry/U-Boot placement/static payload review：PASS。
+- 实体 TF 写入：未执行。
+- Panther G4-P0 实机 boot/probe：仍 NOT AUTHORIZED / NOT PERFORMED。
+- G4-P full nine-supply mapping：仍 NO-GO。
+- GMAC1/MDIO/PHY、ABCD：不属于 G4-P0，保持未启用/未测试。
+
+下一步只进入 G4-P0 operational admission checklist 的最终复核：目标介质身份、UART 与外部 DC stop topology、现场连接状态和允许观察范围。完成后仍须用户针对该 exact artifact + SU08G + 单次 boot 明确授权，才可进入实机；不得自动写卡或启动。
