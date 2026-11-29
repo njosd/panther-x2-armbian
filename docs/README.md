@@ -4,6 +4,8 @@
 
 ## 当前唯一执行主线：项目 A
 
+- [Patch A/B 错误路径交叉审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
+
 - [项目 A 总路线图](reports/2026-11/PANTHER-X2-PROJECT-A-MASTER-ROADMAP-20261121.md)：唯一权威路线，涵盖项目边界、JP U-Boot 测试基线论证、最小系统架构、组件选择原则、安全门和 B0—B7。
 - [项目 A 分阶段实施计划](reports/2026-11/PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)：B0—B7 细化为可执行子步骤、验收标准和停止条件。
 - [B1 最小 RAM 启动与 eMMC 安全关口审计](reports/2026-11/PANTHER-X2-MINIMAL-RAM-BOOT-PLAN-AND-EMMC-SAFETY-GATE-20261121.md)：B1 的专项技术证据与安全审计。
