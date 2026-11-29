@@ -792,3 +792,24 @@ Remaining verification:
 - Actual UART shell behavior remains unverified until a separately authorized hardware test.
 
 G4-P1 packaging remains **NOT RUN / NOT PASS**.
+
+
+## 24. Golden initramfs behavior reconciliation and packaging corrections (2026-11-29)
+
+The previous review's proposed explicit `mount -t devtmpfs devtmpfs /dev` was withdrawn. Frozen B1/G4-P0 behavior relies on `CONFIG_DEVTMPFS=y` and `CONFIG_DEVTMPFS_MOUNT=y` for kernel-managed automatic mounting; the established `/init` mounts procfs and sysfs, not devtmpfs. G4-P1 now preserves that golden behavior rather than introducing a redundant mount attempt.
+
+Golden baseline evidence from repository records:
+- B1 kernel config fragment and verifier require `CONFIG_DEVTMPFS=y`, `CONFIG_DEVTMPFS_MOUNT=y`, `CONFIG_TTY=y`, `CONFIG_SERIAL_8250=y`, `CONFIG_SERIAL_8250_CONSOLE=y`, and serial platform/earlycon support.
+- G4-P0 offline artifact review records the same devtmpfs and serial console config and confirms its init mounts procfs/sysfs only before entering the shell.
+- G4-P0 build/package config requires `CONFIG_REGULATOR_RK808=y` in addition to the RK809 MFD/RTC/PWRKEY and IO-domain components; G4-P1 inherits this frozen config and package checks it.
+
+Further corrections:
+- The G4-P1 packaging runner now invokes `sudo mknod` for `/dev/console` (5:1) and `/dev/null` (1:3), since ordinary hosted-runner users do not necessarily have CAP_MKNOD. The cpio archive is still checked after extraction for both character devices.
+- Removed the redundant explicit devtmpfs mount from G4-P1 `/init`; kernel auto-mount remains controlled by the frozen config.
+- No kernel config, Image, DTB, SPL, U-Boot, or physical media was changed.
+
+Commits:
+- Device-node creation with runner privilege: `fa3bc2f554abe9be8a7495c035713acfcaf50d33`.
+- Restore golden automatic devtmpfs behavior: `46ddf117dd0a89f0e791b2c52e7cdcfa14847732`.
+
+The G4-P1 package workflow is still not executed. The actual G4-P1 kernel.config checks and cpio device-node checks will be decided by CI; the source baseline strongly supports the required boot-critical config, but the exact frozen G4-P1 artifact has not yet been downloaded and inspected in this review. No hardware authorization is implied.
