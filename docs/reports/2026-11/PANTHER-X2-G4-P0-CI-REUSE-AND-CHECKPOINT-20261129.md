@@ -70,3 +70,47 @@ Run the corrected G4-P0 workflow once and inspect, in order:
 If the only failure is in an audit script, correct that audit and reuse the saved cache/checkpoint; do not repeat G2/G3 runtime sessions and do not rebuild unrelated stages. A true audit-only job that downloads a specified checkpoint and skips compilation remains a separate workflow improvement.
 
 No physical G4-P0 boot is implied by a successful CI run.
+
+
+## 2026-11-29 successful G4-P0 CI run — build-only PASS
+
+User-provided Actions run 46255955206 / job 141328285867 completed successfully on main at commit 202ae4b7d383ad5c93feaa5a4087229ee3b246dc.
+
+### Verified job sequence
+
+- Frozen G3 artifact download and provenance checks: PASS.
+- Pinned Linux 6.18.63 source and compatibility patch: PASS.
+- G3 object-cache restore action: completed, but cache MISS (log: Cache not found); this run performed a fresh Image build.
+- G4-P0 config merge and Kconfig isolation gates: PASS.
+- Image build: PASS.
+- IO-domain/SYSCON/REGMAP-MMIO and RK809 dependency objects plus required symbols: PASS.
+- Exact DTB delta audit: PASS; io-domains status okay, all nine supply properties absent, GMAC1 disabled.
+- Manifest and SHA256SUMS verification: PASS.
+- Save G4-P0 incremental kernel object cache: completed successfully.
+- Final build-only artifact upload: completed successfully; failed-diagnostics upload skipped.
+
+### Artifact and hashes
+
+- Final artifact: panther-x2-g4-p0-iodomain-binding-only-build.
+- Artifact ID: 15308592315; size 211,542,151 bytes; artifact digest SHA256 5e9c62de3d2b79a5338fdca392995d13e0ed4aa3357c1cac46d8ec065587ffef.
+- Image SHA256: c903a7a3a4125e956b2ed18ad29d63892dda2e48fd1a00db1eb2dbbb8a10a6c8.
+- DTB SHA256: c967aff4bb99748828fdf083a8e1701b915966e47c6828375399bef5e0048ff8.
+- Final kernel.config SHA256: c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2.
+- G3 inherited config SHA256: bfcadc0626f0a96b369e1475accf0efcedc9adaae8464ea85291c4afa12d9794.
+
+### Important workflow-version distinction
+
+This successful run executed the workflow revision at 202ae4b7. That revision still used a cache key containing the workflow-file hash and did not yet have the early kernel-checkpoint artifact step. The current main workflow (blob SHA 7ec0197d0730c2b7ff13d9f57134733ba7d2dc08) has since removed the workflow hash from the cache key and adds an early panther-x2-g4-p0-kernel-checkpoint upload before the audit. Those later improvements were not exercised by run 46255955206.
+
+The cache save in this run succeeded under its then-current key. A future unchanged run should attempt to restore that key; cache hit remains to be verified. The newer current-main key is different because the workflow hash was removed, so it may require one additional cache population run before reuse under the stable key is established.
+
+### Updated status and safety boundary
+
+- G4-P0 build-only: PASS.
+- Build cache saved under the run's original cache key: PASS; cache restore on a subsequent run: not yet verified.
+- Early checkpoint artifact path on current main: present in workflow, not yet exercised.
+- G4-P full nine-supply mapping: remains NO-GO.
+- G4-P0 physical boot/probe: not authorized and not performed.
+- No Panther hardware access, PMIC/GRF runtime access, TF/eMMC writes, or physical media changes occurred.
+
+The next step is a static/read-only admission review of G4-P0 runtime side effects and explicit stop conditions. Do not start a physical session without separate user authorization. Do not enable the nine supply mappings or GMAC/MDIO/PHY.
