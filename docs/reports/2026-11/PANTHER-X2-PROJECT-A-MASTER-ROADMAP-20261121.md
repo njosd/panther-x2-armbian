@@ -985,3 +985,10 @@ Regulator core 的 `_regulator_get_common()` 为 consumer→regulator provider �
 WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 powerdown。当前 dwmac-rk.c 的 powerdown 为 void、忽略 PM put/clock-disable 结果，resume 也忽略 powerup 错误。Patch A 必须显式区分 WoL-retained 与 non-WoL-off 状态；非 WoL 部分失败不能假设 PM core 自动恢复，必须设计本地恢复事务或经过证明的安全完成策略。
 
 详见专项报告第 15 节。未进行运行时 regulator 注入或硬件验证。
+
+
+### 2026-11-29 STMMAC runtime-PM / Rockchip clocks 交错时序
+
+固定 6.18.63 的 stmmac_platform.c、dwmac-rk.c 与 runtime.c 后，补全非 WoL system suspend/resume 调用链：Rockchip glue 的 pm_runtime_put_sync() 在 usage count 归零时触发 STMMAC runtime suspend，关闭 plat_dat->stmmac_clk/pclk；随后 glue 关闭 PHY supply 与 RK bulk clocks。noirq force_suspend 对已 runtime-suspended 设备不重复 suspend；noirq force_resume 对已 suspended 且无需 force-resume 的设备不主动 runtime-resume。普通 resume 先由 Glue 重新打开 RK clocks/PHY supply，再通过 pm_runtime_get_sync() 触发 STMMAC runtime resume 恢复 platform bus clocks，最后 STMMAC 恢复 MAC/DMA。
+
+两组 clocks ownership 不可混为一谈。runtime resume 失败时 pm_runtime_get_sync() 仍增加 usage count，需 put_noidle 配平，并 unwind 已取得的 PHY supply/RK clocks。若 suspend 中 regulator disable 失败，虽然 consumer ref 按 Panther 静态拓扑仍持有，但 PM ref 与 platform bus clocks 可能已释放；完整恢复必须跨 STMMAC core 与 Rockchip glue 两层，当前仍为 Patch A suspend 实现阻断项。详见专项报告第 16 节。
