@@ -1,0 +1,187 @@
+# Project A：GMAC Patch A/B 错误路径交叉审计与仓库同步（2026-11-29）
+
+## 1. 本报告定位
+
+本报告记录 Project A 对固定 Linux 6.18.63 源码的只读审计结果，并将 Patch A（资源生命周期/错误清理）与 Patch B（RK3568 GRF 配置事务）合并审查。
+
+- 目标源码仓库：`ophub/linux-6.18.y`
+- 固定 commit：`aee4e352a15d636cbc484f56819c6e59474dfd9`
+- 主要文件：`drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c`、`drivers/net/ethernet/stmicro/stmmac/stmmac_main.c`、`drivers/net/ethernet/stmicro/stmmac/common.h`、Panther X2 DTS。
+- 黄金行为参照：`unifreq/linux-6.1.y` @ `5eb841b59d6ead6e264163785a634e78f0253c8e`（6.1.116）和 @ `4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`（6.1.65）。
+
+本轮只做源码只读核查和设计修订。没有修改 Linux 源码、没有构建、没有运行设备命令、没有启用 GMAC/MDIO/PHY、没有写 TF/eMMC，也没有执行任何硬件 probe。
+
+## 2. 本轮新增的关键结论
+
+### 2.1 GRF 配置事务必须覆盖完整 powerup，而不能在寄存器读回后立即提交
+
+固定源码的 Panther RGMII powerup 顺序为：
+
+1. `gmac_clk_enable(..., true)`；
+2. 计算并写入 PHY interface selection；
+3. 调用 RK3568 RGMII 配置回调，写 CON0/CON1；
+4. `rk_phy_powerup()` 调用 `regulator_enable()`；
+5. `pm_runtime_get_sync()`；
+6. integrated PHY 回调（Panther 外置 RTL8211F 不走该路径）。
+
+其中步骤 4 可能失败。因此 Patch B 如果在 CON0/CON1 写入及读回通过后立即提交，随后 regulator enable 失败时，Patch A 的 unwind 只能关闭已获取资源，却不能恢复本轮已改动的 GRF。
+
+**修订决定：GRF 事务分为 prepare 与 commit 两段。**
+
+- prepare：读取本轮快照，写入并读回目标字段；成功后只置 `grf_config_pending=true`，不得立即提交。
+- commit：只有本轮 powerup 的所有可失败步骤均成功后，才清除 pending 并将本轮配置视为已提交。
+- powerup 后续任何步骤失败：先按资源状态机释放本轮已经获取的资源，并对本轮所有“尝试过写入”的 GRF 字段执行恢复及读回验证；不能只回滚已返回成功的写操作，因为 regmap 写返回错误不证明硬件一定没有发生部分副作用。
+- 若恢复失败：记录原始 powerup 错误和独立 rollback 错误，将 GRF 状态标记为未知/故障；不得把该次失败报告为“已安全恢复”，也不得自动重试硬件 probe。
+
+GRF 配置成功读回仅表示软件可见寄存器值符合目标，不代表物理 RGMII 波形正确。
+
+### 2.2 suspend/resume 必须纳入幂等资源状态机
+
+固定源码的 `rk_gmac_suspend()` 在非 WoL 情况下调用 powerdown，但始终返回 0；`rk_gmac_resume()` 调用 powerup 后也忽略其返回值并始终返回 0。
+
+修订决定：
+
+- suspend/resume 复用同一组资源所有权标志，不另建一套隐式计数。
+- powerup 只能获取尚未持有的资源；重复调用不得重复 enable/PM get。
+- powerdown 只能释放当前确实持有的资源；重复调用不得重复 disable/PM put。
+- resume 必须传播 powerup 错误，不能无条件返回成功。
+- suspend 应传播可报告的清理错误；清理过程仍应尽量释放其余独立资源，并保留未成功释放资源的 ownership 状态。
+- `device_may_wakeup(dev)` 为真时继续保留现有 WoL 语义：不执行普通 powerdown，不能错误地将状态标成 OFF。
+- committed GRF 配置不在普通 suspend/remove 时恢复为首次 probe 前的历史值。
+- 每次 resume 的 GRF prepare 使用“本次 resume 开始前”的字段快照；resume 后续失败时恢复到该快照，而不是恢复首次 probe 前的值。
+
+### 2.3 regulator_disable 失败时不能清除 ownership 标志
+
+当前 `rk_phy_powerdown()` 只记录 `regulator_disable()` 的错误，没有向调用者返回错误，也没有状态记录。
+
+Patch A 应把它改造成有状态清理：
+
+- 仅在 `phy_supply_enabled=true` 时调用 disable；
+- disable 成功后清除标志；
+- disable 失败保留标志并报告错误，不能假装 rail 引用已经释放；
+- 同一次 unwind 仍继续清理 clocks 等其他独立资源；
+- 后续重试/移除路径依据状态标志处理，不得盲目再次递减一个已经释放的引用。
+
+这项规则需要在正式实现时按固定内核的 regulator core 错误路径再次逐行核对；本报告不声称已在实机验证。
+
+### 2.4 runtime-PM 引用必须与 regulator/clocks 分别记账
+
+- Rockchip glue 的 `pm_runtime_get_sync()` 发生在 STMMAC core 的 `pm_runtime_set_active()/pm_runtime_enable()` 之前，不能不经时序证明直接替换为 `pm_runtime_resume_and_get()`。
+- `pm_runtime_get_sync()` 失败时，runtime-PM usage counter 的处理不能按普通“失败即无引用”推断；需按 API 语义对本次调用的引用执行匹配的 `pm_runtime_put_noidle()`，并记录 ownership。
+- STMMAC core 后续自己的 `pm_runtime_get_noresume()` 是另一阶段取得的同一 device usage counter 引用。Patch A 只能释放 glue 自己取得的引用，不能代替 STMMAC core 清理。
+- A3 仍按独立的 `pm_ref_acquired` / `pm_enabled_here` 状态处理 core probe 错误路径；remove 只撤销 STMMAC 自己启用的 runtime-PM 状态。
+
+## 3. 资源获取顺序与逆序清理
+
+Panther X2 外置 RTL8211F RGMII 路径的设计顺序：
+
+| 顺序 | 资源/副作用 | 成功后状态 |
+|---:|---|---|
+| 1 | GMAC bulk clocks 与可选 PHY clock | `clk_enabled` |
+| 2 | CON1 interface selection、CON0/CON1 RGMII 字段 | `grf_config_pending` |
+| 3 | `vcc_3v3` PHY supply regulator | `phy_supply_enabled` |
+| 4 | Rockchip glue runtime-PM 引用 | `runtime_pm_acquired` |
+| 5 | integrated PHY powerup | Panther 外置 PHY 不适用 |
+
+完整成功后才 commit GRF。失败时按本轮实际持有的状态逆序 unwind：
+
+1. integrated PHY（仅适用集成 PHY；当前回调类型为 void，不能报告内部失败）；
+2. glue runtime-PM 引用；
+3. PHY supply regulator；
+4. 若 GRF 事务仍 pending，恢复本轮快照；
+5. GMAC clocks。
+
+注：资源清理必须“尽力完成全部独立清理”，不能因 regulator disable 失败就跳过 clocks 清理；但未释放成功的资源标志必须保留。若 PM put 的返回值表示 runtime suspend callback 失败，也必须区分“usage counter 已递减”与“设备 runtime suspend 成功”，不能只凭负返回值重复 put。
+
+## 4. 错误路径矩阵
+
+| 失败点 | 预期清理 | 预期最终状态 |
+|---|---|---|
+| bulk clock prepare/enable 失败 | 由 clock helper 清理已部分启用项 | clocks 未持有；GRF 未触碰 |
+| 可选 PHY clock enable 失败 | helper 关闭已启用 bulk clocks | clocks 未持有；GRF 未触碰 |
+| interface selection GRF write 失败 | 对已尝试写入字段执行快照恢复/读回；关闭 clocks | 若回滚通过则 GRF 恢复；否则标记未知 |
+| CON0 写入或读回失败 | 回滚 CON0 与此前尝试修改的 CON1 字段；关闭 clocks | 事务不提交 |
+| CON1 写入或读回失败 | 回滚 CON1、CON0 及 interface selection；关闭 clocks | 事务不提交 |
+| PHY supply `regulator_enable` 失败 | 不执行 regulator disable（本次未取得引用）；恢复 pending GRF；关闭 clocks | 不留本次 regulator 引用 |
+| glue `pm_runtime_get_sync` 失败 | 对本次 API 取得的 usage 引用做 `put_noidle`；disable regulator；恢复 pending GRF；关闭 clocks | 不遗留本次 PM 引用 |
+| integrated PHY 回调 | 当前回调签名为 void，无法从 callback 返回内部失败；若未来改为可失败接口，需加入状态标志与对应 unwind | Panther 外置 RTL8211F 路径不适用 |
+| STMMAC core 在 glue init 成功后 probe 失败 | STMMAC 调用 glue exit；A1/A2 必须安全清理；GRF 已 commit，不自动恢复历史值 | 只释放当前仍持有的资源 |
+| STMMAC core 在自身 PM get 后失败 | A3 释放 STMMAC 自己的引用/本次启用状态；glue exit 只释放 glue 自己的引用 | 不跨所有权重复 put |
+| suspend 时 regulator disable 失败 | 继续关闭 clocks/释放其他独立资源；保留 regulator ownership 标志并返回错误 | 设备为部分关闭状态，不能谎报完全 OFF |
+| resume 中任一步失败 | 清理本次 resume 新取得的资源；恢复本次 resume 的 GRF 快照；向 PM core 返回错误 | 保留 resume 前状态；回滚失败则进入 fault |
+| remove 时某项清理失败 | 尝试其他清理；记录未释放资源与错误，不访问无效 netdev drvdata | 不得假报全部资源已释放 |
+
+## 5. 状态机要求
+
+正式实现前应至少有明确的资源 ownership 标志，并用互斥保护转换：
+
+- `clk_enabled`：可复用现有字段。
+- `phy_supply_enabled`：仅在 regulator enable 成功后置位；disable 成功后清除。
+- `runtime_pm_acquired`：只表示 glue 自己取得的 usage 引用。
+- `integrated_phy_powered`：仅适用 integrated PHY。
+- `grf_config_pending`：表示本次 GRF prepare 已开始、尚未 commit。
+- `grf_state_unknown`：表示读回/回滚无法证明恢复，阻止自动重试。
+- 状态转换建议受 mutex 保护；不能只依赖多个 bool 在无锁情况下拼出状态。
+
+禁止将“配置值已写入”“regulator 软件状态 enabled”“PM usage count 非零”混为同一状态。它们代表不同资源和不同证据。
+
+## 6. Patch A/B 的函数级修订
+
+### Patch A1 — exit 空 drvdata 风险
+
+`rk_gmac_exit()` 不应在 `dev_get_drvdata(dev)` 尚未设置时解引用 netdev。清理所需的 Rockchip 私有状态应从 `bsp_priv` 获取；不能依赖 STMMAC netdev drvdata。清理应幂等。
+
+### Patch A2 — Rockchip glue 资源状态机
+
+- `gmac_clk_enable()`：复用现有 `clk_enabled`；helper 内部 enable 失败已清理部分 clocks，外层不重复 disable。
+- `rk_phy_powerup()`：regulator enable 成功后置位 ownership。
+- `rk_phy_powerdown()`：返回/保留 disable 结果和 ownership，不吞掉错误。
+- `rk_gmac_powerup()`：每步记录 ownership；失败走统一 unwind；GRF prepare 与 commit 由 B 管理。
+- `rk_gmac_powerdown()`：只释放已持有资源；尽力完成独立清理，保留失败资源状态。
+- `rk_gmac_init()`：powerup 失败必须自身 unwind，因为 STMMAC core 在 platform init 返回失败时不会再调用 glue exit。
+- `rk_gmac_exit()`：只按 bsp_priv 状态幂等清理；不解引用未建立的 netdev drvdata。
+- suspend/resume：复用状态机；resume 错误必须返回；保留 WoL 行为。
+- remove/devres：成功 remove 既有 devres 次序保持，不作无关重构。
+
+### Patch A3 — STMMAC core runtime-PM 生命周期
+
+- `__stmmac_dvr_probe()` 记录本次 PM ref 是否取得、PM 是否由 STMMAC 本次启用。
+- PM get 后的 MDIO/PCS/phylink/devlink/netdev 失败路径只释放 STMMAC 自己取得的引用。
+- PM get 前的早期失败路径不得无条件 put。
+- 检查 `pm_runtime_set_active()` 返回值。
+- 仅当 STMMAC 本次启用 PM 时，remove 才撤销该 enable。
+- 保留 remove 中临时 PM get/put 的配平；不与 glue 引用混淆。
+- 正式实现前需再次核对 `pm_runtime_set_active()` 错误语义和 enable/put 顺序。
+
+### Patch B — RK3568 专用 GRF 可检查事务
+
+- 不改变其他 Rockchip SoC 既有 `set_to_rgmii(void)` callback ABI；增加 RK3568 专用、可返回错误的接口，统一处理 interface selection 与 RGMII 字段。
+- interface selection RGMII 编码为 1，mask 为 CON1 bits [6:4]；与两条黄金基线的目标编码逐位等价。
+- Panther RGMII 目标字段：CON0 RX delay [14:8]=0x10、TX delay [6:0]=0x30；CON1 interface [6:4]=001、mode bit7=0、delay enable bits [1:0]=11。
+- 低 16 位目标字段值分别为 CON0 0x1030、CON1 0x0013；字段 mask 分别为 0x7F7F、0x00F3。实际写操作必须使用 Rockchip GRF 高 16 位 write-enable mask，不能整寄存器覆盖。
+- 每个写操作前保存本次快照；写后读回目标字段；任一 write/readback 失败均尝试恢复所有已尝试修改的字段并再次读回。
+- GRF prepare 只有在完整 powerup 成功后才 commit；后续失败必须回滚。
+- committed 配置不在普通 suspend/remove 时恢复首次 probe 前的历史值；每次 resume 只使用本轮快照进行失败回滚。
+- 回滚失败记录独立错误并置 fault，不得自动继续 probe。
+
+## 7. 尚未关闭的风险与阻断条件
+
+1. **SWITCH_REG1 / vcc_3v3 共享供电仍是首次 GMAC probe 硬阻断。** vcc_3v3 还被 eMMC/IO-domain DTS 引用；实际板级连线、电压、consumer ownership 未证明。Patch A/B 设计完成不解除该阻断。
+2. GRF 软件读回未在 Panther 实机验证；不能外推为物理 RGMII 波形。
+3. CON0/CON1 字段单一所有权尚未完成实机/完整消费者证明。
+4. PHY reset GPIO 的物理连接未知。
+5. regulator_disable 失败、runtime-PM put 失败和 rollback failure 的最终恢复策略需要正式实现前按固定源码语义再做一次逐行复核。
+6. integrated PHY 回调当前为 void；本板外置 PHY 不走该路径，但通用状态机不能虚构 callback 可返回错误。
+7. Patch A/B 仍是设计规格，不是已经写入或构建的补丁，也不是 TX 根因结论。
+
+## 8. 下一步
+
+先完成本报告列出的剩余 API 语义复核，特别是 regulator disable 与 runtime-PM put 的错误返回/计数变化；然后将 Patch A/B 规格拆成可独立审查的实现提交计划。只有明确授权代码修改后才修改源码；只有另行授权后才运行 build-only；硬件 GMAC probe 仍须先解除 SWITCH_REG1 共享供电阻断并获得单独授权。
+
+## 9. 结论等级
+
+- **静态审计确认：** 当前 6.18.63 powerup/suspend/resume 调用顺序；regulator enable 位于 GRF 配置之后；suspend/resume 当前忽略部分错误；RGMII interface selection 目标编码；GRF 高 16 位 write-mask 规则。
+- **设计已明确：** A/B ownership 分离、完整 powerup commit 边界、幂等 suspend/resume、按本次事务快照回滚。
+- **未验证：** Panther 实机 GRF 读回、回滚结果、PHY 电气状态、真实 TX。
+- **仍阻断：** SWITCH_REG1 共享供电所有权/物理供电安全。
+- **未执行：** 源码修改、构建、硬件 probe、TF/eMMC 写入。
