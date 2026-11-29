@@ -966,3 +966,8 @@ DTB 只允许 io-domains status=okay 并删除九个 supply properties；其余 
 另确认 Panther RK809 SWITCH_REG1 的 `regulator-off-in-suspend` 由 RK817 switch ops 的 `set_suspend_disable` 实现，写 PMIC sleep-enable bit；这与 regulator consumer enable_count/use_count 无关。eMMC SDHCI 与 GMAC 均引用 vcc_3v3 provider，但具体时刻 eMMC 是否持有 enable reference、物理负载走线仍未知。不得将 PMIC sleep policy 当作 consumer disable 或硬件供电实测。
 
 详见专项报告第 12 节。SWITCH_REG1 共享供电阻断不变。
+
+
+### 2026-11-29 regulator class PM callback 排序边界
+
+进一步确认 regulator class 使用普通 `.suspend/.resume` PM callback；RK809 SWITCH_REG1 sleep-disable policy 在 regulator class suspend callback 中配置，RK817 SWITCH ops 没有独立 resume callback。该配置属于 PMIC sleep-state 策略，实际 rail 切断/恢复时点由 PMIC/system 电源时序决定。当前尚未证明 regulator class provider 与 GMAC/eMMC consumer 的 DPM callback 先后顺序，不能仅凭 supply phandle 推断。详见专项报告第 13 节。
