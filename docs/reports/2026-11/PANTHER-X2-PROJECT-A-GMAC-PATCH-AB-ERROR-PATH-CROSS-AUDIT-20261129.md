@@ -982,3 +982,51 @@ Linux RK3568 pinctrl 的 `rk3568_mux_route_data` 也将 GMAC1 M0/M1 路由映射
 - 仓库既有报告：`PANTHER-X2-RGMII-TX-PINCTRL-STATIC-AUDIT-AND-VALIDATION-PLAN-20261119.md`、`PANTHER-X2-G0-3-IODOMAIN-SUPPLIER-AND-GMAC1-VCCIO5-MAPPING-20261126.md`、`PANTHER-X2-BOOT-MEDIA-AND-SOFTWARE-INVENTORY-20261117.md`。
 
 本节为文档与固定资料的静态交叉核对；未修改 Linux 源码、未构建、未访问 Panther X2、未操作 TF/eMMC，也未启用 GMAC/MDIO/PHY。
+
+
+## 26. 固定 6.18.63 的 GRF init / pinctrl / GMAC writer 定向审计（2026-11-29）
+
+固定源码端点：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`。
+
+### 26.1 `rockchip_grf_init()` 不构成 GMAC1 CON0/CON1 writer
+
+检查 `drivers/soc/rockchip/grf.c`：
+- RK3566 唯一匹配项是 compatible `rockchip,rk3566-pipe-grf`，其默认表只写 PIPE GRF offset `0x0104`，用于 USB3OTG0 port/clock/disable 配置。
+- 该函数通过匹配节点自身的 syscon regmap 写入，不是对所有 Rockchip GRF 实例统一写同一组 offset。
+- 该文件没有 RK3566 SYS_GRF 的 GMAC 默认表，也没有对 SYS_GRF `0x0388/0x038c` 的写入。
+
+因此，按固定 RK3566 DT compatible 与该 init table，`rockchip_grf_init()` 不会触及 Panther GMAC1 的 SYS_GRF CON0/CON1。此前 §24.4 将 GRF init table 列为尚待确认项，现可从“未知 writer”清单中移除；此结论仅针对该函数和固定版本，不代表任意其他 syscon consumer 已全部排除。
+
+### 26.2 pinctrl route writer 的范围明确且不重叠
+
+检查 `drivers/pinctrl/pinctrl-rockchip.c`：
+- `rk3568_mux_route_data` 将 GMAC1 M0/M1 路由分别定义为 SYS_GRF offset `0x0300` bit 8 = 0/1，hiword write-enable 对应 bit 24。
+- `rockchip_set_mux()` 对 `ROCKCHIP_ROUTE_GRF` 选择 `info->regmap_base`，然后只对 route 表给出的 `route_reg` 执行 `regmap_write()`；本项是 `0x0300`，不是 `0x0388/0x038c`。
+- 普通 pin IOMUX 写入随后使用 pin bank 的 iomux regmap/offset；同样不构成对 GMAC1 CON0/CON1 的写入。
+
+因此 pinctrl 确实是共享 SYS_GRF regmap 的 writer，但其 GMAC1 route 写入目标明确为 `0x0300`，与 Patch B 的两个目标寄存器不同。Patch B 不应接管或回滚 route bit。
+
+### 26.3 GMAC glue 的目标寄存器写入路径
+
+检查 `drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c`：
+- RK3568 GMAC1 offsets 明确定义为 CON0 `0x0388`、CON1 `0x038c`。
+- GMAC1 RGMII callback 写 CON0 delay 字段，再写 CON1 RGMII mode 与 TX/RX delay enable。
+- RMII/SGMII callback 也可能写 CON1，但它们属于同一 Rockchip GMAC glue 的接口模式路径。
+- 这些 regmap_write 均通过该设备的 `bsp_priv->grf` 执行。
+
+在本轮已逐段检查的 grf.c、pinctrl-rockchip.c 与 dwmac-rk.c 中，没有发现 pinctrl 或 Rockchip GRF init 对 `0x0388/0x038c` 的交叉写入。
+
+### 26.4 Patch B writer ownership 状态修订
+
+| writer / 路径 | 共享 SYS_GRF regmap | 实际目标 | 是否与 B 目标字段重叠 |
+|---|---|---|---|
+| RK3566 `rockchip_grf_init()` | 使用其匹配的 PIPE-GRF syscon | PIPE GRF 0x0104 | 否；不是 SYS_GRF GMAC writer |
+| RK3568 pinctrl GMAC route | 是 | 0x0300 bit 8 | 否 |
+| pinctrl GPIO3 IOMUX/pinconf | 使用 IOC/GRF 对应 regmap | pin bank IOMUX / pull / drive 等 offset | 当前审计未发现 0x0388/0x038c 写入 |
+| RK3568 Rockchip GMAC glue | 是 | 0x0388 / 0x038c | 是；预期配置 writer |
+
+**阶段结论：** 原先“GRF init table 是否触及 CON0/CON1”这一具体疑点已解决；pinctrl route 也已证明写入不同 offset。当前三份核心驱动文件的定向审计支持“GMAC glue 是已识别的 CON0/CON1 配置 writer”。但这还不是对固定内核完整源码树所有 syscon/regmap 写入调用的机器化全量证明，故 Patch B 的跨 consumer 原子 rollback 仍不能宣称获得全局独占保证。
+
+下一项只做收敛性检查：在固定源码树范围内搜索所有 `syscon_node_to_regmap` / `syscon_regmap_lookup_by_phandle` 使用者及其可达写入路径，重点核对是否有任意通用 SYS_GRF consumer 能写到 `0x0388/0x038c`。若无法可靠完成全树数据流证明，则 Patch B 规格采用保守方案：rollback 前重新读回目标字段；若字段不等于本事务写入值，判定发生外部修改，禁止用旧 snapshot 覆盖，进入 GRF fault 状态。该检查不能代替真正的共享锁，但可避免明显的 stale-snapshot clobber。
+
+本节为固定源码只读审计；未修改内核源码、未构建、未访问 Panther X2、未操作 TF/eMMC，也未进行 GMAC/MDIO/PHY probe。
