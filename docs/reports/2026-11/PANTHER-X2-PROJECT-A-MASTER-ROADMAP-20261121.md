@@ -1082,3 +1082,10 @@ G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 prov
 本次 cache restore 明确 MISS，故本次重新编译；编译后 cache save 成功。注意本次执行的旧 workflow 仍将 workflow 文件哈希放入 cache key，且没有 early checkpoint artifact step。当前 main 的 workflow 已移除 workflow hash，并在审计前上传 kernel checkpoint；该更新尚未由后续 run 验证。不要将两者混为一谈。
 
 **阶段状态更新：G4-P0 build-only PASS；G4-P full mapping 仍 NO-GO；G4-P0 实机 boot/probe 未授权、未执行。** 没有访问 Panther 硬件，没有 PMIC/GRF runtime 访问，没有写 TF/eMMC。下一步为只读核对 G4-P0 实机准入条件与副作用/停止条件，之后另行取得明确授权；不得自动进入实机测试，不得启用九路 supply 或 GMAC/MDIO/PHY。
+
+
+### 2026-11-29 G4-P0 runtime admission review completed — authorization still withheld
+
+新增 [G4-P0 实机准入审查](PANTHER-X2-G4-P0-RUNTIME-ADMISSION-REVIEW-20261129.md)。审查结论为静态准入设计有条件通过，但不等于实机授权。特别区分继承 G3 的 RK809 IRQ/MFD pre-init/RTC/PWRKEY/regulator-provider probe 副作用，与 G4-P0 新增的 IO-domain child bind、PMUGRF ioremap/regmap 建立；九个 supply 属性全部缺失时，IO-domain driver 不应执行 regulator voltage query 或 selector register transaction，但 PMUGRF 映射本身仍会发生。
+
+G4-P0 build-only PASS；运行时准入清单的候选下载哈希复核、SU08G/启动包核对、UART/外部断电条件确认、单次被动观察方案及新的明确授权仍未完成。故 G4-P0 实机 boot/probe 继续为 **NOT AUTHORIZED / NOT PERFORMED**。G4-P full mapping 继续 NO-GO；GMAC1/MDIO/PHY 继续禁用。
