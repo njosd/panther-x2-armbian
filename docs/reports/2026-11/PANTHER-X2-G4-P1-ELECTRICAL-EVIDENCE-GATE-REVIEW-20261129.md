@@ -35,21 +35,36 @@ Existing G4-P-R runtime observation on the G3 provider environment established:
 - Its regulator class entry had no microvolts, min_microvolts or max_microvolts attributes.
 - Its reported num_users was 0 at that observation time.
 
-The absence of regulator voltage telemetry is a property of the Linux provider interface, not evidence that the board rail is absent or that its intended voltage is unknown.
+The absence of `microvolts`, `min_microvolts` and `max_microvolts` sysfs attributes is a limitation of the SWITCH_REG1 regulator's exposed telemetry. It does **not** establish that the regulator core's `regulator_get_voltage()` API will fail.
 
-Golden-baseline evidence provides the board-level operational inference:
-- Both 6.1.65 and 6.1.116 are known-working Panther X2 wired-network baselines; the archived 6.1.116 runtime reached 1Gbps Full.
-- The Panther DTS maps GMAC1 `phy-supply` to RK809 SWITCH_REG1 / `vcc_3v3`; `vccio5-supply` references the same regulator.
-- Rockchip RK3568 Hardware Design Guide maps GMAC1 M0 to VCCIO5. The software design therefore intends the shared GMAC1/VCCIO5 domain to operate at 3.3V.
-- The 6.1.65 and 6.18.63 RK809 SWITCH_REG1 descriptors have the same enable/is_enabled-only operation model and no voltage selector/get_voltage operation. The Panther DTS gives SWITCH_REG1 no fixed voltage constraint or input-supply declaration.
-- In both 6.1.65 and 6.18.63 Rockchip GMAC glue obtains the `phy` regulator and enables it; it does not program a voltage. The 6.1.65 golden network operation is therefore useful integration evidence that the board's pre-existing SWITCH_REG1/PHY/VCCIO5 power arrangement is operational, rather than evidence that Linux programs a 3.3V setpoint.
+### 3.1 The missed upstream-supply chain (decisive correction)
+
+Exact-source inspection at the two golden source endpoints and fixed 6.18.63 endpoint establishes:
+
+1. RK809 SWITCH_REG1's descriptor uses `supply_name = "vcc9"` and `rk817_switch_ops`. The ops have enable/disable/is_enabled and suspend callbacks, but no voltage getter/selector/list operation.
+2. In the Panther X2 DTS, the RK809 PMIC parent node has `vcc9-supply = <&vcc3v3_sys>`.
+3. `vcc3v3_sys` is a `regulator-fixed` provider with `regulator-min-microvolt = <3300000>` and `regulator-max-microvolt = <3300000>`.
+4. The RK809 regulator driver sets `config.dev = &client->dev` (the PMIC I2C client device), so the PMIC-level `vcc9-supply` property is in the regulator provider's OF context. The descriptor's `supply_name = "vcc9"` matches that property.
+5. Linux regulator core `regulator_get_voltage_rdev()` falls back to `regulator_get_voltage_rdev(rdev->supply->rdev)` when the regulator has no direct voltage operation but has an upstream supply. It therefore resolves SWITCH_REG1 through vcc9 to the fixed 3.3V `vcc3v3_sys` provider.
+
+This explains how the IO-domain consumer can obtain a 3,300,000 uV software voltage for `vcc_3v3` despite the absence of a SWITCH_REG1 `microvolts` sysfs attribute. The reported value is inherited from the upstream supply declaration; it is not a direct measurement of SWITCH_REG1 output voltage.
+
+### 3.2 Golden-source comparison
+
+The exact 6.1.65 candidate endpoint `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc` and exact 6.1.116 endpoint `unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e` return identical Git blob identities for:
+- `drivers/regulator/rk808-regulator.c`: `127dc2e2e6903bfc92c2a1abad12a720c7f26626`
+- `drivers/soc/rockchip/io-domain.c`: `6619256c2d1180f2a24e5c1a595bafe1d2c65c16`
+
+The Panther DTS blob is also identical at both endpoints: `1e3153c392d8de617f72b3133eaeddf45569bde8`. The regulator-core blobs differ between the two 6.1 endpoints, but both implement the same upstream-supply fallback described above. Fixed 6.18.63 retains the same relevant descriptor supply name, PMIC-level `vcc9-supply`, fixed 3.3V upstream provider, and regulator-core fallback semantics.
+
+Therefore the previously asserted “SWITCH_REG1 has no voltage getter, so index 2 necessarily fails” was incorrect. It considered only direct ops and sysfs telemetry, and missed the registered upstream supply chain. The claimed deterministic partial-write-then-failure at index 2 is **not supported** by the full DTS + regulator descriptor + regulator-core path and is withdrawn.
 
 Evidence interpretation:
-- **Verified software intent:** `vcc_3v3` is the shared RK809 SWITCH_REG1 reference for GMAC1 PHY supply and VCCIO5; the SoC domain is intended to be 3.3V.
-- **Verified integration behavior:** the same board-level supply arrangement is used by the working golden system, including 1Gbps Full operation in the archived 6.1.116 evidence.
-- **Not claimed:** a meter/scope measurement of exact rail voltage, ripple, transient response or margin. Those are not prerequisites for continuing the host-side golden-software reverse audit and must not be used to reopen a schematic/testpoint hunt.
+- **Verified software intent:** SWITCH_REG1 is a switch whose upstream supply is described as fixed 3.3V; the regulator core propagates that upstream voltage for voltage queries.
+- **Verified golden-source consistency:** 6.1.65 and 6.1.116 use identical RK809 regulator, IO-domain and Panther DTS blobs for these paths; fixed 6.18.63 retains the relevant supply-chain semantics.
+- **Not claimed:** direct measurement of the physical SWITCH_REG1 output, ripple, transient response or margin. This is not a blocker to the software-source comparison.
 
-The actual G4-P full-mapping blocker is the 6.18 software API/control-flow mismatch: SWITCH_REG1 has no `get_voltage` operation, while the RK3568 IO-domain probe unconditionally queries each present supply before writing that domain's selector. With the current nine-supply ordering, earlier index writes can occur before the query fails at index 2 (VCCIO1 / SWITCH_REG1). VSEL2 write return handling is also insufficient to infer selector success from probe success. This is a deterministic software-path problem to compare against both golden implementations, not a reason to demand a new physical 3.3V measurement. Full nine-supply probe remains prohibited until that comparison and a safe minimal design are complete.
+The remaining G4-P full-mapping safety questions are the exact set and ordering of selector writes, their return-value handling, regulator notifier side effects, and whether unrelated consumers can be kept out of the experiment. They must be audited before any consumer probe; the absence of a direct SWITCH_REG1 voltage getter is no longer a blocker.
 
 ## 4. G4-P0 status after physical runtime
 
@@ -66,7 +81,7 @@ No repeat G4-P0 boot is justified.
 
 ## 5. Safer experiment design implications
 
-The previous G0.6 static review found that fixed-regulator providers with no GPIO/control ops can describe an already-powered, externally verified rail without controlling RK809 or writing PMIC registers. This is not a source of power and can lie about a rail that is off, unstable or not actually 3.3 V. Therefore it cannot be used until the exact board rail and its stable voltage have been independently established.
+The RK809 SWITCH_REG1 voltage query can resolve through its declared upstream vcc9 supply to the fixed 3.3V vcc3v3_sys provider. Do not add a duplicate fixed-regulator alias for vcc_3v3 merely to work around the missing direct getter; that would obscure the existing provider chain and may create conflicting supply descriptions.
 
 The same review found that fixed-regulator does not eliminate PMUGRF selector writes. For example, PMUIO2 (index 1) and VCCIO5 (index 6) can lead to selector writes. PMUIO1 (index 0) has no selector write in the RK3568 implementation, but still requires a correct physical rail description and a deliberate consumer-isolation design. No such experiment is authorized by this review.
 
@@ -80,18 +95,18 @@ A future staged design must:
 
 ## 6. Gate decision
 
-**G4-P1 electrical/selector runtime: BLOCKED. G4-P full mapping: NO-GO.**
+**G4-P1 host-side regulator/supply-chain audit: PASS for voltage-resolution semantics. G4-P selector runtime remains BLOCKED pending a bounded selector-side-effect review. G4-P full mapping remains NO-GO pending that review.**
 
 Blocking evidence:
-- The 6.18 IO-domain probe path cannot obtain voltage from SWITCH_REG1 and can partially write earlier selectors before failing at index 2; this must be resolved by golden-driver comparison and a bounded design.
+- The exact selector write set/order and write-return handling still require a focused audit; a successful bind is not sufficient evidence that each regmap write succeeded.
 - No verified PMUGRF VSEL readback interface; do not use debugfs/devmem or trigger selector writes merely to obtain a reading.
-- Exact physical rail voltage/ripple has not been directly measured; record this as a measurement limitation, not as a blocker to the host-side golden-baseline reverse audit.
+- Exact physical rail voltage/ripple has not been directly measured; retain this as an evidence limitation, not as a blocker to software-source comparison.
 
 The G4-P0 success does not waive any of these blockers.
 
 ## 7. Next actionable input
 
-The next useful evidence is software: compare the exact 6.1.65 and 6.1.116 RK3568 IO-domain implementation and DTB behavior with fixed 6.18.63, then determine how the working golden systems handled the SWITCH_REG1 supply whose regulator descriptor cannot report voltage. Do not request an original schematic or guessed testpoint as the default next step.
+The next useful evidence is a selector-only source audit across the exact 6.1.65, 6.1.116 and 6.18.63 implementations: enumerate every index that writes VSEL0/1/2, exact mask/value pairs for each inherited supply voltage, notifier registration/rollback behavior, ignored regmap_write return codes, and whether the current board's default/bootloader selector state can be inferred from existing evidence. Do not trigger the consumer to discover these facts.
 
 Existing user-supplied board photos have already been reviewed; do not request duplicate board-wide photos. A new image is useful only if it exposes a specific unreadable component marking or trace needed after a netlist-based review.
 
@@ -122,3 +137,25 @@ Status interpretation:
 - G4-P1 electrical/selector runtime: BLOCKED pending a separately reviewed safe design and sufficient rail evidence.
 - G4-P full nine-supply mapping: NO-GO.
 - No build, physical probe, selector transaction, PMIC operation, or media write is authorized by this addendum.
+
+
+## 9. 2026-11-29 correction: RK809 SWITCH_REG1 upstream voltage resolution
+
+The earlier G4-P1 statement that SWITCH_REG1 voltage lookup must fail was wrong and is withdrawn.
+
+Verified exact software chain:
+`RK809 SWITCH_REG1 descriptor supply_name="vcc9"`
+→ Panther PMIC node `vcc9-supply = <&vcc3v3_sys>`
+→ fixed regulator `vcc3v3_sys = 3,300,000 uV`
+→ regulator core upstream-supply fallback in `regulator_get_voltage_rdev()`.
+
+The RK809 regulator driver's `config.dev = &client->dev` places the PMIC parent node in the regulator OF context. The `vcc9-supply` phandle is therefore the matching upstream input for the SWITCH_REG1 descriptor. The regulator core recursively returns the upstream regulator voltage when SWITCH_REG1 has no direct voltage operation.
+
+Golden source endpoints 6.1.65 and 6.1.116 have identical RK809 regulator driver, IO-domain driver and Panther DTS Git blob identities for the inspected files. The relevant 6.18.63 paths preserve the same supply chain and fallback semantics.
+
+Consequences:
+- No deterministic index-2 voltage-query failure is established.
+- The previously claimed partial-write-then-failure at index 2 is withdrawn.
+- Missing SWITCH_REG1 sysfs microvolts attributes do not prove the regulator API cannot return a voltage.
+- This software result is a propagated 3.3V upstream declaration, not a direct physical rail measurement.
+- No runtime selector probe is authorized by this correction. G4-P remains gated on selector write ordering, write-return handling, notifier and consumer-side-effect review.
