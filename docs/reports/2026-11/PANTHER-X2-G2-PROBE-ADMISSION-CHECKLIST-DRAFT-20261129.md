@@ -97,7 +97,7 @@ User-confirmed hardware conditions:
 
 These confirmations close the previously open question about alternate external supply paths for this review; they are user-reported conditions, not independently measured by the assistant. The existing board research identifies the PCB as BROWAN H1GW V04 and shows a DC input, but does not provide a verified power-tree schematic/netlist.
 
-Still unresolved: the board's actual behavior when DC is disconnected, whether any stored energy or PMIC retained state persists, and a validated external stop/recovery procedure. Do not infer that DC disconnection immediately clears all board/PMIC state.
+Operational boundary for G2: DC input is the sole external supply, so removal of DC is the external power-cut action; USB-UART back-power is absent per user confirmation. Do not spend further effort tracing each DC-derived rail for source identification. The only remaining distinction is post-cut behavior (capacitor discharge / possible PMIC retained state), which is separate from identifying the supply source. No specific discharge wait time or PMIC-clear behavior is claimed without evidence.
 
 The board button is documented as a SARADC Channel 0 Loader-mode button, separate from the RK809 PWRKEY Linux input path. It must not be treated as a power switch or a safe shutdown control.
 
@@ -151,9 +151,9 @@ The newly uploaded image `IMG_92CCC0C7-B38B-44DD-B129-A52800D677C1.jpeg` clearly
 Assessment:
 - The layout strongly supports at least two switching-converter stages in the DC-input power area.
 - The exact controller IC part numbers are not readable in this image.
-- The actual input/output nets, output voltages, enable/power-good signals, and downstream loads are not established by visual proximity.
-- Do not assign either converter to RK809, `vcc3v3_pmu`, `vcc_3v3`, VCCIO5, or any other named rail without schematic/net tracing or measurements.
-- The `SS34` marking identifies the visible diode package marking; its exact circuit role/orientation in the power path is not established from this photograph alone.
+- The exact input/output nets, output voltages, enable/power-good signals, and downstream loads are not established by visual proximity. These details are not required to establish the board-level supply-source boundary for G2.
+- All board power-conversion stages derive their input from the single DC input, as confirmed by the user. Do not spend G2 admission effort mapping each converter output to individual loads unless a later test specifically requires it.
+- The `SS34` marking identifies the visible diode package marking; its exact circuit role/orientation is not established from this photograph alone.
 
 This image materially advances the visual power-stage inventory. It does not validate DC-removal discharge behavior or PMIC retained-state behavior. No physical test is authorized by this photo review.
 
@@ -170,7 +170,8 @@ Evidence boundaries:
 
 Current conclusion:
 - Alternate external supply path: user-confirmed absent.
-- DC disconnect electrical behavior, discharge time, PMIC retained-state behavior and a board-specific external stop/recovery procedure: **NOT VERIFIED**.
+- DC is the sole supply and disconnecting DC is the external power-cut action: **USER-CONFIRMED**.
+- Exact post-cut discharge time / PMIC retained-state behavior: **NOT VERIFIED**; not a reason to continue mapping individual DC-derived rails.
 - No connector, button, test pad, shorting point or wait interval is prescribed by this review.
 
 ## 5. Additional runtime boundaries
