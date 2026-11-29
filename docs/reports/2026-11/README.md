@@ -7,6 +7,8 @@
 项目 B（此前历史故障排除与技术研究）目前封存，不再主动开展新专项调查。封存不限制项目 A 读取和使用项目 B 的历史成果：项目 A 必须优先复用相关报告、源码分析、实验记录和原始证据；项目 B 已完成且证据充分的实验不得重复。所有继承结论保留原证据等级、实验条件和适用范围；仅在旧证据不足或环境实质变化时，才提出针对性补充验证。
 
 ## 项目 A：当前权威文档
+- [6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计（2026-11-29）](./PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)：补充归档 GRF 0x0300 route、RGMII/clock/phylink/PHY reset、DMA ring/OWN、IRQ/NAPI 与异常恢复边界；明确 RBU 不单独触发 handle_rx、普通 RX descriptor barrier 观察、DMA tail 4GiB 与混合 hard-error 未决项。仅固定 6.18.63 源码只读审计，不改变 G0–G10 准入状态；精确黄金对照以 R5/R6 报告为准。
+
 
 - [Patch A/B 错误路径交叉审计（2026-11-29）](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；第 10 节补正 get/put 计数与 regulator_disable 分支语义，第 11 节补充 STMMAC 锁边界，第 12 节补充 PM suspend-abort 与 RK809 sleep-state，第 13 节明确 regulator class PM callback 排序证据边界，第 14 节核对 consumer device link 仅为 DL_FLAG_STATELESS，第 15 节收敛 Panther vcc_3v3 disable 与 WoL/non-WoL 路径，第 16 节追踪 STMMAC runtime-PM 与 Rockchip clocks 的交错时序，第 17 节提出 platform suspend 失败后的 STMMAC core-side rollback 候选设计，第 18 节核对 TX/EEE/MMSV timer 与 phylink 恢复闭环；第 19 节审计 MMSV 跨入口串行化与 Panther FPE 适用性；第 20 节构造 link-down/set_mm timer transition 交错；第 21 节完成 callback、IRQ、phylink、ethtool 锁依赖审计，并明确 locked/unlocked stop API 要求。MMSV timer 可通过 timer_setup 重新初始化，先前不可恢复判断已撤回。仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
 
