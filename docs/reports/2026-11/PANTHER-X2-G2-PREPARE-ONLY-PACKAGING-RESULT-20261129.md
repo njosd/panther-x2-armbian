@@ -74,4 +74,4 @@ The runtime manifest records:
 - Boot chain: existing eMMC SPL -> TF JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB -> RAM initramfs.
 - Image has not been written to physical TF/eMMC and is not authorized for boot.
 
-**G2-PROBE remains HOLD / NOT AUTHORIZED.** Do not write this image to SU08G, do not touch eMMC, and do not boot it yet. The known RK8xx shutdown/suspend register-write lifecycle and the unvalidated external stop/recovery procedure remain hard gates requiring separate review and explicit authorization.
+**G2-PROBE remains HOLD / NOT AUTHORIZED.** Do not write this image to SU08G, do not touch eMMC, and do not boot it yet. The known RK8xx shutdown/suspend register-write lifecycle and the external stop action is defined as removal of the sole DC input (user-confirmed); post-stop PMIC state/recovery remains a separate review item. Explicit authorization is still required before any physical write or boot.
