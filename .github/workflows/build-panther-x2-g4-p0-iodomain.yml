@@ -168,7 +168,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$GITHUB_WORKSPACE/work/kernel-out"
-          for obj in drivers/soc/rockchip/io-domain.o drivers/mfd/syscon.o drivers/regmap/regmap-mmio.o \
+          for obj in drivers/soc/rockchip/io-domain.o drivers/mfd/syscon.o drivers/base/regmap/regmap-mmio.o \
                      drivers/regulator/rk808-regulator.o drivers/mfd/rk8xx-i2c.o; do
             test -s "$OUT/$obj" || { echo "::error::Missing built-in object: $obj"; exit 1; }
           done
@@ -205,12 +205,12 @@ jobs:
           dtc -I dtb -O dts -o work/logs/G3-baseline.dts work/reference/g3-panther-x2.dtb
           dtc -I dtb -O dts -o work/logs/G4-P0-final.dts "$DTB"
           diff -u work/logs/G3-baseline.dts work/logs/G4-P0-final.dts > work/logs/G4-P0-DTB.diff || test "$?" -eq 1
-          test "$(grep -c '^[+-]' work/logs/G4-P0-DTB.diff)" -eq 19
-          grep -Fq '-	status = "disabled";' work/logs/G4-P0-DTB.diff
-          grep -Fq '+	status = "okay";' work/logs/G4-P0-DTB.diff
+          test "$(grep -cE '^[+-][^+-]' work/logs/G4-P0-DTB.diff)" -eq 19
+          grep -Fq -- '-	status = "disabled";' work/logs/G4-P0-DTB.diff
+          grep -Fq -- '+	status = "okay";' work/logs/G4-P0-DTB.diff
           for prop in pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply \
                       vccio4-supply vccio5-supply vccio6-supply vccio7-supply; do
-            grep -Fq "-		$prop" work/logs/G4-P0-DTB.diff
+            grep -Fq -- "-		$prop" work/logs/G4-P0-DTB.diff
           done
           {
             echo "model=$(fdtget -t s "$DTB" / model)"
@@ -222,7 +222,7 @@ jobs:
             echo "dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
           } | tee work/output/G4-P0-DTB-AUDIT.txt
           sha256sum "$OUT/drivers/soc/rockchip/io-domain.o" "$OUT/drivers/mfd/syscon.o" \
-            "$OUT/drivers/regmap/regmap-mmio.o" "$OUT/drivers/regulator/rk808-regulator.o" \
+            "$OUT/drivers/base/regmap/regmap-mmio.o" "$OUT/drivers/regulator/rk808-regulator.o" \
             "$OUT/drivers/mfd/rk8xx-i2c.o" | tee work/output/G4-P0-DEPENDENCY-OBJECTS-SHA256.txt
 
           {
