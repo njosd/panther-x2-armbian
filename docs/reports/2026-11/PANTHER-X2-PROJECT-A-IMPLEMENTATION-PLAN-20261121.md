@@ -451,3 +451,8 @@ G2-B 已通过（run `45924949130`）。现已新增 PREPARE-ONLY runtime packag
 ### 2026-11-29 regulator class PM callback 排序边界
 
 进一步确认 regulator class 使用普通 `.suspend/.resume` PM callback；RK809 SWITCH_REG1 sleep-disable policy 在 regulator class suspend callback 中配置，RK817 SWITCH ops 没有独立 resume callback。该配置属于 PMIC sleep-state 策略，实际 rail 切断/恢复时点由 PMIC/system 电源时序决定。当前尚未证明 regulator class provider 与 GMAC/eMMC consumer 的 DPM callback 先后顺序，不能仅凭 supply phandle 推断。详见专项报告第 13 节。
+
+
+### 2026-11-29 regulator consumer device-link flag 核验
+
+Regulator core 的 `_regulator_get_common()` 为 consumer→regulator provider 建立的 device link 仅带 `DL_FLAG_STATELESS`，没有 `DL_FLAG_PM_RUNTIME`。因此不能将 regulator supply handle/device link 当作 consumer 在 system suspend 中必定先于 regulator class provider suspend 的证据；具体 DPM 排序仍 UNKNOWN。详见专项报告第 14 节。
