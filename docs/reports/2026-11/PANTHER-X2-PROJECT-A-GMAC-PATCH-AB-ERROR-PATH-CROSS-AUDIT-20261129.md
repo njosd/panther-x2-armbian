@@ -223,3 +223,22 @@ Panther X2 外置 RTL8211F RGMII 路径的设计顺序：
 - A2 的 regulator 清理规则保留为受约束实现：针对 Panther SWITCH_REG1/vcc_3v3 拓扑继续核验；禁止仅凭 regulator_disable 负返回盲目二次 disable。
 - A3 必须将 `pm_runtime_set_active()` 的失败作为独立错误分支，但不得重复释放 PM usage reference。
 - 本轮仍未修改源码、未构建、未访问设备或启动 GMAC。SWITCH_REG1 共享供电仍阻断首次硬件 probe。
+
+
+## 11. STMMAC suspend/resume 与 glue 状态锁边界（2026-11-29）
+
+继续核对固定 `stmmac_main.c` 的 `stmmac_suspend()` / `stmmac_resume()`：
+
+- suspend 在运行网卡时先锁 `priv->lock`，停止队列/DMA、处理 MAC/PMT、切换 pinctrl，然后释放 `priv->lock`；之后才调用 `priv->plat->suspend()`。
+- 若网卡未运行，直接跳到 glue suspend callback。
+- resume 顺序相反但并非严格镜像：先调用 glue `plat->resume()`；成功后才恢复 pinctrl、PHY reset、SerDes、phylink 与 MAC/DMA。
+- 因此 Rockchip glue 的 suspend/resume callback 执行时，STMMAC 的 `priv->lock` 并未持有。不能把 `priv->lock` 当成 Patch A 状态机的隐含保护锁。
+- `rk_gmac_suspend()` / `rk_gmac_resume()` 是 system-sleep glue callback；设备 PM core 负责其系统睡眠阶段的调用编排，但状态机不应依赖“调用永远不会重复”来保证资源计数正确。
+
+**修订要求：** 在 `rk_priv_data` 中为 Patch A 资源状态转换设置独立 mutex，覆盖 powerup/powerdown/suspend/resume/exit 的状态检查和转换。避免在持锁期间调用可能回调到同一 glue 状态机的路径；具体锁粒度需在编码时逐函数确认。STMMAC 的 `priv->lock` 仍只保护 STMMAC netdev/DMA 状态，不能替代 glue ownership lock。
+
+另一个重要时序点：STMMAC suspend 在调用 glue suspend 前，已经可能停止 DMA、关闭 MAC 并切到 pinctrl sleep；如果 glue suspend 随后失败，STMMAC 代码没有在该处直接恢复先前的 netdev/DMA/pinctrl 状态。因此 Patch A 的 suspend 失败处理不能只考虑 regulator/clocks 的局部清理，还必须明确系统 suspend 失败后的设备恢复责任，不能假设上层一定自动调用本设备 resume。此恢复策略须在实现前按 Linux device PM core 的失败回滚语义再核对。
+
+resume 中若 glue powerup 失败，STMMAC 会立即返回该错误，不会继续恢复 pinctrl/PHY reset/MAC/DMA；因此 Patch A 必须将本次 resume 失败保持为明确的 fault/partial state，并提供可审计的回退结果。
+
+**结论等级：** STMMAC callback 顺序、`priv->lock` 释放时点及 resume 错误传播为固定源码静态确认；PM core 对本设备 suspend callback 失败后的具体回滚保证尚未在本报告内完成全链路审计。未访问硬件。
