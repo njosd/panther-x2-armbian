@@ -1029,3 +1029,17 @@ phylink_stop() 的 run_resolve_and_disable 在首次 disable 时 flush_work，�
 专项报告第 22 节按固定 6.18.63 源码整理了 rk_gmac_powerup、STMMAC probe、PM runtime、remove、suspend/resume 的失败路径矩阵。重点明确四类 PM 引用必须独立配平：Rockchip glue ref、STMMAC probe ref、netdev open ref、remove 临时 ref。pm_runtime_get_sync 即使返回错误仍增加 usage_count，失败时必须 put_noidle；不得机械替换为 resume_and_get，因为 glue init 早于 STMMAC runtime-PM enable。
 
 矩阵新增/重申的源码缺陷：rk_gmac_check_ops 未知 interface 分支最终仍返回 0；rk_gmac_resume 忽略 powerup 错误；rk_gmac_powerdown 无条件 put/disable；RK3568 RGMII callback 为 void 且忽略 regmap_write 返回值；STMMAC core PM get 后失败标签未释放自身 ref。A1/A2/A3 与 B 的唯一所有权和逆序 unwind 规则已明确。SWITCH_REG1 共享供电仍为首次 GMAC probe 硬阻断。详见专项报告第 22 节。
+
+### 2026-11-29 G2 initramfs 诊断脚本缺陷修正
+
+G2 实机记录确认冻结 BusyBox 不含 `[` applet，导致原 `/init` 中使用方括号测试的若干条件分支输出不可信。已将相关条件测试统一改为 BusyBox 已包含的 `test` applet，保留诊断目标与硬件隔离边界；没有改动内核、DTB、Kconfig、bootargs 或任何设备状态。
+
+- 修改：`scripts/panther-x2-g2-stock-runtime/init`
+- Commit：`bc12c4c5d6f143f65da4df067152f2f29d4b282d`
+- 该修正不要求重跑 G2 实机测试；后续新构建应在 CI 中执行 ash -n，并验证所有脚本所需 applet。
+
+### 2026-11-29 后续阶段入口更新
+
+G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 provider runtime 的历史实机证据继续有效。G4-P full nine-supply mapping 仍 NO-GO，原因是 SWITCH_REG1 电压不可读导致可预测 partial-write 风险。G4-P0 binding-only 设计静态 PASS，但 build artifact 尚未生成、实机启动未授权。
+
+下一步仅设计并运行 G4-P0 build-only / PREPARE-ONLY：从可追溯的 G3 冻结资产派生，启用 `CONFIG_ROCKCHIP_IODOMAIN=y`，仅将 `/syscon@fdc20000/io-domains/status` 设为 `okay`，删除九个 `*-supply` 属性；保持 GMAC1/MDIO/PHY、存储控制器等既定隔离边界。必须验证配置、节点、九属性缺失及 DTB diff；构建成功不构成实机启动授权。准确副作用边界：PMUGRF MMIO mapping/regmap object 可建立，但不得发生 selector register read/write。
