@@ -259,3 +259,47 @@ That candidate is **not yet authorized for runtime**. Before any candidate build
 The existing golden driver behavior should remain unchanged in this candidate unless a separate source-level defect-fix experiment is proposed and reviewed. No PMUGRF devmem/debugfs access, no manual selector write, no regulator force operation, no poweroff/reboot/suspend, and no GMAC TX test are authorized by this source audit.
 
 Current decision: **G4-P1 bounded DT candidate design = SOURCE-ALIGNED / REVIEWABLE; runtime = HOLD pending exact diff review and separate user authorization. G4-P full mapping is not a new electrical experiment; it is the golden DT mapping restored under a controlled isolated runtime boundary.**
+
+
+## 12. Shared-consumer and candidate-boundary audit (2026-11-29)
+
+### 12.1 Correct interpretation of the G4-P0 → G4-P1 DTB delta
+
+The archived G4-P0 artifact audit establishes the exact isolation delta:
+- G4-P0 kept `/syscon@fdc20000/io-domains` enabled but removed all nine supply phandles.
+- The only node-level changes were status and those nine properties.
+- G4-P0 did not change the Panther board's other nodes or the kernel configuration beyond enabling `CONFIG_ROCKCHIP_IODOMAIN=y`.
+
+Therefore the proposed G4-P1 DT candidate is not a hand-authored partial map. It is the exact inverse of that isolation delta: restore the original nine supply phandles and the original node status from the frozen 6.18.63 board DTS / golden DT. The expected DTB delta relative to G4-P0 is exactly those 10 property changes in that one node. This remains a specification for a future build-only candidate, not a claim that such a candidate has been built or tested.
+
+### 12.2 eMMC is an active shared consumer, not merely a theoretical reference
+
+The Panther DTS defines:
+- `&sdhci` (8-bit, non-removable eMMC host) with `vmmc-supply = <&vcc_3v3>` and `vqmmc-supply = <&vcc_1v8>`;
+- `&pmu_io_domains` VCCIO1/5/6/7 with `vcc_3v3` (SWITCH_REG1);
+- GMAC1 PHY supply with `vcc_3v3`, while GMAC1 remains disabled in the isolated Project A stage.
+
+Thus eMMC and the IO-domain consumer share the same regulator provider. Restoring the full IO-domain supply map does not itself call `regulator_enable()` in the IO-domain probe loop: it obtains optional regulator handles, calls `regulator_get_voltage()`, performs the SoC-specific selector write, and registers a voltage-change notifier. The eMMC host independently consumes the same regulator through the MMC supply path. Its exact probe timing relative to IO-domain probe is not guaranteed by DTS source order; the host driver is marked `PROBE_PREFER_ASYNCHRONOUS`, so do not assume a deterministic order from node order alone.
+
+Consequences:
+- The eMMC shared-consumer relationship cannot be described as “isolated” merely because no filesystem is mounted by initramfs.
+- The G4-P1 runtime plan must retain the already-established rule that the system boots from the SU08G TF/U-Boot path into RAM; eMMC is not a root filesystem or target storage device in this experiment.
+- Before any runtime authorization, inspect the exact MMC host/consumer behavior in the final kernel config and boot log plan, and decide whether eMMC host enumeration should be explicitly disabled in the candidate DTB for the selector-only stage. Such a disable would be an additional DTB delta and must be separately justified and audited; it must not be silently folded into the “single-node inverse delta” claim.
+- Do not remove or alter the eMMC regulator phandle as a shortcut. That would no longer reproduce the golden board description.
+
+### 12.3 Reconcile the earlier “avoid RK809 MFD/regulator activation” note
+
+The earlier §5 recommendation to avoid stock RK809 MFD/regulator activation applies only to a different experiment whose objective is to avoid inherited RK809 PMIC probe writes. It is incompatible with the current golden-aligned full IO-domain supply-map candidate, because the candidate needs the actual RK809 regulator providers for the nine declared supplies. G3/G4-P0 already exercised the RK809 provider path; the proposed G4-P1 candidate does not introduce a new RK809 driver implementation.
+
+Do not combine these two objectives. For the current G4-P1 question, keep the golden RK809 provider path unchanged and explicitly account for its already-reviewed probe side effects. If the project later chooses a PMIC-write-free experiment, that must be a separate candidate with a separate objective and provider design.
+
+### 12.4 Candidate status and next gate
+
+- Golden-aligned nine-supply DT node: source identity and intended delta are established.
+- eMMC shared SWITCH_REG1 consumer: confirmed in DTS; runtime probe ordering is not established.
+- GMAC1/MDIO/PHY: remain disabled for this stage.
+- eMMC enumeration / regulator enable interaction: not yet runtime-verified.
+- G4-P1 candidate build: not started.
+- Physical TF write / boot / selector probe: not authorized.
+
+The next host-side task is to inspect whether the eMMC host can be excluded for the selector-only candidate without changing any other functional dependency, and to determine the minimal auditable DTB delta if exclusion is justified. If exclusion is not safe or would compromise the board's boot/runtime context, stop and document that the full golden map necessarily coexists with an active shared eMMC consumer; do not claim consumer isolation.
