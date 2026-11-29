@@ -1,32 +1,66 @@
-# Panther X2 Project-A G2-PROBE admission checklist (static draft, 2026-11-29)
+# Panther X2 Project-A G2-PROBE admission checklist (updated 2026-11-29)
 
 ## Status
 
-**G2-PROBE: HOLD / NOT AUTHORIZED.** This checklist is a source-derived admission draft only. It is not a procedure validated on hardware.
+**G2 build-only: PASS. PREPARE-ONLY packaging: PASS. G2-PROBE: HOLD / NOT AUTHORIZED.**
 
-Fixed project revision: `0c7247bc617ff4a005a174a565e8a656f635ea06`  
-Fixed Linux source: `ophub/linux-6.18.y` commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`
+This is still a source-derived admission checklist, not a procedure validated on hardware. Neither the PREPARE-ONLY image nor its contents have been written to a physical TF/eMMC, and the candidate has not been booted.
 
-Related review: `PANTHER-X2-G2-STOCK-RUNTIME-FINAL-STATIC-ADMISSION-REVIEW-20261129.md`.
+Fixed Linux source: `ophub/linux-6.18.y` commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`.
 
-No build workflow was dispatched, no candidate image was produced, and no Panther X2/PMIC/TF/eMMC access occurred during this review.
+Related reports:
+- `PANTHER-X2-G2-STOCK-RUNTIME-FINAL-STATIC-ADMISSION-REVIEW-20261129.md`
+- `PANTHER-X2-G2-STOCK-RUNTIME-BUILD-RESULT-20261129.md`
+- `PANTHER-X2-G2-PREPARE-ONLY-PACKAGING-RESULT-20261129.md`
 
-## A. Preconditions before any future authorization request
+## 1. Frozen candidate identity
 
-- [ ] Independent G2 stock-runtime build workflow completed successfully from the pinned source and frozen R1 artifact.
-- [ ] Formal build artifact SHA256 inventory verified after download.
-- [ ] Independent PREPARE-ONLY packaging workflow completed successfully.
-- [ ] Final runtime image SHA256, Image, DTB, uInitrd, boot.scr, boot.cmd, static BusyBox and U-Boot hashes recorded in a frozen manifest.
-- [ ] Candidate DTB verified: RK809 node enabled; GMAC1, MDIO and RTL8211F disabled; SDIO/Wi-Fi disabled; TF/eMMC and USB host status matches the approved B1/R1 boundary.
-- [ ] Final Kconfig verified: RK8xx MFD/I2C, RTC and PWRKEY built-in; `CONFIG_REGULATOR_RK808` absent; RTC HCTOSYS/SYSTOHC absent; GMAC/MDIO/PHY and USB NIC drivers absent.
-- [ ] Target confirmed as dedicated SU08G only. SN64G and eMMC are explicitly out of scope; no writes to either.
-- [ ] Before/after evidence capture plan and serial console control tested without using the PMIC candidate.
-- [ ] External power-removal method and responsible operator agreed in advance. This method is not yet validated by this source review.
-- [ ] User gives a separate explicit authorization for this exact frozen candidate and exact single probe session.
+### G2 build-only
 
-Any changed input hash, DTB status, config option, or boot chain invalidates the approval request and requires re-review.
+- Workflow run: `46228139304`
+- Job: `141237704764` — success
+- Artifact: `panther-x2-g2-stock-runtime-candidate-build-only`
+- Artifact ID: `15297477384`
+- Artifact ZIP SHA-256: `d35bbb36d0eace96854568d63354c481dd8f5cd6cf280baa150d2aab3d0bdcea`
+- Kernel Image SHA-256: `2f08c095aa85d4572a45934bfe731c4dcba231b777a66124e603a342693f4c7e`
+- Kernel config SHA-256: `2e30ea96a0ad67e6d1ca53c45aafdc1b65cdffe2693bcbe0a9c21f28fee6c9b6`
+- G2 DTB SHA-256: `b45a35e2d9c783df33fcdfd91ecac702915bd1601a64505d2a4d751ed6e5fbeb`
 
-## B. Expected probe and side-effect inventory
+### PREPARE-ONLY package
+
+- Workflow run: `46230663621`
+- Job: `141245499017` — success
+- Artifact: `panther-x2-project-a-g2-stock-runtime-PREPARE-ONLY`
+- Artifact ID: `15297363674`
+- Artifact ZIP SHA-256: `62dead5d3f394e8ea3b56885baff2de32f07e5011a67c0a8263361138296f87a`
+- Uncompressed image SHA-256: `ef4e6240a626beb8b40d9a971c162e52c50a604775737f4588e485acbb6a4415`
+- Compressed image SHA-256: `3f688313d700ca5294e1df7f94c43b97b586fc0ec2677dbfddf71ce8ab2ed187`
+- Exact image size: `7948206080` bytes; 512-byte sectors; 15,523,840 sectors.
+- Target geometry is for dedicated SU08G nominal 8 GB TF only.
+- Frozen static BusyBox SHA-256: `2d77cb64f5ab5ca33efae040083abe31912ab02677dd21c1b79ade6ed0e98b15`
+- uInitrd SHA-256: `d1a9a14235ebe62d39552065c0be1001f3cab44a133308a74f5cdb988b969581`
+- boot.scr SHA-256: `7b1a60101653719ea1cec406485ddd3c7f6c111ca530362c81c1b8064fe15169`
+- JP-TvBox U-Boot proper SHA-256: `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`
+
+Artifact retention expiry reported by GitHub: 2026-12-29. Recheck availability and hashes if the candidate is used after download or re-packaging.
+
+## 2. Preconditions before any future authorization request
+
+- [x] G2 build workflow completed successfully from pinned source and frozen R1 artifact.
+- [x] Formal G2 build artifact SHA256 inventory verified by package workflow.
+- [x] Independent PREPARE-ONLY packaging workflow completed successfully.
+- [x] Final runtime image, Image, DTB, uInitrd, boot.scr, boot.cmd, BusyBox and U-Boot hashes recorded.
+- [x] Candidate DTB checked: RK809 node `okay`; GMAC1/MDIO/RTL8211F disabled; SDIO/Wi-Fi disabled; TF/eMMC and USB host boundary checked.
+- [x] Final Kconfig checked: RK8xx MFD/I2C, RTC and PWRKEY built-in; `CONFIG_REGULATOR_RK808`, RTC HCTOSYS/SYSTOHC, GMAC/MDIO/PHY and USB NIC drivers absent.
+- [ ] Immediately before any future media operation, identify and independently verify the physical target as SU08G. SN64G and eMMC remain out of scope for writes.
+- [ ] Confirm the current UART console path, capture storage, power supply arrangement and operator stop responsibilities before any boot.
+- [ ] Establish a board-specific external power-removal procedure, including every possible source of back-power, and confirm the USB-UART adapter does not feed board VCC.
+- [ ] Separately review and approve the exact frozen candidate, exact media and single probe session.
+- [ ] Obtain a separate explicit user authorization. Build/package success is not authorization.
+
+Any changed input hash, DTB status, config option, boot chain, target media or physical power arrangement invalidates the corresponding review and requires re-review.
+
+## 3. Probe-time side-effect inventory
 
 | Stage | Source behavior | Expected effect / evidence | Risk handling |
 |---|---|---|---|
@@ -41,69 +75,70 @@ Any changed input hash, DTB status, config option, or boot chain invalidates the
 | Shutdown callback | I2C driver's shutdown callback calls `rk8xx_shutdown()` | RK809 writes `RK817_SYS_CFG(3)` sleep-pin function bits | Normal kernel shutdown/reboot is forbidden during the probe |
 | Suspend/resume | PM callbacks write `RK817_SYS_CFG(3)` | Sleep-pin function changes | Suspend/hibernate forbidden |
 
-## C. Exact stop conditions
+The candidate is an intentional PMIC probe/write candidate, not a passive read-only diagnostic.
 
-Stop evidence collection and do not initiate any further PMIC operation if any of the following occurs:
-- I2C controller, RK809 parent IRQ, regmap, MFD core or either expected child fails to bind.
-- Any unexpected child driver, regulator provider, GMAC, MDIO, PHY or USB network adapter appears.
-- Any kernel warning, lockup, repeated IRQ storm, unexplained reset, unexpected rail/power behavior, or serial-console loss occurs.
-- Persistent media is unexpectedly mounted or any write activity to persistent media is observed.
-- Observed state differs from the frozen candidate's expected DTB/Kconfig/runtime boundary.
+## 4. Stop and recovery constraints
 
-Do not automatically retry probe, unbind/rebind, reload modules, manually write PMIC registers, run a register restore script, or continue to G3 after a failed/partial probe.
-
-## D. Forbidden transitions and exit constraints
-
-Forbidden during the G2-PROBE session:
-- `poweroff`, `halt`, `reboot`, `shutdown`, kernel restart, suspend, hibernate;
+Forbidden during any future G2-PROBE session:
+- `poweroff`, `halt`, `reboot`, `shutdown`, kernel restart, suspend or hibernate;
 - exiting PID 1's interactive shell as an assumed safe stop;
-- triggering the physical power key;
-- any regulator operation or manual PMIC write/read outside the separately approved read-only observation list.
+- triggering the physical board button or PMIC power key as a stop test;
+- regulator operations or manual PMIC writes;
+- automatic retry, unbind/rebind, module reload, register restore scripts, or continuing to G3 after partial failure.
 
-Reason: `rk8xx_i2c_driver.shutdown` invokes `rk8xx_shutdown()` unconditionally for a bound RK809; this writes `RK817_SYS_CFG(3)`. Suspend/resume callbacks also write that register. The candidate must therefore not use a normal kernel shutdown path as its cleanup mechanism.
+Reason: `rk8xx_i2c_driver.shutdown` invokes `rk8xx_shutdown()` unconditionally for a bound RK809; this writes `RK817_SYS_CFG(3)`. Suspend/resume callbacks also write that register.
 
-The future stop method must be an explicitly reviewed external power-removal procedure after evidence capture. Source review alone cannot prove the effect of that power removal on every PMIC register or retained state. Following an abnormal stop, PMIC state is **UNKNOWN** until independently assessed. Do not run a second probe until that assessment is complete.
+### External power removal is not yet validated
 
-This is not blanket advice to abruptly remove power from a normally operating system. The proposed candidate is a RAM-only diagnostic environment with persistent filesystems intentionally left unmounted, but PMIC hardware state remains a separate concern.
+The existing board research identifies the PCB as BROWAN H1GW V04 and shows a DC input, but does not provide a verified power-tree schematic/netlist or prove that DC input is the only possible source of board power. The serial adapter's VCC wiring and any USB back-power path also have to be ruled out.
 
-## E. Minimum observations to capture
+The board button is documented as a SARADC Channel 0 Loader-mode button, separate from the RK809 PWRKEY Linux input path. It must not be treated as a power switch or a safe shutdown control.
 
-Before candidate boot (without accessing PMIC beyond already authorized read-only checks):
-- candidate and target-media identity;
-- complete SHA256 manifest;
-- boot chain and U-Boot environment used;
-- power source and serial console readiness.
+Therefore this checklist does **not** prescribe unplugging a particular connector, pressing a button, or shorting any pad. The exact external stop method remains an unresolved hardware prerequisite. No board-level power action should be inferred from this software review.
 
-During boot:
-- complete UART log from U-Boot handoff;
-- I2C controller probe result;
-- RK809 MFD probe result and any failure point;
-- RTC and PWRKEY child bind status;
-- IRQ counts/status snapshots only through approved, non-destructive interfaces;
-- regulator provider absence;
-- GMAC1/MDIO/PHY and USB NIC absence;
-- mount table and persistent-media activity status.
+Even after a future external power-removal method is established, source review cannot prove every PMIC register or retained state is restored. Following an abnormal stop, PMIC state remains **UNKNOWN** until separately assessed. Do not repeat the probe automatically.
 
-After capture and before external stop:
-- final UART log and timestamp;
-- final process and mount state;
-- explicit record of whether probe completed or failed partway.
+This is not blanket advice to abruptly remove power from a normally operating system. The candidate is RAM-only and `/init` does not mount persistent filesystems, but PMIC hardware state is a separate concern.
 
-After external stop:
-- record power-removal method and observed board behavior;
-- mark PMIC state UNKNOWN; no automatic second probe.
+## 5. Additional runtime boundaries
 
-## F. Gate result
+- Boot chain: existing eMMC SPL -> TF JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB -> RAM initramfs.
+- The existing eMMC SPL must be read to start this chain; no eMMC write is part of the PREPARE-ONLY package or authorized by this checklist.
+- Kernel block/MMC and USB host support remains enabled; TF/eMMC and USB host devices may enumerate.
+- `/init` mounts procfs/sysfs only and does not mount persistent filesystems. This reduces filesystem risk but does not prove that block devices will not enumerate.
+- `CONFIG_DEVTMPFS_MOUNT=y` provides automatic devtmpfs mounting; the init script does not mount devtmpfs itself.
+- GMAC1/MDIO/RTL8211F and USB network adapters are excluded. No physical Ethernet TX is tested.
+- No network validation, NPU validation, or Immich workload is part of G2.
+
+## 6. Stop conditions and required evidence
+
+Do not proceed further with PMIC observation if any of the following occurs:
+- I2C controller, RK809 parent IRQ, regmap, MFD core or either expected child fails to bind;
+- unexpected child driver, regulator provider, GMAC, MDIO, PHY or USB network adapter appears;
+- kernel warning, lockup, repeated IRQ storm, unexplained reset, unexpected rail/power behavior or serial-console loss occurs;
+- persistent media is unexpectedly mounted or any write activity to persistent media is observed;
+- observed state differs from the frozen candidate's expected DTB/Kconfig/runtime boundary.
+
+Minimum evidence:
+- Before boot: target-media identity, candidate SHA256 manifest, boot chain/U-Boot environment, power source topology, UART readiness and capture location.
+- During boot: complete UART log; I2C controller and RK809 MFD bind result; RTC/PWRKEY child bind; IRQ observations through approved non-destructive interfaces; regulator provider absence; GMAC/MDIO/PHY and USB NIC absence; mount table and block-device enumeration.
+- Before stop: final UART log/timestamp, process and mount state, explicit record of whether probe completed or failed partway.
+- After stop: exact externally applied power-removal method and board behavior; PMIC state marked UNKNOWN.
+
+## 7. Gate result
 
 | Item | Result |
 |---|---|
 | Software side-effect inventory | STATICALLY REVIEWED |
-| RTC/PWRKEY probe behavior | STATICALLY REVIEWED |
+| G2 build-only | PASS |
+| PREPARE-ONLY package | PASS |
+| Image integrity / GPT / read-only filesystem verification | PASS; end-of-partition alignment caution retained in packaging report |
+| RTC/PWRKEY probe behavior | STATICALLY REVIEWED; not hardware-tested |
 | Regulator exclusion | STATIC CONFIGURATION ASSERTION; runtime still must verify provider absence |
 | GMAC/MDIO/PHY isolation | STATIC DTB/Kconfig ASSERTIONS; runtime still must verify no bind |
-| External stop/recovery method | NOT VALIDATED |
-| G2 build artifact | NOT YET BUILT IN THIS REVIEW |
-| G2 PREPARE-ONLY package | NOT YET BUILT IN THIS REVIEW |
-| Hardware probe authorization | NOT GRANTED |
+| External stop/recovery method | NOT VALIDATED — HARD GATE |
+| SU08G physical write | NOT AUTHORIZED |
+| G2 candidate boot | NOT AUTHORIZED |
+| RK809/RTC/PWRKEY hardware probe | NOT AUTHORIZED |
 
-**Decision: remain HOLD.** After this checklist is accepted, run only the independent build-only workflow and then the independent PREPARE-ONLY package workflow. Their success will create a frozen candidate for a separate authorization request; it will not authorize TF writing or booting.
+**Decision: HOLD.** The build and package milestones are complete. The remaining gate is no longer another build: it is a board-specific power-source/stop/recovery review, followed by a separate explicit authorization decision. Do not write SU08G, modify eMMC, or boot the candidate based only on these CI passes.
