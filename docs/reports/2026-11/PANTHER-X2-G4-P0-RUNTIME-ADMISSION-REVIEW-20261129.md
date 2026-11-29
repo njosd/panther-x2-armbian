@@ -122,3 +122,22 @@ No item in this checklist is an authorization by itself.
 - Panther hardware access since this CI run: none.
 
 Next action: retain this as the admission-review draft and wait for a separate decision on whether to authorize a single G4-P0 session. Do not initiate hardware activity automatically.
+
+
+## 10. Packaging prerequisite discovered during host-side review (2026-11-29)
+
+The successful G4-P0 build-only artifact is **not a bootable TF package**. Inspection of the exact current G4-P0 workflow and artifact contract shows it uploads build outputs and audit logs (Image, System.map, vmlinux, kernel.config, DTB, manifests and SHA256 inventory), but does not produce a G4-P0 initramfs, uInitrd, boot.scr, complete SU08G image, or a bootable PREPARE-ONLY package.
+
+The existing G2 PREPARE-ONLY packaging workflow is a useful audited template. It downloads frozen kernel and B1 boot-support artifacts, reuses the exact static BusyBox and JP-TvBox U-Boot proper, builds an initramfs, generates boot.scr, creates a runner-local image using the frozen SU08G geometry, verifies the image read-only, and uploads the result. However, it is G2-specific and must not be reused unchanged: it currently requires G2 config/manifest assertions and uses the G2 init script and G2 labels.
+
+Required next controlled step: design a separate G4-P0 PREPARE-ONLY packaging workflow that consumes the exact successful G4-P0 build artifact plus the frozen B1 support artifact. Reuse the same BusyBox binary and JP-TvBox U-Boot proper by exact SHA256; do not rebuild them. Create a dedicated G4-P0 init script with explicit banner and passive evidence collection, ash -n validation, and applet-presence assertions. It must not expose PMIC/regulator control commands, mount persistent filesystems, write block devices, or change bootargs/boot chain. Its only additional runtime evidence should read the IO-domain node status, platform-device/driver binding, and syscon parent identity through sysfs/device tree; it must not read PMUGRF selector registers.
+
+The packaging workflow must recheck the G4-P0 build artifact's internal SHA256SUMS and exact DTB/Kconfig invariants, verify B1 BusyBox and U-Boot hashes, assemble the TF image only on the GitHub runner, retain exact frozen SU08G geometry, run read-only image verification, and upload a PREPARE-ONLY artifact with complete manifest and SHA256SUMS. No physical TF write is part of packaging.
+
+Update the admission checklist accordingly: the item “re-download exact artifact” means the eventual G4-P0 PREPARE-ONLY package (and its linked build artifact/provenance), not the current build-only artifact alone. Until that package exists and passes independent verification, the operational admission checklist cannot be completed and no hardware authorization should be requested.
+
+Status correction:
+- G4-P0 build-only artifact: exists and passes.
+- G4-P0 bootable PREPARE-ONLY package: DOES NOT YET EXIST.
+- G4-P0 initramfs/boot script packaging: NOT YET IMPLEMENTED.
+- Hardware boot: NOT AUTHORIZED / NOT PERFORMED.
