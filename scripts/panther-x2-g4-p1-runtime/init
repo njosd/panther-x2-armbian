@@ -23,9 +23,6 @@ fi
 if ! mount -t sysfs sysfs /sys; then
     echo "WARNING: could not mount sysfs"
 fi
-if ! mount -t devtmpfs devtmpfs /dev; then
-    echo "WARNING: could not mount devtmpfs; checking pre-created console nodes"
-fi
 
 echo
 echo "--- Kernel and command line ---"
