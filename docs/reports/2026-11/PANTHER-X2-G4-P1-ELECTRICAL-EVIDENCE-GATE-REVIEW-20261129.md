@@ -751,3 +751,21 @@ The package workflow checks:
 - image capacity, GPT geometry, U-Boot raw LBA 16384, read-only filesystem verification, and output SHA256 inventory.
 
 **Important:** the workflow and scripts are authored but have not yet been dispatched or executed. This is not a packaging PASS and produces no authorized physical write/boot. Static review must still validate the full workflow for stale paths, correct artifact identity, labels, and all DTB/config assertions before first dispatch.
+
+
+## 22. G4-P1 package workflow static review corrections (2026-11-29)
+
+Workflow update commit: `750958ed86d354df62a810cd4ad946283b68a63e`.
+
+Corrections applied:
+- Require the downloaded G4-P1 build manifest to identify candidate `G4-P1-mixed-boot-DTB-only`, frozen G4-P0 run `46257195677`, and G3 run `45984035650`. This supplements SHA256 checks with provenance assertions.
+- Correct stale G4-P0-era "IO-domain binding-only" labels in the G4-P1 package's TEST-INFO and manifest to "mixed-boot IO-domain runtime".
+- Mount the final ext4 partition for offline read-only inspection with `ro,noload`, preventing journal replay during the audit mount.
+
+The workflow remains unexecuted. Additional pre-dispatch checks still required:
+- Validate that the selected G4-P1 kernel config provides a usable initial console for the RAM initramfs (including devtmpfs/console node availability); the package workflow currently does not assert this explicitly.
+- Confirm BusyBox/initramfs applet and /dev setup against the frozen B1 artifact, including interactive UART shell behavior.
+- Check the final G4-P1 manifest and TEST-INFO strings for any remaining stale G4-P0 descriptions.
+- Validate shell/YAML syntax and run the workflow only after these checks.
+
+No physical media operation or hardware authorization is implied by these workflow edits.
