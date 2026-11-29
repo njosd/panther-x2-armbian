@@ -769,3 +769,26 @@ The workflow remains unexecuted. Additional pre-dispatch checks still required:
 - Validate shell/YAML syntax and run the workflow only after these checks.
 
 No physical media operation or hardware authorization is implied by these workflow edits.
+
+
+## 23. G4-P1 initramfs console/devtmpfs audit and corrections (2026-11-29)
+
+A focused review of the actual G4-P1 packaging workflow and init script found that the initramfs created an empty `/dev` directory but did not create `/dev/console` before the kernel executes `rdinit=/init`. The init script also did not explicitly mount devtmpfs. Therefore BusyBox applet presence and shell syntax checks alone were insufficient to establish a usable serial interactive shell.
+
+Corrections committed:
+- Workflow now requires `CONFIG_TTY=y`, `CONFIG_SERIAL_8250=y`, `CONFIG_SERIAL_8250_CONSOLE=y`, `CONFIG_DEVTMPFS=y`, and `CONFIG_DEVTMPFS_MOUNT=y` in the reused G4-P1 kernel config. This is an assertion only; it does not alter kernel configuration.
+- G4-P1 initramfs assembly creates `/dev/console` (character device 5:1, mode 0600) and `/dev/null` (character device 1:3, mode 0666) before cpio creation. The extracted archive is checked to contain both character devices.
+- G4-P1 `/init` explicitly attempts to mount devtmpfs on `/dev`, warning if that fails while preserving the pre-created console node.
+- No new kernel build, DTB change, physical media operation, or hardware access was performed.
+
+Commits:
+- Kernel config gates: `7c3274b01dfdbeaf819aef8a453552df155fb2b8`.
+- Explicit devtmpfs mount in init: `225be77c5d0fa0b05246a95613a9e2f1a8434568`.
+- Pre-created console/null nodes and archive checks: `299a8c73800af4cc8497434714be0cdba1cf828e`.
+
+Remaining verification:
+- The new config assertions have not yet been run against the actual downloaded G4-P1 kernel.config in CI. They may fail if any required option is absent; that outcome must be investigated from the frozen config / golden baseline, not bypassed by weakening the check.
+- The initramfs archive's character-device entries will be verified by the packaging workflow when run.
+- Actual UART shell behavior remains unverified until a separately authorized hardware test.
+
+G4-P1 packaging remains **NOT RUN / NOT PASS**.
