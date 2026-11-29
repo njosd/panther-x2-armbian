@@ -493,3 +493,10 @@ WoL 路径保持 PHY supply、clocks、Glue PM reference；非 WoL 路径才 pow
 固定 6.18.63 的 ethtool netlink/ioctl 与 phylink 调用链显示：ethtool set_mm 由 RTNL + netdev ops lock 保护；phylink resolve worker 使用 phydev_mutex/state_mutex，不由上述 RTNL 自动串行化。MMSV spinlock 只保护状态字段/事件，不覆盖 stop -> update -> timer_setup -> rearm 全事务。候选方案是在 task-context transition mutex 下串行化 set_mm、link-state handler、stop/shutdown 与 arm；timer callback/IRQ event 不得获取该 mutex，且需审计锁顺序与所有调用上下文。
 
 Panther DTS 没有 FPE enable 属性。STMMAC FPE 实际支持取决于 DMA feature fpesel、匹配 MAC entry 的 fpe_reg 和 MAC ops 的 map-preemption callback 三者。GMAC 目前必须保持 disabled，故 Panther 实际 capability 未验证；不能为此提前 probe。首次授权 probe 后应只读记录 capability。MMSV timer 已确认可通过 timer_setup 重新初始化，先前“永久不可恢复”的判断已撤回。详见专项审计报告第 18.3、19 节。
+### 2026-11-29 MMSV 并发交错与锁方案
+
+固定源码静态推演发现：phylink resolve worker 持有 phylink mutex 调用 STMMAC link callback；ethtool set_mm 走 RTNL + netdev ops lock；MMSV transition API 在各自调用 timer_shutdown_sync 后才单独取得 spinlock 更新状态/arm timer。两种入口没有共同外层锁，因此可构造 link-down shutdown、set_mm 重新 setup+arm、link-down 随后更新状态但不再次 shutdown 的交错。timer callback 的状态判断可能限制后果，但不替代正确的 transition ordering。
+
+phylink_stop() 的 run_resolve_and_disable 在首次 disable 时 flush_work，故 ndo_stop/non-WoL suspend 的 resolve worker 会先排空，再调用 MMSV stop；WoL 则使用专门 disable bit 保留链路。该边界不解决运行态 ethtool set_mm 与 phylink callback 的交错。
+
+建议 state_lock transition mutex 覆盖 link_state_handle、set_mm、stop 的完整 stop -> update -> optional timer_setup/rearm；timer callback/IRQ event handler 只取 spinlock，不得取 mutex；不得持有 spinlock 调用 timer_shutdown_sync；锁序限定为外层 phylink/RTNL/netdev_ops -> transition mutex -> MMSV spinlock。该方案仍需完整 lockdep/调用者审计，尚未实机复现。详见专项报告第 20 节。
