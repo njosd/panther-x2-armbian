@@ -141,3 +141,19 @@ Status correction:
 - G4-P0 bootable PREPARE-ONLY package: DOES NOT YET EXIST.
 - G4-P0 initramfs/boot script packaging: NOT YET IMPLEMENTED.
 - Hardware boot: NOT AUTHORIZED / NOT PERFORMED.
+
+
+## 11. G4-P0 PREPARE-ONLY packaging implementation draft (2026-11-29)
+
+Added a dedicated runtime init script and boot script:
+- scripts/panther-x2-g4-p0-runtime/init (commit bcb80a6f)
+- scripts/panther-x2-g4-p0-runtime/boot.cmd (commit b4e19f77)
+
+Added workflow draft:
+- .github/workflows/package-panther-x2-g4-p0-runtime.yml (commit f08b6bc0)
+
+The workflow is workflow_dispatch-only and accepts a G4-P0 build run ID. It downloads the G4-P0 build-only artifact and frozen B1 support artifact, verifies internal SHA256SUMS, key Kconfig/DTB boundaries, frozen BusyBox and JP-TvBox U-Boot hashes, builds a RAM initramfs using the existing BusyBox (no rebuild), creates the U-Boot script, assembles a runner-local image using the exact SU08G geometry and U-Boot raw-LBA placement, performs read-only image checks, and uploads a PREPARE-ONLY artifact. It does not write any physical media or access Panther hardware.
+
+The dedicated init script reports kernel/cmdline/model, IO-domain DT node and status, PMUGRF parent syscon device, platform-device and rockchip-iodomain driver listings, mounts, and recent dmesg. It does not read PMUGRF selector registers and contains no regulator/PMIC control operation. Inherited RK809 probe/PMIC register writes remain explicitly disclosed.
+
+**Implementation status: draft committed; not yet executed by GitHub Actions.** The workflow has not yet been validated by a real runner, so package output, artifact hashes, YAML/runtime behavior, and initramfs checks remain unverified. Do not treat the draft commits as a successful PREPARE-ONLY package. No hardware boot authorization is granted.
