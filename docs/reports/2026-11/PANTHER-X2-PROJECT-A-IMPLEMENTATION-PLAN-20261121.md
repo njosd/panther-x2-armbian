@@ -416,3 +416,9 @@ G2-B 已通过（run `45924949130`）。现已新增 PREPARE-ONLY runtime packag
 本次只完成脚本与 workflow 的仓库准备，workflow 尚未运行，因此没有 runtime image 或新的 runtime artifact。下一步只运行该 PREPARE-ONLY workflow 并审查产物；不写 SU08G、不碰 SN64G/eMMC、不启动 Panther X2。G2-PROBE 仍须先完成独立副作用审查和明确授权。
 
 **纠错（2026-11-27，按冻结 artifact 回溯）：** B1 实际构建产物并非关闭存储/USB。B1 build workflow（run `45309219886`）明确验收 `CONFIG_BLOCK=y`、`CONFIG_MMC=y`、`CONFIG_USB=y`、`CONFIG_MODULES=y`；实际 B1/R1 DTB 保留 TF/eMMC、USB host/PHY0、UART1/UART2，禁用 SDIO/Wi-Fi、GMAC1/MDIO/PHY/RTL8211F，移除 Bluetooth 子节点。G2 继承 R1 DTB，仅将 RK809 节点保持 disabled。RAM-only 的含义是 Linux root 为 initramfs、`/init` 不挂载或写入持久化文件系统，不是关闭 MMC/USB 驱动或相关板级节点。当前默认分支 B1 fragment、DTB 生成脚本和 B1 workflow 后续发生了与冻结 artifact 不一致的改动；在重新审计并恢复一致性前，不得用当前源码重新生成/覆盖冻结 B1 artifact。
+
+## 2026-11-29 Patch A/B 设计状态同步
+
+本日新增静态审计报告：[Patch A/B 错误路径交叉审计](./PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)。交叉审计将资源获取顺序、失败清理、GRF 事务提交边界、suspend/resume 幂等性及 PM 引用所有权统一到一套状态模型：GRF prepare 成功后保持 pending，只有完整 powerup 成功才 commit；后续失败回滚本轮快照；清理失败保留仍持有资源的状态并继续清理其他独立资源；STMMAC core 与 Rockchip glue 的 PM 引用不得交叉释放。
+
+**阶段结论：** Patch A1/A2/A3 与 Patch B 的设计规格已形成；仍需在正式编码前逐行复核 regulator_disable、runtime-PM put/enable 错误语义及锁/并发边界。SWITCH_REG1/vcc_3v3 共享供电仍是首次 GMAC probe 硬阻断。未修改源码、未构建、未访问设备、未写 TF/eMMC，GMAC/MDIO/PHY 保持禁用。
