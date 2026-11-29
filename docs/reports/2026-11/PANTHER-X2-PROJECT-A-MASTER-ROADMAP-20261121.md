@@ -1089,3 +1089,12 @@ G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 prov
 新增 [G4-P0 实机准入审查](PANTHER-X2-G4-P0-RUNTIME-ADMISSION-REVIEW-20261129.md)。审查结论为静态准入设计有条件通过，但不等于实机授权。特别区分继承 G3 的 RK809 IRQ/MFD pre-init/RTC/PWRKEY/regulator-provider probe 副作用，与 G4-P0 新增的 IO-domain child bind、PMUGRF ioremap/regmap 建立；九个 supply 属性全部缺失时，IO-domain driver 不应执行 regulator voltage query 或 selector register transaction，但 PMUGRF 映射本身仍会发生。
 
 G4-P0 build-only PASS；运行时准入清单的候选下载哈希复核、SU08G/启动包核对、UART/外部断电条件确认、单次被动观察方案及新的明确授权仍未完成。故 G4-P0 实机 boot/probe 继续为 **NOT AUTHORIZED / NOT PERFORMED**。G4-P full mapping 继续 NO-GO；GMAC1/MDIO/PHY 继续禁用。
+
+### 2026-11-29 G4-P0 packaging path added — workflow draft only
+
+主机侧只读检查确认：G4-P0 build-only artifact 不包含 initramfs/uInitrd/boot.scr/完整 TF image，不能直接启动。已新增独立包装草案，复用冻结 B1 BusyBox 与 JP-TvBox U-Boot，不重新构建内核或 BusyBox：
+- `scripts/panther-x2-g4-p0-runtime/init`（commit `bcb80a6f`）：只读采集 IO-domain DT status、PMUGRF syscon、platform device/driver、mounts 与 dmesg；不读取 selector register、不操作 PMIC/regulator。
+- `scripts/panther-x2-g4-p0-runtime/boot.cmd`（commit `b4e19f77`）：沿用现有 eMMC SPL -> TF U-Boot -> TF Image/uInitrd/DTB -> RAM initramfs 启动链，无自动 fallback。
+- `.github/workflows/package-panther-x2-g4-p0-runtime.yml`（commit `f08b6bc0`）：workflow_dispatch-only，下载 G4-P0 build artifact 与冻结 B1 support artifact，校验哈希/config/DTB/BusyBox/U-Boot，runner-local 构建 SU08G 几何 PREPARE-ONLY image，离线只读验证后上传。
+
+该 workflow **尚未由 GitHub Actions 执行**，YAML/runner 结果、最终 image 与 artifact 哈希均未验证；目前只有脚本和 workflow 草案，不是可用启动包。下一步只运行这条 runner-only packaging workflow，核对结果并修正问题；不写实体 TF、不动 SN64G/eMMC、不启动 Panther。G4-P0 实机仍 NOT AUTHORIZED；G4-P full mapping 仍 NO-GO；GMAC/MDIO/PHY 保持禁用。
