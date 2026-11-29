@@ -533,23 +533,25 @@ STMMAC platform runtime-PM 的 `stmmac_bus_clks_config()` 管理 `plat_dat->stmm
 - `stmmac_resume()` 本身没有无条件重启 EEE timer；恢复依赖 phylink/EEE 重新协商调用 MAC EEE enable 路径，或后续 TX cleanup 触发。
 - 因此不能在通用 resume helper 中无条件 mod_timer：必须检查 `eee_sw_timer_en`、EEE 是否仍 enabled/active、link state 与 LPI state，并避免对 hardware-timer mode 启动软件 timer。此项列为条件性恢复核验，不是 timer 不可重启问题。
 
-### 18.3 FPE MMSV timer：发现固定源码中的不可重启冲突
+### 18.3 FPE MMSV timer：重新初始化路径消除了此前判断的永久不可重启结论
 
-固定 `net/ethtool/mm.c` 与 `kernel/time/timer.c`：
+对 `net/ethtool/mm.c` 做完整调用链复核后，纠正前一版“shutdown 后无法恢复”的判断：
 
-- `ethtool_mmsv_stop()` 调用 `timer_shutdown_sync()`。
-- timer core 明确规定 shutdown 后 callback function 被清空，之后的 `mod_timer()` 会被静默忽略；只有重新 `timer_setup()` 才能重新初始化 timer。
-- 但同一 `ethtool_mmsv_link_state_handle()` 的顺序是先调用 `ethtool_mmsv_stop()`，随后在 link-up + verify_enabled 时通过 `ethtool_mmsv_apply()` -> `ethtool_mmsv_verify_timer_arm()` -> `mod_timer()` 尝试重新 arm。
-- STMMAC 的 `stmmac_mac_link_down()`、`stmmac_mac_link_up()` 分别调用 `ethtool_mmsv_link_state_handle(false/true)`；system suspend 也调用 `ethtool_mmsv_stop()`。FPE init 只在 `stmmac_fpe_init()` 调用一次 `ethtool_mmsv_init()`，没有发现 resume 时重新 timer_setup 的路径。
-- 因而一旦 MMSV timer 被 stop/shutdown，后续 link-up 或 set_mm 的 mod_timer 重启尝试将被忽略。此问题不只是 suspend rollback 新增的风险，而是固定源码的 API 生命周期冲突；实际影响限于 `stmmac_fpe_supported(priv)` 为 true 且 MMSV verification 需要运行的配置，Panther RK3566 是否进入该分支仍需以其实际 DMA capability/runtime evidence 确认。
+- `ethtool_mmsv_stop()` 确实调用 `timer_shutdown_sync()`，这会阻止对当前 timer 实例的后续直接 rearm。
+- 但 `ethtool_mmsv_verify_timer_arm()` 并非只调用 `mod_timer()`；它在每次 arm 前先调用 `timer_setup(&mmsv->verify_timer, ethtool_mmsv_verify_timer, 0)`，然后才 `mod_timer()`。
+- `ethtool_mmsv_apply()` 在 verify enabled、netdev running 时调用上述 arm helper。
+- `ethtool_mmsv_link_state_handle(up=true)` 与 `ethtool_mmsv_set_mm()` 在 stop 后进入 apply，因此会经过 timer_setup 再启动 timer。
+- 所以，不能将 timer_shutdown_sync 后的“直接 mod_timer 被忽略”推广为“该 MMSV timer 永远无法恢复”。该实现有显式的 timer_setup reinitialization 路径；此前将其定性为固定源码生命周期缺陷，结论撤回。
 
-**修复设计要求：**
-- 将“可恢复的 stop/pause”与“对象生命周期终结的 shutdown”分离。
-- 可恢复 stop 路径需采用可重启语义，并用状态/锁防止 timer callback 或并发配置在 pause 后重新 arm；仅机械替换 `timer_shutdown_sync()` 为 `timer_delete_sync()`，若没有并发 arm 门控，不能证明 race-free。
-- 只有 MMSV 对象最终销毁时才使用 shutdown；或在有严格序列化证明的情况下重新 `timer_setup()` 后再恢复。
-- suspend rollback/resume 不应每次无条件调用 `ethtool_mmsv_init()`，因为它还重置 MMSV configuration/status/lock，不是单纯 timer reinit。
+仍需注意的并发边界：
+- `ethtool_mmsv_stop()` 在取得 MMSV spinlock 之前执行 shutdown；link-state handler 和 set_mm 也先 stop，再取得 spinlock 修改状态并 apply。
+- 必须结合实际调用上下文确认这些入口之间是否由 RTNL/设备 suspend 流程充分串行化。不能仅凭内部 spinlock 就声称 stop + state update + rearm 是一个原子事务。
+- 若后续证明入口可能并发交错，应把“停止 timer、更新状态、按需重新 setup/arm”的顺序纳入同一可证明的序列化协议；不要简单把 shutdown 改成 delete_sync，因为 timer callback rearm race 需要额外门控。
+- `ethtool_mmsv_init()` 初始化 MMSV 对象状态和 spinlock，只在对象初始创建时调用；不能在每次 resume 中重复调用，以免重置用户配置和状态。
 
 ### 18.4 phylink suspend/resume 与 RTNL 配对
+
+
 
 固定 `drivers/net/phy/phylink.c`：
 
