@@ -77,7 +77,9 @@ jobs:
           CONFIG=work/g4/output/kernel.config
           for key in CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN \
                      CONFIG_REGULATOR CONFIG_REGULATOR_RK808 CONFIG_MFD_RK8XX_I2C \
-                     CONFIG_RTC_DRV_RK808 CONFIG_INPUT_RK805_PWRKEY; do
+                     CONFIG_RTC_DRV_RK808 CONFIG_INPUT_RK805_PWRKEY \
+                     CONFIG_TTY CONFIG_SERIAL_8250 CONFIG_SERIAL_8250_CONSOLE \
+                     CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT; do
             grep -qx "$key=y" "$CONFIG" || { echo "::error::Required config missing: $key"; exit 1; }
           done
           for key in CONFIG_STMMAC_ETH CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB \
