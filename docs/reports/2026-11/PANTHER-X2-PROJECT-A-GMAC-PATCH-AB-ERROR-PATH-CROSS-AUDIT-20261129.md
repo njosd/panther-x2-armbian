@@ -783,3 +783,76 @@ timer callback 后续会检查 MMSV status；这可能限制实际硬件动作�
 - STMMAC core PM get 后失败标签没有释放自身 PM ref；A3 必须只回收 core 自己的 ref。
 - `stmmac_dvr_remove()` 当前无条件 `pm_runtime_disable()`，与 probe “仅在 disabled 时 enable”不对称；A3 需记录是否由 STMMAC 本次启用，remove 只撤销本次 enable。
 - A/B 代码实现、构建和 lockdep 测试均尚未执行；本节不代表补丁已存在或问题已在硬件复现。
+
+
+## 23. Patch A/B 与两条黄金基线固定 commit 交叉审计（2026-11-29）
+
+### 23.1 固定源码身份
+
+本节只比较以下不可变 commit，不使用分支 HEAD：
+
+| 版本 | 仓库 @ commit | 文件 | Git blob SHA |
+|---|---|---|---|
+| 6.1.65 | `unifreq/linux-6.1.y @ 4428b96f34a16e9a0beeed1dcb0ae3d4326145fc` | `drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c` | `514f1ac0dea2d49cd4f581a48db2b02160187d0a` |
+| 6.1.116 | `unifreq/linux-6.1.y @ 5eb841b59d6ead6e264163785a634e78f0253c8e` | 同上 | `514f1ac0dea2d49cd4f581a48db2b02160187d0a` |
+| 6.18.63 | `ophub/linux-6.18.y @ aee4e352a15d636cbc484f56819c6e59474dfd9` | 同上 | `c4db919ec1640a5e83b449d415545f635e4b1340` |
+
+两条黄金基线的 `dwmac-rk.c` blob SHA 完全相同，因此对 Rockchip glue 的同一函数不能人为归纳出 6.1.65 与 6.1.116 之间的差异。STMMAC core 文件则分别为：6.1.65 `0ee5132aec7e2238c241c86af0c16f87e694cfcf`、6.1.116 `b42383fbcff86b11dd0b09ea0e1981c714625d80`、6.18.63 `d96ab66401ba90535c18674ac69e0c248ac14249`。
+
+### 23.2 Patch A1：exit drvdata 生命周期
+
+**结论：属于 6.18 新引入的 glue/core 生命周期组合风险，不是黄金版本共同存在的同一实现缺陷。**
+
+- 6.1.65/6.1.116 的 Rockchip probe 在调用 `stmmac_dvr_probe()` 前显式执行 `rk_gmac_powerup()`；若 STMMAC probe 失败，外层 `err_gmac_powerdown` 负责回收。remove 则先调用 `stmmac_dvr_remove()`，再由 Rockchip remove 执行 powerdown。黄金实现没有 6.18 这一组 `plat_dat->init/exit` callback。
+- 6.18.63 将 `rk_gmac_init()` / `rk_gmac_exit()` 注册为 platform callbacks。STMMAC wrapper 先调用 init，再进入 `__stmmac_dvr_probe()`；若后者失败，wrapper 会调用 exit。
+- `__stmmac_dvr_probe()` 中 `dev_set_drvdata(device, priv->dev)` 并非函数入口第一步；ethernet allocation、部分 MSI 初始化等早期步骤可能先失败。此时 wrapper 仍调用 `rk_gmac_exit()`，而现有 exit 立即对 `dev_get_drvdata(dev)` 结果执行 `netdev_priv()`，存在空 drvdata 解引用窗口。
+
+**Patch A1 保留：** exit 的资源回收只依赖传入的 `bsp_priv` 和其自身有效状态；不得要求 netdev 已经分配或 drvdata 已建立。此修复不改变成功 probe 的硬件上电顺序。
+
+### 23.3 Patch A2：Rockchip glue 获取/清理与黄金历史问题
+
+**结论：A2 仍有必要；其中部分风险是黄金版本已有问题，6.18 对 regulator enable 错误传播已有局部改善。**
+
+- 三版本 Panther RGMII 路径的主要资源顺序一致：GMAC clocks → GRF/interface 配置 → PHY supply regulator → glue `pm_runtime_get_sync()` → 可选 integrated PHY。6.18 新增/重构了通用 interface selection 步骤，但没有改变 regulator 与 glue PM get 的先后关系。
+- 6.1.65/6.1.116 的 `rk_gmac_phy_power_on()` 在 `regulator_enable()` 或 `regulator_disable()` 失败时只记录日志，最终仍返回 0。这是两条黄金基线共同继承的错误传播缺陷。
+- 6.18 将其拆为 `rk_phy_powerup()` / `rk_phy_powerdown()`；powerup 已返回 `regulator_enable()` 的错误，是相对黄金版本的改善。但 powerdown 仍为 void，仍不保存 disable 错误对应的 ownership 事实。
+- 三版本均未将 glue `pm_runtime_get_sync()` 的返回值纳入完整资源状态机；三版本 powerdown 也都执行无条件 PM put、regulator disable 和 clock disable。6.18 不是这些问题的唯一引入者。
+- 三版本均需注意 `pm_runtime_get_sync()` 负返回时 usage counter 仍已递增；按 §10/§22 的 API 语义，本次调用必须用 `pm_runtime_put_noidle()` 配平。不得把错误返回解释为“没有取得引用”。
+- 6.18 `rk_gmac_init()` 失败时，STMMAC wrapper 直接返回且不调用 exit，因此 powerup 自身必须 unwind；不能依赖 A1 exit 兜底。
+
+**Patch A2 保留并收窄：** 只增加真实资源 ownership 与幂等 unwind，不改变三版本共有的正常资源顺序。明确区分 6.18 已改善的 regulator-enable 错误传播与尚未解决的 regulator-disable、PM 引用及部分失败清理。regulator-disable 的 consumer 引用状态继续遵循 §10.2：不能仅凭负返回盲目保留或重复 disable。
+
+### 23.4 Patch A3：STMMAC core PM 账本
+
+**结论：A3 所针对的核心错误清理弱点在两条黄金基线中已经存在，不能标记为 6.18 新回归；6.18 的 glue init/exit 包装使所有权边界更需要显式化。**
+
+- 三版本 STMMAC probe 都在 MDIO/PHY 等后续阶段之前调用 `pm_runtime_get_noresume()`、`pm_runtime_set_active()`，且均未检查 `pm_runtime_set_active()` 返回值。
+- 三版本的 probe 失败标签都没有显式释放 STMMAC 自己的 probe PM usage reference，也没有用“本次是否 enable”的状态保护后续 PM disable。该 core-side 清理缺口属于黄金版本已有历史问题。
+- 三版本的 glue PM 引用与 STMMAC core PM 引用是两份独立 usage reference；netdev open 与 remove 临时引用又各自独立。A3 不得让 glue exit 代替 core 释放其 probe ref。
+- 6.18 wrapper 在 core probe 失败后调用 platform exit；这只应回收 Rockchip glue 自己的引用。不能借 A1/A2 的 exit 清理顺便 put STMMAC core ref。
+
+**Patch A3 保留，但标注为历史 core 生命周期修复：** 记录 STMMAC 本次取得的 probe ref 与本次 enable 状态；失败路径只释放本次 core ref；remove 只撤销本次由 STMMAC 启用的 PM 状态。保持 glue、core probe、netdev-open、remove 临时四类引用分账。此修复不应改动 Panther 的正常 glue 上电顺序。
+
+### 23.5 Patch B：GRF 事务与黄金寄存器行为
+
+**结论：需要事务化，但必须把 6.18 新增的通用 interface-selection 写入合并进 RK3568 专用事务，避免破坏黄金版本的寄存器写入顺序。**
+
+- 黄金版本 RK3568 callback 顺序是 CON0（RX/TX delay）先写，CON1（RGMII interface selection + delay enable）后写；两次 `regmap_write()` 都不检查返回值，callback 为 void。
+- 6.18 的 RK3568 callback 仍为 void，仍忽略 CON0/CON1 写入错误；同时通用 `rk_gmac_powerup()` 新增了 interface-selection 写入，随后再调用 callback 写 CON0、CON1。Panther 对应的 interface-selection 字段与 callback 的 mode/delay-enable 字段互补，最终目标字段可保持等价，但写入被拆分为额外的中间步骤，时序不再等同于黄金版本的“CON0 后 CON1”。
+- 若只给原 callback 增加读回，而保留通用 interface-selection 的先行写入，仍无法保证失败时对完整 CON1 目标字段作原子式恢复，也无法完整保留黄金版本顺序。
+- 因此 RK3568 专用 checked callback 应一次性负责 interface selection 与 RGMII mode/delay-enable 字段；对该 RK3568 路径避免重复执行通用 interface-selection 写入。事务写入顺序保持 CON0 先、CON1 后；每项均使用 GRF 高 16 位 write-enable mask，并对目标字段读回。
+- 任一字段写入尝试后失败（包括 regmap 返回错误）都要恢复本轮快照并读回验证；prepare 成功后仍保持 pending，直到 A2 的 regulator、glue PM 与适用的 integrated-PHY 阶段全部成功才 commit。后续失败必须 rollback 本轮快照。
+- 目标寄存器值与字段 mask 继续采用 §6 已冻结的 Panther RGMII 值；不得因事务化改变 delay 参数、接口编码或正常启动后的最终字段值。
+
+### 23.6 分类结论与实施约束
+
+| 项目 | 归类 | Patch 决定 |
+|---|---|---|
+| A1 exit 在 netdev drvdata 尚未建立时解引用 | 6.18 新生命周期组合风险 | 保留，改为 bsp_priv-only 幂等 exit |
+| A2 regulator enable 错误被吞 | 黄金版本历史缺陷；6.18 已局部修复 | 不重复修复已改善部分，补齐状态所有权 |
+| A2 regulator disable / glue PM 无状态清理 | 黄金与 6.18 均存在 | 保留，按 API 引用语义精确处理 |
+| A3 STMMAC probe PM get/set-active 失败清理不足 | 黄金版本已有 core 历史缺陷，6.18 仍存在 | 保留，但标注为跨版本 core 修复 |
+| B GRF write 无检查/无读回/无回滚 | 黄金与 6.18 均存在 | 保留；RK3568 专用事务同时保持黄金寄存器最终值与写入顺序 |
+| 6.18 通用 interface-selection 先行写入 | 6.18 新实现变化 | 纳入 RK3568 专用事务，避免重复/拆分写入 |
+
+本节证据为固定 commit 的源码静态读取；没有执行编译、运行时故障注入、锁验证或硬件访问。SWITCH_REG1 / `vcc_3v3` 共享供电仍是首次 GMAC probe 的独立硬阻断。Patch A/B 仍为设计规格，未形成可运行补丁，也没有 TX 根因结论。
