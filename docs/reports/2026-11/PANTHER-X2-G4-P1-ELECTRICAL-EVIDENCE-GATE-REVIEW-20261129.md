@@ -88,3 +88,29 @@ The most useful missing source is a Panther X2 H1GW V04 board-revision-matched s
 Existing user-supplied board photos have already been reviewed; do not request duplicate board-wide photos. A new image is useful only if it exposes a specific unreadable component marking or trace needed after a netlist-based review.
 
 Until such evidence arrives, retain G4-P0 as the completed binding-only checkpoint and continue host-side research only. Do not rebuild, boot, probe, measure at guessed points, or touch SN64G/eMMC.
+
+
+## 8. Sequence correction and current G4-P1 work order (2026-11-29)
+
+This report is the G4-P1 gate review, not a statement that the project is still waiting to perform G4-P0. G4-P0 is complete for its binding-only objective; its physical runtime PASS is recorded in the dedicated first-runtime report.
+
+User-confirmed board-level supply boundary:
+- DC input is the sole external supply source for the Panther X2 board.
+- USB-UART does not back-power the board.
+- The user states that all board power rails ultimately derive from the DC input. Therefore, identifying whether there are alternate external power sources is closed and must not be reopened as a G4-P1 blocker.
+
+The newly supplied board photographs identify the DC-input area and visible converter-stage components (including inductors marked 6R8 and 4R7), but do not by themselves identify the converter outputs or connect them to named RK809/IO-domain rails. No original H1GW_V04 schematic/netlist is available according to the user; do not make obtaining one the default next action or request duplicate board photos.
+
+Revised G4-P1 host-side work order:
+1. Treat the fixed Linux 6.18.63 Panther DTS and exact G4-P0 DTB as the current board software description.
+2. Cross-check the nine IO-domain supply mappings against both golden baselines (6.1.65 and 6.1.116), including RK809 regulator descriptors, regulator constraints, supply phandles, pin groups/domain attribution, and the relevant IO-domain driver implementation.
+3. Separate facts directly established by software from inferences about physical board rails. Do not infer physical voltage solely from a regulator name or DTS declaration.
+4. Use the software-derived topology to assess whether any narrowly scoped, no-unrelated-consumer G4-P1 design can avoid partial selector updates and PMIC side effects. Do not activate the full nine-supply mapping.
+5. Only after the host-side comparison is complete, decide whether the available evidence supports a safe next experiment or whether a specific independent electrical fact remains essential.
+
+Status interpretation:
+- Current project phase: G4-P1 host-side electrical-evidence and software-to-board cross-check.
+- G4-P0: COMPLETE / PASS for binding-only runtime objective; no repeat required.
+- G4-P1 electrical/selector runtime: BLOCKED pending a separately reviewed safe design and sufficient rail evidence.
+- G4-P full nine-supply mapping: NO-GO.
+- No build, physical probe, selector transaction, PMIC operation, or media write is authorized by this addendum.
