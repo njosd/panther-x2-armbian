@@ -1073,3 +1073,12 @@ G2 runtime session 已关闭；不得自动重启、重试或进入 G3。G3 prov
 - 正式 build artifact 未上传；因此 G4-P0 build gate 仍未通过。
 
 已在 workflow 中将 status diff 检查改为允许任意空白的正则：删除行匹配 `^-([[:space:]]*)status = "disabled";`，新增行匹配 `^\\+([[:space:]]*)status = "okay";`。修改 commit：`202ae4b7d383ad5c93feaa5a4087229ee3b246dc`。下一次 CI 必须重新跑完整审计步骤；若仍失败，按新日志定位，不重跑硬件测试。当前 G4-P0 仍为 build-only pending，实机启动未授权。
+
+
+### 2026-11-29 G4-P0 CI build-only result — PASS
+
+用户提供并核验 Actions run 46255955206 / job 141328285867（commit 202ae4b7d383ad5c93feaa5a4087229ee3b246dc）：G3 frozen input/provenance、固定 Linux 6.18.63 source/compat patch、G4-P0 Kconfig gates、Image 编译、IO-domain/SYSCON/REGMAP-MMIO 与 RK809 依赖对象/符号、精确 DTB diff、manifest/SHA256SUMS 全部 PASS。最终 artifact panther-x2-g4-p0-iodomain-binding-only-build，ID 15308592315，SHA256 5e9c62de3d2b79a5338fdca392995d13e0ed4aa3357c1cac46d8ec065587ffef。Image SHA256 c903a7a3a4125e956b2ed18ad29d63892dda2e48fd1a00db1eb2dbbb8a10a6c8；DTB SHA256 c967aff4bb99748828fdf083a8e1701b915966e47c6828375399bef5e0048ff8。DTB 仅按设计将 io-domains status 设为 okay、删除九个 supply properties；GMAC1 仍 disabled。
+
+本次 cache restore 明确 MISS，故本次重新编译；编译后 cache save 成功。注意本次执行的旧 workflow 仍将 workflow 文件哈希放入 cache key，且没有 early checkpoint artifact step。当前 main 的 workflow 已移除 workflow hash，并在审计前上传 kernel checkpoint；该更新尚未由后续 run 验证。不要将两者混为一谈。
+
+**阶段状态更新：G4-P0 build-only PASS；G4-P full mapping 仍 NO-GO；G4-P0 实机 boot/probe 未授权、未执行。** 没有访问 Panther 硬件，没有 PMIC/GRF runtime 访问，没有写 TF/eMMC。下一步为只读核对 G4-P0 实机准入条件与副作用/停止条件，之后另行取得明确授权；不得自动进入实机测试，不得启用九路 supply 或 GMAC/MDIO/PHY。
