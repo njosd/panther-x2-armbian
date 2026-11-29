@@ -4,9 +4,26 @@
 - 项目统一名称：**项目 A（Panther X2 最小系统与基础网络验证）**
 - 文档角色：唯一权威总路线图
 - 配套执行文档：[项目 A 分阶段实施计划](PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)
-- 当前状态（2026-11-27）：G4-S PASS、G4-B PASS；G4-P NO-GO（尚未放行 IO-domain consumer probe/selector 写入），不实施 G4-P-SAFE patch。G3 provider runtime 只读观察已归档：RK809 regulator provider 已绑定；16 个 regulator 名称完成盘点，PMU IO-domain 九路 supply 对应四个对象；四个对象 state 均报告 enabled，其中三路 microvolts 软件回报为 3.3V/1.8V/3.3V，SWITCH_REG1/vcc_3v3 无 microvolts 属性。未读取 PMU GRF VSEL0/1/2，未确认 IO-domain consumer 最终 bind/selector 状态；上述软件回报不等于 rail 物理测量。详见 G4-P-R 只读运行时报告。此前 R1–R6 与 G0 证据边界保持不变。
+- 当前阶段（2026-11-29）：**G4-P0 COMPLETE / PASS；当前推进 G4-P1 host-side electrical evidence and software-to-board cross-check。** G3 provider runtime 已完成并归档：RK809 regulator provider 绑定、16 个 regulator 名称盘点，九路 IO-domain supply 映射到四个 regulator 对象；四个对象的软件状态均报告 enabled，其中三路有 microvolts 回报，SWITCH_REG1/vcc_3v3 无电压遥测属性。G4-P0 已完成 build-only、PREPARE-ONLY 离线审计及 SU08G 实机 RAM 启动；IO-domain child platform device 创建且 rockchip-iodomain driver binding 有 sysfs symlink 证据。G4-P0 未测量电源轨、未启用 GMAC/MDIO/PHY、未测 TX；selector 无事务仍是静态源码/DTB 预期，不是 runtime MMIO trace。G4-P1 电气/selector runtime 仍 BLOCKED；G4-P full nine-supply mapping 仍 NO-GO。
 - 2026-11-29 G4-P0 首次实机运行结果：PASS。使用 PREPARE-ONLY artifact `15309568796` 在 SU08G 启动 Linux 6.18.63，进入 RAM initramfs 交互 shell；IO-domain DT 节点 status=okay、PMUGRF syscon 与 IO-domain platform device 存在，`/sys/bus/platform/drivers/rockchip-iodomain/` 下存在指向该设备的 symlink，确认 driver binding。无持久文件系统挂载；本日志未检查 block-device enumeration。无 selector 事务仅为精确源码/DTB 静态预期，未做运行时 MMIO trace；不得升级为运行时证明。GMAC/MDIO/PHY 仍 disabled，未测 TX。G4-P full mapping 仍 NO-GO。详见 [G4-P0 首次实机运行观察报告](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)。
-- 2026-11-29 补充研究索引：[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。仅补充静态源码证据与待验证项，不改变 G0–G10 阶段状态、G2-PROBE HOLD、G4-P NO-GO 或任何硬件操作授权；R5/R6 精确黄金对照报告仍为权威依据。
+- 2026-11-29 相关阶段报告：[G4-P0 首次实机观察](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)、[G4-P1 电气证据门审查](PANTHER-X2-G4-P1-ELECTRICAL-EVIDENCE-GATE-REVIEW-20261129.md)、[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。后续按 G4-P1 工作顺序推进；G4-P0 不重复，未获得单独授权不得执行新的硬件操作。
+
+
+### 2026-11-29 当前阶段顺序校正：G4-P0 已完成，转入 G4-P1
+
+阶段顺序以已完成的实机证据为准，不再把 G2/G3 的历史 HOLD 或准入状态套用到当前阶段：
+- G2：历史阶段，已关闭；不作为当前工作门。
+- G3：RK809 provider runtime 阶段已完成并归档，提供后续 IO-domain 工作的基础证据。
+- G4-P0：binding-only 阶段已完成。精确候选 artifact 在 SU08G 实机启动到 RAM initramfs shell，IO-domain child driver binding 得到运行时 sysfs 证据；无需重复启动。
+- G4-P1：当前阶段。先做主机侧、只读的软件到硬件电源域反推和黄金基线交叉审计，再决定是否存在安全、最小化的下一步实验设计。
+- G4-P full nine-supply mapping：继续 NO-GO；不能因 G4-P0 PASS 而自动放行。
+
+G4-P1 的工作顺序：
+1. 以固定 Linux 6.18.63 Panther DTS / G4-P0 DTB 为当前软件描述，逐项提取九个 IO-domain supply、RK809 regulator 通道、约束和消费者。
+2. 与 6.1.65、6.1.116 两条黄金基线核对相同节点、regulator descriptor、供电引用、pin group/domain 对应关系及驱动行为。
+3. 将“源码/DTS 已证实”“Linux 运行时框架回报”“板级推断”“物理测量”分层记录，不把前三者冒充电压实测。
+4. 用户已确认 DC 为唯一外部供电来源，USB-UART 无反向供电，板上各路电源最终来自 DC；不再重复追问供电源，也不把逐路识别 DC-DC 输出列为默认前置条件。
+5. 仅在主机侧审计得出明确且可控的最小方案后，另行进行设计审查；未获单独授权，不构建新的 probe 候选、不访问设备、不写介质、不触发 selector/PMIC 操作。
 
 ## 0. 统一项目定义
 
