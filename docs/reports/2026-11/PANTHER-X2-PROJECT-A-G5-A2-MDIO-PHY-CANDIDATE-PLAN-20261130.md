@@ -296,3 +296,61 @@ The downloaded artifact ZIP was inspected independently (not relying only on the
 This is not a runtime PASS: no Panther hardware was accessed, no TF/eMMC was written, and no boot was attempted. PHY address/ID detection and RTL8211F driver binding remain NOT VERIFIED on hardware. No interface UP, PHY config_init, MAC-PHY attach, link negotiation, DMA, TX/RX, or DHCP was performed. The expected MDIO/PHY probe side effects remain the scope to review before any physical boot.
 
 No physical-media write or hardware authorization is granted by this artifact audit. G5-A2 remains a narrowly bounded preparation for G5-A2 runtime verification; original G0–G10 sequencing and all G6/G7/ABCD tests remain unchanged.
+
+## 12. G5-A2 实机运行验证（2026-11-30）
+
+本节更新 §11.3 的 PREPARE-ONLY 阶段状态：§11.3 记录的是实机启动前的状态；本节记录随后用户在 SU08G 上完成烧录、启动后的实机证据。原始会话记录逐字保存于 [G5-A2 runtime session transcript](./PANTHER-X2-PROJECT-A-G5-A2-RUNTIME-SESSION-RAW-20261130.log)。
+
+### 12.1 启动资产与日志归属
+
+- 用户确认将 G5-A2 PREPARE-ONLY 镜像烧录至 SU08G 并插卡启动。
+- 对应构建来源：Actions run `46399570051` / job `141782218920` / artifact `15369083237`；ZIP SHA256 `6a03c6a8a4c3ee5fee681326393b5459f5949a33381e9fe6da7461f76d17baed`；压缩镜像 SHA256 `70c314cd78e63edb06e78f12be3e9b955190f720f74dc24346fb7e4c3264d331`；解压 raw image SHA256 `6658f5c01c581b8c9e05e9d554e01aec6d7fa64aa4462aed302765ca47f1f40c`。
+- 包内实际 boot payload 使用 G5-A2 DTB，SHA256 `5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0`；复用的 Image SHA256 `97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`。
+- 实机内核 banner：Linux `6.18.63+`，`#1 SMP Mon Nov 30 05:51:10 UTC 2026`。这与冻结的 G5-A1/G5-A2 Image 构建输入一致。没有对已烧录 TF 做逐字节回读，因此不把运行时 banner 表述为介质 hash readback。
+- UART 中 boot script 与 initramfs 的提示文字仍标记 G4-P1，并写有 GMAC/MDIO/PHY disabled。这些是 G5-A2 workflow 复用 G4-P1 frozen boot support 时遗留的标签，不是当前 DTB 状态的权威证据；不得仅凭这些文字将本次运行归类为 G4-P1。反过来，日志中的 GMAC probe 行也不能单独证明 MDIO/PHY 已注册；MDIO/PHY 的结论以本轮 sysfs 输出为准。
+- UART 日志确认内核启动、Panther X2 识别及 `fe010000.ethernet` 的 DWMAC4/5 硬件探测、RGMII interface、TX/RX delay 和 32/32-bit DMA host/device width。它没有单独给出 PHY ID/driver binding 的决定性证据。
+
+### 12.2 实机身份与 G5-A2 验收
+
+| 项目 | 实机结果 | 结论 |
+|---|---|---|
+| Kernel | Linux 6.18.63+，#1 SMP Mon Nov 30 05:51:10 UTC 2026 | PASS |
+| eMMC | CID `450100444634303332010f37d8066500`；`mmcblk0` size `61071360` sectors | 与冻结 DF4032 基线一致 |
+| TF | SU08G；CID `035344535530384780b16ad9b700c15f`；`mmcblk1` size `15523840` sectors | PASS |
+| PHY supply provider | `/sys/class/regulator/regulator.19/name=vcc_3v3`；state `enabled` | PASS（状态观察，不等于物理电压测量） |
+| MDIO device | `stmmac-0:00` | PASS |
+| PHY address / ID | address 0；`phy_id=0x001cc916` | PASS |
+| PHY driver | driver symlink 指向 `RTL8211F Gigabit Ethernet`；uevent 含 `DRIVER=RTL8211F Gigabit Ethernet` | PASS |
+| modalias | 单独的 `modalias` sysfs 文件不存在；uevent 提供 `MODALIAS=of:Nethernet-phyT(null)Cethernet-phy-ieee802.3-c22` | 非阻塞观察项 |
+| Ethernet interface | `eth0/operstate=down`；flags `0x1002`（IFF_UP 未置位） | PASS |
+| mounts | 仅 `rootfs`、`proc`、`sysfs`；无持久化文件系统挂载 | PASS |
+
+**G5-A2 四项验收全部实机 PASS：** MDIO bus 注册、PHY address 0 枚举、PHY ID `0x001cc916` 识别、RTL8211F driver probe/bind。接口保持 DOWN。没有执行 `ip link set eth0 up`、`ethtool`、手动 MDIO 读写或网络发送测试。
+
+eMMC 与 TF 均被 Linux 枚举，但没有持久化文件系统挂载；本轮 shell 核验命令均为只读。该证据不应扩写成对整个启动链所有潜在 block write 的独立硬件 trace。
+
+### 12.3 启动日志中的非阻塞观察项
+
+以下信息均保留原文，不在 G5-A2 通过后顺手扩大修复范围：
+
+- BL31 报告未提供 OP-TEE，并出现 `opteed_fast` runtime service 初始化错误；启动继续进入 U-Boot 和 Linux。
+- U-Boot 报告 `failed to find reset-gpios property`、FIT/DTB 探测失败信息；随后成功从 TF 的 `mmc 1:1` 找到并执行 `/boot.scr`，最终启动 Linux。
+- U-Boot FDT logo 路径出现 `FDT_ERR_BADOFFSET` / framebuffer logo reserve 提示。
+- DRM 报告 `No available vop found`；本阶段没有显示输出验收目标。
+- USB2 PHY 出现两次 `Runtime PM usage count underflow`。
+- SCMI 报告一次 `Malformed reply`，随后继续报告 SCMI protocol 信息。
+- SDHCI 在 HS200/HS400 模式下三次报告不能将时钟降至 52MHz 以下；eMMC 随后仍成功枚举为 DF4032。
+- PSCI checker 的 CPU hotplug tests 报告 PASS；suspend tests 因各 CPU cpuidle unavailable 而未能启动。
+- GMAC probe 有 `IRQ sfty not found` 信息；DWMAC4/5 ID/capability 读取及后续系统启动成功。
+
+提供的日志中未见 kernel oops/panic。以上项目均作为后续可追踪观察项，不构成 G5-A2 的失败条件；除非后续阶段证据显示它们与目标路径存在直接因果关系，否则不修补、不重复测试。
+
+### 12.4 阶段状态与边界
+
+- G5-A1 probe-only：已 PASS。
+- G5-A2 MDIO/PHY enumeration + ID + RTL8211F driver probe/bind：**实机 PASS / COMPLETE**。
+- G5-A2 不证明 PHY `config_init`、MAC-PHY attach、link negotiation、carrier、DMA ring/IRQ、TX/RX、DHCP 或真实物理 TX。
+- 125MHz 外部时钟来源/波形仍未验证；不能由 PHY ID 成功推断时钟有效。进入后续接口开启/DMA 阶段前，必须按原 G0–G10 计划复核此项及 G6 准入条件。
+- G6 尚未开始；G6、G7 和 ABCD 同帧端到端证据链保持原名称、职责、顺序与验收边界，不因 G5-A2 PASS 而跳过或合并。
+- 本次没有修改内核、DTB、驱动、Kconfig、workflow 或设备配置；没有写 eMMC，没有触碰 SN64G。
+
