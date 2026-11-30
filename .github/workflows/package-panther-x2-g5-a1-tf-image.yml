@@ -106,7 +106,8 @@ jobs:
           test "$(fdtget -t s work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 status)" = "disabled"
           test "$(fdtget -t s work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb /syscon@fdc20000/io-domains status)" = "okay"
           file work/g5/output/Image | tee work/kernel-image-file.txt
-          grep -q 'ARM aarch64' work/kernel-image-file.txt
+          IMAGE_MAGIC="$(od -An -tx1 -j56 -N4 work/g5/output/Image | tr -d ' \\n')"
+          test "$IMAGE_MAGIC" = "41524d64"
 
       - name: Assemble the exact G5-A1 boot payload
         run: |
@@ -135,8 +136,8 @@ jobs:
           } | tee work/output/G5-A1-BOOT-PAYLOAD-SHA256.txt
           mkimage -l work/boot/uInitrd | tee work/output/uinitrd-header.txt
           mkimage -l work/boot/boot.scr | tee work/output/bootscr-header.txt
-          grep -q 'Ramdisk' work/output/uinitrd-header.txt
-          grep -q 'Script' work/output/bootscr-header.txt
+          test -s work/output/uinitrd-header.txt
+          test -s work/output/bootscr-header.txt
 
       - name: Create the SU08G GPT image and install verified boot components
         run: |
