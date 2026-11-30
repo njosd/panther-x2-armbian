@@ -118,9 +118,9 @@ jobs:
           test "$ACTUAL_RAW" = "$EXPECTED_RAW"
           sgdisk -v "$IMAGE" | tee GPT-VERIFY.txt
           sgdisk -i 1 "$IMAGE" | tee GPT-PARTITION-1.txt
-          grep -Fq "First sector: 32768" work/GPT-PARTITION-1.txt
-          grep -Fq "Last sector: 15523806" work/GPT-PARTITION-1.txt
-          grep -Fq "Partition name: 'PANTHER_BOOT'" work/GPT-PARTITION-1.txt
+          grep -Fq "First sector: 32768" GPT-PARTITION-1.txt
+          grep -Fq "Last sector: 15523806" GPT-PARTITION-1.txt
+          grep -Fq "Partition name: 'PANTHER_BOOT'" GPT-PARTITION-1.txt
 
           {
             echo "package_artifact_id=$PACKAGE_ARTIFACT_ID"
