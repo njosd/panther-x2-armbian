@@ -234,7 +234,7 @@ jobs:
               return nodes
 
           base = parse("work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb")
-          cand = parse("work/mnt/dtb/rockchip/rk3566-panther-x2.dtb")
+          cand = parse("work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb")
           if set(base) != set(cand):
               raise SystemExit("DTB node set changed")
           changes = []
