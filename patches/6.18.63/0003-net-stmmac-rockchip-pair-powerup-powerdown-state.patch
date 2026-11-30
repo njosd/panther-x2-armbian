@@ -18,8 +18,8 @@ The existing clock helper already tracks its completed enable state and
 is retained unchanged.
 
 ---
- drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 57 +++++++++++++++++++++-----
- 1 file changed, 45 insertions(+), 12 deletions(-)
+ drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 54 +++++++++++++++++++++-----
+ 1 file changed, 42 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
@@ -148,17 +148,3 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1766,8 +1811,12 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
- {
- 	struct rk_priv_data *bsp_priv = bsp_priv_;
-+	int ret;
- 
- 	if (!bsp_priv)
- 		return;
-+
--	rk_gmac_powerdown(bsp_priv);
-+	ret = rk_gmac_powerdown(bsp_priv);
-+	if (ret)
-+		dev_err(dev, "failed to power down Rockchip GMAC: %d\n", ret);
- 
- 	if (bsp_priv->integrated_phy && bsp_priv->clk_phy) {
