@@ -361,3 +361,30 @@ Other non-blocking observations to retain without expanding scope in this stage:
 ### Next boundary
 
 Keep this session in the passive RAM shell. Perform only a short read-only runtime identity/boundary audit to confirm the active kernel release, loaded DTB GMAC node status, absence of a GMAC platform device/driver binding, and the existing MMC identities. Do not write PMIC/GRF registers, operate regulators, mount persistent filesystems, access block-device contents, reboot, or activate GMAC. After capturing that small audit, update the evidence record and prepare a separate single-variable GMAC-node activation plan for explicit review/authorization.
+
+
+## 25. G5-A1 passive runtime boundary audit — PASS (2026-11-30)
+
+A second, read-only check was completed from the existing RAM initramfs shell. The first shell snippet used `[` tests that are unavailable in this minimal BusyBox environment; those conditional checks did not run and are not counted as evidence. The follow-up used direct `ls` and `cat` reads and produced the following results.
+
+### Verified
+
+- Kernel: `Linux 6.18.63+ #1 SMP Mon Nov 30 03:01:08 UTC 2026 aarch64`.
+- Device-tree model: `Panther X2`.
+- The live DTB path `/proc/device-tree/ethernet@fe010000/status` and its sysfs backing path both read `disabled`.
+- The GMAC node's properties exist in the DTB, but the node is disabled. No matching `/sys/bus/platform/devices/*fe010000*` platform device exists.
+- `/sys/class/net` contains only `lo`; no Ethernet netdev is registered.
+- MMC block sizes (512-byte sectors):
+  - `mmcblk0`: 61,071,360 sectors = 31,268,536,320 bytes, consistent with the previously identified 29.1 GiB DF4032 eMMC.
+  - `mmcblk1`: 15,523,840 sectors = 7,948,718,080 bytes, consistent with the 7.40 GiB SU08G TF.
+- Mount table contains only RAM rootfs, proc and sysfs. Neither eMMC nor TF is mounted.
+
+### Conclusion and scope
+
+The G5-A1 Image is running in the intended passive configuration. The frozen G4-P1 DTB keeps GMAC disabled, so Linux creates no GMAC platform device, binds no driver and registers no Ethernet interface. The MMC identities/capacities match the known eMMC and SU08G TF baselines. No persistent filesystem is mounted.
+
+This closes the post-boot read-only boundary check. It does **not** test the G5-A1 GMAC driver patches, PHY/MDIO, clocks/regulators, DMA, link, or packet TX. No PMIC/GRF writes, mounts, block-device writes, or reboot were performed during this audit.
+
+### Next review gate — proposal only
+
+The next proposed hardware stage is a separate TF-only boot variant that changes only the GMAC DT node from `disabled` to `okay`, while keeping all existing PHY/MDIO/clock/regulator/reset configuration unchanged and preserving the same RAM initramfs and storage boundary. Before any such boot, review the exact DTB diff and confirm that enabling the parent GMAC node will not implicitly activate an unintended PHY/MDIO or other dependent node. The first enabled-node boot should be a probe-only observation gate: capture probe result and resource acquisition/cleanup logs, with no interface `ip link set up`, no DMA traffic, no packet generation, and no storage writes. This stage is not authorized or executed by this report update.
