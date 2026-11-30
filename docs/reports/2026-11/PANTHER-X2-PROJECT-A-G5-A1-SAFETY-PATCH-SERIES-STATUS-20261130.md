@@ -1045,3 +1045,57 @@ Workflow edits were committed sequentially on `project-a-g5-a1-safety`:
 - Physical media write, Panther boot and runtime probe: **NOT PERFORMED**.
 
 The workflow is configured to run on a push to this branch when this workflow file changes. The resulting Actions run must be located and inspected; do not infer success from the commits alone. Once it completes, independently inspect its logs and artifact before any write to SU08G. SN64G and eMMC remain strictly excluded.
+
+
+## 35. G5-A1 SU08G full image package and independent audit PASS (2026-11-30)
+
+### 35.1 Candidate-aware TF image packaging
+
+Packaging workflow: `.github/workflows/package-panther-x2-g5-a1-tf-image.yml`
+
+- Actions run: `46383369668`
+- Job: `141727873121`
+- Conclusion: SUCCESS.
+- Artifact ID: `15360485247`
+- Artifact name: `panther-x2-g5-a1-SU08G-Etcher-image-PREPARE-ONLY`
+- Artifact size: 14,706,354 bytes.
+- Artifact ZIP SHA256: `cf910db4b10dc2f888d86719cd5c96f6fff2dd824027795e78210059d392b8e1`
+
+The workflow consumed the exact pinned G5-A1 kernel, independently audited G5-A1 GMAC-parent-enabled DTB candidate, and frozen G4-P1 boot support artifacts. It replaced only the DTB in the G4-P1 boot payload; Image, uInitrd, boot.scr, boot.cmd and JP-TvBox U-Boot proper were taken from their pinned source artifacts. The package workflow passed source artifact validation, candidate DTB semantic comparison, GPT/ext4 image assembly, U-Boot LBA write/readback, read-only filesystem content comparison, compressed/raw hash agreement and final SHA256SUMS checks.
+
+### 35.2 Independent full-image audit
+
+Independent audit workflow: `.github/workflows/audit-panther-x2-g5-a1-tf-image.yml`
+
+- Actions run: `46385560543`
+- Job: `141735353897`
+- Conclusion: SUCCESS.
+- Audit artifact ID: `15359079753`
+- Audit artifact name: `panther-x2-g5-a1-SU08G-independent-audit`
+- Audit artifact ZIP SHA256: `bcdb8a68a456cd9e218939c27c9969acd7d9ddd77da269045c45f2cdb80f57aa`
+
+The independent job downloaded the packaged image and all three pinned source artifacts again. GitHub's artifact downloader reported archive SHA256 digests matching the pinned values for the package, G5-A1 kernel, G5-A1 DTB candidate and G4-P1 runtime support artifacts.
+
+Independent checks all PASS:
+
+- Package artifact SHA256SUMS.
+- gzip integrity and compressed image SHA256: `56e4c4e1549525ae63987500c7cf2ca87d52bc42bf024e3f5e560ee7cf54126c`.
+- Decompressed raw image exact size: `7,948,206,080 bytes`.
+- Raw image SHA256: `7e637d129e1c84bdd0f704f64eaa286d3fae2f12f14c0abf52c6d344eb7d384f`.
+- GPT primary/backup verification: `sgdisk -v` reported no GPT problems.
+- Partition 1: `PANTHER_BOOT`, ext4, start LBA `32768`, end LBA `15523806`.
+- ext4 `e2fsck -fn`: all five passes completed; filesystem content and all six packaged file hashes matched the independent file list.
+- Packaged Image, candidate DTB, uInitrd, boot.scr and boot.cmd byte-compare against their respective pinned source artifacts.
+- U-Boot proper at raw LBA `16384`: byte-for-byte comparison and SHA256 match against frozen G4-P1 JP-TvBox U-Boot proper.
+- Candidate DTB: GMAC1 parent `okay`; MDIO and RTL8211F PHY `disabled`; RGMII and input clock mode preserved.
+- Independent binary FDT comparison of every node/property against the G4-P1 base DTB found exactly one semantic delta: `/ethernet@fe010000/status: disabled -> okay`.
+
+Non-blocking geometry note: `sgdisk -v` also emitted its standard caution that the partition end is not on a 2048-sector boundary (it did not report a GPT integrity problem). The exact previously specified SU08G geometry is retained; no partition geometry change is introduced in this stage. Revisit only if encrypted-disk alignment becomes a requirement.
+
+### 35.3 Exact stage boundary
+
+**G5-A1 PREPARE-ONLY full image: PACKAGED and INDEPENDENTLY AUDITED — PASS.**
+
+This is a disk-image validation result, not a hardware result. No physical media write, Panther boot, runtime probe, MDIO/PHY attach, interface UP, DMA or TX occurred in these workflows.
+
+Next action: verify the current Mac disk identity and capacity, identify the SU08G device number, present that exact device number for the user's final confirmation, and only then write the already audited image. SN64G and eMMC remain strictly excluded. After writing, proceed through the existing G5-A1 probe-only runtime gate; do not enable MDIO/PHY, interface UP, DMA or TX in G5-A1.
