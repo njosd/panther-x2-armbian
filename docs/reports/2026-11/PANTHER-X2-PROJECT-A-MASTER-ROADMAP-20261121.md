@@ -1209,3 +1209,14 @@ G5-A1 patch/build evidence was rechecked against actual Actions jobs and downloa
 - Status report update commit: `bbd0f2a9bb407b6d3f99adccc5eb9fa8dcc6b251`.
 - This artifact is kernel + DTB + manifests/audit only; it is not a bootable/flashable image and contains no boot script/initramfs.
 - **Next:** inspect exact known-good G4-P1 runtime/boot package provenance and hashes, then prepare a separate PREPARE-ONLY package reusing its boot metadata and the audited G5-A1 Image/DTB. No physical TF/eMMC write or reboot. Before any later probe, re-check shared `vcc_3v3`/eMMC before-after observations and stop conditions. No Panther device was accessed during this stage.
+
+
+### 2026-11-30 G5-A1 candidate-aware SU08G packaging workflow updated (current)
+
+The previous Etcher-image workflow was confirmed to be stale: it consumed the old G5-A1 kernel artifact with the original G4-P1 DTB and explicitly required `gmac1_node_status=disabled`. It must not be used for the current G5-A1 probe candidate.
+
+The workflow `.github/workflows/package-panther-x2-g5-a1-tf-image.yml` has now been updated to pin and consume three exact artifacts: G5-A1 kernel run `46358998489` / artifact `15351046596`; audited G5-A1 GMAC-parent-enabled DTB run `46379061043` / artifact `15358250798`; frozen G4-P1 boot-support run `46274025751` / artifact `15314962736`. The workflow validates source identities and internal SHA256SUMS, byte-compares Image/config, independently parses base and candidate FDTs requiring exactly one semantic delta (`/ethernet@fe010000/status: disabled -> okay`), and assembles the candidate DTB with unchanged G4-P1 boot script/initramfs/U-Boot support. MDIO and RTL8211F remain disabled. Manifest records all source artifact IDs and archive digests.
+
+Workflow commits: `85869d5c49e11a2b974124d776329e6031cca9af`, `85aaef6bb80b465ed6f4875ff939b60bec5331a1`, `3ad8f865f4e71cf3fbe5b35de795799f449827fa`.
+
+**Status:** workflow source committed; GitHub Actions execution and the resulting new PREPARE-ONLY artifact are pending inspection. Do not use the older GMAC-disabled image artifact. No physical media write, Panther boot or runtime probe is claimed. Next: inspect the new packaging Actions run, then perform independent full-image artifact audit. Only after both pass, verify current Mac disk identity and obtain final device-number confirmation before writing SU08G. SN64G and eMMC remain strictly excluded.
