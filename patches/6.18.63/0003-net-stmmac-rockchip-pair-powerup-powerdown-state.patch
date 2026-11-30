@@ -3,23 +3,20 @@ From: Project A <project-a@localhost>
 Date: Mon, 30 Nov 2026 10:30:00 +0800
 Subject: [PATCH 3/4] net: stmmac: rockchip: pair powerup and powerdown state
 
-The Rockchip glue powerdown path currently disables the PHY regulator and
-drops a runtime-PM reference unconditionally. That is unsafe when a
-powerup stage fails before those resources were acquired. The runtime-PM
-get result is also ignored.
+Track ownership of the PHY supply, glue runtime-PM reference and
+integrated-PHY power state so powerdown releases only acquired resources.
 
-Track successful acquisition of the PHY supply, glue runtime-PM reference
-and integrated-PHY power state. Use pm_runtime_resume_and_get() so a
-failed resume does not leave an unmatched usage-count increment. Make
-powerdown release only acquired resources, in the existing reverse
-sequence, and propagate suspend/resume errors.
+The Rockchip glue init callback runs before STMMAC core enables runtime
+PM. Take a no-resume usage reference in that initial disabled phase;
+when runtime PM is already enabled, use resume_and_get and unwind on
+failure. Release the reference according to the current runtime-PM
+enabled state.
 
-The existing clock helper already tracks its completed enable state and
-is retained unchanged.
+Keep the existing suspend/resume callback error-handling policy.
 
 ---
- drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 54 +++++++++++++++++++++-----
- 1 file changed, 42 insertions(+), 12 deletions(-)
+ drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 35 ++++++++++++++++++----
+ 1 file changed, 29 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
@@ -32,7 +29,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	bool clock_input;
  	bool integrated_phy;
  	bool supports_rgmii;
-@@ -1311,20 +1314,34 @@ static int rk_phy_powerup(struct rk_priv_data *bsp_priv)
+@@ -1311,20 +1314,32 @@ static int rk_phy_powerup(struct rk_priv_data *bsp_priv)
  {
  	struct regulator *ldo = bsp_priv->regulator;
  	int ret;
@@ -51,14 +48,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	return ret;
  }
  
--static void rk_phy_powerdown(struct rk_priv_data *bsp_priv)
-+static int rk_phy_powerdown(struct rk_priv_data *bsp_priv)
+ static void rk_phy_powerdown(struct rk_priv_data *bsp_priv)
  {
  	struct regulator *ldo = bsp_priv->regulator;
  	int ret;
  
 +	if (!bsp_priv->phy_supply_enabled)
-+		return 0;
++		return;
 +
  	ret = regulator_disable(ldo);
 -	if (ret)
@@ -67,24 +63,27 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +	} else {
 +		bsp_priv->phy_supply_enabled = false;
 +	}
-+
-+	return ret;
  }
-@@ -1648,26 +1665,54 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1648,26 +1665,48 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	ret = rk_phy_powerup(bsp_priv);
  	if (ret)
  		goto clk_disable;
  
 -	pm_runtime_get_sync(dev);
 +	if (!bsp_priv->pm_ref_held) {
-+		ret = pm_runtime_resume_and_get(dev);
-+		if (ret < 0)
-+			goto phy_disable;
++		if (pm_runtime_enabled(dev)) {
++			ret = pm_runtime_resume_and_get(dev);
++			if (ret < 0)
++				goto phy_disable;
++		} else {
++			pm_runtime_get_noresume(dev);
++		}
 +		bsp_priv->pm_ref_held = true;
 +	}
  
 -	if (bsp_priv->integrated_phy && bsp_priv->ops->integrated_phy_powerup)
-+	if (bsp_priv->integrated_phy && bsp_priv->ops->integrated_phy_powerup &&
++	if (bsp_priv->integrated_phy &&
++	    bsp_priv->ops->integrated_phy_powerup &&
 +	    !bsp_priv->integrated_phy_enabled) {
  		bsp_priv->ops->integrated_phy_powerup(bsp_priv);
 +		bsp_priv->integrated_phy_enabled = true;
@@ -99,13 +98,9 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	return ret;
  }
  
--static void rk_gmac_powerdown(struct rk_priv_data *gmac)
-+static int rk_gmac_powerdown(struct rk_priv_data *gmac)
+ static void rk_gmac_powerdown(struct rk_priv_data *gmac)
  {
 -	if (gmac->integrated_phy && gmac->ops->integrated_phy_powerdown)
-+	int ret = 0;
-+	int err;
-+
 +	if (gmac->integrated_phy_enabled &&
 +	    gmac->ops->integrated_phy_powerdown) {
  		gmac->ops->integrated_phy_powerdown(gmac);
@@ -114,37 +109,15 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
 -	pm_runtime_put_sync(gmac->dev);
 +	if (gmac->pm_ref_held) {
-+		err = pm_runtime_put_sync(gmac->dev);
-+		if (err < 0)
-+			ret = err;
++		if (pm_runtime_enabled(gmac->dev))
++			pm_runtime_put_sync(gmac->dev);
++		else
++			pm_runtime_put_noidle(gmac->dev);
 +		gmac->pm_ref_held = false;
 +	}
  
--	rk_phy_powerdown(gmac);
--	gmac_clk_enable(gmac, false);
-+	err = rk_phy_powerdown(gmac);
-+	if (err && !ret)
-+		ret = err;
-+
-+	err = gmac_clk_enable(gmac, false);
-+	if (err && !ret)
-+		ret = err;
-+
-+	return ret;
+ 	rk_phy_powerdown(gmac);
+ 	gmac_clk_enable(gmac, false);
  }
-@@ -1726,6 +1771,6 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
- 	/* Keep the PHY up if we use Wake-on-Lan. */
- 	if (!device_may_wakeup(dev))
--		rk_gmac_powerdown(bsp_priv);
-+		return rk_gmac_powerdown(bsp_priv);
- 
- 	return 0;
- }
-@@ -1737,6 +1782,6 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
- 	/* The PHY was up for Wake-on-Lan. */
- 	if (!device_may_wakeup(dev))
--		rk_gmac_powerup(bsp_priv);
-+		return rk_gmac_powerup(bsp_priv);
- 
- 	return 0;
- }
+-- 
+2.43.0
