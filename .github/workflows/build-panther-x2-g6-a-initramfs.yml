@@ -152,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/verify
-          gzip -dc work/output/initramfs.cpio.gz | (cd work/verify && cpio -idm --quiet)
+          gzip -dc work/output/initramfs.cpio.gz | (cd work/verify && sudo cpio -idm --quiet)
           cmp scripts/panther-x2-g6-a-initramfs/init work/verify/init
           cmp work/output/busybox work/verify/bin/busybox
           test -c work/verify/dev/console
