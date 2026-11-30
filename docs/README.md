@@ -4,7 +4,7 @@
 
 ## 当前唯一执行主线：项目 A
 
-- [Project A G5-A2 PHYCR2 只读诊断补丁与对象构建门（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md)：用户已授权；独立分支的单点 PHYCR2 读取补丁与 baseline/patched 对象构建 workflow 已提交，专用 workflow run #9（46417215449）PASS，baseline/patched ARM64 对象 SHA256 分别为 `e9965b7f…74023fa` / `b1afd19b…2045884`；artifact ZIP、配置及对象哈希已独立核验；未打包、未实机运行。
+- [Project A G5-A2 PHYCR2 只读诊断补丁与对象构建门（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md)：用户已授权；独立分支的单点 PHYCR2 读取补丁与 baseline/patched 对象构建 workflow 已提交，专用 workflow run #9（46417215449）PASS，baseline/patched ARM64 对象 SHA256 分别为 `e9965b7f…74023fa` / `b1afd19b…2045884`；artifact ZIP、配置及对象哈希已独立核验；完整 ARM64 Image build run #3（46419429461）正在执行，前置输入/补丁/配置检查 PASS；未打包、未实机运行。
 
 - [Project A G6-A interface open/DMA 准入审查（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G6-A-INTERFACE-OPEN-DMA-ENTRY-GATE-REVIEW-20261130.md)：G6-A HOLD/NOT AUTHORIZED；PHYCR2 只读补证尚待构建与独立审计，不代表允许 interface UP/DMA。
 
