@@ -25,7 +25,7 @@ diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/re
 index 000000000000..000000000000 100644
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -405,6 +405,7 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -404,5 +404,6 @@ static int rtl8211f_probe(struct phy_device *phydev)
  {
  	struct device *dev = &phydev->mdio.dev;
  	int ret;
@@ -33,7 +33,7 @@ index 000000000000..000000000000 100644
  	int i;
  
  	ret = rtl821x_probe(phydev);
-@@ -422,6 +423,15 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -418,7 +419,16 @@ static int rtl8211f_probe(struct phy_device *phydev)
  	if (ret < 0)
  		return ret;
  
@@ -41,10 +41,10 @@ index 000000000000..000000000000 100644
 +	phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,
 +				RTL8211F_PHYCR2);
 +	if (phycr2 < 0)
-+		dev_warn(dev, "PHYCR2 post-reset read failed: %d\\n",
++		dev_warn(dev, "PHYCR2 post-reset read failed: %d\n",
 +			 phycr2);
 +	else
-+		dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\\n",
++		dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\n",
 +			 phycr2);
 +
  	/* Mark this PHY as wakeup capable and register the interrupt as a
