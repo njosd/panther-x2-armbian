@@ -128,7 +128,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  static void rk3568_set_to_sgmii(struct rk_priv_data *bsp_priv)
  {
  	u32 con1;
-@@ -885,6 +985,7 @@ static const struct rk_gmac_ops rk3568_ops = {
+@@ -885,6 +975,7 @@ static const struct rk_gmac_ops rk3568_ops = {
  	.init = rk3568_init,
  	.set_to_rmii = rk3568_set_to_rmii,
  	.set_to_rgmii = rk3568_set_to_rgmii,
@@ -136,8 +136,9 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	.set_to_sgmii = rk3568_set_to_sgmii,
  
  	.set_speed = rk_set_clk_mac_speed,
-@@ -1466,6 +1562,9 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1466,6 +1557,10 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	intf = ret;
++	ret = 0;
  
  	if (bsp_priv->gmac_phy_intf_sel_mask ||
 -	    bsp_priv->gmac_rmii_mode_mask) {
@@ -147,7 +148,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +			goto set_mode;
  		/* If defined, encode the phy_intf_sel value */
  		val = rk_encode_wm16(intf, bsp_priv->gmac_phy_intf_sel_mask);
-@@ -1493,24 +1592,44 @@ set_mode:
+@@ -1493,24 +1588,44 @@ set_mode:
  	case PHY_INTERFACE_MODE_RGMII:
  		dev_info(dev, "init for RGMII\n");
 -		if (bsp_priv->ops->set_to_rgmii)
