@@ -13,7 +13,7 @@ This work is isolated on branch `project-a-g5-a2-phycr2-readonly`. It is deliber
 ## Fixed source and patch
 
 - Repository: `ophub/linux-6.18.y`
-- Fixed source commit: `aee4e352a15d636cbc484f56819c6e59474dfd9f`
+- Fixed source commit: `aee4e352a15d636cbc484f56819c6e59474dfd9ff`
 - File: `drivers/net/phy/realtek/realtek_main.c`
 - Patch: `patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch`
 
