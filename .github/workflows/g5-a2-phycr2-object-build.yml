@@ -74,8 +74,8 @@ jobs:
           test "$(git diff --numstat | awk '{print $1 \" \" $2}')" = "10 0"
           git diff -- drivers/net/phy/realtek/realtek_main.c | tee ../source-diff.patch
           grep -Fq 'phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,' drivers/net/phy/realtek/realtek_main.c
-          grep -Fq 'dev_warn(dev, "PHYCR2 post-reset read failed: %d\\n",' drivers/net/phy/realtek/realtek_main.c
-          grep -Fq 'dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\\n",' drivers/net/phy/realtek/realtek_main.c
+          grep -Fq 'dev_warn(dev, "PHYCR2 post-reset read failed: %d\n",' drivers/net/phy/realtek/realtek_main.c
+          grep -Fq 'dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\n",' drivers/net/phy/realtek/realtek_main.c
           if grep -A12 -B4 'phycr2 = phy_read_paged' drivers/net/phy/realtek/realtek_main.c | grep -q 'ret = phy_read_paged'; then
             echo "::error::Diagnostic read must not overwrite probe return code"
             exit 1
