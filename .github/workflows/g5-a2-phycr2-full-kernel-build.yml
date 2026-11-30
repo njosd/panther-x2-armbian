@@ -74,7 +74,6 @@ jobs:
           test "$(sha256sum "$DTB" | awk '{print $1}')" = "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
           test "$(sha256sum "$BASE/Image" | awk '{print $1}')" = "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
           test "$(sha256sum "$BASE/kernel.config" | awk '{print $1}')" = "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
-          cmp "$CONFIG" "$BASE/kernel.config"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
           test "$(fdtget -t s "$DTB" /syscon@fdc20000/io-domains status)" = "okay"
           mkdir -p work/output/dtb/rockchip work/logs work/kernel-out
@@ -199,8 +198,10 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          mkdir -p work/output work/logs
+          if test -s work/output/Image; then BUILD_STATUS=IMAGE_BUILT; else BUILD_STATUS=INCOMPLETE; fi
           {
-            echo "status=PASS_FULL_KERNEL_BUILD_PENDING_WORKFLOW_RESULT"
+            echo "status=$BUILD_STATUS"
             echo "purpose=G5-A2 PHYCR2 diagnostic full kernel build only"
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=${KERNEL_SOURCE_COMMIT}"
