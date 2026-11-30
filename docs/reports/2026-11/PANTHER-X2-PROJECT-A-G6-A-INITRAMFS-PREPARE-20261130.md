@@ -79,3 +79,19 @@ G6-B 单帧 ABCD 和 G7 原计划保持独立授权门；原 G0–G10 阶段编�
 - 内部 SHA256SUMS 全部通过；BusyBox 为静态 AArch64 ELF；app list 共 13 项，包含 ip，未包含 ifconfig/route/arp/ping/udhcpc 等。
 - uInitrd header/data CRC 均通过，payload 与 cpio.gz 完全一致；CPIO 包含可执行 /init、BusyBox symlinks、/dev/console 与 /dev/null。
 - 此 artifact 仅证明工件准备质量；没有在 Panther X2 上启动，也没有修改设备或打开 eth0。
+
+## 7. 最新 revision（多镜像回退）run #6 最终审计
+
+- Actions: [run #6](https://github.com/njosd/panther-x2-armbian/actions/runs/46447330546)，commit `07419dd5d60d6d6e3ff238102dc5e21399a644c9`，结论 SUCCESS。
+- Artifact ID `15391564369`，名称 `panther-x2-g6-a-initramfs-ip-PREPARE-ONLY`，ZIP 大小 1,544,540 bytes。
+- GitHub artifact digest / 本地下载 ZIP SHA256 均为 `b9e3648006f2632c003032ea57b49940453b8bdd400302e955b6e03d803553d0`。
+- ZIP 完整性通过，内部 7 项 SHA256SUMS 全部通过。
+- BusyBox 静态 AArch64 ELF，大小 1,056,824 bytes；app list 13 项，唯一新增网络工具为 `ip`。配置启用 `CONFIG_IP=y`、`CONFIG_FEATURE_IP_LINK=y`，关闭地址/路由/tunnel/rule/neigh 以及 DHCP、ARP、ping、ifconfig、route 等 applets。
+- CI 在 QEMU 下只读执行 `busybox ip link` 成功；输出是 CI runner 的接口清单，不是 Panther X2 设备状态，也没有通过该步骤发送测试帧。
+- cpio.gz 507,396 bytes，SHA256 `dee2ef3642299fbb2b0d4010dbd5d7c34dab3274c1ffdc4ef474c7f7d36432a4`；uInitrd 507,460 bytes，SHA256 `0fc38cb4b64f18cae95a729dd0826b36fc20bb1949acfafef8f2993f1e5a7d6e`；BusyBox SHA256 `2651da08ba712724f9b57c1f9809b5ecd2bcd4ea7b2536013dcce1e188234950`。
+- 独立验证：ZIP 解压完整；内部 hashes 全通过；BusyBox ELF 为 AArch64 且无动态解释器；gzip 完整；uImage magic、header CRC、data CRC 均通过，payload 与 cpio.gz 完全一致。
+- PREPARE-ONLY 边界维持：没有生成 TF 磁盘镜像、没有写 SU08G/SN64G/eMMC、没有启动 Panther X2、没有执行 eth0 UP 或任何 TX/RX/DHCP 操作。
+
+## 8. 当前准入结论
+
+**G6-A initramfs PREPARE-ONLY 工件：PASS，且最新多镜像回退 revision 已通过 CI 和独立工件审计。G6-A 硬件 interface-open：尚未执行。** 下一步必须先确定如何将此 uInitrd 安全地用于 SU08G 测试启动；这需要独立评估启动介质/加载方式及影响范围，不能把 PREPARE-ONLY 构建成功等同于已授权刷写或启动。
