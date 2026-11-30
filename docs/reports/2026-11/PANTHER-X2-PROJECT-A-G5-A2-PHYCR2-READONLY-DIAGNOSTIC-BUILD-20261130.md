@@ -36,7 +36,7 @@ The workflow:
 - configures ARM64 with PHYLIB and REALTEK_PHY enabled;
 - compiles the unmodified `realtek_main.o` as a baseline;
 - checks and applies only the isolated diagnostic patch;
-- asserts the source diff touches only `drivers/net/phy/realtek/realtek_main.c`, with 10 insertions and no deletions;
+- asserts the source diff touches only `drivers/net/phy/realtek/realtek_main.c`, with 11 insertions and no deletions;
 - asserts the diagnostic call does not overwrite the probe return code;
 - compiles the patched `realtek_main.o`;
 - compares baseline and patched object files and publishes both objects, hashes, source diff and verdict.
