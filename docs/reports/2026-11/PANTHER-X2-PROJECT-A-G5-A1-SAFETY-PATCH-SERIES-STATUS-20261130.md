@@ -1130,3 +1130,35 @@ The stale G4-P1 text in the reused boot/initramfs banner is inherited support-ar
 ### Next controlled stage
 
 Close G5-A1 and archive its runtime evidence. G5-A2 may now be prepared as a separate, narrowly scoped candidate: enable MDIO + RTL8211F PHY only, keep the MAC interface DOWN, and do not enable packet traffic. Before any G5-A2 hardware session, review the exact DTB delta, artifact provenance/hashes, and stop conditions. Do not repeat G4-P1 or historical Project B TX tests.
+
+
+## 37. 2026-11-30 G5-A1-F feasibility audit — standard MAC loopback is not admissible yet
+
+Read-only source audit was performed against the fixed Linux source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`, not against a moving branch.
+
+### Positive findings
+
+- `dwmac4_core.c` implements `dwmac4_set_mac_loopback()` by setting/clearing `GMAC_CONFIG_LM` (bit 12) in the MAC Configuration register. DWMAC4/5 operation tables expose this callback.
+- `Documentation/networking/device_drivers/ethernet/stmicro/stmmac.rst` lists MAC Loopback and Ethtool selftests as supported driver features.
+- `stmmac_selftests.c` has a dedicated MAC Loopback test. It creates a test packet, submits it with `dev_direct_xmit()`, and waits for the packet to return through the receive path. This would test more than probe or register readability: it exercises MAC loopback plus the active TX/RX descriptor/DMA/NAPI data path.
+
+### Blocking conditions in the stock 6.18.63 test path
+
+- The selftest runner accepts only `ETH_TEST_FL_OFFLINE` and explicitly rejects execution unless `netif_carrier_ok(dev)` is true.
+- It enables MAC loopback, then runs the entire `stmmac_selftests[]` array; it does not offer a single-test selector. The suite includes MMC, EEE, address/hash/VLAN filters, flow control, RSS, parser and other feature tests. Running `ethtool -t` wholesale is therefore not an acceptable minimal G5-A1-F test.
+- The packet test uses `dev_direct_xmit()`; a functioning opened interface, active queues and DMA path are required. In this source, `stmmac_open()` allocates descriptors, resumes runtime PM, calls `stmmac_init_phy()`, then performs hardware setup; `stmmac_hw_setup()` initializes and starts DMA and enables MAC RX/TX. This is not a read-only operation.
+- The Panther candidate currently has MDIO disabled. `stmmac_mdio_register()` handles an unavailable MDIO child as `-ENODEV`, frees the bus and leaves no registered MII bus. For this RGMII PHY-dependent path, `stmmac_init_phy()` is expected to require an attached PHY when the interface is opened. The current probe-only shell has not attempted open and must remain untouched.
+- `CONFIG_STMMAC_SELFTESTS` is a separate Kconfig option with default `n`; the G5-A1 networking fragment does not explicitly enable it. The exact final G5-A1 `.config` value has not yet been independently checked, so availability in the built Image is UNKNOWN / NOT VERIFIED.
+
+### Decision
+
+**Do not run `ethtool -t` in the current G5-A1 environment. Do not bring `eth0` UP or start DMA merely to try it.** The stock selftest is not a PHY-independent, single-purpose, low-impact probe.
+
+G5-A1 remains correctly closed as a probe-only PASS. A MAC data-path test remains desirable, but the safe route is to first establish MDIO/PHY and a valid physical link in the separately controlled G5-A2 sequence. After that, design a narrowly scoped test that invokes only the MAC Loopback packet path, avoiding the broad stock selftest suite. The test must be reviewed for interface/DMA/clock/PHY side effects and a reliable restoration path before any execution. This test will necessarily be an active test (interface open, DMA active, internal test frames), not a read-only G5-A1 observation.
+
+### Remaining read-only checks
+
+- Inspect the final G5-A1 `.config` for `CONFIG_STMMAC_SELFTESTS` if needed; no hardware action is required.
+- The current runtime evidence does not include a complete MAC register dump or clock-tree summary. Such evidence may be collected only through already-available read-only interfaces; do not mount debugfs or install tools without explicit authorization.
+
+No source patch, config change, DTB change, TF write, interface-UP action, DMA start, MDIO access or packet transmission was performed during this audit.
