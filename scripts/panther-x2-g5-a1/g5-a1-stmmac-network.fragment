@@ -1,0 +1,23 @@
+# G5-A1: enable only the wired STMMAC/Rockchip GMAC software path.
+# Inherit the verified G4-P0/G4-P1 6.18.63 kernel configuration.
+# The matching G4-P1 DTB keeps ethernet@fe010000 disabled; this config
+# therefore compiles the driver without probing or activating GMAC at runtime.
+CONFIG_NET=y
+CONFIG_NETDEVICES=y
+CONFIG_ETHERNET=y
+CONFIG_ETHTOOL_NETLINK=y
+CONFIG_PTP_1588_CLOCK_OPTIONAL=y
+CONFIG_STMMAC_ETH=y
+CONFIG_STMMAC_PLATFORM=y
+CONFIG_DWMAC_ROCKCHIP=y
+CONFIG_MDIO_BUS=y
+CONFIG_PHYLIB=y
+CONFIG_REALTEK_PHY=y
+
+# Explicitly keep unrelated radio stacks out of this candidate.
+# CONFIG_BT is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_WLAN is not set
+# CONFIG_CFG80211 is not set
+# CONFIG_MAC80211 is not set
+# CONFIG_RFKILL is not set
