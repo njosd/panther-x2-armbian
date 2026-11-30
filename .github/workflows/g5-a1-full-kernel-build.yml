@@ -152,7 +152,7 @@ jobs:
           MAGIC="$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \n')"
           test "$MAGIC" = "41524d64"
           nm -a work/output/vmlinux > work/logs/g5-a1-vmlinux-symbols.txt
-          for sym in stmmac_dvr_probe rk_gmac_powerup rk_gmac_powerdown rk3568_set_rgmii_speed; do
+          for sym in stmmac_dvr_probe rk_gmac_powerup rk_gmac_powerdown rk3568_set_to_rgmii_checked; do
             grep -q "$sym" work/logs/g5-a1-vmlinux-symbols.txt || {
               echo "::error::Expected built-in symbol missing: $sym"; exit 1;
             }
