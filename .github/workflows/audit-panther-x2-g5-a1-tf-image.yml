@@ -146,7 +146,7 @@ jobs:
           trap cleanup EXIT
           sudo partprobe "$LOOP"
           sleep 2
-          PART="\${LOOP}p1"
+          PART="${LOOP}p1"
           test -b "$PART"
           sudo e2fsck -fn "$PART" | tee work/EXT4-FSCK.txt
           sudo mount -o ro,noload "$PART" work/mnt
