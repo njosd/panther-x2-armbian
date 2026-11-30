@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 Project A <noreply@example.invalid>
+Date: Mon, 30 Nov 2026 10:00:00 +0000
+Subject: [PATCH] net: phy: realtek: log RTL8211F PHYCR2 after probe reset
+
+Read back the RTL8211F-CG PHYCR2 value after the existing PME-event
+cleanup. Keep the diagnostic read separate from the probe return code:
+a read failure is logged but must not prevent PHY binding.
+
+The paged read helper serializes page selection, register read and page
+restore with the MDIO bus lock. It may issue page-selector management
+writes, but does not write the PHYCR2 data register.
+
+This is diagnostic-only. It does not configure PHYCR2, reset the PHY,
+change link state, or open the MAC.
+
+Target source:
+ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9
+
+---
+ drivers/net/phy/realtek/realtek_main.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/realtek_main.c
+index 000000000000..000000000000 100644
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -405,6 +405,7 @@ static int rtl8211f_probe(struct phy_device *phydev)
+ {
+ 	struct device *dev = &phydev->mdio.dev;
+ 	int ret;
++	int phycr2;
+ 	int i;
+ 
+ 	ret = rtl821x_probe(phydev);
+@@ -422,6 +423,15 @@ static int rtl8211f_probe(struct phy_device *phydev)
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/* Diagnostic read only: preserve the original probe return value. */
++	phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,
++				RTL8211F_PHYCR2);
++	if (phycr2 < 0)
++		dev_warn(dev, "PHYCR2 post-reset read failed: %d\\n",
++			 phycr2);
++	else
++		dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\\n",
++			 phycr2);
++
+ 	/* Mark this PHY as wakeup capable and register the interrupt as a
+ 	 * wakeup IRQ if the PHY is marked as a wakeup source in firmware,
+ 	 * and the interrupt is valid.
+--
+2.43.0
