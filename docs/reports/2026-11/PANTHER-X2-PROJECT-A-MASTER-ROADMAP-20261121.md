@@ -1197,3 +1197,15 @@ G5-A1 patch/build evidence was rechecked against actual Actions jobs and downloa
 - The failed run uploaded no artifact. The DTB candidate was generated transiently in the failed runner but is not an accepted/retrievable deliverable. Manifest/SHA256SUMS and artifact upload remain unverified.
 - Next action: start a **new** workflow run on `project-a-g5-a1-safety` with input run ID `46358998489`. Do not rerun the old failed job because it would reuse the old workflow revision.
 - No physical TF/eMMC writes, boot, probe, MDIO/PHY activation, interface UP, DMA or TX.
+
+
+### 2026-11-30 G5-A1 DTB-only candidate completed and independently audited
+
+- Actions run `46379061043`, job `141713499740`: SUCCESS; artifact `15358250798` uploaded.
+- Artifact ZIP SHA256: `85c66ee1ce331e805ad97bdcc8811a8c154a1cb1e8c24c295cb8cbae9932fde1`.
+- Independently downloaded candidate, original G4-P1 DTB artifact and G5-A1 full-kernel artifact. Candidate SHA256SUMS PASS. Candidate Image and kernel.config are byte-for-byte identical to the pinned G5-A1 full-kernel artifact.
+- Independently parsed and compared all FDT nodes/properties: exactly one semantic delta, `/ethernet@fe010000/status: disabled -> okay`. `phy-handle`, `phy-supply`, RGMII/input properties preserved; MDIO and RTL8211F PHY remain disabled; no fixed-link.
+- Candidate DTB SHA256: `31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0`.
+- Status report update commit: `bbd0f2a9bb407b6d3f99adccc5eb9fa8dcc6b251`.
+- This artifact is kernel + DTB + manifests/audit only; it is not a bootable/flashable image and contains no boot script/initramfs.
+- **Next:** inspect exact known-good G4-P1 runtime/boot package provenance and hashes, then prepare a separate PREPARE-ONLY package reusing its boot metadata and the audited G5-A1 Image/DTB. No physical TF/eMMC write or reboot. Before any later probe, re-check shared `vcc_3v3`/eMMC before-after observations and stop conditions. No Panther device was accessed during this stage.
