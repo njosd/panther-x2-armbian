@@ -4,7 +4,7 @@
 
 ## 当前唯一执行主线：项目 A
 
-- [Project A G6-A interface open/DMA 准入审查（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G6-A-INTERFACE-OPEN-DMA-ENTRY-GATE-REVIEW-20261130.md)：G6-A HOLD/NOT AUTHORIZED；已确定在 rtl8211f_probe 内读取 PHYCR2 完整值的最小诊断候选，尚未实现，待用户审阅。
+- [Project A G6-A interface open/DMA 准入审查（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G6-A-INTERFACE-OPEN-DMA-ENTRY-GATE-REVIEW-20261130.md)：G6-A HOLD/NOT AUTHORIZED；已完成 PHYCR2 最小诊断补丁插入点和返回码保护审查，尚未修改源码或构建，待用户审阅授权。
 
 - [G5-A2 实机运行验证 PASS（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md)：MDIO/PHY ID/RTL8211F probe-bind 实机 PASS；eth0 保持 DOWN；G6 未开始，125MHz 外部时钟仍待核验。
 
