@@ -1187,3 +1187,13 @@ G5-A1 patch/build evidence was rechecked against actual Actions jobs and downloa
 **Current exact state:** G5-A1 kernel build PASS; DTB-only workflow committed but NOT YET DISPATCHED; candidate DTB and candidate SHA256 do not yet exist. No PREPARE-ONLY package for G5-A1 exists. No physical TF/eMMC write, reboot, hardware probe, MDIO/PHY activation, interface UP, DMA or TX was performed in this continuation.
 
 **Next action:** manually dispatch `build-panther-x2-g5-a1-dtb-only.yml` on `project-a-g5-a1-safety` with input run ID `46358998489`. Review the semantic diff and hashes. Only after that should a separate PREPARE-ONLY package be prepared and independently reviewed. The already recorded single-session G5-A1 probe scope does not bypass the artifact review and shared `vcc_3v3`/eMMC before-after observation and STOP gate. Do not repeat G4-P1 or any historical GMAC fault tests.
+
+
+### 2026-11-30 DTB-only workflow failure corrected; awaiting a fresh run
+
+- Inspected run `46378390955`, job `141711310057`: frozen input verification passed; binary FDT semantic comparison passed with exactly one change (`/ethernet@fe010000/status: disabled -> okay`); decompiled DTS diff passed. The job failed later while writing the manifest because `EXPECTED_BASE_DTB` was scoped only to a previous Actions step and was unset in the candidate step under `set -u`.
+- Fixed by defining the pinned base-DTB SHA256 inside the candidate-generation step. Workflow fix commit: `bd02104dd1823c46f6bbf6ab37a9dcd7ab38e6f4`.
+- Status report and index updated: `74078a67`, `327d250f`.
+- The failed run uploaded no artifact. The DTB candidate was generated transiently in the failed runner but is not an accepted/retrievable deliverable. Manifest/SHA256SUMS and artifact upload remain unverified.
+- Next action: start a **new** workflow run on `project-a-g5-a1-safety` with input run ID `46358998489`. Do not rerun the old failed job because it would reuse the old workflow revision.
+- No physical TF/eMMC writes, boot, probe, MDIO/PHY activation, interface UP, DMA or TX.
