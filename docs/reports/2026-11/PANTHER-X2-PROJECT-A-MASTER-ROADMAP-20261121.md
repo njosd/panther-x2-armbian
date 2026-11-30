@@ -1336,3 +1336,10 @@ PREPARE-ONLY run 46426180640 / artifact 15382675131 的 workflow 内检查及下
 ### 2026-11-30 G5 PREPARE-ONLY Artifact 独立审计完成
 
 G5-A2 PREPARE-ONLY Artifact 下载后的独立审计已完成，ZIP/GitHub digest、包内哈希、gzip/raw image、GPT 主备 CRC、ext4 关键文件读取，以及实际镜像内诊断 Image、G5-A2 DTB、G4-P1 frozen initramfs、boot scripts 和 U-Boot 来源一致性均通过。实际镜像 DTB 的 GMAC/MDIO/PHY 节点状态均为 okay；boot.cmd/boot.scr 的 G4-P1 标签和“GMAC remains disabled”是复用脚本中的陈旧提示，不是设备树修改。未运行完整 e2fsck，未逐字节读回实体 SU08G。详细哈希和审计边界见 G5-A2 实机诊断报告中的“PREPARE-ONLY Artifact 下载后独立审计”章节。G5 收尾 COMPLETE（限定范围）；G6-A 仍 HOLD / NOT AUTHORIZED。
+
+
+### 2026-12-01 G6-A 完整 SU08G PREPARE-ONLY 镜像授权与构建
+
+用户已授权仅在 GitHub Actions 生成完整 G6-A PREPARE-ONLY SU08G 镜像。新 workflow `.github/workflows/package-panther-x2-g6-a-tf-image.yml` 复用已审计 G5-A2 Image/DTB、G4-P1 U-Boot/boot scripts 和 G6-A uInitrd；除 uInitrd 外不改变启动组件及分区布局。Workflow 校验所有来源工件、SHA256、DTB 精确两项语义差异、GPT/ext4、U-Boot raw LBA 和文件读回。
+
+Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 DTB artifact 名称提交 `10b6d3e5d1872e3429348915c3ef631b4ba20e88`。初始 run `46534009292` 因来源 DTB artifact 名称误写失败；修正后的 run `46534055875` 正在运行，结果和 artifact 尚待检查。**当前仅为镜像构建授权，不包含实体 SU08G 写入、启动或新的实机接口操作。** G6-A 硬件阶段尚未执行；G6-B、ABCD 单帧和 G7 原顺序/责任不变。
