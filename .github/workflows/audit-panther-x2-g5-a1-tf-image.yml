@@ -53,7 +53,7 @@ jobs:
           path: work/package
           repository: njosd/panther-x2-armbian
           run-id: 46383369668
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Download pinned G5-A1 kernel artifact
         uses: actions/download-artifact@v6
@@ -62,7 +62,7 @@ jobs:
           path: work/g5
           repository: njosd/panther-x2-armbian
           run-id: 46358998489
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Download audited G5-A1 DTB candidate
         uses: actions/download-artifact@v6
@@ -71,7 +71,7 @@ jobs:
           path: work/g5-dtb
           repository: njosd/panther-x2-armbian
           run-id: 46379061043
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Download frozen G4-P1 boot support
         uses: actions/download-artifact@v6
@@ -80,7 +80,7 @@ jobs:
           path: work/g4
           repository: njosd/panther-x2-armbian
           run-id: 46274025751
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
 
       - name: Verify package evidence, compressed image and raw disk geometry
         run: |
