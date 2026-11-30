@@ -116,8 +116,8 @@ jobs:
           EXPECTED_RAW="$(awk '{print $1}' package/tf-image-raw-sha256.txt)"
           ACTUAL_RAW="$(sha256sum "$IMAGE" | awk '{print $1}')"
           test "$ACTUAL_RAW" = "$EXPECTED_RAW"
-          sgdisk -v "$IMAGE" | tee work/GPT-VERIFY.txt
-          sgdisk -i 1 "$IMAGE" | tee work/GPT-PARTITION-1.txt
+          sgdisk -v "$IMAGE" | tee GPT-VERIFY.txt
+          sgdisk -i 1 "$IMAGE" | tee GPT-PARTITION-1.txt
           grep -Fq "First sector: 32768" work/GPT-PARTITION-1.txt
           grep -Fq "Last sector: 15523806" work/GPT-PARTITION-1.txt
           grep -Fq "Partition name: 'PANTHER_BOOT'" work/GPT-PARTITION-1.txt
@@ -131,7 +131,7 @@ jobs:
             echo "raw_image_bytes=$(stat -c %s "$IMAGE")"
             echo "gpt=PASS"
             echo "partition_1=GPT PANTHER_BOOT ext4; start=32768; end=15523806"
-          } | tee work/G5-A1-INDEPENDENT-AUDIT-PARTIAL.txt
+          } | tee G5-A1-INDEPENDENT-AUDIT-PARTIAL.txt
 
       - name: Independently inspect filesystem, boot files and U-Boot raw sector
         run: |
