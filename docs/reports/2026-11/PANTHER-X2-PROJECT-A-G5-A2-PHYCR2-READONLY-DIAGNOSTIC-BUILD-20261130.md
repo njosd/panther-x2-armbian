@@ -41,13 +41,18 @@ The workflow:
 - compiles the patched `realtek_main.o`;
 - compares baseline and patched object files and publishes both objects, hashes, source diff and verdict.
 
-This is a single-translation-unit cross-build gate, not a full kernel build, not a DTB build, and not a runtime test.
+This is a single-translation-unit cross-build gate, not a full kernel build, not a DTB build, and not a runtime test. Earlier workflow attempts exposed and corrected CI harness issues (a shortened source SHA, patch hunk counts, and a shell assertion); the final run #9 completed all build and audit steps successfully. No compiler error remained.
 
 ## Current status
 
 - Patch file committed to the isolated branch.
 - Dedicated workflow committed to the isolated branch.
-- Workflow execution/result: **PENDING / NOT YET VERIFIED** at the time of this report.
+- Workflow run #9: **PASS** — run ID `46417215449`, job ID `141843456211`, commit `fe72c5517239adb6a3a3913f0451ef9a5eaee581`.
+- GitHub artifact: `g5-a2-phycr2-readonly-object-build-evidence`, artifact ID `15376472936`, ZIP SHA-256 `367fb015257af8ef2ac779ae01703a11d8cbca114c4fb0f619ee712b0263f71b`.
+- Baseline ARM64 `realtek_main.o` SHA-256: `e9965b7f8b4ae1a7afc2f5b52680468e46e401ddd75dd4b3feaa450d074023fa`.
+- Patched ARM64 `realtek_main.o` SHA-256: `b1afd19b50aa854043e09e8683b49687c4cd7dce8b855b8dc3eca316d2045884`.
+- Both objects are ELF64 AArch64 relocatable objects; the hashes differ.
+- Ordered patch applicability, `git diff --check`, exact single-file / 11-insertion / 0-deletion source-scope assertion, diagnostic log assertions, and baseline/patched object compilation all PASS.
 - No source was applied to a Panther runtime image.
 - No full kernel or DTB build has been claimed.
 - No hardware was accessed.
