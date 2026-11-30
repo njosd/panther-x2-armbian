@@ -1284,3 +1284,14 @@ G5-A2 的精确验收边界为 MDIO bus 注册、PHY address 0 枚举、PHY ID �
 已新增手动触发 build-only workflow：\`.github/workflows/build-panther-x2-g5-a2-mdio-phy-dtb-only.yml\`，commit \`75495c3226b5faf21f192bee2e7bda5ec7e4b246\`；审计报告：[G5-A2 MDIO/RTL8211F 最小启用候选设计审计](./PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md)。workflow 复用已独立审计的 G5-A1 DTB-only artifact run \`46379061043\` / artifact \`15358250798\`，仅将 MDIO 和 PHY 两节点 status 从 disabled 改为 okay，要求完整 FDT 节点/属性语义差异恰为两项；Image/config 原样复用，不重编内核。Workflow 已提交但尚未运行；candidate DTB/artifact 不存在。无 Panther 访问、无 TF/eMMC 写入、无硬件授权。
 
 G5-A2 实机前仍需单独复核 G5-A1 已记录的 eMMC VMMC 与 PHY \`vcc_3v3\` 共用 RK809 SWITCH_REG1 风险、eMMC/regulator 前后只读观察及 STOP 条件，并取得明确授权。原 G0–G10 阶段编号/顺序不变；G6-A interface open/DMA、G6-B ABCD 单帧、G7 对端 pcap E6 均完整保留。
+
+
+### 2026-11-30 G5-A2 PREPARE-ONLY runtime image workflow added
+
+A manual-only workflow \`.github/workflows/package-panther-x2-g5-a2-tf-image.yml\` has been committed to \`project-a-g5-a1-safety\` and registered identically on default branch \`main\` so GitHub Actions exposes workflow_dispatch. Feature branch correction commit \`514d23ab48844efebe5feadf4ac1a74de3e974da\`; main registration commit \`b97fd03262e165f8e35b9c290ca763c720840274\`. Both branch copies have identical blob SHA \`2b5f92117a6c4191f15df21f32d304bcf6342329\`.
+
+The workflow will reuse the independently audited G5-A2 DTB-only artifact (run \`46395415951\` / artifact \`15364309957\`), G5-A1 DTB-only baseline (run \`46379061043\` / artifact \`15358250798\`), and frozen G4-P1 boot support (run \`46274025751\`). It verifies input hashes/manifests and exact two-status FDT delta, then builds a runner-local SU08G-geometry PREPARE-ONLY image with G5-A1 Image/config, G5-A2 DTB, and G4-P1 frozen RAM initramfs/boot chain. It does not access physical media or Panther. The package scope is limited to MDIO registration, PHY address 0 enumeration/ID, and RTL8211F driver probe/bind; PHY reset GPIO pulse, PME clear and PHY interrupt disable/ack are documented expected side effects. PHY config_init, MAC-PHY attach, link negotiation, DMA and traffic remain deferred.
+
+Provenance correction: G4-P1 boot-support DTB is the pre-G5-A1 frozen baseline (GMAC parent disabled), not the G5-A1 candidate DTB. It is checked against its own frozen hash; actual boot payload uses the G5-A2 candidate. An invalid direct comparison was removed before workflow registration.
+
+Workflow source committed and branch copies verified identical; **not yet dispatched**. Runtime package artifact does not yet exist. No TF/eMMC writes or Panther access. Package must be independently audited before any separate explicit hardware authorization. Original G0–G10 stages and all G6/G7/ABCD requirements remain unchanged.
