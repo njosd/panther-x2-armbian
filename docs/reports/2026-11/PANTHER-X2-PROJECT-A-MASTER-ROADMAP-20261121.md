@@ -1257,3 +1257,12 @@ G5-A1 probe-only 已 PASS。新增的 G5-A1-F 仅表示对 MAC 内部回环可�
 所有 G0–G10 顶层阶段编号、原阶段名称、原测试（包括单帧 ABCD）及其准入顺序继续有效。任何新增核验只作为对应阶段内的子任务/证据项记录，不得擅自重排、替换、合并或重新编号。若后续确需调整，先提出差异和理由，取得用户明确同意后再修改总计划。
 
 本次仅恢复文档并补充说明；不涉及代码、内核配置、DTB、硬件状态或介质写入。
+
+
+### 2026-11-30 G5-A1 config/clock/register read-scope check
+
+The final G5-A1 build artifact \`15351046596\` contains \`kernel.config\` SHA-256 \`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045\`. \`CONFIG_STMMAC_ETH=y\`; \`CONFIG_STMMAC_SELFTESTS\` is absent (n), so the optional STMMAC selftest suite is not built into this Image. No rebuild is needed.
+
+The DT declares MAC clocks \`stmmaceth\`, \`mac_clk_rx\`, \`mac_clk_tx\`, \`clk_mac_refout\`, \`aclk_mac\`, \`pclk_mac\`, \`clk_mac_speed\`, and \`ptp_ref\`. Fixed-source review shows generic CSR/APB clocks are prepared during platform config and Rockchip GMAC clock bulk + IO clock selection/RGMII mode-delay setup are activated by the driver's probe-time init callback. Runtime log confirms input clock mode, RGMII and TX/RX delay setup; actual live rates/gate states remain NOT VERIFIED.
+
+MAC MMIO resource is \`0xfe010000\` size \`0x10000\`; probe-read IDs/capabilities are verified. No arbitrary-register userspace sysfs read interface is established. Debugfs is compiled in but mount/presence is unknown. Do not mount it, use /dev/mem/devmem, or perform register writes. A bounded read-only presence check of already-mounted debugfs clock/regmap paths may be done; if unavailable, record that and proceed. This is not a new top-level phase and does not block original G5-A2/G6/G7/ABCD plan.
