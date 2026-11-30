@@ -95,3 +95,10 @@ G6-B 单帧 ABCD 和 G7 原计划保持独立授权门；原 G0–G10 阶段编�
 ## 8. 当前准入结论
 
 **G6-A initramfs PREPARE-ONLY 工件：PASS，且最新多镜像回退 revision 已通过 CI 和独立工件审计。G6-A 硬件 interface-open：尚未执行。** 下一步必须先确定如何将此 uInitrd 安全地用于 SU08G 测试启动；这需要独立评估启动介质/加载方式及影响范围，不能把 PREPARE-ONLY 构建成功等同于已授权刷写或启动。
+
+## 9. G5-A2 启动链只读复核（下一阶段规划依据）
+
+- G5-A2 打包 workflow 当前使用 G5-A2 6.18.63 Image、G5-A2 DTB、冻结 G4-P1 uInitrd、冻结 G4-P1 boot.scr/boot.cmd，以及 JP-TvBox U-Boot proper。Image/DTB/U-Boot 的既有来源和 SHA256 已在 G5-A2 closeout 中独立审计。
+- boot.cmd 设置 `console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init`；从 `mmc 1:1` 加载 `/Image`、`/uInitrd`、`/dtb/rockchip/rk3566-panther-x2.dtb`，随后执行 `booti`。不保存 U-Boot 环境；加载/启动失败时停留，不自动 reset 或 fallback。
+- 若后续获准生成 G6-A 完整 SU08G PREPARE-ONLY 镜像，最小变量方案是只把 uInitrd 替换为本轮已审计的 G6-A uInitrd；Image、DTB、U-Boot、boot.scr、boot.cmd 和 GPT/分区布局逐字节/参数复用 G5-A2 已审计值。不要为美化启动横幅而改脚本，以免引入额外变量。
+- 该方案目前仅为只读推导，尚未生成 G6-A 完整磁盘镜像，也未写卡或启动。下一步需要用户单独授权是否生成该完整 PREPARE-ONLY 镜像；授权生成镜像不等于授权刷写或启动。
