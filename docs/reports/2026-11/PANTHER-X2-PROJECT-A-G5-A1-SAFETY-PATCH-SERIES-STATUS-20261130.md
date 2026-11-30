@@ -282,3 +282,24 @@ Updated validation ladder:
 - DMA and physical TX delivery: NOT VERIFIED.
 
 Next controlled boundary: prepare the TF-only boot package from this exact Image plus the exact audited G4-P1 DTB and the already-reviewed matching boot/initramfs components. First boot must keep GMAC disabled and verify that the previously validated IO-domain/eMMC/TF baseline remains intact. Only after that baseline passes should a separate, explicitly approved stage enable the GMAC node; do not combine node activation with PHY, DMA or packet tests in one step.
+
+
+## 22. G5-A1 Etcher-ready SU08G TF image packaging
+
+The full-kernel build artifact is not itself a disk image and must not be written to TF with Etcher. A separate packaging workflow has been added:
+`.github/workflows/package-panther-x2-g5-a1-tf-image.yml`.
+
+It assembles a complete raw GPT disk image for the previously established SU08G geometry, using:
+- the G5-A1 Linux 6.18.63 `Image` from successful full build run 46341552912;
+- the exact G4-P1 DTB, checked byte-for-byte against the G5 build artifact;
+- the frozen G4-P1 passive RAM initramfs (`uInitrd`) and U-Boot boot script;
+- the frozen JP-TvBox U-Boot proper FIT at raw LBA 16384 (8 MiB), with its established SHA256 checked;
+- the established GPT PANTHER_BOOT ext4 partition layout: 512-byte sectors, 15,523,840 sectors total, partition start LBA 32768 and end LBA 15523806.
+
+The package is intended for balenaEtcher as a compressed raw disk image `.img.gz`; the workflow also verifies the uncompressed image, GPT, ext4 filesystem, embedded U-Boot readback, payload byte comparisons and decompressed-image SHA256. The package is explicitly PREPARE-ONLY. No physical TF/eMMC write or hardware boot is performed. It does not enable GMAC: the DTB keeps GMAC1 disabled, and the initramfs remains RAM-only.
+
+Workflow run #1 (commit 95d037e) started:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46346064273
+At report update time it is still installing packaging dependencies; input verification, image assembly and final artifact upload are pending. A subsequent small workflow correction was committed to validate the ARM64 Image using its known ARM64 magic at offset 56, rather than matching a host-dependent `file` description; the follow-on run should use the corrected workflow revision.
+
+No Etcher image has yet been produced or verified. Do not flash until the packaging workflow succeeds, the final artifact and SHA256 are inspected, and the user explicitly authorizes writing SU08G.
