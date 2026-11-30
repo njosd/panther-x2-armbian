@@ -1319,7 +1319,7 @@ G5-A2 四项验收全部 PASS。后续复核确认先前上传的启动日志附
 - 失败行为：使用独立 `phycr2` 局部变量；读取失败只 `dev_warn()`，成功 `dev_info()`；原有 `ret` 和 probe 返回行为不变。
 - 物理副作用边界：不写 PHYCR2 数据寄存器、不发起 PHY reset、不修改 config_init/CLKOUT/RXC/EEE、不启动 MAC/link/DMA。paged helper 会在 MDIO bus lock 下进行 page selector 选择/恢复管理写事务。
 - 专用 workflow：`.github/workflows/g5-a2-phycr2-object-build.yml`，先编译固定源码的 baseline `realtek_main.o`，再应用单点补丁编译 patched object，检查 source diff 仅 10 insertions/0 deletions、返回码不被覆盖，并比较两份对象及输出哈希。
-- **当前验证状态：** workflow run #9（46417215449）PASS；baseline/patched ARM64 object SHA256 分别为 `e9965b7f…74023fa` 与 `b1afd19b…2045884`。补丁适用性、单文件差异和对象编译均 PASS；artifact ZIP 已独立核验哈希、文件清单、配置及对象哈希。没有完整内核 build、DTB build、PREPARE-ONLY image、实机烧录或启动。
+- **当前验证状态：** workflow run #9（46417215449）PASS；baseline/patched ARM64 object SHA256 分别为 `e9965b7f…74023fa` 与 `b1afd19b…2045884`。补丁适用性、单文件差异和对象编译均 PASS；artifact ZIP 已独立核验哈希、文件清单、配置及对象哈希。完整内核 Image 构建门已建立，run #3（46419429461）已通过冻结输入校验、A1/B/A2/A3+诊断补丁应用和配置哈希复核，当前正在编译 Image；尚无完整内核 build PASS、PREPARE-ONLY image、实机烧录或启动。
 - 后续准入：CI PASS 后先审查源码差异、编译对象和日志语义；再单独设计 PREPARE-ONLY image 与独立 artifact 审计。物理设备启动/读取仍需另行明确授权。本次授权不包含写 SU08G/eMMC 或启动诊断镜像。
 - 原 G0–G10 顺序、G6-A/G6-B/G7 和 ABCD 单帧责任不变；G6-A 继续 HOLD / NOT AUTHORIZED。
 
