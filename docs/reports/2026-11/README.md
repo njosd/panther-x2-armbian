@@ -1,3 +1,4 @@
+- [G5-A1 DTB-only workflow run #46378390955 failure与修正（2026-11-30）](./PANTHER-X2-PROJECT-A-G5-A1-SAFETY-PATCH-SERIES-STATUS-20261130.md)：输入校验、单属性 FDT 语义差异和 DTS diff 均 PASS；失败仅因跨 Actions step 使用未传递的 EXPECTED_BASE_DTB 变量。已在候选生成 step 内重新定义并提交修复 bd02104d；必须新开 workflow run 验证 manifest 与 artifact，不能 rerun 旧 job。
 - [G5-A1 GMAC-parent DTB-only candidate workflow（2026-11-30）](./PANTHER-X2-PROJECT-A-G5-A1-SAFETY-PATCH-SERIES-STATUS-20261130.md)：复用已完成的 G5-A1 ARM64 Image 和精确 G4-P1 冻结 DTB，新增手动触发 workflow，仅将 `/ethernet@fe010000/status` 从 disabled 改为 okay；MDIO/RTL8211F 保持 disabled，保留 phy-handle/phy-supply，不添加 fixed-link。Workflow 已提交但尚未运行，候选 DTB 尚未生成，不能据此进行实机验证。
 # 2026-11 报告
 
