@@ -1220,3 +1220,14 @@ The workflow `.github/workflows/package-panther-x2-g5-a1-tf-image.yml` has now b
 Workflow commits: `85869d5c49e11a2b974124d776329e6031cca9af`, `85aaef6bb80b465ed6f4875ff939b60bec5331a1`, `3ad8f865f4e71cf3fbe5b35de795799f449827fa`.
 
 **Status:** workflow source committed; GitHub Actions execution and the resulting new PREPARE-ONLY artifact are pending inspection. Do not use the older GMAC-disabled image artifact. No physical media write, Panther boot or runtime probe is claimed. Next: inspect the new packaging Actions run, then perform independent full-image artifact audit. Only after both pass, verify current Mac disk identity and obtain final device-number confirmation before writing SU08G. SN64G and eMMC remain strictly excluded.
+
+
+### 2026-11-30 G5-A1 SU08G PREPARE-ONLY image independently audited — PASS
+
+- Candidate-aware packaging run 46383369668, job 141727873121, SUCCESS; image artifact 15360485247, ZIP SHA256 cf910db4b10dc2f888d86719cd5c96f6fff2dd824027795e78210059d392b8e1.
+- Independent audit run 46385560543, job 141735353897, SUCCESS; audit artifact 15359079753, ZIP SHA256 bcdb8a68a456cd9e218939c27c9969acd7d9ddd77da269045c45f2cdb80f57aa.
+- Raw image size 7,948,206,080 bytes; raw SHA256 7e637d129e1c84bdd0f704f64eaa286d3fae2f12f14c0abf52c6d344eb7d384f; compressed image SHA256 56e4c4e1549525ae63987500c7cf2ca87d52bc42bf024e3f5e560ee7cf54126c.
+- Independent GPT, ext4, file-content hashes, boot-file/source comparisons, U-Boot raw LBA 16384 byte comparison, and complete binary-FDT semantic comparison all PASS. The only DTB semantic change remains GMAC1 parent status disabled -> okay; MDIO and RTL8211F PHY remain disabled.
+- sgdisk -v reported no GPT integrity problems and emitted a non-blocking caution about the partition end not being 2048-sector aligned; exact frozen geometry remains unchanged.
+- **Current status:** G5-A1 complete TF image packaging and independent audit PASS. This is not hardware validation. No physical media write or Panther boot/probe has occurred.
+- **Next:** inspect the current Mac disk list, positively identify SU08G (8GB) versus SN64G (64GB), report the exact device node and await final confirmation before writing. Never modify SN64G or eMMC. After the write, perform the existing G5-A1 probe-only runtime gate; do not enable MDIO/PHY, interface UP, DMA or TX in this stage.
