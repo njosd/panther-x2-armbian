@@ -303,3 +303,15 @@ https://github.com/njosd/panther-x2-armbian/actions/runs/46346064273
 At report update time it is still installing packaging dependencies; input verification, image assembly and final artifact upload are pending. A subsequent small workflow correction was committed to validate the ARM64 Image using its known ARM64 magic at offset 56, rather than matching a host-dependent `file` description; the follow-on run should use the corrected workflow revision.
 
 No Etcher image has yet been produced or verified. Do not flash until the packaging workflow succeeds, the final artifact and SHA256 are inspected, and the user explicitly authorizes writing SU08G.
+
+
+## 23. Etcher image packaging run #2 failure and narrow correction
+
+Packaging run #2 (`46346105838`) passed all frozen artifact checks and assembled the boot payload successfully. It then created the GPT/ext4 image, but stopped at the first DTB file installation because the script had not created `work/tf-mnt/dtb/rockchip` inside the newly formatted filesystem. This is a packaging-script directory-creation defect; it is not a kernel, DTB, boot-script or source-artifact failure. No image artifact was uploaded.
+
+The workflow was corrected in commit `b0e955a7fb07739166edc3f11fc4b23d994374dd` to create the target directory with `sudo mkdir -p` before installing the DTB.
+
+Run #3 (`46346496291`) is now executing with that correction:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46346496291
+
+The G4-P1 packager was reviewed as a known-good reference: it uses the same SU08G geometry, GPT partition start/end, ext4 layout, and raw-LBA-16384 U-Boot proper placement. The G5-A1 packager follows that established layout. The current failure was limited to the missing DTB directory. The image remains PREPARE-ONLY; no physical TF/eMMC writes or hardware boot have occurred.
