@@ -1201,3 +1201,21 @@ The fixed source commit shows:
 The .config check is complete and closed. For the live clock/register interface check, perform only a bounded presence/readability inventory of already-mounted \`/sys/kernel/debug/clk\`, \`/sys/kernel/debug/regmap\`, and existing sysfs device paths using the currently available shell applets (\`ls\`, \`cat\`, \`readlink\`). If debugfs is absent or no read-only node exists, record NOT AVAILABLE and proceed; do not mount it or install tools.
 
 This audit does not block G5-A2. It provides the baseline and the exact unknowns to preserve while preparing the original G5-A2 PHY/MDIO stage. No hardware state, interface state, DMA, PHY, registers, or persistent media were modified.
+
+
+## 39. 2026-11-30 G5-A1 live read-only clock/register interface inventory
+
+User supplied the bounded runtime inventory from the G5-A1 RAM-only environment:
+
+- \`readlink\` is not installed in this minimal shell; this is a userspace-tool limitation, not evidence of a missing device link.
+- \`/sys/bus/platform/devices/fe010000.ethernet\` exists and lists \`driver\`, \`of_node\`, \`modalias\`, \`subsystem\`, \`power\`, and supplier relationships (including pinctrl, I2C RK809, regulator, and GPIO suppliers).
+- \`/sys/kernel/debug/clk\` is absent; \`clk_summary\` cannot be read.
+- \`/sys/kernel/debug/regmap\` is absent.
+- \`eth0/operstate\` is \`down\`; \`eth0/flags\` is \`0x1002\` (IFF_UP clear).
+- The debugfs root listing exposed no usable clock/regmap entries.
+
+Disposition:
+- Clock live rates/gate states and regmap debug readback are **NOT AVAILABLE in the current runtime**, not failures of the GMAC probe.
+- Do not mount debugfs, install tools, use \`/dev/mem\`, write registers, or enable the interface to pursue this optional visibility.
+- The platform-device inventory and prior runtime evidence continue to support G5-A1 probe-only PASS. Interface remains DOWN and DMA/TX/RX are not tested.
+- Close this optional read-only inventory. Proceed with original G5-A2 preparation; preserve original G0–G10 ordering and G6/G7/ABCD responsibilities.
