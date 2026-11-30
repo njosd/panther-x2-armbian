@@ -171,6 +171,7 @@ jobs:
           sudo install -m 0644 work/boot/uInitrd work/tf-mnt/uInitrd
           sudo install -m 0644 work/boot/boot.scr work/tf-mnt/boot.scr
           sudo install -m 0644 work/boot/boot.cmd work/tf-mnt/boot.cmd
+          sudo mkdir -p work/tf-mnt/dtb/rockchip
           sudo install -m 0644 work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb
           printf '%s\n' \
             "Panther X2 Project-A G5-A1; Etcher-ready SU08G TF disk image; PREPARE-ONLY." \
