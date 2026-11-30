@@ -181,7 +181,10 @@ jobs:
             exit 1
           fi
           sha256sum work/g5-a1-baseline-Image work/output/Image | tee work/output/BASELINE-VS-DIAGNOSTIC-IMAGE-SHA256.txt
-          cmp -s work/g5-a1-baseline-Image work/output/Image && { echo "::error::Diagnostic Image is byte-identical to baseline"; exit 1; } || true
+          if cmp -s work/g5-a1-baseline-Image work/output/Image; then
+            echo "::error::Diagnostic Image is byte-identical to baseline"
+            exit 1
+          fi
 
       - name: Audit frozen DTB provenance and confirm no DTB modification
         run: |
