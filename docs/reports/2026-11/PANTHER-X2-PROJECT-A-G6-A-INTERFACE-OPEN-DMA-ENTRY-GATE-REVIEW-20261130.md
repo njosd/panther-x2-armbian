@@ -98,7 +98,7 @@ G0.4 与 RTL8211F PHYCR2 专题审计保留以下未决项：
 
 优先审查是否存在已经可用的内核观测入口；若没有，再评估一个**仅增加只读观测、无 PHY 写入/无 reset/无接口 open**的最小诊断构建方案。该方案需单独审查 page lock、错误返回、读操作副作用与输出位置，并独立构建/审计；当前不实现、不构建、不启动。若无法证明读取不会改变状态，就不做寄存器读取，保留 UNKNOWN，另行讨论是否需要经授权的高阻物理测量。
 
-## 5. G6-A 另一个强制 STOP 项：DMA software reset
+## 6. G6-A 另一个强制 STOP 项：DMA software reset
 
 6.1.116 与 6.18.63 的固定源码对照确认：
 
@@ -112,7 +112,7 @@ G6-A 首次 open 必须保存完整原始 kernel log，并明确记录 DMA softw
 
 来源：`PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md` §§4–8。
 
-## 6. G6-A 正式执行前的检查清单
+## 7. G6-A 正式执行前的检查清单
 
 以下全部完成并由用户审阅前，保持 HOLD：
 
@@ -123,7 +123,7 @@ G6-A 首次 open 必须保存完整原始 kernel log，并明确记录 DMA softw
 5. **观察能力：** 预先确定原始 UART log 保存方式、DMA reset 结果、TX/RX ring、DMA address width/mask、IRQ、queue/NAPI、MAC/MTL 状态和错误计数的实际可用只读入口。不可用的观测项如实标记 UNAVAILABLE，不以计数器猜测硬件状态。
 6. **停止/退出方案：** 在 open 前确定成功后的正常 close 路径和失败时如何停止；禁止在同一会话盲目 unbind/rebind 或 power-cycle。任何未定义的恢复动作均须另行授权。
 
-## 7. G6-A 执行时的 STOP 条件
+## 8. G6-A 执行时的 STOP 条件
 
 出现任一项立即停止，不继续 G6-B：
 
@@ -137,7 +137,7 @@ G6-A 首次 open 必须保存完整原始 kernel log，并明确记录 DMA softw
 
 STOP 后保留现场日志、最后成功边界和只读状态；不在同一会话重试、不做手工寄存器写、不做 PHY reset、不 unbind/rebind、不 power-cycle。
 
-## 8. G6-B / G7 仍严格分离
+## 9. G6-B / G7 仍严格分离
 
 G6-A PASS 仅证明接口 open 和 DMA 初始化达到可观察的成功边界，不证明真实 TX。
 
@@ -152,7 +152,7 @@ G7 由独立 LAN 对端逐帧 pcap 完成 E6。只有对端收到 MAC/EtherType/
 
 原 G8 RX、G9 ARP/IPv4/ICMP、G10 TCP/UDP/按需服务的名称、职责、顺序不变。
 
-## 9. 本轮结论与下一步
+## 10. 本轮结论与下一步
 
 - G5-A2：实机 PASS / COMPLETE。
 - G6-A：**HOLD / NOT AUTHORIZED**；不是功能 FAIL。
