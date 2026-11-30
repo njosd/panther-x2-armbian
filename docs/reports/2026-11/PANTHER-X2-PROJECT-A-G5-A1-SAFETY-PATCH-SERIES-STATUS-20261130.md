@@ -148,3 +148,12 @@ This reduces patch overlap and keeps the resource-ownership change narrowly scop
 ### A3 patch-format correction
 
 A static hunk recount found that the first A3 draft had incorrect hunk line counts and cumulative offsets. These have been corrected in commit f945357. The corrected A3 hunk ranges are now old/new 4/5, 6/8, and 3/6 lines respectively. This correction is mechanical and does not change the intended PM cleanup logic. The latest ordered CI run is pending.
+
+### A3 shared-label hunk correction (commit 3255d11)
+
+The Actions diagnostic log showed that the previous A3 final hunk incorrectly included a `goto error_mdio_register;` line as context. In the fixed source, that goto belongs to the preceding `error_pcs_setup` block; the shared label itself is followed by `stmmac_napi_del(ndev)`. The hunk has now been rewritten to anchor directly on:
+`error_mdio_register:`
+followed by
+`stmmac_napi_del(ndev);`
+
+The new hunk inserts the PM cleanup immediately after the shared label, so all MDIO/PCS/phylink/devlink/netdev registration failures that reach this common tail balance the PM setup. A new ordered CI run #13 (commit 3255d11) is in progress. Earlier A1, B and A2 application checks passed in run #12; A3 alone failed. No overall series PASS yet.
