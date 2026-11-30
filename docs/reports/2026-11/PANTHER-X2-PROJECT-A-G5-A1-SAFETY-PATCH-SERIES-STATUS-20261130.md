@@ -665,3 +665,23 @@ At report time, run #5 was queued/pending; no package artifact had yet been prod
 The planned image geometry is the already documented SU08G target: 7,948,206,080 bytes, 512-byte sectors, GPT PANTHER_BOOT ext4 partition from LBA 32768 to 15523806, with JP-TvBox U-Boot proper at raw LBA 16384. The image reuses the G4-P1 uInitrd and boot scripts, and the exact frozen DTB; only the kernel Image is replaced by the G5-A1 build. GMAC1 remains disabled by DTB.
 
 No hardware was accessed; no TF/eMMC write, reboot, GMAC probe, MDIO activation, interface open, DMA start or packet transmission occurred.
+
+
+### G5-A1 SU08G PREPARE-ONLY image package — Run #5 PASS (2026-11-30)
+
+The package workflow completed successfully on commit `59266f1236c49d99303fd539aa2c0d62b1135daf`.
+
+- Workflow run #5: [46363753446](https://github.com/njosd/panther-x2-armbian/actions/runs/46363753446), conclusion **success**.
+- The workflow verified the exact G5-A1 source lock, all four patch hashes, merged kernel config hash, frozen G4-P1 boot-support checksums, unchanged G4-P1 DTB, and the GMAC1-disabled boundary.
+- The workflow assembled the SU08G image with the G5-A1 Linux 6.18.63 Image and frozen G4-P1 uInitrd, boot scripts, DTB and JP-TvBox U-Boot proper.
+- Workflow image checks completed: GPT validation, ext4 filesystem check, U-Boot raw-LBA readback SHA256, read-only partition remount and file comparisons, raw-image SHA256, gzip integrity test, and decompressed-image SHA256 equality.
+- Uploaded artifact: `panther-x2-g5-a1-SU08G-Etcher-image-PREPARE-ONLY`, artifact ID `15350539726`, artifact ZIP size 14,709,657 bytes, GitHub digest `sha256:2bc116118d8ac2633e04b0073e12cb3b8ed5fc02bfd53dacdc312577a27c3049`. [Artifact](https://github.com/njosd/panther-x2-armbian/actions/runs/46363753446/artifacts/15350539726)
+- Retention expiry reported by GitHub: 2026-12-30.
+
+**Important distinction:** these checks passed inside the GitHub workflow. The downloaded artifact ZIP has not yet had an independent offline content audit in the local analysis environment. Do not treat workflow-side validation as a substitute for that separate delivery audit.
+
+The image manifest explicitly records `physical_media_writes=none`, `hardware_access=none`, `hardware_boot=not_performed`, and `flash_authorization=not_granted` at package-build time. The user's later explicit authorization permits the SU08G-only write and boot after the independent artifact audit passes; it does not authorize touching the 64GB SN64G card or writing eMMC.
+
+The image's documented boot chain begins with the existing eMMC SPL, then loads JP-TvBox U-Boot proper from raw LBA 16384 on the TF image. No eMMC bootloader modification is part of this package. GMAC1/MDIO/RTL8211F remain disabled; no PHY probe, network interface activation, DMA or packet TX is enabled.
+
+**Next gate:** independently inspect the downloaded artifact ZIP and its internal manifest/checksums, then verify the decompressed image geometry and GPT/filesystem contents. Only after those checks pass should the authorized SU08G write be performed. No physical media has been written and no hardware boot has occurred.
