@@ -138,3 +138,9 @@ Run #10 (commit c04f2bc) passed A1 and B application, then failed at A2 exit hun
 The workflow was updated in commit ffeb992 to print the exact target context and patch tail when an application check fails. Run #12 (commit 573337a, which adds A3) was triggered before that diagnostic workflow update and was still in progress at the time of this report. The next diagnostic run is expected to expose the actual post-A1/B target context; do not continue guessing hunk line numbers.
 
 No patch series PASS, no compile PASS and no runtime PASS have been established.
+
+### A2 follow-up: remove overlapping exit hunk
+
+The diagnostic run #12 exposed the exact post-A1/B target context. The exit function already has the A1 NULL guard and the safe cleanup sequence. A2 does not need to edit that same function merely to log the new powerdown return value. The overlapping A2 exit hunk was therefore removed rather than continuing to chase line offsets. A1 remains responsible for the exit callback; A2 changes the powerdown return type and the suspend/resume call sites. The exit callback may ignore the returned cleanup status for now; a future log-only change can be considered separately after the core series applies cleanly.
+
+This reduces patch overlap and keeps the resource-ownership change narrowly scoped. The updated A2 patch has triggered a fresh applicability run; result pending.
