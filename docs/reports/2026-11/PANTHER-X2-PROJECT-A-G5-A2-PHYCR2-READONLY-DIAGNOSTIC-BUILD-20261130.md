@@ -129,8 +129,8 @@ This gate does not create an Etcher image, change the G5-A2 DTB, access Panther 
 - 完整诊断内核 workflow run 46419429461，artifact 15380120938；诊断 Image SHA-256：add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158；kernel.config SHA-256 与 G5-A1 baseline 一致：aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045。
 - PREPARE-ONLY workflow run 46426180640，artifact 15382675131，名称 panther-x2-g5-a2-SU08G-Etcher-image-PREPARE-ONLY；GitHub artifact digest：sha256:ac6127fdd35f30b8c87ae8ccd90aef4090f190905d9c39bee36dcc0b02d9d325。
 - PREPARE-ONLY workflow 内输入来源、Image/config 哈希、G5-A2 DTB 语义差异、镜像清单与上传步骤均 PASS。
-- **独立包审计状态：NOT YET COMPLETE。** 最终 Artifact 下载后的 ZIP 完整性、包内文件哈希、实际打包 DTB/Image 与来源 artifact 的独立逐项比对尚未完成。实机已由用户启动；该待办是交付审计记录，不要求重复烧录或重启。
-- 本记录未把 G4-P1 frozen reference DTB 当作实际运行 DTB。最终运行 DTB 的确切文件身份仍需通过 PREPARE-ONLY artifact 独立审计及包内来源链闭合。
+- **独立包审计状态：COMPLETE（限定范围）。** 最终 Artifact 已下载，ZIP/GitHub digest、包内文件哈希、gzip/raw image、GPT 主备 CRC、镜像内关键文件与来源 Artifact 的逐项比对均通过；未运行完整 e2fsck，也未逐字节回读实体 SU08G。详见本报告后续“PREPARE-ONLY Artifact 下载后独立审计”章节。
+- 本次最终镜像中的运行 DTB 身份已由包内 DTB SHA-256、G5-A2 DTB-only 来源 Artifact 和 FDT 节点属性解析闭合；它不是 G4-P1 frozen reference DTB。
 
 ### 阶段状态与后续门
 
