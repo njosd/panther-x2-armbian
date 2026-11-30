@@ -41,7 +41,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +				       int tx_delay, int rx_delay, u8 intf)
 +{
 +	const u16 con0_mask = GENMASK_U16(14, 8) | GENMASK_U16(6, 0);
-+	const u16 con1_mask = GENMASK_U16(7, 0);
++	const u16 con1_mask = BIT(7) | GENMASK_U16(6, 4) | BIT(1) | BIT(0);
 +	u32 con0, con1, old_con0, old_con1;
 +	u32 con0_val, con1_val, val;
 +	int ret, rollback_ret;
