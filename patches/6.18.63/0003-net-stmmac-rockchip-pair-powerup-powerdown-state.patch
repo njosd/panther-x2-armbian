@@ -64,7 +64,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +		bsp_priv->phy_supply_enabled = false;
 +	}
  }
-@@ -1648,26 +1665,48 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1648,26 +1665,50 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	ret = rk_phy_powerup(bsp_priv);
  	if (ret)
  		goto clk_disable;
