@@ -152,3 +152,5 @@
 
 
 - [G5-A1 SU08G TF 镜像封装与独立审计（2026-11-30）](./PANTHER-X2-PROJECT-A-G5-A1-SAFETY-PATCH-SERIES-STATUS-20261130.md)：候选 DTB-aware 镜像封装 run 46383369668 与独立完整镜像审计 run 46385560543 均 PASS；记录原始镜像/压缩包 SHA256、GPT/ext4、U-Boot LBA 16384、启动文件来源一致性及 DTB 唯一语义差异。仅 PREPARE-ONLY，未写实体 TF、未启动 Panther。
+
+- [G6-A 最小 RAM initramfs 控制工具准备记录](PANTHER-X2-PROJECT-A-G6-A-INITRAMFS-PREPARE-20261130.md)
