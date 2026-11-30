@@ -1,6 +1,11 @@
 name: G5-A2 package Etcher-ready SU08G TF image (PREPARE ONLY)
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - project-a-g5-a2-phycr2-readonly
+    paths:
+      - '.github/workflows/package-panther-x2-g5-a2-tf-image.yml'
 permissions:
   contents: read
   actions: read
@@ -10,7 +15,7 @@ concurrency:
 env:
   G5_A1_DTB_SHA256: "31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
   G5_A2_DTB_SHA256: "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
-  G5_IMAGE_SHA256: "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
+  G5_IMAGE_SHA256: "add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
   G5_CONFIG_SHA256: "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
   G4_P1_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
   JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
@@ -34,6 +39,14 @@ jobs:
           repository: njosd/panther-x2-armbian
           run-id: "46395415951"
           github-token: ${{ github.token }}
+      - name: Download G5-A2 PHYCR2 diagnostic full-kernel artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a2-phycr2-full-kernel-build-evidence
+          path: work/diag
+          repository: njosd/panther-x2-armbian
+          run-id: "46419429461"
+          github-token: ${{ github.token }}
       - name: Download G5-A1 DTB-only baseline
         uses: actions/download-artifact@v6
         with:
@@ -55,13 +68,24 @@ jobs:
           set -euo pipefail
           A2=work/g5-a2/output
           A1=work/g5-a1/output
+          DIAG=work/diag/output
           G4=work/g4
           for f in "$A2/Image" "$A2/kernel.config" "$A2/dtb/rockchip/rk3566-panther-x2.dtb" "$A2/G5-A2-DTB-MANIFEST.txt" "$A2/SHA256SUMS"; do
             test -s "$f" || { echo "::error::Missing G5-A2 input $f"; exit 1; }
           done
           (cd "$A2" && sha256sum --check SHA256SUMS)
-          test "$(sha256sum "$A2/Image" | awk '{print $1}')" = "$G5_IMAGE_SHA256"
+          test "$(sha256sum "$A2/Image" | awk '{print $1}')" = "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
           test "$(sha256sum "$A2/kernel.config" | awk '{print $1}')" = "$G5_CONFIG_SHA256"
+          for f in "$DIAG/Image" "$DIAG/kernel.config" "$DIAG/BUILD-MANIFEST.txt" "$DIAG/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing PHYCR2 diagnostic kernel input $f"; exit 1; }
+          done
+          (cd "$DIAG" && sha256sum --check SHA256SUMS)
+          test "$(sha256sum "$DIAG/Image" | awk '{print $1}')" = "$G5_IMAGE_SHA256"
+          test "$(sha256sum "$DIAG/kernel.config" | awk '{print $1}')" = "$G5_CONFIG_SHA256"
+          grep -Fxq "status=IMAGE_BUILT" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "kernel_version=6.18.63" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "diagnostic_Image_sha256=$G5_IMAGE_SHA256" "$DIAG/BUILD-MANIFEST.txt"
           test "$(sha256sum "$A2/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G5_A2_DTB_SHA256"
           grep -Fxq "candidate_dtb_sha256=$G5_A2_DTB_SHA256" "$A2/G5-A2-DTB-MANIFEST.txt"
           grep -Fxq "source_g5_a1_dtb_sha256=$G5_A1_DTB_SHA256" "$A2/G5-A2-DTB-MANIFEST.txt"
@@ -74,6 +98,7 @@ jobs:
           test "$(sha256sum "$A1/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G5_A1_DTB_SHA256"
           cmp "$A1/Image" "$A2/Image"
           cmp "$A1/kernel.config" "$A2/kernel.config"
+          cmp "$A2/kernel.config" "$DIAG/kernel.config"
           for f in "$G4/boot/uInitrd" "$G4/boot/boot.scr" "$G4/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$G4/output/JP-TvBox-u-boot.itb" "$G4/output/boot.cmd" "$G4/output/RUNTIME-MANIFEST.txt" "$G4/output/SHA256SUMS"; do
             test -s "$f" || { echo "::error::Missing G4-P1 boot support $f"; exit 1; }
           done
@@ -141,13 +166,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/boot/dtb/rockchip work/output
-          install -m 0644 work/g5-a2/output/Image work/boot/Image
+          install -m 0644 work/diag/output/Image work/boot/Image
           install -m 0644 work/g5-a2/output/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
           install -m 0644 work/g4/boot/uInitrd work/boot/uInitrd
           install -m 0644 work/g4/boot/boot.scr work/boot/boot.scr
           install -m 0644 work/g4/output/boot.cmd work/boot/boot.cmd
           install -m 0644 work/g4/output/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
-          install -m 0644 work/g5-a2/output/kernel.config work/output/kernel.config
+          install -m 0644 work/diag/output/kernel.config work/output/kernel.config
           install -m 0644 work/g5-a2/output/G5-A2-DTB-MANIFEST.txt work/output/G5-A2-DTB-MANIFEST.txt
           install -m 0644 work/g4/output/RUNTIME-MANIFEST.txt work/output/G4-P1-BOOT-SUPPORT-MANIFEST.txt
           install -m 0644 work/g4/output/initramfs-sha256.txt work/output/G4-P1-INITRAMFS-SHA256.txt
@@ -248,6 +273,8 @@ jobs:
             echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
             echo "g5_a1_dtb_run_id=46379061043"
             echo "g5_a2_dtb_run_id=46395415951"
+            echo "g5_a2_phycr2_full_kernel_build_run_id=46419429461"
+            echo "g5_a2_phycr2_full_kernel_build_artifact_id=15380120938"
             echo "g5_a2_dtb_artifact_id=15364309957"
             echo "g5_a2_dtb_sha256=$G5_A2_DTB_SHA256"
             echo "kernel_image_sha256=$G5_IMAGE_SHA256"
