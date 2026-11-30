@@ -609,3 +609,36 @@ For corrected A2 commit `1bf2f813329d1d2a38ddae661583c23efff57c76`:
 The earlier full-kernel run #6 targets commit `9c59c433`, which predates the final A2 runtime-PM API correction; its result must not be used to validate the current A2. The final full-kernel run is queued separately and must complete against `1bf2f813`.
 
 No TF image is authorized or prepared by this validation update. No Panther hardware was accessed.
+
+
+### Final full-kernel build result — run #7 PASS (2026-11-30)
+
+The final fixed-source full ARM64 kernel build for corrected A2 commit `1bf2f813329d1d2a38ddae661583c23efff57c76` completed successfully.
+
+- Workflow run #7: [46358998489](https://github.com/njosd/panther-x2-armbian/actions/runs/46358998489), conclusion **success**.
+- Job `build` (ID `141654490006`): **success**; all 11 substantive steps completed successfully.
+- Exact Linux source: `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`.
+- Ordered patch series A1 → B → A2 → A3: applied successfully.
+- Complete ARM64 kernel `Image`: built successfully; file identification reports an ARM64 boot executable, little-endian, 4K pages.
+- Frozen G4-P1 kernel config input SHA256: `c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2`.
+- Merged G5-A1 kernel config SHA256: `aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`.
+- Reused G4-P1 Panther X2 DTB SHA256: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`; the DTB audit passed.
+- DTB state audit: GMAC1 disabled; IO domains okay; eMMC and TF hosts okay; SDIO disabled. The wired STMMAC/Rockchip driver is built-in, but the disabled GMAC1 DTB node prevents its runtime probe in this artifact.
+- Build manifest and `SHA256SUMS` generated successfully.
+- Evidence artifact `panther-x2-g5-a1-full-kernel-build-evidence`: uploaded successfully, artifact ID `15351046596`, size 218,834,384 bytes; uploaded ZIP SHA256 `7dd23c3fcf200971f3f396ebf04fde56ccd5d3dbee75018886f447223c917322`.
+  [Download from GitHub Actions](https://github.com/njosd/panther-x2-armbian/actions/runs/46358998489)
+
+This closes the CI full-build gate for the exact corrected A2 commit. It does **not** validate boot on Panther X2, enable or probe GMAC, activate MDIO/PHY, open the network interface, start DMA, or prove physical TX. The uploaded artifact is build evidence, not a flash-ready TF image. No TF/eMMC writes or hardware access occurred.
+
+### Updated validation ladder
+
+- Ordered patch applicability: **PASS** (run #19).
+- AArch64 changed-object compile: **PASS** (run #5).
+- Full ARM64 kernel Image build against corrected A2: **PASS** (run #7).
+- Frozen G4-P1 DTB audit and GMAC-disabled boundary: **PASS** (run #7).
+- Build manifest, checksums and evidence upload: **PASS** (run #7).
+- Panther X2 TF boot using this newly built Image: **NOT TESTED**.
+- GMAC staged probe / MDIO / PHY / interface / DMA / TX: **NOT STARTED**.
+- Physical TX delivery: **NOT VERIFIED**.
+
+Next step is artifact-content inspection and preparation of a clearly labelled SU08G-only PREPARE-ONLY image package, with no physical media write. Any device-side test remains a separate, explicitly authorized step.
