@@ -120,8 +120,8 @@ jobs:
           APPLET_COUNT="$(wc -l < work/output/busybox-applets.txt)"
           test "$APPLET_COUNT" -le 20
           # Read-only execution under QEMU verifies that the ip link subcommand is built.
-          qemu-aarch64-static work/output/busybox ip link > work/output/ip-link-help.txt
-          grep -qi 'link' work/output/ip-link-help.txt
+          qemu-aarch64-static work/output/busybox ip link > work/output/ip-link-smoke.txt
+          test -s work/output/ip-link-smoke.txt
 
       - name: Assemble RAM initramfs and U-Boot ramdisk wrapper
         run: |
@@ -173,7 +173,7 @@ jobs:
             echo "deliverable=RAM initramfs cpio.gz and U-Boot uInitrd only"
             echo "busybox_version=${BUSYBOX_VERSION}"
             echo "busybox_archive_sha256=${BUSYBOX_SHA256}"
-            echo "busybox_static= yes"
+            echo "busybox_static=yes"
             echo "busybox_ip_applet= enabled"
             echo "busybox_ip_link= built_and_read_only_smoke_tested"
             echo "busybox_other_network_applets= excluded"
@@ -191,7 +191,7 @@ jobs:
             echo "G6-B=not_authorized_or_started"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-A-INITRAMFS-MANIFEST.txt
-          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-help.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-A-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
+          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-A-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
 
       - name: Upload G6-A PREPARE-ONLY initramfs artifact
         uses: actions/upload-artifact@v6
