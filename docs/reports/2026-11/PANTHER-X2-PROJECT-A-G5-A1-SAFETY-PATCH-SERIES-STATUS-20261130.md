@@ -915,3 +915,43 @@ A source-pin typo in the initial workflow draft was caught during review and cor
 - **NOT AUTHORIZED BY THIS WORKFLOW:** no physical TF write, boot, GMAC probe, MDIO/PHY attach, interface UP, DMA or TX.
 
 Next action: manually dispatch the new `build-panther-x2-g5-a1-dtb-only.yml` workflow on `project-a-g5-a1-safety` with run ID `46358998489`. Review its semantic diff and artifact hashes before considering any PREPARE-ONLY boot package. The previously scoped G5-A1 single-session probe authorization does not bypass this artifact review or the shared-supply/eMMC before/after observation gate.
+
+
+## 32. DTB-only workflow run #46378390955 failure diagnosis and correction (2026-11-30)
+
+Run: `46378390955`; job: `141711310057`.
+
+### Verified job results
+
+- Frozen G5-A1 input artifact download: PASS.
+- All source artifact SHA256SUMS: PASS.
+- Frozen source commit, patch series and DTB hash checks: PASS.
+- Candidate copy and one-property `fdtput`: PASS.
+- Binary FDT semantic comparison: PASS; the sole property delta is exactly `/ethernet@fe010000/status`, `disabled` → `okay`.
+- Decompilation and textual DTS diff gate: PASS; exactly one removed and one added status line.
+- Manifest generation: FAIL.
+- Artifact upload: SKIPPED; run produced no downloadable artifact.
+
+Exact failure:
+`line 110: EXPECTED_BASE_DTB: unbound variable`.
+
+Root cause: `EXPECTED_BASE_DTB` was defined in the preceding GitHub Actions step, but each `run:` step starts a separate shell. The candidate step uses `set -u`, so the unset variable caused failure only when emitting the manifest. This is a workflow variable-scope defect, not a DTB semantic or kernel build failure.
+
+### Correction committed
+
+Workflow file:
+`.github/workflows/build-panther-x2-g5-a1-dtb-only.yml`
+
+Correction commit:
+`bd02104dd1823c46f6bbf6ab37a9dcd7ab38e6f4`
+
+The exact frozen base DTB SHA256 is now defined again inside the candidate-generation step, before it is used in the manifest. No DTB logic, semantic comparator, kernel artifact, source commit pin, or hardware behavior was changed.
+
+### Current status
+
+- DTB transformation and semantic checks: PASS in run #46378390955.
+- Manifest and SHA256SUMS generation after correction: NOT YET RUN.
+- Candidate artifact: NOT YET UPLOADED / NOT AVAILABLE.
+- No physical media write, boot, probe, MDIO/PHY activation, interface UP, DMA or TX.
+
+Next action: manually start a **new** workflow run from branch `project-a-g5-a1-safety`, input run ID `46358998489`. Do not rerun the failed job from run #46378390955 because GitHub reruns use the original workflow revision and would repeat the old variable-scope defect. Review the new run's successful manifest, SHA256SUMS and uploaded artifact before preparing any TF boot package.
