@@ -124,10 +124,10 @@ int phycr2;
 phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,
                         RTL8211F_PHYCR2);
 if (phycr2 < 0)
-        dev_warn(dev, "PHYCR2 post-reset read failed: %d\\n",
+        dev_warn(dev, "PHYCR2 post-reset read failed: %d\n",
                  phycr2);
 else
-        dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\\n",
+        dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\n",
                  phycr2);
 ```
 
