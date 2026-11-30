@@ -64,19 +64,17 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +		bsp_priv->phy_supply_enabled = false;
 +	}
  }
-@@ -1648,26 +1665,50 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1648,26 +1665,45 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	ret = rk_phy_powerup(bsp_priv);
  	if (ret)
  		goto clk_disable;
  
 -	pm_runtime_get_sync(dev);
 +	if (!bsp_priv->pm_ref_held) {
-+		if (pm_runtime_enabled(dev)) {
-+			ret = pm_runtime_resume_and_get(dev);
-+			if (ret < 0)
-+				goto phy_disable;
-+		} else {
-+			pm_runtime_get_noresume(dev);
++		ret = pm_runtime_get_sync(dev);
++		if (ret < 0 && ret != -EACCES) {
++			pm_runtime_put_noidle(dev);
++			goto phy_disable;
 +		}
 +		bsp_priv->pm_ref_held = true;
 +	}
@@ -109,10 +107,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
 -	pm_runtime_put_sync(gmac->dev);
 +	if (gmac->pm_ref_held) {
-+		if (pm_runtime_enabled(gmac->dev))
-+			pm_runtime_put_sync(gmac->dev);
-+		else
-+			pm_runtime_put_noidle(gmac->dev);
++		pm_runtime_put_sync(gmac->dev);
 +		gmac->pm_ref_held = false;
 +	}
  
