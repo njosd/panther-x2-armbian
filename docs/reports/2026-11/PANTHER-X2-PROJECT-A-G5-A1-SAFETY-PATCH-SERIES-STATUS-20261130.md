@@ -1099,3 +1099,34 @@ Non-blocking geometry note: `sgdisk -v` also emitted its standard caution that t
 This is a disk-image validation result, not a hardware result. No physical media write, Panther boot, runtime probe, MDIO/PHY attach, interface UP, DMA or TX occurred in these workflows.
 
 Next action: verify the current Mac disk identity and capacity, identify the SU08G device number, present that exact device number for the user's final confirmation, and only then write the already audited image. SN64G and eMMC remain strictly excluded. After writing, proceed through the existing G5-A1 probe-only runtime gate; do not enable MDIO/PHY, interface UP, DMA or TX in G5-A1.
+
+
+## 36. 2026-11-30 G5-A1 single-session runtime validation — PASS
+
+User-provided UART/runtime observations from the candidate-aware SU08G image establish the following:
+
+- Linux 6.18.63 booted successfully into the RAM-only passive observation shell on Panther X2; all four CPUs and 4 GiB RAM were detected.
+- Linux MMC enumeration confirms `mmcblk0` is the DF4032 eMMC (29.1 GiB) and `mmcblk1` is the SU08G TF (7.40 GiB). Neither persistent filesystem was mounted by `/init`; no block-device write was requested or observed.
+- The G4-P1 IO-domain DT node exists with `status=okay` and all nine supply phandles. PMUGRF syscon `fdc20000.syscon` and child `fdc20000.syscon:io-domains` exist; the child is bound to `rockchip-iodomain`.
+- Runtime DT reads confirm `/ethernet@fe010000/status = okay` and `/ethernet@fe010000/mdio/status = disabled`.
+- GMAC platform device `fe010000.ethernet` is bound to `rk_gmac-dwmac`. Its OF compatible values are `rockchip,rk3568-gmac` and `snps,dwmac-4.20a`.
+- Kernel probe logs report RGMII/input-clock configuration, MAC User ID `0x30`, Synopsys ID `0x51`, DWMAC4/5 and DMA hardware capability registers, and end with `MDIO bus is disabled`.
+- `/sys/class/net/eth0` exists and points to `fe010000.ethernet/net/eth0`; interface state is `down`, flags `0x1002`. No interface-UP action was taken.
+- Reading `/sys/class/net/eth0/carrier` returned `Invalid argument`. With MDIO/PHY disabled this is not evidence of a physical link failure and is not used as a pass/fail criterion.
+- The initial read-only shell command batch contained unavailable BusyBox applets (`tr`, `grep`, `printf`, `[]); those command errors are environment/tooling limitations, not kernel or driver failures. Subsequent direct `cat` reads supplied the decisive DT and interface-state evidence.
+
+### G5-A1 gate result
+
+**G5-A1 probe-only runtime gate: PASS.** The intended endpoint was achieved: GMAC1 parent enabled, platform driver bound, MAC hardware identified, and netdev registered while MDIO/PHY remained disabled and `eth0` remained DOWN.
+
+Explicit non-claims:
+- No MDIO bus operation, PHY identification/attachment, link negotiation or carrier verification.
+- No interface open/UP, DMA engine start, packet TX/RX, DHCP, ping, iperf or physical Ethernet delivery test.
+- Reading DMA capability registers during probe does not demonstrate that DMA engines were started.
+- No persistent filesystem mount or block-device write by the RAM init path was observed. The eMMC and TF were enumerated only.
+
+The stale G4-P1 text in the reused boot/initramfs banner is inherited support-artifact labeling; it does not override the runtime DT evidence. The actual runtime GMAC status is `okay`, and MDIO status is `disabled`.
+
+### Next controlled stage
+
+Close G5-A1 and archive its runtime evidence. G5-A2 may now be prepared as a separate, narrowly scoped candidate: enable MDIO + RTL8211F PHY only, keep the MAC interface DOWN, and do not enable packet traffic. Before any G5-A2 hardware session, review the exact DTB delta, artifact provenance/hashes, and stop conditions. Do not repeat G4-P1 or historical Project B TX tests.
