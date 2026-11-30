@@ -388,3 +388,37 @@ This closes the post-boot read-only boundary check. It does **not** test the G5-
 ### Next review gate — proposal only
 
 The next proposed hardware stage is a separate TF-only boot variant that changes only the GMAC DT node from `disabled` to `okay`, while keeping all existing PHY/MDIO/clock/regulator/reset configuration unchanged and preserving the same RAM initramfs and storage boundary. Before any such boot, review the exact DTB diff and confirm that enabling the parent GMAC node will not implicitly activate an unintended PHY/MDIO or other dependent node. The first enabled-node boot should be a probe-only observation gate: capture probe result and resource acquisition/cleanup logs, with no interface `ip link set up`, no DMA traffic, no packet generation, and no storage writes. This stage is not authorized or executed by this report update.
+
+
+## 26. G5-A1 MDIO/PHY child-node isolation audit — PASS (2026-11-30)
+
+A read-only inspection of the live flattened device tree from the existing RAM initramfs shell confirmed:
+
+- `/proc/device-tree/ethernet@fe010000/status` = `disabled`.
+- `/proc/device-tree/ethernet@fe010000/mdio/status` = `disabled`.
+- `/proc/device-tree/ethernet@fe010000/mdio/ethernet-phy@0/status` = `disabled`.
+- The PHY node's `compatible` property reads `ethernet-phy-ieee802.3-c22`.
+- The GMAC node has `phy-handle` and `phy-supply` properties.
+- The MDIO bus contains the `ethernet-phy@0` child node.
+
+The user's terminal paste contained a mistyped `mio` path for one compatible-property command, but the resulting output identifies the expected C22 compatible string; no conclusion about the PHY address is drawn from the raw binary `reg` property in this capture.
+
+### Interpretation
+
+All three relevant nodes (GMAC parent, MDIO bus, PHY child) are explicitly disabled in the live DTB. This is stronger isolation than relying on parent-node disablement alone. Together with the preceding audit (no GMAC platform device, no driver binding, only loopback netdev), it confirms that no Linux GMAC/MDIO/PHY probe occurred in the current passive boot.
+
+This does not establish what happens after enabling only the GMAC parent. The GMAC driver's probe may still acquire clocks, resets, regulators, pinctrl states, GRF configuration, and/or attempt PHY connection. The PHY's own disabled status and MDIO bus disabled status should prevent their normal OF population, but the exact stmmac/Rockchip glue probe path and error/defer behavior must be source-audited before designing a hardware stage.
+
+### Validation boundary
+
+No DTB was changed, no node was enabled, no probe was triggered, no PMIC/GRF writes were made, no persistent filesystem was mounted, and no block-device writes or reboot occurred.
+
+### Next static review
+
+Before any hardware test, inspect the exact G5-A1 source revision and patch series for:
+1. Rockchip DWMAC probe ordering and resource acquisition (clocks, resets, regulators, pinctrl, GRF, integrated-PHY handling).
+2. STMMAC core probe and PHY attachment behavior when `phy-handle` points to a disabled PHY and the MDIO child bus is disabled.
+3. Whether enabling the GMAC parent can invoke register writes or power sequencing before PHY attachment fails or defers.
+4. Which exact probe log signatures would distinguish a clean, bounded probe from partial activation or cleanup.
+
+Only after this source-level review should a separate TF-only, probe-only DTB variant be proposed. No activation is authorized by this report entry.
