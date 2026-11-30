@@ -12,7 +12,7 @@ The boot composition is intentionally mixed:
 
 The G4-P1 strings in the boot-script banner and shell prompt identify the reused DTB/initramfs environment; they do not change the identity of the running G5-A1 kernel.
 
-This was a passive observation session. GMAC1, MDIO and RTL8211F remain disabled in the DTB. No network probe, PHY attach, interface open, DMA start or packet transmission was attempted. The user authorized writing/booting SU08G only. No operation targeting the 64GB SN64G TF card or eMMC writes was performed or requested. The running root is RAM-backed; no persistent filesystem was mounted.
+This was a passive observation session. The GMAC node's live DT status was directly read as `disabled`; its MDIO bus and PHY child nodes are present in the tree, but their individual status strings have not yet been directly read. No network probe, PHY attach, interface open, DMA start or packet transmission was attempted. The user authorized writing/booting SU08G only. No operation targeting the 64GB SN64G TF card or eMMC writes was performed or requested. The running root is RAM-backed; no persistent filesystem was mounted.
 
 ## 1. Boot result
 
@@ -124,7 +124,11 @@ U-Boot identified its model as Radxa ROCK3 Model C while Linux identified the bo
 | USB functional qualification | NOT TESTED |
 | SCMI/OPP/clock qualification | NOT TESTED |
 | Suspend/resume | NOT TESTED |
-| GMAC1/MDIO/RTL8211F probe | DISABLED / NOT TESTED |
+| GMAC node DT status | `disabled` (directly read) |
+| GMAC platform-device instantiation | NONE OBSERVED (`fe010000*` absent) |
+| Linux network interfaces | only `lo` observed |
+| MDIO and PHY child-node status | status files are 9 bytes each, consistent with `disabled\\0`; exact strings not yet directly read |
+| GMAC/MDIO/PHY probe or bus activity | NOT TESTED |
 | Network interface open / DMA / TX | NOT TESTED |
 | Physical Ethernet TX delivery | NOT TESTED |
 
@@ -132,6 +136,35 @@ U-Boot identified its model as Radxa ROCK3 Model C while Linux identified the bo
 
 Do not repeat boot, CPU, PMIC, IO-domain binding or MMC enumeration checks. Keep GMAC disabled.
 
-The next useful step is a read-only audit of the live device-tree/runtime boundary for the remaining non-network devices, with particular attention to confirming that the GMAC/MDIO/PHY nodes remain disabled and that no unexpected network platform device has bound. This is a status inspection only: no bind/unbind, module load, register write, interface activation, storage mount or reboot.
+The next useful step is to read the MDIO bus and PHY child `status` properties directly, then close the passive network-isolation audit. The GMAC status, absent platform device and loopback-only interface have already been observed. This remaining check is read-only: no bind/unbind, module load, register write, interface activation, storage mount or reboot.
 
 Only after that boundary is recorded should a separate review decide whether the G5-A1 passive phase is complete and whether a future, separately authorized GMAC probe-only phase is safe. No physical TX conclusion may be drawn from this report.
+
+
+## 8. Live network-isolation boundary — runtime inspection (2026-11-30)
+
+A read-only inspection was performed from the running RAM initramfs.
+
+Observed:
+- `cat /proc/device-tree/ethernet@fe010000/status` printed `disabled`. **GMAC DT node disabled: directly confirmed.**
+- `/sys/bus/platform/devices/fe010000*` did not exist. **No GMAC platform device instance was created.**
+- `/sys/class/net` contained only `lo`. **No Ethernet netdev was registered.**
+- The GMAC DT node still contains an `mdio` child directory and an `ethernet-phy@0` child node. Their existence is static DT description only; it is not evidence that an MDIO controller or PHY was probed.
+- The MDIO `status` property file and PHY child `status` property file each have length 9 bytes. This is consistent with the 9-byte NUL-terminated string `disabled\\0`, but their content was not directly printed in this observation. Record their individual state as **strongly indicated, not yet directly confirmed**.
+- The minimal initramfs lacks `tr`; the earlier attempt to strip the NUL terminator failed for that reason. A later direct `cat` successfully read the GMAC status.
+
+No MDIO bus scan, PHY register read, driver bind/unbind, module load, interface activation, DMA or TX was attempted.
+
+### Network-isolation status
+
+| Boundary | Status |
+|---|---|
+| GMAC DT node | DISABLED — direct runtime-DT read |
+| GMAC platform device | NOT INSTANTIATED — path absent |
+| Linux Ethernet interface | NONE — only `lo` |
+| MDIO child status | 9-byte property; consistent with disabled, direct content pending |
+| PHY child status | 9-byte property; consistent with disabled, direct content pending |
+| MDIO/PHY bus activity | NOT TESTED |
+| DMA / packet TX / physical TX | NOT TESTED |
+
+This establishes that the running kernel did not instantiate the GMAC platform device or create an Ethernet interface. It does not establish physical Ethernet behavior or validate the TX path.
