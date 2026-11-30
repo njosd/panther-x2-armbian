@@ -955,3 +955,54 @@ The exact frozen base DTB SHA256 is now defined again inside the candidate-gener
 - No physical media write, boot, probe, MDIO/PHY activation, interface UP, DMA or TX.
 
 Next action: manually start a **new** workflow run from branch `project-a-g5-a1-safety`, input run ID `46358998489`. Do not rerun the failed job from run #46378390955 because GitHub reruns use the original workflow revision and would repeat the old variable-scope defect. Review the new run's successful manifest, SHA256SUMS and uploaded artifact before preparing any TF boot package.
+
+
+## 33. G5-A1 DTB-only candidate workflow PASS and independent artifact audit (2026-11-30)
+
+### 33.1 Workflow result
+
+- Actions run: `46379061043`
+- Job: `141713499740`
+- Job conclusion: SUCCESS.
+- Artifact ID: `15358250798`
+- Artifact name: `panther-x2-g5-a1-gmac-parent-enabled-dtb-only`
+- Artifact size: 12,476,127 bytes.
+- Artifact ZIP SHA256: `85c66ee1ce331e805ad97bdcc8811a8c154a1cb1e8c24c295cb8cbae9932fde1`.
+
+All steps passed: frozen source artifact download, source SHA256SUMS, pinned source/patch/DTB checks, candidate DTB mutation, binary FDT semantic comparison, decompiled DTS diff, manifest generation, candidate SHA256SUMS, artifact upload.
+
+### 33.2 Independent artifact download and checks
+
+Downloaded the candidate artifact, the original G4-P1 DTB-only artifact (`15314067627`) and the G5-A1 full kernel artifact (`15351046596`) into the review environment. Verified SHA256SUMS in both the candidate and G4-P1 artifacts.
+
+Candidate package contains 10 files: Image, kernel.config, candidate DTB, three manifests, SHA256SUMS, base/candidate DTS and diff. It does not contain a boot script, initramfs or a flashable disk image.
+
+Candidate artifact ZIP digest independently matches the Actions upload log:
+`85c66ee1ce331e805ad97bdcc8811a8c154a1cb1e8c24c295cb8cbae9932fde1`.
+
+Candidate file hashes:
+- Image: `97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`.
+- kernel.config: `aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`.
+- Base G4-P1 DTB: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`.
+- Candidate DTB: `31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0`.
+
+Independent byte-for-byte comparison confirms candidate Image and kernel.config exactly match the G5-A1 full-kernel source artifact. An independent binary-FDT parser compared every node and property against the exact G4-P1 DTB and found exactly one delta:
+`/ethernet@fe010000/status: disabled -> okay`.
+
+Independent structural assertions also PASS:
+- GMAC1 `phy-handle` and `phy-supply` remain present.
+- `phy-mode=rgmii`, `clock_in_out=input` unchanged.
+- MDIO bus remains disabled.
+- `ethernet-phy@0` (RTL8211F) remains disabled.
+- No fixed-link node added.
+- Node set and every node's property-name set are unchanged.
+
+### 33.3 Exact stage boundary
+
+**G5-A1 kernel + DTB candidate artifact: PASS and independently audited.**
+
+This is not yet a PREPARE-ONLY boot package. It has no boot script/initramfs and is not a flashable image. No physical media was written; no Panther device was accessed; no boot, GMAC probe, MDIO/PHY attach, interface UP, DMA or TX was performed.
+
+### 33.4 Next safe action
+
+Prepare a separate **PREPARE-ONLY** package by reusing the exact G5-A1 Image and audited candidate DTB, while preserving the already validated G4-P1 boot script/initramfs/bootargs and partition packaging where applicable. Before packaging, inspect and identify the exact known-good G4-P1 runtime package artifact and its hashes; do not reconstruct or casually alter boot metadata. Include a package manifest and complete SHA256SUMS, then independently inspect the package contents. This remains a preparation-only operation: no write to SU08G, SN64G or eMMC and no device reboot. After the package is reviewed, separately re-check the single-session probe stop conditions and shared `vcc_3v3`/eMMC observation plan before physical execution.
