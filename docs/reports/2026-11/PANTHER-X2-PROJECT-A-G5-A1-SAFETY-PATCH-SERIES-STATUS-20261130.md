@@ -549,3 +549,30 @@ The STMMAC runtime PM callbacks in this source only manage the STMMAC bus clocks
 - Proposed get-noresume / state-aware release model: **DESIGN REVIEW READY; not yet implemented or compile-validated**.
 - GRF cross-stage snapshot/restore: **DESIGN REVIEW READY; not yet implemented or compile-validated**.
 - No source patch, build artifact, DTB, TF image, device configuration or hardware state was changed in this design review.
+
+
+## 29. A2 runtime-PM ordering correction — implementation submitted, CI pending (2026-11-30)
+
+The prior A2 draft using `pm_runtime_resume_and_get()` unconditionally was rejected for the initial glue-init call: the fixed STMMAC call order invokes Rockchip glue init before the core enables runtime PM.
+
+Patch `0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch` was replaced in commit `65a78ca8850fe332d7f7b3a73f85e5a87c59f406` with the state-aware reference model:
+
+- When runtime PM is disabled (the initial glue-init phase), take the glue-owned usage reference with `pm_runtime_get_noresume()`; this does not attempt a resume or claim the device is ACTIVE.
+- When runtime PM is already enabled (later powerup/resume), use `pm_runtime_resume_and_get()`; on failure, unwind the already-enabled PHY supply and clocks.
+- Track the reference with `pm_ref_held`; release with `pm_runtime_put_sync()` while runtime PM is enabled, or `pm_runtime_put_noidle()` after the core has disabled runtime PM.
+- Track successful PHY-supply enable and integrated-PHY powerup; powerdown acts only on the corresponding acquired state. A failed regulator disable leaves the supply flag set.
+- Preserve the original void powerdown callback contract and existing suspend/resume policy; do not propagate new errors from those callbacks.
+
+This supersedes the older A2 descriptions above that prescribe unconditional `resume_and_get()`, an `int` powerdown callback, or suspend/resume error propagation. Those passages are historical design iterations, not the current implementation.
+
+### Validation at submission
+
+The following GitHub Actions runs were triggered by commit `65a78ca8850fe332d7f7b3a73f85e5a87c59f406` and were still in progress when this entry was written:
+
+- Ordered fixed-source patch applicability: [run #17](https://github.com/njosd/panther-x2-armbian/actions/runs/46358438691).
+- AArch64 changed-object compile: [run #3](https://github.com/njosd/panther-x2-armbian/actions/runs/46358438719).
+- Fixed-source full ARM64 kernel build: [run #5](https://github.com/njosd/panther-x2-armbian/actions/runs/46358438696).
+
+Therefore the new A2 patch is **submitted but not yet validated**. Do not infer apply, compile, full-build, image-package or hardware success from the commit alone. Re-check all three runs before advancing.
+
+No device was accessed; no software was installed; no system configuration, kernel, driver, DTB, TF or eMMC on the Panther X2 was changed. No GMAC probe, MDIO activation, interface open, DMA start or packet transmission occurred.
