@@ -62,3 +62,37 @@ This remains a draft: no actual patch application, compilation or build has been
 ## 10. Scope clarification
 
 The previous plan's broad statement that every clock, regulator and PM operation needs a new generic ownership framework is too coarse. For G5-A1, the implementation should track only resources actually acquired by the relevant Rockchip path and preserve the successful sequence. In particular, `rk_phy_powerdown()` must never run unless `rk_phy_powerup()` succeeded; clock disable must never run unless the clock enable completed; glue PM put must never run unless the corresponding PM get succeeded. A2 should implement those exact paired states, not a large generic refactor.
+
+## 11. Patch 2/4 draft: checked RK3568 RGMII GRF sequence
+
+File: patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch.
+
+A draft has been added. It introduces an RK3568-specific checked RGMII callback while leaving the existing void callback contract in place for other SoCs. The checked path:
+- snapshots GMACx_CON0 and GMACx_CON1 before changes;
+- performs the established write order: interface selector in CON1, delay fields in CON0, then RGMII mode/delay-enable fields in CON1;
+- checks each regmap write and reads back the owned low-half fields;
+- on failure, attempts reverse-order masked restoration (CON1 then CON0), logging restoration errors while returning the original failure;
+- only selects the new callback for RK3568 RGMII-family interfaces.
+
+The CON1 rollback mask was narrowed to the actual fields owned here: bit 7, bits 6:4, bit 1 and bit 0. It deliberately avoids touching unrelated bits 3:2. The CON0 mask covers RX delay bits 14:8 and TX delay bits 6:0.
+
+The draft explicitly clears the prior ret value immediately after extracting the interface selector, before the switch callbacks. Without this, legacy void callbacks could accidentally inherit the nonzero selector enum as an error. Patch hunk counts were mechanically recounted and corrected.
+
+Important limitations: this is still an unvalidated patch draft. No git apply --check, compile, sparse, or runtime test has been run. Readback confirms the register's readable field state, not the electrical pad delay or successful TX. Rollback writes are attempted but are not yet followed by rollback readback verification; this remains a required review item before accepting B. The patch does not yet preserve a snapshot across a later PHY regulator/PM failure after the GRF transaction itself succeeds; A2 must coordinate later powerup unwind with B or the transaction boundary must be extended.
+
+## 12. Applicability-check workflow
+
+Added .github/workflows/g5-a1-patch-check.yml on this branch. It checks out the exact fixed upstream source commit and applies the ordered patches/6.18.63/000*.patch series with git apply --check, then git diff --check.
+
+The commit was created, but this session could not confirm a completed workflow run or result from the available GitHub status interface. Therefore CI status is UNKNOWN / NOT VERIFIED, not PASS.
+
+## 13. Next implementation boundary
+
+Before A2 is drafted, B requires a narrow review of:
+1. exact callback dispatch and ret lifetime (the draft now resets it before switch);
+2. GRF field masks and selector value encoding against RK3568 TRM and existing golden config;
+3. restoration readback and the later-failure interaction with PHY-supply / PM acquisition.
+
+A2 then adds only paired ownership states for: clock enable, PHY regulator enable, glue runtime-PM reference, and integrated-PHY power state. Use pm_runtime_resume_and_get() (or a correctly balanced equivalent) rather than ignoring pm_runtime_get_sync() failure. Ensure suspend/resume and probe-failure paths use the same paired state, and never disable a regulator or put a PM reference that was not successfully acquired.
+
+No kernel build, DTB build, TF write, reboot, eMMC operation, GMAC probe, MDIO activation, interface open, DMA start or packet TX has occurred.
