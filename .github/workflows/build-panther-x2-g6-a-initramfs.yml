@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/source work/output work/logs work/initramfs
-          curl -fL --retry 3 "https://busybox.net/downloads/busybox-${BUSYBOX_VERSION}.tar.bz2" -o "work/busybox-${BUSYBOX_VERSION}.tar.bz2"
+          curl -fL --retry 3 "https://mirror.slackbuilds.org/slackware/slackware-current/source/a/mkinitrd/busybox-${BUSYBOX_VERSION}.tar.bz2" -o "work/busybox-${BUSYBOX_VERSION}.tar.bz2"
           echo "${BUSYBOX_SHA256}  work/busybox-${BUSYBOX_VERSION}.tar.bz2" | sha256sum -c -
           tar -xjf "work/busybox-${BUSYBOX_VERSION}.tar.bz2" -C work
           {
