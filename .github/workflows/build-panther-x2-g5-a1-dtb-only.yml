@@ -57,7 +57,7 @@ jobs:
           done
           (cd "$INPUT" && sha256sum --check SHA256SUMS)
 
-          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9" "$INPUT/G5-A1-SOURCE-LOCK.txt"
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" "$INPUT/G5-A1-SOURCE-LOCK.txt"
           grep -Fxq "patch_series=A1,B,A2,A3" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
           grep -Fxq "patch_applicability=PASS" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
           grep -Fxq "runtime_gmac_activation=disabled; frozen G4-P1 DTB reused" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
@@ -186,7 +186,7 @@ jobs:
             echo "candidate=G5-A1-GMAC1-parent-enabled-DTB-only"
             echo "source_kernel_run_id=${{ inputs.g5_a1_kernel_run_id }}"
             echo "source_kernel_artifact=panther-x2-g5-a1-full-kernel-build-evidence"
-            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9"
+            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
             echo "patch_series=A1,B,A2,A3"
             echo "patch_applicability=PASS (verified in source artifact)"
             echo "kernel_Image_sha256=$(sha256sum work/output/Image | awk '{print $1}')"
