@@ -94,9 +94,17 @@ G0.4 与 RTL8211F PHYCR2 专题审计保留以下未决项：
 
 ### 5.1 最小补证方向（仅方案，不执行）
 
-下一项只读研究应评估：在不改变 PHY 寄存器、不触发 reset、不启动接口的条件下，能否通过内核现有 PHY/MDIO page-lock API，对 Page `0xa43` / Reg `0x19`（PHYCR2）进行一次只读读取，并明确记录 bit 0、bit 11、bit 1。现有审计指出用户态没有已确认的原子分页读取接口；不能用分开的 MDIO page-select/read 命令冒充安全读取。
+已直接检查固定目标源码 `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`，找到一个比临时外部模块更窄的候选观测点：
 
-优先审查是否存在已经可用的内核观测入口；若没有，再评估一个**仅增加只读观测、无 PHY 写入/无 reset/无接口 open**的最小诊断构建方案。该方案需单独审查 page lock、错误返回、读操作副作用与输出位置，并独立构建/审计；当前不实现、不构建、不启动。若无法证明读取不会改变状态，就不做寄存器读取，保留 UNKNOWN，另行讨论是否需要经授权的高阻物理测量。
+- `phy_read_paged()` 在 `drivers/net/phy/phy-core.c` 中实现；内部调用 `phy_select_page()` → `__phy_read()` → `phy_restore_page()`。源码注释明确说明在保存当前页、切换页、读取和恢复页的完整期间持有 MDIO bus lock；错误路径也由 restore helper 统一释放锁并传播错误。
+- 该 API 读取 Page `0xa43` / Reg `0x19`（PHYCR2），不会写 PHYCR2 数据寄存器；但分页 helper 可能写 page selector 并恢复原页。因此准确描述应为“PHYCR2 数据只读，伴随受锁保护的 page-select/page-restore 管理写入”，不能称为零 MDIO 写事务。
+- `rtl8211f_probe()` 是 Panther PHY ID `0x001cc916` 对应的实际 probe callback。当前它调用 `rtl821x_probe()`，然后清除 PME event registers。此处已有活跃 `phydev` 指针，无需外部设备查找。
+- 外部临时模块虽可使用 `fwnode_phy_find_device()` 获得带 device refcount 的 PHY 对象，但 6.18 STMMAC remove 顺序仍会执行 `unregister_netdev()`、`phylink_destroy()`、`stmmac_mdio_unregister()`；后者会 `mdiobus_unregister()` 并 `mdiobus_free()`。单有 PHY device reference 不足以自动证明 bus/controller lifetime 与 remove 并发安全。**因此当前不建议走外部模块路线。**
+- 最窄候选是只在现有 `rtl8211f_probe()` 中、完成既有 PME 清理后，增加一次 `phy_read_paged(phydev, RTL8211F_PHYCR_PAGE, RTL8211F_PHYCR2)`，用 `dev_info` 输出完整 16-bit 值及错误状态；读取失败只记录结果，不改变 probe 返回值、不阻断正常绑定。它发生在 G5-A2 MDIO probe 生命周期，接口仍 DOWN，不进入 G6-A。
+
+若未来单独批准该诊断候选，必须把变更限制为这一处只读观测；不加 PHY 写入、不触发 reset、不改 config_init 行为、不改变 PHY link、DMA 或 MAC 配置。先 build-only、二进制差异审计、PREPARE-ONLY artifact 审计，再单独申请 SU08G 实机启动授权。目标读数为完整 PHYCR2，以便同时看到 CLKOUT enable bit0、RXC enable bit1、EEE bit5、125MHz select bit11 及 bits[13:12]；不能只打印 bit0/bit11 而丢失历史 0x1801 位域矛盾的上下文。
+
+该读数只证明 PHY 管理寄存器配置，不证明 pin35 实际波形或 PCB 连线。若读数符合预期，可将其作为 G6-A 风险评估的正向软件证据，再结合黄金 6.1.65 link-up 证据决定是否申请 G6-A；若不符合预期或读取失败，保持 HOLD，不写 PHYCR2、不强制 CLKOUT。
 
 ## 6. G6-A 另一个强制 STOP 项：DMA software reset
 
