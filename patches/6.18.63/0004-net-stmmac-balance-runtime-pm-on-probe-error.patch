@@ -23,13 +23,13 @@ the remove-path get_sync/put_noidle pair unchanged.
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -8020,6 +8020,7 @@ static int __stmmac_dvr_probe(struct device *device,
+@@ -8020,4 +8020,5 @@ static int __stmmac_dvr_probe(struct device *device,
  	struct stmmac_priv *priv;
  	const char *devname = of_get_property(device->of_node, "label", NULL);
  	int i, ret = 0;
 +	bool pm_runtime_enabled_here = false;
  	u8 rxq;
-@@ -8272,8 +8273,11 @@ static int __stmmac_dvr_probe(struct device *device,
+@@ -8272,6 +8273,8 @@ static int __stmmac_dvr_probe(struct device *device,
  	pm_runtime_get_noresume(device);
  	pm_runtime_set_active(device);
 -	if (!pm_runtime_enabled(device))
@@ -39,7 +39,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	}
  
  	ret = stmmac_mdio_register(ndev);
-@@ -8327,6 +8331,8 @@ static int __stmmac_dvr_probe(struct device *device,
+@@ -8327,3 +8330,6 @@ static int __stmmac_dvr_probe(struct device *device,
  		goto error_mdio_register;
  	error_mdio_register:
 +	if (pm_runtime_enabled_here)
