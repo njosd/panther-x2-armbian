@@ -12,7 +12,7 @@ The boot composition is intentionally mixed:
 
 The G4-P1 strings in the boot-script banner and shell prompt identify the reused DTB/initramfs environment; they do not change the identity of the running G5-A1 kernel.
 
-This was a passive observation session. The GMAC node's live DT status was directly read as `disabled`; its MDIO bus and PHY child nodes are present in the tree, but their individual status strings have not yet been directly read. No network probe, PHY attach, interface open, DMA start or packet transmission was attempted. The user authorized writing/booting SU08G only. No operation targeting the 64GB SN64G TF card or eMMC writes was performed or requested. The running root is RAM-backed; no persistent filesystem was mounted.
+This was a passive observation session. The GMAC node's live DT status was directly read as `disabled`; its MDIO bus and PHY child nodes are present in the tree, but their individual status strings have now also been directly read as `disabled`. No network probe, PHY attach, interface open, DMA start or packet transmission was attempted. The user authorized writing/booting SU08G only. No operation targeting the 64GB SN64G TF card or eMMC writes was performed or requested. The running root is RAM-backed; no persistent filesystem was mounted.
 
 ## 1. Boot result
 
@@ -149,8 +149,8 @@ Observed:
 - `cat /proc/device-tree/ethernet@fe010000/status` printed `disabled`. **GMAC DT node disabled: directly confirmed.**
 - `/sys/bus/platform/devices/fe010000*` did not exist. **No GMAC platform device instance was created.**
 - `/sys/class/net` contained only `lo`. **No Ethernet netdev was registered.**
-- The GMAC DT node still contains an `mdio` child directory and an `ethernet-phy@0` child node. Their existence is static DT description only; it is not evidence that an MDIO controller or PHY was probed.
-- The MDIO `status` property file and PHY child `status` property file each have length 9 bytes. This is consistent with the 9-byte NUL-terminated string `disabled\\0`, but their content was not directly printed in this observation. Record their individual state as **strongly indicated, not yet directly confirmed**.
+- The GMAC DT node still contains an `mdio` child directory and an `ethernet-phy@0` child node. Their existence is static DT description only; it is not evidence that an MDIO controller or PHY was probed. Both child status properties were subsequently read directly and printed `disabled`.
+- The MDIO `status` property file and PHY child `status` property file each have length 9 bytes. This is consistent with the 9-byte NUL-terminated string `disabled\\0`, and subsequent direct `cat` commands printed `disabled` for both. Their individual states are **directly confirmed disabled**.
 - The minimal initramfs lacks `tr`; the earlier attempt to strip the NUL terminator failed for that reason. A later direct `cat` successfully read the GMAC status.
 
 No MDIO bus scan, PHY register read, driver bind/unbind, module load, interface activation, DMA or TX was attempted.
@@ -162,9 +162,19 @@ No MDIO bus scan, PHY register read, driver bind/unbind, module load, interface 
 | GMAC DT node | DISABLED — direct runtime-DT read |
 | GMAC platform device | NOT INSTANTIATED — path absent |
 | Linux Ethernet interface | NONE — only `lo` |
-| MDIO child status | 9-byte property; consistent with disabled, direct content pending |
-| PHY child status | 9-byte property; consistent with disabled, direct content pending |
+| MDIO child status | DISABLED — direct runtime-DT read |
+| PHY child status | DISABLED — direct runtime-DT read |
 | MDIO/PHY bus activity | NOT TESTED |
 | DMA / packet TX / physical TX | NOT TESTED |
 
 This establishes that the running kernel did not instantiate the GMAC platform device or create an Ethernet interface. It does not establish physical Ethernet behavior or validate the TX path.
+
+### Closure of passive network-isolation audit
+
+The final direct read-only check printed:
+- `/proc/device-tree/ethernet@fe010000/mdio/status` → `disabled`
+- `/proc/device-tree/ethernet@fe010000/mdio/ethernet-phy@0/status` → `disabled`
+
+Together with the directly confirmed GMAC parent status, absent GMAC platform device and loopback-only network namespace, the **G5-A1 passive network-isolation audit is CLOSED — PASS**.
+
+This closes only the passive isolation phase. It does not authorize enabling GMAC/MDIO/PHY, loading drivers, probing hardware, opening an interface, starting DMA, transmitting packets or changing persistent storage. A separate safety review and explicit authorization are required before any active GMAC probe-only experiment.
