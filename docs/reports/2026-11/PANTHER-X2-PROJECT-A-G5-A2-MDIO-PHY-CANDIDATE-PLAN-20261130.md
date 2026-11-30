@@ -258,3 +258,41 @@ Added \`.github/workflows/package-panther-x2-g5-a2-tf-image.yml\`.
 Important provenance distinction: the frozen G4-P1 boot-support DTB is the pre-G5-A1 baseline (\`f61ec741...\`), with GMAC parent disabled. It is checked against its own frozen hash, but is **not** byte-compared to the G5-A1/G5-A2 candidate DTB, which intentionally enables GMAC parent and MDIO/PHY. The actual boot payload uses the G5-A2 candidate DTB. An initially added invalid cross-generation comparison was removed before the workflow was registered on \`main\`.
 
 Current status: workflow source committed and branch copies verified identical; **workflow not yet dispatched**, package artifact not built, no TF/eMMC write and no Panther hardware access. After manual dispatch, inspect job logs and independently audit the complete image artifact before requesting separate explicit hardware authorization.
+
+
+## 11. G5-A2 full PREPARE-ONLY image build and independent artifact audit (2026-11-30)
+
+### 11.1 Workflow execution
+
+- Workflow run: \`46399570051\`; job: \`141782218920\`.
+- Branch: \`project-a-g5-a1-safety\`; workflow head commit: \`0dbb1869b067d6ddfbff29ad06d5c25e728a8b11\`.
+- Run conclusion: \`success\`; all 11 substantive steps completed successfully.
+- Artifact: \`panther-x2-g5-a2-SU08G-Etcher-image-PREPARE-ONLY\`, ID \`15369083237\`, uploaded ZIP size 14,746,195 bytes.
+- Artifact ZIP SHA256: \`6a03c6a8a4c3ee5fee681326393b5459f5949a33381e9fe6da7461f76d17baed\`; independently downloaded ZIP hash matched the GitHub artifact digest exactly.
+- Compressed raw image: \`panther-x2-project-a-g5-a2-SU08G-PREPARE-ONLY.img.gz\`; size 48,609,205 bytes; SHA256 \`70c314cd78e63edb06e78f12be3e9b955190f720f74dc24346fb7e4c3264d331\`.
+- Decompressed raw image size: 7,948,206,080 bytes; SHA256 \`6658f5c01c581b8c9e05e9d554e01aec6d7fa64aa4462aed302765ca47f1f40c\`.
+
+### 11.2 Independent artifact checks
+
+The downloaded artifact ZIP was inspected independently (not relying only on the workflow's own success status):
+
+- Artifact ZIP digest matched GitHub's reported artifact digest.
+- All 17 entries covered by the artifact \`SHA256SUMS\` passed \`sha256sum --check\`.
+- Gzip integrity check passed; compressed image hash matched the manifest.
+- Full 7,948,206,080-byte decompression and independent SHA256 calculation matched the raw-image manifest.
+- Protective MBR signature/type verified (\`55 aa\`, type \`0xee\`).
+- Primary and backup GPT header signatures, CRC32 values, reciprocal current/backup LBAs, and partition-entry-array CRC32 values verified. Both partition-entry arrays were byte-identical.
+- GPT partition verified as \`PANTHER_BOOT\`, start LBA 32768, end LBA 15523806, matching the frozen SU08G image geometry.
+- ext4 superblock magic \`0xef53\`, 4096-byte block size, and 1,936,379-block filesystem geometry verified.
+- Raw U-Boot region at LBA 16384 (8 MiB) independently hashed to the frozen JP-TvBox U-Boot SHA256 \`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce\`.
+- G5-A1 to G5-A2 textual DTS diff contains only the two intended status changes: MDIO \`disabled -> okay\`, PHY address 0 \`disabled -> okay\`.
+- Kernel Image/config hashes match the frozen G5-A1 inputs. Kernel config contains \`CONFIG_STMMAC_ETH=y\`, \`CONFIG_PHYLIB=y\`, and \`CONFIG_REALTEK_PHY=y\`; \`CONFIG_STMMAC_SELFTESTS\` is absent/unset (not built/enabled).
+- Workflow logs show pre-U-Boot \`e2fsck -fn\` completed all five passes without filesystem errors; the final image read-only/no-replay mount and boot-payload comparisons completed successfully. \`sgdisk -v\` reported no GPT problems, with only the known non-2048-sector-aligned partition-end caution.
+
+### 11.3 Conclusion and boundary
+
+**PASS — G5-A2 PREPARE-ONLY image package integrity and structural audit.** The artifact is internally consistent and suitable to retain as the candidate for the next separately authorized runtime validation.
+
+This is not a runtime PASS: no Panther hardware was accessed, no TF/eMMC was written, and no boot was attempted. PHY address/ID detection and RTL8211F driver binding remain NOT VERIFIED on hardware. No interface UP, PHY config_init, MAC-PHY attach, link negotiation, DMA, TX/RX, or DHCP was performed. The expected MDIO/PHY probe side effects remain the scope to review before any physical boot.
+
+No physical-media write or hardware authorization is granted by this artifact audit. G5-A2 remains a narrowly bounded preparation for G5-A2 runtime verification; original G0–G10 sequencing and all G6/G7/ABCD tests remain unchanged.
