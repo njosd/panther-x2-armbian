@@ -73,3 +73,23 @@ This is a single-translation-unit cross-build gate, not a full kernel build, not
 6. Physical boot/run requires a separate explicit authorization. This authorization does not grant permission to flash or boot.
 
 G6-A remains HOLD / NOT AUTHORIZED.
+
+
+## Next gate: full ARM64 kernel Image with the diagnostic
+
+A dedicated workflow has been added: `.github/workflows/g5-a2-phycr2-full-kernel-build.yml`.
+
+It deliberately rebuilds the G5-A1 baseline plus this one diagnostic patch:
+- starts from the frozen G4-P1 kernel config and exact G4-P1 mixed-boot DTB;
+- reapplies the already validated G5-A1 A1/B/A2/A3 patch series unchanged;
+- applies the one G5-A2 RTL8211F-CG PHYCR2 readback patch;
+- merges the same G5-A1 wired-network Kconfig fragment;
+- requires the resulting `kernel.config` to match the verified G5-A1 config SHA-256 `aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`;
+- checks that only the three expected source files are changed (`dwmac-rk.c`, `stmmac_main.c`, `realtek_main.c`), and that the Realtek diagnostic delta remains 11 insertions / 0 deletions;
+- builds a full ARM64 `Image`, verifies the PHYCR2 log strings are embedded, and confirms the frozen G4-P1 reference DTB remains unchanged.
+
+Run #3: **IN PROGRESS**, workflow run ID `46419429461`, job ID `141850436935`. The frozen G4-P1 inputs and G5-A1 baseline artifact passed checksum/provenance checks; the existing four-patch series plus the diagnostic patch applied successfully; Kconfig merge and exact G5-A1 config hash comparison passed. The full `Image` build is currently running.
+
+Run #1/#2 exposed one workflow-only mistake: G4-P1 base config was incorrectly compared byte-for-byte with the G5-A1 config after the wired-network fragment had been merged. Those configs are expected to differ. The invalid comparison was removed; the correct comparison is now made after merging the same fragment, against the verified G5-A1 baseline config.
+
+This gate does not create an Etcher image, change the G5-A2 DTB, access Panther hardware, write TF/eMMC, or open the network interface. The G5-A2 PREPARE-ONLY image remains a separate subsequent step after this full Image build and its artifact audit pass.
