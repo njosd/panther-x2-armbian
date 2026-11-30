@@ -18,14 +18,14 @@ Target source:
 ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f
 
 ---
- drivers/net/phy/realtek/realtek_main.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/net/phy/realtek/realtek_main.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
 diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/realtek_main.c
 index 000000000000..000000000000 100644
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -404,5 +404,6 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -404,7 +404,8 @@ static int rtl8211f_probe(struct phy_device *phydev)
  {
  	struct device *dev = &phydev->mdio.dev;
  	int ret;
@@ -33,7 +33,7 @@ index 000000000000..000000000000 100644
  	int i;
  
  	ret = rtl821x_probe(phydev);
-@@ -418,7 +419,16 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -418,7 +419,17 @@ static int rtl8211f_probe(struct phy_device *phydev)
  	if (ret < 0)
  		return ret;
  
