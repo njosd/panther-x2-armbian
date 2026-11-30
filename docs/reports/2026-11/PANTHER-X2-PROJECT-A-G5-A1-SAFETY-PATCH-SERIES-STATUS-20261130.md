@@ -814,3 +814,58 @@ Proceed in this order:
 The existing §17 findings remain valid observations about additional robustness work. The prior blanket **HOLD** is narrowed: it means no hardware action until the minimal positive-impact candidate is built and its direct prerequisites pass; it does not mean every deferred lifecycle concern must be completed first.
 
 No source code, device configuration, TF/eMMC contents or running hardware state was changed by this scope correction.
+
+
+## 30. Positive-impact-first probe boundary correction (2026-11-30)
+
+This entry records the current narrow execution decision and corrects the earlier conversational fixed-link proposal.
+
+### 30.1 DTB design: do not add fixed-link
+
+The G5-A1 candidate must be derived from the exact frozen G4-P1 DTB and change only:
+
+- `/ethernet@fe010000/status`: `disabled` → `okay`.
+
+Preserve unchanged:
+
+- existing `phy-handle` reference;
+- `/ethernet@fe010000/mdio/status = "disabled"`;
+- `/ethernet@fe010000/mdio/ethernet-phy@0/status = "disabled"`;
+- `phy-supply`, clocks, resets, pinctrl, GRF phandles, RGMII mode/delays and every unrelated node/property.
+
+Do **not** add a `fixed-link` child or remove `phy-handle`. The fixed-source audit in §27 establishes that the disabled MDIO child is still found by the STMMAC OF parser; `of_mdiobus_register()` returns `-ENODEV` for the disabled bus and STMMAC deliberately treats that as “MDIO bus is disabled”. Keeping the `phy-handle` avoids the legacy no-MDIO-description scan path. PHY attachment is reached from `stmmac_open()`, not netdev registration; with the interface kept DOWN, no PHY attach/link negotiation is entered. Adding fixed-link would change phylink mode unnecessarily and is not part of the intended isolation design.
+
+### 30.2 What the probe-only stage actually exercises
+
+Enabling the GMAC parent is not a passive DT parse. The fixed call chain performs:
+- Rockchip bulk clock enable;
+- RK3568 interface selector and CON0/CON1 GRF configuration;
+- `phy-supply` regulator consumer enable;
+- glue runtime-PM usage-reference acquisition;
+- MAC/AHB reset operations;
+- MAC capability-register reads and netdev registration.
+
+It does not initialize the DMA engine unless the netdev open path is entered. Therefore the interface must remain DOWN; no `ip link set up`, no MDIO/PHY access, no DMA start and no packet traffic.
+
+### 30.3 Positive-impact-first patch disposition
+
+The corrected A2 state-aware `pm_runtime_get_sync()` implementation is the current patch version. Its expected `-EACCES` during the initial pre-core runtime-PM-disabled glue-init phase is intentionally retained as the glue-owned usage reference; other negative results balance the incremented reference before unwinding. This is distinct from the earlier rejected unconditional `pm_runtime_resume_and_get()` draft.
+
+For this probe/register-only milestone, retain the narrowly relevant A1/B/A2/A3 changes and do not expand into broad lifecycle redesign. Record, but defer unless the immediate objective or observed result makes them necessary:
+- B rollback readback and rollback coverage for failures after the GRF callback;
+- A3 `pm_runtime_set_active()` failure handling;
+- rare remove/retry/concurrent transition behavior;
+- full suspend/resume error propagation and transition serialization.
+
+B's local rollback remains best-effort and is not proof of restored hardware state. Any actual GRF/regmap error, failed probe, unexpected regulator/eMMC state change, warning/oops/panic or unexplained persistent state must stop the session; do not attempt an in-session retry.
+
+### 30.4 Existing evidence and next build-only action
+
+Reused evidence:
+- Corrected A2 patch set: ordered applicability PASS (run `46358998467`), changed-object compile PASS (run `46358998446`), full ARM64 Image build PASS (run `46358998489`).
+- The resulting G5-A1 Image booted from SU08G with the frozen G4-P1 DTB while GMAC remained disabled; passive boundary audit confirmed eMMC/TF identities and no GMAC platform device.
+- G4-P1 already established eMMC DF4032 at HS200 and `vcc_3v3` enabled. Its consumer count was not captured. Regulator-core aggregate reference semantics support separate eMMC and GMAC consumer references, but the actual before/after count remains unobserved.
+
+Next action: create a separate **PREPARE-ONLY** candidate DTB by changing only the GMAC parent status as specified in §30.1, then mechanically verify the flattened-tree diff against the exact frozen G4-P1 DTB. Do not rebuild or alter the kernel, initramfs, boot script, bootloader or storage nodes. Package only after the DTB diff and hashes pass. The already-scoped G5-A1 probe-only authorization remains limited to a single observation session; no interface open, MDIO/PHY activation, DMA, TX/RX or persistent-storage writes are included.
+
+No device was accessed and no physical media was written while preparing this review entry.
