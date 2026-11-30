@@ -19,8 +19,12 @@ concurrency:
 env:
   G5_A1_RUN_ID: "46358998489"
   G5_A1_ARTIFACT: panther-x2-g5-a1-full-kernel-build-evidence
+  G5_A1_DTB_RUN_ID: "46379061043"
+  G5_A1_DTB_ARTIFACT: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+  G5_A1_DTB_SHA256: "31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
   G4_P1_RUN_ID: "46274025751"
   G4_P1_ARTIFACT: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+  G4_P1_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
   JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
 
 jobs:
@@ -45,6 +49,15 @@ jobs:
           path: work/g5
           repository: ${{ github.repository }}
           run-id: ${{ env.G5_A1_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download independently audited G5-A1 GMAC-parent DTB candidate
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5_A1_DTB_ARTIFACT }}
+          path: work/g5-dtb
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G5_A1_DTB_RUN_ID }}
           github-token: ${{ github.token }}
 
       - name: Download frozen G4-P1 runtime support artifact
@@ -77,8 +90,95 @@ jobs:
           done
           test "$(find patches/6.18.63 -maxdepth 1 -name '000*.patch' | wc -l)" -eq 4
           test "$(sha256sum work/g5/output/kernel.config | awk '{print $1}')" = "$(sed -n 's/^g5_a1_config_sha256=//p' work/g5/output/G5-A1-KCONFIG-MANIFEST.txt)"
-          grep -Fqx 'gmac1_node_status=disabled' work/g5/output/G5-A1-DTB-AUDIT.txt
+          test "$(sha256sum work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G4_P1_DTB_SHA256"
+          test "$(fdtget -t s work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 status)" = "disabled"
           grep -Fqx 'gmac1_mdio_phy_runtime_probe=not_enabled_by_DTB' work/g5/output/G5-A1-DTB-AUDIT.txt
+
+          for f in work/g5-dtb/output/Image work/g5-dtb/output/kernel.config \
+                   work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb \
+                   work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt \
+                   work/g5-dtb/output/SHA256SUMS \
+                   work/g5-dtb/logs/G5-A1-DTB.diff; do
+            test -s "$f" || { echo "::error::Missing audited G5-A1 DTB candidate input: $f"; exit 1; }
+          done
+          (cd work/g5-dtb/output && sha256sum --check SHA256SUMS)
+          grep -Fxq "source_kernel_run_id=$G5_A1_RUN_ID" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "source_kernel_artifact=$G5_A1_ARTIFACT" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "sole_DTB_change=/ethernet@fe010000/status:disabled->okay" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "mdio_status=disabled" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "rtl8211f_phy_status=disabled" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          grep -Fxq "fixed_link=not_added" work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt
+          test "$(sha256sum work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G5_A1_DTB_SHA256"
+          cmp work/g5/output/Image work/g5-dtb/output/Image
+          cmp work/g5/output/kernel.config work/g5-dtb/output/kernel.config
+          test "$(sha256sum work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G4_P1_DTB_SHA256"
+          cmp work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb
+
+          test "$(fdtget -t s work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio status)" = "disabled"
+          test "$(fdtget -t s work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "disabled"
+          test "$(fdtget -t s work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 clock_in_out)" = "input"
+
+          python3 - <<'PY'
+          import struct
+
+          def parse(path):
+              data = open(path, "rb").read()
+              if len(data) < 40:
+                  raise SystemExit(f"{path}: truncated FDT")
+              magic, total, off_struct, off_strings, off_rsv, version, last, boot, strings_size, struct_size = struct.unpack(">10I", data[:40])
+              if magic != 0xd00dfeed or total > len(data):
+                  raise SystemExit(f"{path}: invalid FDT header")
+              strings = data[off_strings:off_strings + strings_size]
+              pos, end = off_struct, off_struct + struct_size
+              stack, nodes = [], {}
+              while pos < end:
+                  token = struct.unpack(">I", data[pos:pos + 4])[0]
+                  pos += 4
+                  if token == 1:
+                      nul = data.index(b"\\0", pos)
+                      name = data[pos:nul].decode()
+                      pos = (nul + 4) & ~3
+                      stack.append(name)
+                      nodes["/" + "/".join(x for x in stack if x)] = {}
+                  elif token == 2:
+                      stack.pop()
+                  elif token == 3:
+                      length, nameoff = struct.unpack(">II", data[pos:pos + 8])
+                      pos += 8
+                      nul = strings.index(b"\\0", nameoff)
+                      prop = strings[nameoff:nul].decode()
+                      value = data[pos:pos + length]
+                      pos = (pos + length + 3) & ~3
+                      nodes["/" + "/".join(x for x in stack if x)][prop] = value
+                  elif token == 4:
+                      continue
+                  elif token == 9:
+                      break
+                  else:
+                      raise SystemExit(f"{path}: unknown FDT token {token:#x}")
+              if stack:
+                  raise SystemExit(f"{path}: unclosed nodes")
+              return nodes
+
+          base = parse("work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          cand = parse("work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          if set(base) != set(cand):
+              raise SystemExit("DTB node set changed")
+          changes = []
+          for node in sorted(base):
+              if set(base[node]) != set(cand[node]):
+                  raise SystemExit(f"DTB property set changed at {node}")
+              for prop in sorted(base[node]):
+                  if base[node][prop] != cand[node][prop]:
+                      changes.append((node, prop, base[node][prop], cand[node][prop]))
+          expected = [("/ethernet@fe010000", "status", b"disabled\\0", b"okay\\0")]
+          if changes != expected:
+              raise SystemExit(f"Unexpected DTB semantic changes: {changes!r}")
+          print("PASS: candidate DTB differs only in GMAC1 parent status disabled -> okay")
+          PY
           grep -Fqx 'io_domains_status=okay' work/g5/output/G5-A1-DTB-AUDIT.txt
           grep -Fqx 'emmc_host_status=okay' work/g5/output/G5-A1-DTB-AUDIT.txt
           grep -Fqx 'tf_host_status=okay' work/g5/output/G5-A1-DTB-AUDIT.txt
@@ -95,8 +195,6 @@ jobs:
           grep -Fqx 'gmac1_mdio_phy=disabled' work/g4/output/RUNTIME-MANIFEST.txt
           grep -Fqx 'io_domains_status=okay' work/g4/output/RUNTIME-MANIFEST.txt
           test "$(sha256sum work/g4/output/JP-TvBox-u-boot.itb | awk '{print $1}')" = "$JP_UBOOT_SHA256"
-          cmp work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb
-
           CONFIG=work/g5/output/kernel.config
           for key in CONFIG_NET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_NET_VENDOR_STMICRO \
                      CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP \
@@ -122,15 +220,17 @@ jobs:
           set -euo pipefail
           mkdir -p work/boot/dtb/rockchip work/output
           install -m 0644 work/g5/output/Image work/boot/Image
-          install -m 0644 work/g5/output/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          install -m 0644 work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
           install -m 0644 work/g4/boot/uInitrd work/boot/uInitrd
           install -m 0644 work/g4/boot/boot.scr work/boot/boot.scr
           install -m 0644 work/g4/output/boot.cmd work/boot/boot.cmd
           install -m 0644 work/g4/output/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
           install -m 0644 work/g5/output/kernel.config work/output/kernel.config
           install -m 0644 work/g5/output/G5-A1-SOURCE-LOCK.txt work/output/G5-A1-SOURCE-LOCK.txt
-          install -m 0644 work/g5/output/G5-A1-DTB-AUDIT.txt work/output/G5-A1-DTB-AUDIT.txt
-          install -m 0644 work/g5/output/G5-A1-BUILD-MANIFEST.txt work/output/G5-A1-BUILD-MANIFEST.txt
+          install -m 0644 work/g5/output/G5-A1-DTB-AUDIT.txt work/output/G5-A1-BASE-DTB-BUILD-AUDIT.txt
+          install -m 0644 work/g5-dtb/output/G5-A1-DTB-MANIFEST.txt work/output/G5-A1-DTB-CANDIDATE-MANIFEST.txt
+          install -m 0644 work/g5-dtb/logs/G5-A1-DTB.diff work/output/G5-A1-DTB-CANDIDATE.diff
+          install -m 0644 work/g5/output/G5-A1-BUILD-MANIFEST.txt work/output/G5-A1-KERNEL-BUILD-MANIFEST.txt
           install -m 0644 work/g4/output/RUNTIME-MANIFEST.txt work/output/G4-P1-BOOT-SUPPORT-MANIFEST.txt
           install -m 0644 work/g4/output/initramfs-sha256.txt work/output/G4-P1-INITRAMFS-SHA256.txt
           install -m 0644 work/kernel-image-file.txt work/output/kernel-image-file.txt
@@ -186,8 +286,9 @@ jobs:
             "Target: SU08G TF, exact image geometry 7,948,206,080 bytes, 512-byte sectors." \
             "Partition: GPT PANTHER_BOOT ext4, start LBA 32768, end LBA 15523806." \
             "Boot chain: existing eMMC SPL -> JP-TvBox U-Boot proper at raw LBA 16384 -> TF Image/uInitrd/DTB -> RAM initramfs." \
-            "G5-A1 Linux 6.18.63 Image; frozen G4-P1 DTB reused unchanged; frozen G4-P1 passive RAM initramfs and boot script reused." \
-            "GMAC1/MDIO/RTL8211F remain disabled by DTB; no PHY probe, DMA, interface activation or packet TX is enabled." \
+            "G5-A1 Linux 6.18.63 Image; G5-A1 audited GMAC1-parent-enabled DTB candidate; frozen G4-P1 passive RAM initramfs and boot script reused." \
+            "Only DTB semantic change from G4-P1: /ethernet@fe010000/status disabled -> okay. MDIO and RTL8211F remain disabled; phy-handle and phy-supply are preserved; no fixed-link added." \
+            "This stage permits GMAC parent driver probe only. It does not enable PHY attach, interface UP, DMA or packet TX." \
             "eMMC is not written by this image; Linux initramfs does not mount persistent filesystems or write block devices." \
             "This image has not been booted on hardware. Do not flash until the user explicitly authorizes the TF write." \
             | sudo tee work/tf-mnt/TEST-INFO.txt >/dev/null
@@ -244,7 +345,14 @@ jobs:
             echo "g5_a1_run_id=$G5_A1_RUN_ID"
             echo "g4_p1_boot_support_run_id=$G4_P1_RUN_ID"
             echo "patch_series=A1,B,A2,A3"
-            echo "gmac1_node_status=disabled"
+            echo "gmac1_node_status=okay"
+            echo "gmac1_mdio_node_status=disabled"
+            echo "rtl8211f_phy_node_status=disabled"
+            echo "g5_a1_dtb_run_id=$G5_A1_DTB_RUN_ID"
+            echo "g5_a1_dtb_artifact=$G5_A1_DTB_ARTIFACT"
+            echo "g5_a1_dtb_sha256=$G5_A1_DTB_SHA256"
+            echo "g4_p1_base_dtb_sha256=$G4_P1_DTB_SHA256"
+            echo "dtb_change=/ethernet@fe010000/status:disabled->okay; sole semantic change"
             echo "io_domains_status=okay"
             echo "emmc_host_status=okay"
             echo "tf_host_status=okay"
@@ -256,7 +364,7 @@ jobs:
             echo "partition=GPT PANTHER_BOOT ext4; start LBA 32768; end LBA 15523806"
             echo "uboot_proper_location=raw LBA 16384 (8 MiB)"
             echo "initramfs=G4-P1 frozen passive RAM initramfs"
-            echo "dtb=exact frozen G4-P1 DTB; reused unchanged"
+            echo "dtb=audited G5-A1 GMAC1-parent-enabled candidate; MDIO/RTL8211F remain disabled"
             echo "physical_media_writes=none"
             echo "hardware_access=none"
             echo "hardware_boot=not_performed"
