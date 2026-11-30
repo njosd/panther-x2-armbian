@@ -12,7 +12,7 @@
 项目 B（此前历史故障排除与技术研究）目前封存，不再主动开展新专项调查。封存不限制项目 A 读取和使用项目 B 的历史成果：项目 A 必须优先复用相关报告、源码分析、实验记录和原始证据；项目 B 已完成且证据充分的实验不得重复。所有继承结论保留原证据等级、实验条件和适用范围；仅在旧证据不足或环境实质变化时，才提出针对性补充验证。
 
 ## 项目 A：当前权威文档
-- [G5-A2 PHYCR2 实机诊断与 G5 收尾记录（2026-11-30）](./PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md)：记录 6.18.63 实机 PHYCR2=0x0023、live DT/驱动/eth0 状态、只读边界、G5 最终 Artifact 独立审计待办及 G6-A HOLD 状态。
+- [G5-A2 PHYCR2 实机诊断与 G5 收尾记录（2026-11-30）](./PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md)：记录实机 PHYCR2=0x0023、live DT/驱动/eth0 状态，以及 PREPARE-ONLY Artifact 下载后独立审计 PASS、镜像内 Image/DTB/uInitrd/U-Boot 来源核验和 G4-P1 旧启动文案说明；G5 收尾 COMPLETE，G6-A 仍 HOLD。
 - [G4-P0 首次实机运行观察（2026-11-29）](./PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)：SU08G 上 Linux 6.18.63 启动并进入 RAM initramfs；IO-domain platform device 与 rockchip-iodomain driver binding 均有 UART/sysfs 证据。无持久文件系统挂载；block-device enumeration 未检查。selector 无事务仍为源码静态预期、未运行时 trace；GMAC/TX 未测试，G4-P full mapping 继续 NO-GO。
 - [6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计（2026-11-29）](./PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)：补充归档 GRF 0x0300 route、RGMII/clock/phylink/PHY reset、DMA ring/OWN、IRQ/NAPI 与异常恢复边界；明确 RBU 不单独触发 handle_rx、普通 RX descriptor barrier 观察、DMA tail 4GiB 与混合 hard-error 未决项。仅固定 6.18.63 源码只读审计，不改变 G0–G10 准入状态；精确黄金对照以 R5/R6 报告为准。
 
