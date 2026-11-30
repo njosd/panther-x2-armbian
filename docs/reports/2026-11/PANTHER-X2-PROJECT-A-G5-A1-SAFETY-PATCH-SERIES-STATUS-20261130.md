@@ -583,3 +583,16 @@ No device was accessed; no software was installed; no system configuration, kern
 Run #17 reached the ordered patch check and confirmed A1 and B apply, but A2 was rejected as a corrupt patch at its final hunk. Inspection showed incorrect unified-diff hunk counts, not a source-context mismatch. The hunk counts in A2 were recalculated mechanically from the actual diff lines and corrected in commit `9c59c433e531649e756e9fca8d0eaab308b70fc6`.
 
 This is a format-only correction; no C logic was changed. A fresh ordered applicability run is required. The earlier run #17 remains **FAIL** and must not be reported as a pass. The object-build and full-kernel workflows triggered by the preceding A2 commit are not validation for this corrected patch; check their exact commit inputs before drawing any conclusion.
+
+
+### A2 runtime-PM API alignment correction (2026-11-30)
+
+A follow-up review found that the A2 implementation briefly drifted from the explicitly agreed call sequence. Commit `1bf2f813329d1d2a38ddae661583c23efff57c76` corrects the patch to the reviewed design:
+
+- Acquire with `pm_runtime_get_sync(dev)`.
+- Accept the expected `-EACCES` result during the initial glue-init phase and retain the acquired usage reference.
+- For other negative results, balance the incremented usage count with `pm_runtime_put_noidle(dev)`, then unwind the PHY supply and clock.
+- Release a held reference with `pm_runtime_put_sync()`.
+- No use of `pm_runtime_resume_and_get()` or `pm_runtime_get_noresume()` remains in A2.
+
+This is a source-level correction only. The previous ordered-apply success was for the earlier A2 blob and does **not** validate this corrected blob. A new ordered patch check, changed-object compile and full fixed-source build are required against commit `1bf2f813329d1d2a38ddae661583c23efff57c76`. No hardware action is authorized by this correction.
