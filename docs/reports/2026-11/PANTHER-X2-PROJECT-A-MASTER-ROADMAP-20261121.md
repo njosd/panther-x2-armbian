@@ -1273,3 +1273,14 @@ MAC MMIO resource is \`0xfe010000\` size \`0x10000\`; probe-read IDs/capabilitie
 The user-provided RAM-only runtime inventory confirms \`/sys/bus/platform/devices/fe010000.ethernet\` exists and exposes its driver/of_node and supplier relationships. The minimal shell lacks \`readlink\`; this is only a tool limitation. \`/sys/kernel/debug/clk\`, \`clk_summary\`, and \`/sys/kernel/debug/regmap\` are absent, so live clock rates/gate states and regmap debug readback are NOT AVAILABLE in this runtime. Do not mount debugfs or install tools to pursue them.
 
 \`eth0/operstate=down\` and \`eth0/flags=0x1002\` (IFF_UP clear), as expected for G5-A1 probe-only. This does not indicate a probe failure. Close this optional inventory and proceed with original G5-A2 preparation; preserve original G0–G10 ordering and G6/G7/ABCD responsibilities.
+
+
+### 2026-11-30 G5-A2 MDIO / RTL8211F 最小启用候选审计
+
+G5-A2 的精确验收边界为 MDIO bus 注册、PHY address 0 枚举、PHY ID 识别、RTL8211F driver probe/bind；不能把 PHY attach、config_init、link negotiation 混为一项。固定 6.18.63 源码确认 MDIO bus 注册阶段会运行 \`stmmac_mdio_reset()\`，通过 Panther 现有 \`snps,reset-gpio\` 对 GPIO3_PA1 执行 active-low reset（20ms assert、100ms deassert delay）。PHY 枚举后普通 RTL8211F-CG ID \`0x001cc916\` 匹配驱动；driver probe 清零 PME event registers；PHYLIB 随后禁用 PHY interrupts（写 interrupt enable=0 并读取/ack pending status）。这些是 G5-A2 的预期硬件副作用，不是纯只读 ID scan。
+
+保持 \`eth0\` DOWN 时，不进入 STMMAC \`stmmac_init_phy()/phylink_fwnode_phy_connect()\`，不执行 PHY \`phy_init_hw()/config_init()\`、RGMII/EEE/ALDPS/CLKOUT 配置初始化、link negotiation、DMA 或 TX/RX。G5-A2 PASS 只能称为 MDIO/PHY enumeration + ID + driver probe/bind，不得声称 MAC-PHY attach 或 link up。
+
+已新增手动触发 build-only workflow：\`.github/workflows/build-panther-x2-g5-a2-mdio-phy-dtb-only.yml\`，commit \`75495c3226b5faf21f192bee2e7bda5ec7e4b246\`；审计报告：[G5-A2 MDIO/RTL8211F 最小启用候选设计审计](./PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md)。workflow 复用已独立审计的 G5-A1 DTB-only artifact run \`46379061043\` / artifact \`15358250798\`，仅将 MDIO 和 PHY 两节点 status 从 disabled 改为 okay，要求完整 FDT 节点/属性语义差异恰为两项；Image/config 原样复用，不重编内核。Workflow 已提交但尚未运行；candidate DTB/artifact 不存在。无 Panther 访问、无 TF/eMMC 写入、无硬件授权。
+
+G5-A2 实机前仍需单独复核 G5-A1 已记录的 eMMC VMMC 与 PHY \`vcc_3v3\` 共用 RK809 SWITCH_REG1 风险、eMMC/regulator 前后只读观察及 STOP 条件，并取得明确授权。原 G0–G10 阶段编号/顺序不变；G6-A interface open/DMA、G6-B ABCD 单帧、G7 对端 pcap E6 均完整保留。
