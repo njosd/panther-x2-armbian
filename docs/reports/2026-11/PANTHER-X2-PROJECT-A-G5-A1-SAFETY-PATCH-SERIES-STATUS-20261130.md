@@ -869,3 +869,49 @@ Reused evidence:
 Next action: create a separate **PREPARE-ONLY** candidate DTB by changing only the GMAC parent status as specified in §30.1, then mechanically verify the flattened-tree diff against the exact frozen G4-P1 DTB. Do not rebuild or alter the kernel, initramfs, boot script, bootloader or storage nodes. Package only after the DTB diff and hashes pass. The already-scoped G5-A1 probe-only authorization remains limited to a single observation session; no interface open, MDIO/PHY activation, DMA, TX/RX or persistent-storage writes are included.
 
 No device was accessed and no physical media was written while preparing this review entry.
+
+
+## 31. G5-A1 DTB-only candidate workflow prepared (2026-11-30)
+
+### 31.1 Frozen source artifact independently inspected
+
+Downloaded and inspected the existing G5-A1 full ARM64 kernel build artifact:
+- Actions run: `46358998489`
+- Artifact ID: `15351046596`
+- Artifact name: `panther-x2-g5-a1-full-kernel-build-evidence`
+- Artifact ZIP size: 218,834,384 bytes.
+- Kernel source: `aee4e352a15d636cbc484f56819c6e59474dfd9f`.
+- Patch series: A1/B/A2/A3; manifest says patch applicability PASS.
+- Kernel Image SHA256: `97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`.
+- Kernel config SHA256: `aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`.
+- Reused G4-P1 DTB SHA256: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`.
+- Frozen G4-P1 base DTB: `/ethernet@fe010000` disabled; MDIO and PHY children disabled; RGMII/input/phy-handle/phy-supply retained.
+- Artifact manifest says no hardware access and no physical TF/eMMC writes.
+
+The G4-P1 DTB-only artifact from run `46271031596` / artifact `15314067627` was also downloaded. Its internal SHA256SUMS all verify; its candidate DTB hash is the same `f61ec741...` recorded by the G5-A1 build manifest. This confirms the exact frozen base DTB identity across the two artifacts.
+
+### 31.2 New isolated DTB-only workflow
+
+Added `.github/workflows/build-panther-x2-g5-a1-dtb-only.yml`:
+- Workflow source commit: `66e3fcb57c83a4e6ec276eafcc5fb1b6d8f0c1fe`.
+- Branch: `project-a-g5-a1-safety`.
+- Input: exact G5-A1 kernel build run ID, default `46358998489`.
+- Reuses the already-built patched G5-A1 Image/config; does not rebuild the kernel.
+- Verifies the input artifact's complete SHA256SUMS, source commit, A1/B/A2/A3 applicability manifest and frozen DTB hash.
+- Copies the exact G4-P1 DTB and changes only `/ethernet@fe010000/status` from `disabled` to `okay`.
+- Preserves `phy-handle`, `phy-supply`, RGMII/input properties, clocks, resets, pinctrl, GRF references, MDIO disabled, RTL8211F child disabled; adds no fixed-link.
+- Includes a binary-FDT semantic parser requiring the sole property delta to be exactly the GMAC1 parent status change.
+- Emits candidate hashes, manifest, decompiled DTS and diff as a DTB-only artifact.
+- No hardware access or physical media writes.
+
+A source-pin typo in the initial workflow draft was caught during review and corrected before any run: the exact 40-character kernel commit is `aee4e352a15d636cbc484f56819c6e59474dfd9f`.
+
+### 31.3 Current status / next action
+
+- **PASS:** existing G5-A1 full kernel build artifact independently inspected.
+- **PASS:** embedded Image/config/DTB hashes and manifests agree with the frozen G4-P1 base.
+- **PASS:** new DTB-only workflow committed and source-pin corrected.
+- **NOT YET RUN:** the new workflow has not been dispatched; no candidate DTB output/hash or semantic diff result exists yet.
+- **NOT AUTHORIZED BY THIS WORKFLOW:** no physical TF write, boot, GMAC probe, MDIO/PHY attach, interface UP, DMA or TX.
+
+Next action: manually dispatch the new `build-panther-x2-g5-a1-dtb-only.yml` workflow on `project-a-g5-a1-safety` with run ID `46358998489`. Review its semantic diff and artifact hashes before considering any PREPARE-ONLY boot package. The previously scoped G5-A1 single-session probe authorization does not bypass this artifact review or the shared-supply/eMMC before/after observation gate.
