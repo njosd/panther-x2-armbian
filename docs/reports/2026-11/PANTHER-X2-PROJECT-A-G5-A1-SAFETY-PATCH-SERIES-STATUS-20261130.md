@@ -157,3 +157,26 @@ followed by
 `stmmac_napi_del(ndev);`
 
 The new hunk inserts the PM cleanup immediately after the shared label, so all MDIO/PCS/phylink/devlink/netdev registration failures that reach this common tail balance the PM setup. A new ordered CI run #13 (commit 3255d11) is in progress. Earlier A1, B and A2 application checks passed in run #12; A3 alone failed. No overall series PASS yet.
+
+## 18. Ordered applicability PASS and first compile-gate result
+
+Run #13, commit 3255d11, completed successfully. The fixed source commit aee4e352a15d636cbc484f56819c6e59474dfd9f was checked out, and all four patches A1 → B → A2 → A3 passed sequential `git apply --check` + `git apply`, followed by `git diff --check`. This is the first verified full-series applicability PASS:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46338602756
+
+A new AArch64 object-build gate was added in .github/workflows/g5-a1-stmmac-object-build.yml. It reapplies the exact same four-patch series, configures ARM64, explicitly enables the Rockchip/STMMAC dependencies, and compiles only the two changed translation units: dwmac-rk.o and stmmac_main.o. This is a compile gate, not a full kernel or DTB build.
+
+The first run #14 (commit 3e1fe54) passed checkout and ordered patch application, but stopped at Kconfig verification because DWMAC_ROCKCHIP is nested under STMMAC_PLATFORM. The workflow had not enabled that parent option. This was a CI configuration defect, not a patch or compiler error. The workflow now explicitly enables and verifies CONFIG_STMMAC_PLATFORM. Run #15 (commit a2e59cb) is queued:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46339759403
+
+No object compilation PASS has yet been established.
+
+## 19. Focused code-review notes
+
+- B's RK3568 checked callback owns the selector bits in CON1 as well as the CON0/CON1 delay/mode fields. The callback snapshots those fields before writes, and its rollback restores CON1 then CON0. It is selected only for RK3568 RGMII interfaces; other SoC callbacks retain the legacy contract.
+- The checked callback is called instead of the generic selector write for RK3568 RGMII, avoiding a separate unchecked selector write before the checked transaction. It applies selector, CON0, then CON1 and checks readback.
+- The rollback currently logs rollback write failures but does not read back/verify the restored state. Therefore rollback is best-effort, not proven successful. Keep this as a known limitation; do not claim transactional hardware atomicity.
+- A2 tracks the Rockchip glue's own regulator, runtime-PM reference and integrated-PHY callback state. This is distinct from STMMAC core runtime-PM ownership handled by A3.
+- A3 balances the usage reference taken immediately before MDIO registration on the common post-runtime-PM probe error tail. The newly introduced `pm_runtime_enabled_here` flag avoids disabling runtime PM if it was already enabled before this probe path.
+- These changes make probe/cleanup more deterministic; none by itself proves the original TX failure root cause or fixes the physical TX path.
+
+Current gate state: full ordered patch applicability PASS; affected-object compile PENDING; full kernel build NOT RUN; DTB build/inspection NOT RUN; TF runtime validation NOT RUN; physical TX verification NOT RUN.
