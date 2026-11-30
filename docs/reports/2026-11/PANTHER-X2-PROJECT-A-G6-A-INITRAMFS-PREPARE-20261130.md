@@ -38,9 +38,10 @@ G5-A2 运行时基线：`eth0` 为 DOWN（`operstate=down`、`flags=0x1002`）�
 
 - Actions run `46438544406`（run #1）中，静态 ARM64 BusyBox 构建成功；QEMU 验证 `ip` applet 存在。后续 initramfs 包装步骤因 runner 未安装 `mkimage`（`u-boot-tools`）而失败，未上传 artifact。
 - 已修正 workflow：安装 `u-boot-tools`；修正 `ip link` smoke test，不依赖输出中必须包含字面单词 link；解包 cpio 时以 sudo 恢复 `/dev/console` 和 `/dev/null` 设备节点。
-- 最新 workflow 文件 blob SHA：`47b01b4601e38d2a63707fb9842455537aadf0ff`。
-- 最新修正提交：`ad7bac0169a250560bca5c145a8056f0bb98b5d0`。
-- 最新对应 Actions run：`46438938381`（run #4），截至本记录写入时处于 pending；artifact 尚未产生。run #2 使用较早 workflow revision，run #3 已取消；不把它们当作成功证据。
+- Actions run `46438938381`（run #4）已结束为 failure：BusyBox.net TCP/443 连接超时（curl exit 28），停在源码获取阶段；没有编译、initramfs 打包或 artifact。run #2 同样在源码获取阶段失败；run #3 已取消。
+- 已核实 Slackware mirror list 对 `busybox-1.37.0.tar.bz2` 公布的 SHA-256 与锁定值一致，并列出 SlackBuilds、kernel.org、Purdue 等镜像。来源说明见 [Slackware mirror list](https://mirrors.slackware.com/slackware/slackware-current/source/a/mkinitrd/busybox-1.37.0.tar.bz2.mirrorlist)。
+- 最新 workflow 文件 blob SHA：`59893c20a5d8a5786d6ab8d973d68ab27020c5a7`。
+- 最新修正提交：`07419dd5d60d6d6e3ff238102dc5e21399a644c9`。下载步骤改为三个有 SHA256 校验的固定版本镜像源顺序回退，失败即停止。该 revision 尚未有新的 CI 运行结果；artifact 尚未产生。
 
 ## 4. G6-A 当前准入状态
 
