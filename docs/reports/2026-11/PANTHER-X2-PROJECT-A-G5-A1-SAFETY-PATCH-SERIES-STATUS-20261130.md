@@ -1162,3 +1162,42 @@ G5-A1 remains correctly closed as a probe-only PASS. A MAC data-path test remain
 - The current runtime evidence does not include a complete MAC register dump or clock-tree summary. Such evidence may be collected only through already-available read-only interfaces; do not mount debugfs or install tools without explicit authorization.
 
 No source patch, config change, DTB change, TF write, interface-UP action, DMA start, MDIO access or packet transmission was performed during this audit.
+
+
+## 38. 2026-11-30 G5-A1 final config and MAC clock/register read-scope audit
+
+### Final build configuration — verified
+
+Inspected \`kernel.config\` from GitHub Actions artifact \`15351046596\` (full kernel build run \`46358998489\`). Its SHA-256 is \`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045\`, matching the recorded G5-A1 config manifest.
+
+- \`CONFIG_STMMAC_ETH=y\`
+- \`CONFIG_STMMAC_SELFTESTS\` is absent from the final config (equivalent to not set / n).
+- \`CONFIG_DEBUG_FS=y\`, but this only means debugfs support is compiled in; it does not prove debugfs is mounted or that a particular debug interface is exposed.
+- Therefore the G5-A1 Image does not include the optional STMMAC selftest implementation. No rebuild is justified for this check.
+
+### MAC clock topology and probe-time behavior — source/config verified
+
+The candidate DT's \`ethernet@fe010000\` node declares these clock names:
+
+\`stmmaceth\`, \`mac_clk_rx\`, \`mac_clk_tx\`, \`clk_mac_refout\`, \`aclk_mac\`, \`pclk_mac\`, \`clk_mac_speed\`, \`ptp_ref\`.
+
+The fixed source commit shows:
+- Generic STMMAC obtains and prepares \`stmmaceth\` (CSR) and \`pclk\` during platform configuration.
+- Rockchip \`rk_gmac_clk_init()\` obtains the Rockchip clock set; \`rk_gmac_init()\` is called during driver probe through \`stmmac_dvr_probe()\`.
+- \`rk_gmac_powerup()\` enables the Rockchip clock bulk and PHY clock (where supplied), configures IO clock selection, then applies RGMII GRF mode/delay settings.
+- The runtime log already records clock input from PHY, RGMII initialization, TX delay 0x30 and RX delay 0x10. This proves the probe-time setup path ran; it does **not** provide measured clock rates or prove every clock's live gate/rate state.
+- Interface DOWN does not mean all clocks are off: the platform probe callback has already powered up the Rockchip GMAC clock path. DMA engine and packet queues remain unstarted until interface open.
+
+### Register read-access scope — verified limits / unknown runtime availability
+
+- MAC MMIO resource is \`0xfe010000\` size \`0x10000\`. During probe, the driver reads the hardware ID and capability registers; observed User ID \`0x30\`, Synopsys ID \`0x51\`, and DMA capability reporting are existing runtime evidence.
+- The candidate device tree has \`rockchip,grf\` syscon and IO-domain dependencies; earlier G4 audit established the GMAC route selector at GRF offset \`0x0300\`, distinct from GMAC CON0/CON1 delay/mode configuration registers.
+- No dedicated read-only userspace sysfs interface for arbitrary STMMAC MAC MMIO registers is established by the current evidence. The generic netdev registration and \`/sys/class/net/eth0\` do not expose a full MAC/DMA register dump.
+- \`CONFIG_DEBUG_FS=y\` alone is insufficient to conclude \`clk_summary\` or regmap debugfs files are present. Their mount/presence must be checked in the running initramfs before reading. Do not mount debugfs to obtain them.
+- Do not use \`/dev/mem\`, devmem utilities, raw MMIO writes, debugfs register writes, or interface-UP/ethtool actions for this baseline audit.
+
+### Gate decision
+
+The .config check is complete and closed. For the live clock/register interface check, perform only a bounded presence/readability inventory of already-mounted \`/sys/kernel/debug/clk\`, \`/sys/kernel/debug/regmap\`, and existing sysfs device paths using the currently available shell applets (\`ls\`, \`cat\`, \`readlink\`). If debugfs is absent or no read-only node exists, record NOT AVAILABLE and proceed; do not mount it or install tools.
+
+This audit does not block G5-A2. It provides the baseline and the exact unknowns to preserve while preparing the original G5-A2 PHY/MDIO stage. No hardware state, interface state, DMA, PHY, registers, or persistent media were modified.
