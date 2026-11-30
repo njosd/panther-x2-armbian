@@ -137,3 +137,27 @@ G5-A2 实机准入需另行复核：
 - G6-A interface open/DMA、G6-B ABCD 单帧、G7 独立 peer pcap E6 均按原路线保留，未提前执行。
 
 下一步：由用户在 GitHub Actions 手动运行该 workflow；检查通过后再独立审核 artifact。此 workflow 不打包可启动 TF image，不会写卡。之后才准备单独 PREPARE-ONLY runtime package，并重新审查 G5-A2 实机准入。
+
+
+## 8. 2026-11-30 DTB-only workflow 执行与 artifact 独立核验
+
+GitHub Actions run \`46395415951\` / job \`141768084175\`，workflow_dispatch，branch \`project-a-g5-a1-safety\`，head SHA \`dba35f76b0d4d005ca547f235e4bee938915931b\`，结论 SUCCESS。输入冻结 G5-A1 artifact \`15358250798\`，输出 artifact \`15364309957\`（\`panther-x2-g5-a2-mdio-phy-dtb-only\`，约 12.5 MB）。
+
+独立下载 G5-A1 与 G5-A2 两份 ZIP 后复核：
+- 两份 artifact 各自 SHA256SUMS 全部通过；
+- G5-A1 base DTB SHA256 仍为 \`31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0\`；
+- G5-A2 candidate DTB SHA256：\`5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0\`；
+- Image 与 kernel.config 与 G5-A1 artifact 逐字节一致（cmp PASS）；SHA256 分别为 \`97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7\` 和 \`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045\`；
+- artifact 内反编译 DTS diff 仅两处：MDIO status disabled→okay、PHY address 0 status disabled→okay；未见其他 DTS 差异；
+- candidate manifest 的 source provenance、phy-handle、phy-supply、reset GPIO/delays、RGMII/clock/pinctrl、no fixed-link 均与设计要求相符。
+
+因此：**G5-A2 DTB-only candidate build 与 artifact 独立审计 PASS。** 该 ZIP 只包含 Image、kernel.config、DTB、manifest、diff 和哈希文件；不是可启动 TF 镜像，也没有 initramfs/boot package。不能用于写卡或启动。
+
+状态更新：
+- G5-A2 DTB-only workflow：PASS，run \`46395415951\`。
+- G5-A2 candidate DTB：已生成并独立审计 PASS。
+- G5-A2 runtime package：NOT BUILT。
+- G5-A2 hardware：NOT AUTHORIZED / NOT PERFORMED。
+- Panther 设备访问、TF/eMMC 写入、eth0 UP、MDIO/PHY 实际 probe：均未发生。
+
+下一步不应直接制作可启动镜像。先完成 G5-A2 实机前共享供电与 PHY reset GPIO 的准入复核，尤其确认 RK809 SWITCH_REG1 / eMMC VMMC / PHY vcc_3v3 的现有运行态与安全观察方式；只有准入清单和单次 probe STOP 条件审定后，才准备 PREPARE-ONLY runtime package 并另行请求实机授权。原 G0–G10 顺序及 G6/G7/ABCD 职责不变。
