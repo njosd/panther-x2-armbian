@@ -144,3 +144,7 @@ No patch series PASS, no compile PASS and no runtime PASS have been established.
 The diagnostic run #12 exposed the exact post-A1/B target context. The exit function already has the A1 NULL guard and the safe cleanup sequence. A2 does not need to edit that same function merely to log the new powerdown return value. The overlapping A2 exit hunk was therefore removed rather than continuing to chase line offsets. A1 remains responsible for the exit callback; A2 changes the powerdown return type and the suspend/resume call sites. The exit callback may ignore the returned cleanup status for now; a future log-only change can be considered separately after the core series applies cleanly.
 
 This reduces patch overlap and keeps the resource-ownership change narrowly scoped. The updated A2 patch has triggered a fresh applicability run; result pending.
+
+### A3 patch-format correction
+
+A static hunk recount found that the first A3 draft had incorrect hunk line counts and cumulative offsets. These have been corrected in commit f945357. The corrected A3 hunk ranges are now old/new 4/5, 6/8, and 3/6 lines respectively. This correction is mechanical and does not change the intended PM cleanup logic. The latest ordered CI run is pending.
