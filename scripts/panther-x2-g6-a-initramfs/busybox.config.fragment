@@ -1,0 +1,45 @@
+# Panther X2 Project-A G6-A: RAM-only control shell for interface-open testing.
+# Static ARM64 BusyBox 1.37.0; include the ip applet with link operations only.
+CONFIG_STATIC=y
+CONFIG_BUSYBOX=y
+CONFIG_ASH=y
+CONFIG_SH_IS_ASH=y
+CONFIG_CAT=y
+CONFIG_DMESG=y
+CONFIG_ECHO=y
+CONFIG_LS=y
+CONFIG_MKDIR=y
+CONFIG_MOUNT=y
+CONFIG_PRINTF=y
+CONFIG_TAIL=y
+CONFIG_TEST=y
+CONFIG_UNAME=y
+CONFIG_IP=y
+CONFIG_FEATURE_IP_LINK=y
+
+# Keep the ip applet limited to link operations; exclude address/routing features.
+# CONFIG_IPADDR is not set
+# CONFIG_IPLINK is not set
+# CONFIG_IPROUTE is not set
+# CONFIG_IPTUNNEL is not set
+# CONFIG_IPRULE is not set
+# CONFIG_IPNEIGH is not set
+# CONFIG_FEATURE_IP_ADDRESS is not set
+# CONFIG_FEATURE_IP_ROUTE is not set
+# CONFIG_FEATURE_IP_TUNNEL is not set
+# CONFIG_FEATURE_IP_RULE is not set
+# CONFIG_FEATURE_IP_NEIGH is not set
+# CONFIG_FEATURE_IP_LINK_CAN is not set
+
+# Do not include unrelated network configuration or traffic utilities.
+# CONFIG_IFCONFIG is not set
+# CONFIG_ROUTE is not set
+# CONFIG_ARP is not set
+# CONFIG_PING is not set
+# CONFIG_NC is not set
+# CONFIG_NETSTAT is not set
+# CONFIG_TELNET is not set
+# CONFIG_WGET is not set
+# CONFIG_UDHCPC is not set
+# CONFIG_UDHCPD is not set
+# CONFIG_NSLOOKUP is not set

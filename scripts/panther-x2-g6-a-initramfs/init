@@ -1,0 +1,50 @@
+#!/bin/sh
+# Panther X2 Project-A G6-A RAM-only interface-open preparation shell.
+# No network state is changed by this init script.
+PATH=/bin:/sbin
+HOME=/
+PS1='(panther-x2-project-a-g6-a) # '
+export PATH HOME PS1
+
+echo
+echo "=== Panther X2 Project-A G6-A RAM-only control environment ==="
+echo "Kernel and G5-A2 DTB are supplied separately and must remain unchanged."
+echo "BusyBox ip applet is present for a separately authorized interface-open step."
+echo "This /init does not bring interfaces up, configure addresses, or send packets."
+echo "RAM initramfs only; no persistent filesystem is mounted and no block device is written."
+
+mkdir -p /proc /sys /dev /run
+
+if ! mount -t proc proc /proc; then
+    echo "WARNING: could not mount procfs"
+fi
+if ! mount -t sysfs sysfs /sys; then
+    echo "WARNING: could not mount sysfs"
+fi
+
+echo
+echo "--- Kernel and command line ---"
+uname -a
+cat /proc/cmdline
+
+echo
+echo "--- Device model ---"
+if test -r /proc/device-tree/model; then
+    cat /proc/device-tree/model
+    echo
+else
+    echo "Device-tree model unavailable"
+fi
+
+echo
+echo "--- Network tool availability (read-only) ---"
+/bin/busybox ip link
+
+echo
+echo "--- Last kernel messages ---"
+dmesg | tail -n 100
+
+echo
+echo "G6-A shell ready. No interface has been opened by /init."
+echo "Do not configure addresses, transmit test frames, or enter G6-B."
+exec /bin/sh -i

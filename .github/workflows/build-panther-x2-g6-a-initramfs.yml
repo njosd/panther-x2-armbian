@@ -1,0 +1,202 @@
+name: G6-A build RAM initramfs with minimal BusyBox ip (PREPARE ONLY)
+
+on:
+  push:
+    branches:
+      - project-a-g6-a-initramfs-ip-tool
+    paths:
+      - '.github/workflows/build-panther-x2-g6-a-initramfs.yml'
+      - 'scripts/panther-x2-g6-a-initramfs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-g6-a-initramfs
+  cancel-in-progress: false
+
+env:
+  BUSYBOX_VERSION: "1.37.0"
+  BUSYBOX_SHA256: "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
+
+jobs:
+  build:
+    name: Build and verify G6-A RAM initramfs only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact repository revision
+        uses: actions/checkout@v6
+
+      - name: Install isolated ARM64 BusyBox build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y binutils build-essential cpio curl gcc-aarch64-linux-gnu gzip make python3 qemu-user-static
+
+      - name: Fetch and verify pinned BusyBox source
+        run: |
+          set -euo pipefail
+          mkdir -p work/source work/output work/logs work/initramfs
+          curl -fL --retry 3 "https://busybox.net/downloads/busybox-${BUSYBOX_VERSION}.tar.bz2" -o "work/busybox-${BUSYBOX_VERSION}.tar.bz2"
+          echo "${BUSYBOX_SHA256}  work/busybox-${BUSYBOX_VERSION}.tar.bz2" | sha256sum -c -
+          tar -xjf "work/busybox-${BUSYBOX_VERSION}.tar.bz2" -C work
+          {
+            echo "busybox_version=${BUSYBOX_VERSION}"
+            echo "busybox_archive_sha256=${BUSYBOX_SHA256}"
+          } | tee work/source/SOURCE-LOCK.txt
+
+      - name: Configure and build static ARM64 BusyBox
+        run: |
+          set -euo pipefail
+          cd "work/busybox-${BUSYBOX_VERSION}"
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- allnoconfig
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          config = Path(".config")
+          fragment = Path("../../scripts/panther-x2-g6-a-initramfs/busybox.config.fragment")
+          current = config.read_text().splitlines()
+          updates = {}
+          for line in fragment.read_text().splitlines():
+              match = re.match(r"^(CONFIG_[A-Z0-9_]+)=(.*)$", line)
+              if match:
+                  updates[match.group(1)] = line
+                  continue
+              match = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
+              if match:
+                  updates[match.group(1)] = line
+
+          seen = set()
+          merged = []
+          for line in current:
+              match = re.match(r"^(CONFIG_[A-Z0-9_]+)=", line)
+              if not match:
+                  match = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
+              if match and match.group(1) in updates:
+                  key = match.group(1)
+                  if key not in seen:
+                      merged.append(updates[key])
+                      seen.add(key)
+                  continue
+              merged.append(line)
+          for key, line in updates.items():
+              if key not in seen:
+                  merged.append(line)
+          config.write_text("\n".join(merged) + "\n")
+          PY
+          grep -qx 'CONFIG_STATIC=y' .config
+          grep -qx 'CONFIG_IP=y' .config
+          set +o pipefail
+          yes "" | make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- oldconfig >/dev/null
+          set -o pipefail
+          grep -qx 'CONFIG_STATIC=y' .config
+          grep -qx 'CONFIG_IP=y' .config
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 2>&1 | tee "$GITHUB_WORKSPACE/work/logs/busybox-build.log"
+          install -m 0755 busybox "$GITHUB_WORKSPACE/work/output/busybox"
+          cp .config "$GITHUB_WORKSPACE/work/output/busybox.config"
+          cd "$GITHUB_WORKSPACE"
+
+          readelf -h work/output/busybox | grep -q 'AArch64'
+          if readelf -l work/output/busybox | grep -q 'INTERP'; then
+            echo "::error::BusyBox must be statically linked"
+            exit 1
+          fi
+          qemu-aarch64-static work/output/busybox --list | sort | tee work/output/busybox-applets.txt
+          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+            grep -qx "$applet" work/output/busybox-applets.txt || {
+              echo "::error::Required BusyBox applet missing: $applet"
+              exit 1
+            }
+          done
+          for applet in ifconfig route arp ping nc netstat telnet wget udhcpc udhcpd nslookup; do
+            if grep -qx "$applet" work/output/busybox-applets.txt; then
+              echo "::error::Unexpected network applet present: $applet"
+              exit 1
+            fi
+          done
+          APPLET_COUNT="$(wc -l < work/output/busybox-applets.txt)"
+          test "$APPLET_COUNT" -le 20
+          # Read-only execution under QEMU verifies that the ip link subcommand is built.
+          qemu-aarch64-static work/output/busybox ip link > work/output/ip-link-help.txt
+          grep -qi 'link' work/output/ip-link-help.txt
+
+      - name: Assemble RAM initramfs and U-Boot ramdisk wrapper
+        run: |
+          set -euo pipefail
+          ROOT=work/initramfs
+          mkdir -p "$ROOT/bin" "$ROOT/dev" "$ROOT/proc" "$ROOT/sys" "$ROOT/run" "$ROOT/etc" "$ROOT/sbin"
+          sudo mknod -m 600 "$ROOT/dev/console" c 5 1
+          sudo mknod -m 666 "$ROOT/dev/null" c 1 3
+          test -c "$ROOT/dev/console"
+          test -c "$ROOT/dev/null"
+          install -m 0755 work/output/busybox "$ROOT/bin/busybox"
+          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+            grep -qx "$applet" work/output/busybox-applets.txt
+            ln -s busybox "$ROOT/bin/$applet"
+          done
+          install -m 0755 scripts/panther-x2-g6-a-initramfs/init "$ROOT/init"
+          qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/init"
+          (
+            cd "$ROOT"
+            find . -print0 | sort -z | cpio --null -o --format=newc
+          ) | gzip -n -9 > work/output/initramfs.cpio.gz
+          mkimage -A arm64 -O linux -T ramdisk -C gzip -n "Panther X2 G6-A RAM initramfs" \
+            -d work/output/initramfs.cpio.gz work/output/uInitrd
+          mkimage -l work/output/uInitrd | tee work/output/uinitrd-header.txt
+          grep -qi AArch64 work/output/uinitrd-header.txt
+
+      - name: Extract and verify initramfs contents
+        run: |
+          set -euo pipefail
+          mkdir -p work/verify
+          gzip -dc work/output/initramfs.cpio.gz | (cd work/verify && cpio -idm --quiet)
+          cmp scripts/panther-x2-g6-a-initramfs/init work/verify/init
+          cmp work/output/busybox work/verify/bin/busybox
+          test -c work/verify/dev/console
+          test -c work/verify/dev/null
+          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+            test -L "work/verify/bin/$applet"
+            test "$(readlink "work/verify/bin/$applet")" = busybox
+          done
+          qemu-aarch64-static work/verify/bin/busybox --list | grep -qx ip
+          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox | tee work/output/SHA256SUMS
+
+      - name: Write PREPARE-ONLY manifest
+        run: |
+          set -euo pipefail
+          {
+            echo "status=PASS_PREPARE_ONLY"
+            echo "stage=G6-A"
+            echo "deliverable=RAM initramfs cpio.gz and U-Boot uInitrd only"
+            echo "busybox_version=${BUSYBOX_VERSION}"
+            echo "busybox_archive_sha256=${BUSYBOX_SHA256}"
+            echo "busybox_static= yes"
+            echo "busybox_ip_applet= enabled"
+            echo "busybox_ip_link= built_and_read_only_smoke_tested"
+            echo "busybox_other_network_applets= excluded"
+            echo "kernel=not_rebuilt_or_modified"
+            echo "dtb=not_rebuilt_or_modified"
+            echo "driver=not_rebuilt_or_modified"
+            echo "boot_script=not_rebuilt_or_modified"
+            echo "disk_image=not_created"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "eth0_state_change=not_performed"
+            echo "packet_tx_rx=not_performed"
+            echo "dhcp_ip_configuration=not_performed"
+            echo "G6-B=not_authorized_or_started"
+            cat work/output/SHA256SUMS
+          } | tee work/output/G6-A-INITRAMFS-MANIFEST.txt
+          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-help.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-A-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload G6-A PREPARE-ONLY initramfs artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g6-a-initramfs-ip-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
