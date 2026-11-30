@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project A <project-a@localhost>
+Date: Mon, 30 Nov 2026 11:00:00 +0800
+Subject: [PATCH 4/4] net: stmmac: balance runtime PM on probe error
+
+__stmmac_dvr_probe() takes a runtime-PM usage reference with
+pm_runtime_get_noresume(), marks the device active and enables runtime PM
+before registering MDIO, PCS, phylink and the netdev.
+
+If one of those later stages fails, the common error path currently
+returns without dropping the usage reference. It also leaves runtime PM
+enabled when this function was the code that enabled it.
+
+Track whether this probe enabled runtime PM. On the post-runtime-PM error
+path, disable it only when this function enabled it, and always balance
+the get_noresume reference with put_noidle. Keep the successful path and
+the remove-path get_sync/put_noidle pair unchanged.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -8020,6 +8020,7 @@ static int __stmmac_dvr_probe(struct device *device,
+ 	struct stmmac_priv *priv;
+ 	const char *devname = of_get_property(device->of_node, "label", NULL);
+ 	int i, ret = 0;
++	bool pm_runtime_enabled_here = false;
+ 	u8 rxq;
+@@ -8272,8 +8273,11 @@ static int __stmmac_dvr_probe(struct device *device,
+ 	pm_runtime_get_noresume(device);
+ 	pm_runtime_set_active(device);
+-	if (!pm_runtime_enabled(device))
++	if (!pm_runtime_enabled(device)) {
+ 		pm_runtime_enable(device);
++		pm_runtime_enabled_here = true;
++	}
+ 
+ 	ret = stmmac_mdio_register(ndev);
+@@ -8327,6 +8331,8 @@ static int __stmmac_dvr_probe(struct device *device,
+ 		goto error_mdio_register;
+ 	error_mdio_register:
++	if (pm_runtime_enabled_here)
++		pm_runtime_disable(device);
++	pm_runtime_put_noidle(device);
+ 	stmmac_napi_del(ndev);
