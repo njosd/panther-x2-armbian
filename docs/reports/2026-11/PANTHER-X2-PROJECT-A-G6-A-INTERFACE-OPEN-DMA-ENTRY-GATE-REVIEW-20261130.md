@@ -26,7 +26,7 @@ G5-A2 已在 SU08G 上实机完成，四项验收全部 PASS：
 - `vcc_3v3` provider 报告 enabled；
 - eMMC DF4032 与 SU08G 身份符合基线；无持久化文件系统挂载。
 
-**边界：** G5-A2 的 MDIO bus registration 曾执行 DTS 指定的 PHY reset GPIO 路径，但未执行 PHY `config_init()`、MAC-PHY attach、phylink start、link negotiation、DMA ring 初始化或 DMA software reset。PHY ID/driver bind 不能替代这些证据。
+**边界：** G5-A2 的 MDIO bus registration 曾执行 DTS 指定的 PHY reset GPIO 路径，但未执行 PHY `config_init()`、MAC-PHY attach、phylink start、link negotiation、DMA ring 初始化或 DMA software reset。 G5-A2 的完整原始 UART 启动日志目前未归档；后续 G6-A 必须先冻结 UART 采集方式并完整保存 open/init 日志。PHY ID/driver bind 不能替代这些证据。
 
 详见 `PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md` §12。
 
