@@ -81,7 +81,8 @@ jobs:
           grep -Fqx 'gmac1_mdio_phy=disabled' "$G4/output/RUNTIME-MANIFEST.txt"
           test "$(sha256sum "$G4/output/JP-TvBox-u-boot.itb" | awk '{print $1}')" = "$JP_UBOOT_SHA256"
           test "$(sha256sum "$G4/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G4_P1_DTB_SHA256"
-          cmp "$G4/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$A1/dtb/rockchip/rk3566-panther-x2.dtb"
+          # G4-P1 boot-support DTB is the frozen pre-G5-A1 baseline (GMAC parent disabled).
+          # It must not be byte-compared with the G5-A1 candidate (GMAC parent enabled).
           DTB="$A2/dtb/rockchip/rk3566-panther-x2.dtb"
           test "$(fdtget -t s "$DTB" / model)" = "Panther X2"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
