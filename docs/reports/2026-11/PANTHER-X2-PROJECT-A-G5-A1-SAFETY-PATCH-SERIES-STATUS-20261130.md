@@ -422,3 +422,72 @@ Before any hardware test, inspect the exact G5-A1 source revision and patch seri
 4. Which exact probe log signatures would distinguish a clean, bounded probe from partial activation or cleanup.
 
 Only after this source-level review should a separate TF-only, probe-only DTB variant be proposed. No activation is authorized by this report entry.
+
+
+## 27. G5-A1 probe call-chain and runtime-PM ordering audit — HOLD (2026-11-30)
+
+Fixed source audited directly at `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`, including:
+- `drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c`
+- `drivers/net/ethernet/stmicro/stmmac/stmmac_platform.c`
+- `drivers/net/ethernet/stmicro/stmmac/stmmac_main.c`
+- `drivers/net/ethernet/stmicro/stmmac/stmmac_mdio.c`
+- `include/linux/pm_runtime.h`
+- `drivers/base/power/runtime.c`
+
+### 27.1 What G5-A1 probe actually does
+
+The fixed call order is:
+
+1. `rk_gmac_probe()` obtains platform IRQ/MMIO resources and parses the DT. `rk_gmac_setup()` allocates glue state, obtains the `phy` regulator handle, looks up the GRF regmap, parses RGMII settings and detects whether the referenced PHY is integrated. It does not enable the PHY regulator at this stage.
+2. `rk_gmac_clk_init()` obtains optional bulk clock handles. With this board's `clock_in_out = "input"`, the RMII 50 MHz clock-output rate branch is not taken. The bulk clocks are not enabled until the glue init callback.
+3. `devm_stmmac_pltfr_probe()` enters `stmmac_dvr_probe()`; its platform `init` callback invokes `rk_gmac_powerup()` before `__stmmac_dvr_probe()`.
+4. Rockchip powerup enables the bulk clocks, performs the RK3568 interface/GRF configuration, enables the `phy-supply` regulator consumer reference, then acquires its runtime-PM usage reference.
+5. STMMAC core probe allocates the netdev, asserts/deasserts the MAC reset when supplied, deasserts the AHB reset, waits 10 microseconds, and calls `stmmac_hw_init()`. That path reads the MAC hardware capability register and configures software capability state.
+6. It then registers the MDIO bus (or accepts the disabled-bus result), sets up PCS/phylink/devlink, and registers the netdev.
+
+Therefore G5-A1 includes MAC/AHB reset operations and MAC register reads. It does **not** call `stmmac_init_dma_engine()`: DMA engine initialization is reached later through `stmmac_hw_setup()` in the netdev open path.
+
+### 27.2 Disabled MDIO/PHY behavior
+
+The source confirms the intended DT design is structurally valid:
+
+- `stmmac_probe_config_dt()` saves the `phy-handle` with `of_parse_phandle()`; this is a reference lookup and does not itself attach or probe the PHY.
+- `stmmac_of_get_mdio()` locates the MDIO child by compatible string without filtering on the child's `status`. Keeping the disabled MDIO node present is important: `stmmac_mdio_setup()` then creates the MDIO-bus data rather than treating the DT as a legacy bus-scan configuration.
+- `stmmac_mdio_register()` calls `of_mdiobus_register()`. For a disabled MDIO node, the returned `-ENODEV` is explicitly converted to success and logged as `MDIO bus is disabled`; no registered MDIO bus is assigned to `priv->mii`.
+- `stmmac_init_phy()` is called from `stmmac_open()`, not during netdev registration. Consequently, with the interface kept DOWN, PHY attachment and link negotiation are not entered.
+
+This confirms that the proposed state (GMAC parent enabled, MDIO disabled, PHY child disabled, phy-handle retained) can reach netdev registration without enabling MDIO/PHY. It does not mean the MAC glue or MAC core is passive.
+
+### 27.3 Newly identified blocker: A2 runtime-PM API is incompatible with current call order
+
+Patch `0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch` currently replaces the original glue-side `pm_runtime_get_sync()` with `pm_runtime_resume_and_get()`.
+
+The fixed source establishes the following ordering and initial state:
+
+- `rk_gmac_init()` is invoked by `stmmac_dvr_probe()` **before** `__stmmac_dvr_probe()`.
+- The core's `pm_runtime_get_noresume()`, `pm_runtime_set_active()` and `pm_runtime_enable()` occur later inside `__stmmac_dvr_probe()`, after early netdev allocation and hardware reset setup.
+- `pm_runtime_init()` initializes a new device with `runtime_status = RPM_SUSPENDED`, `last_status = RPM_INVALID`, and `disable_depth = 1`.
+- In fixed `rpm_resume()`, when `disable_depth > 0`, a request succeeds only when both runtime status and last status are already ACTIVE; otherwise it returns `-EACCES`.
+- `pm_runtime_resume_and_get()` uses `pm_runtime_get_active()`, which drops the just-added usage reference with `pm_runtime_put_noidle()` on a negative result.
+
+Unless another earlier path has explicitly changed this platform device's runtime-PM state (none is present in the audited Rockchip/STMMAC probe path), the new A2 call therefore returns `-EACCES` during the initial glue init. `rk_gmac_powerup()` then unwinds the regulator/clocks and aborts before STMMAC core probe and netdev registration. This is a source-level ordering blocker, not a reason to test the current patch on hardware.
+
+The old `pm_runtime_get_sync()` also receives the disabled-runtime-PM error, but its documented semantics leave the usage counter incremented even on error; the old glue path ignored the return, allowing the later STMMAC core `pm_runtime_set_active()/enable` sequence to establish the device state. Replacing it with the checked helper changes that behavior and is not equivalent.
+
+**Required correction before any G5-A1 candidate:** redesign the glue PM reference acquisition for the pre-core-PM phase. The implementation must explicitly handle the initially disabled runtime-PM state (for example, a no-resume usage reference in that state, with a separately reviewed enabled-state path), preserve exact reference ownership, and then be re-audited against the later STMMAC core PM setup and remove/error paths. Do not simply ignore `-EACCES` or switch back to unchecked `pm_runtime_get_sync()`.
+
+### 27.4 GRF state after a later powerup failure
+
+Patch B rolls back the RK3568 GRF fields when its own write/readback transaction fails. Once that callback succeeds, however, a later failure in PHY regulator or runtime-PM acquisition does not currently ask B to restore the pre-probe snapshot. With the PM ordering issue above, the current patch series can therefore leave the GRF selector/delay fields programmed even though the glue powerup and overall probe fail.
+
+This is not proof of electrical damage, but it violates the earlier requirement to define the GRF transaction boundary across later powerup failures. The next patch review must decide and implement an explicit policy: either retain a documented committed GRF state after failed probe, or extend the prepare/commit/rollback ownership so a later failure can restore and verify the pre-probe fields. Any failed rollback must become an explicit unknown/fault state; do not claim successful recovery from write attempts alone.
+
+### 27.5 Updated gate and scope
+
+- G5-A1 source design for disabled MDIO/PHY with netdev registration: **STATIC PASS, conditional on successful glue init**.
+- MAC/AHB reset and MAC capability-register access during probe: **CONFIRMED SIDE EFFECTS; include in the observation/STOP boundary**.
+- No DMA engine initialization, PHY attach, link negotiation or packet transmission during probe-only registration: **STATIC PASS**, provided the interface remains DOWN.
+- Current A1/B/A2/A3 patch series: previous build evidence remains valid for the exact built artifacts, but the runtime-PM ordering issue means it is **not yet an acceptable G5-A1 probe candidate**.
+- G5-A1 execution: **HOLD**. No new DTB, image, artifact, TF write, reboot or hardware activation is authorized by this source audit.
+
+No hardware was accessed and no repository patch source was changed in this audit; only this report was updated.
