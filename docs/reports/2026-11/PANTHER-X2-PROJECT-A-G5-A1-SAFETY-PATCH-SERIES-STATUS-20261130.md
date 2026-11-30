@@ -234,3 +234,51 @@ Run #17 (commit 551a5e2) has now passed:
 - G5-A1 Kconfig merge and all required/forbidden symbol assertions.
 
 It is currently executing the complete ARM64 `Image` build. The subsequent reused-DTB audit and built-in-symbol audit have not run yet. The workflow revision for this run predates the exact symbol-name correction, so even if the Image build succeeds, the later symbol audit may fail on the stale expected callback name. Run #18 is queued with the corrected assertion (`rk3568_set_to_rgmii_checked`) and will be the authoritative end-to-end result.
+
+
+## 21. Run #18 full-kernel build PASS — G5-A1 artifact available
+
+Run #18 (workflow run `46341552912`, job `141598495952`, commit `9e5a8a42bc8c4f5febdfe0ba69f27fb7480d04b4`) completed with **success**:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46341552912
+
+All job steps passed, including:
+- frozen G4-P1 runtime artifact download and source/config provenance verification;
+- exact Linux 6.18.63 source checkout at `aee4e352a15d636cbc484f56819c6e59474dfd9f`;
+- ordered A1 → B → A2 → A3 application and diff check;
+- G5-A1 wired-network Kconfig merge and required/forbidden symbol assertions;
+- complete ARM64 kernel `Image` build;
+- exact reused G4-P1 DTB audit;
+- build manifest, checksums and artifact upload.
+
+Build log confirms `work/output/Image` is an ARM64 little-endian kernel Image with 4K pages. The corrected built-in symbol audit passed. The DTB audit passed with:
+- `/ethernet@fe010000`: disabled;
+- `/syscon@fdc20000/io-domains`: okay;
+- eMMC host: okay;
+- TF host: okay;
+- SDIO host: disabled;
+- STMMAC/Rockchip driver code: built into the Image, but GMAC runtime probe is not enabled by the DTB.
+
+Reused DTB SHA256:
+`f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`.
+
+Evidence artifact:
+- Name: `panther-x2-g5-a1-full-kernel-build-evidence`
+- Artifact ID: `15343756806`
+- ZIP SHA256: `c87a563b4fb5c329ea6c18aa84cd2644aa757b80efe306c8bf4e6a91b9c7b7a5`
+- Size: 218,834,964 bytes
+- Retention expiry: 2026-12-30
+- Download: https://github.com/njosd/panther-x2-armbian/actions/runs/46341552912/artifacts/15343756806
+
+This is a full-kernel build and frozen-DTB audit PASS, **not** a hardware/runtime PASS. The workflow explicitly records no hardware access, no TF writes and no eMMC writes. GMAC remains disabled at the DTB level; no PHY/MDIO probe, DMA start, interface activation or packet TX was attempted.
+
+Updated validation ladder:
+- Ordered four-patch applicability: PASS.
+- Changed translation-unit compile: PASS.
+- Full ARM64 kernel Image build: PASS.
+- Built-in symbol audit: PASS.
+- Exact reused G4-P1 DTB status/hash audit: PASS.
+- TF boot of the G5-A1 Image with GMAC disabled: NOT YET TESTED.
+- GMAC/PHY/MDIO staged runtime: NOT STARTED.
+- DMA and physical TX delivery: NOT VERIFIED.
+
+Next controlled boundary: prepare the TF-only boot package from this exact Image plus the exact audited G4-P1 DTB and the already-reviewed matching boot/initramfs components. First boot must keep GMAC disabled and verify that the previously validated IO-domain/eMMC/TF baseline remains intact. Only after that baseline passes should a separate, explicitly approved stage enable the GMAC node; do not combine node activation with PHY, DMA or packet tests in one step.
