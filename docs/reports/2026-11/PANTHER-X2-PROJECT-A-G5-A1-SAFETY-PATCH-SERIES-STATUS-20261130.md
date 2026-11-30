@@ -685,3 +685,78 @@ The image manifest explicitly records `physical_media_writes=none`, `hardware_ac
 The image's documented boot chain begins with the existing eMMC SPL, then loads JP-TvBox U-Boot proper from raw LBA 16384 on the TF image. No eMMC bootloader modification is part of this package. GMAC1/MDIO/RTL8211F remain disabled; no PHY probe, network interface activation, DMA or packet TX is enabled.
 
 **Next gate:** independently inspect the downloaded artifact ZIP and its internal manifest/checksums, then verify the decompressed image geometry and GPT/filesystem contents. Only after those checks pass should the authorized SU08G write be performed. No physical media has been written and no hardware boot has occurred.
+
+
+## 17. Cross-patch safety review against fixed source — 2026-11-30
+
+A read-only review compared the current A1/B/A2/A3 patch files with the exact fixed source commit
+`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`.
+This review does not constitute patch application, compilation or hardware validation.
+
+### 17.1 Blocking gap: GRF rollback does not cover the complete powerup transaction
+
+The current B patch snapshots and restores CON0/CON1 only when its own GRF write/readback sequence fails. It does not retain the snapshot as pending state for failures in later A2 stages.
+
+In the fixed `rk_gmac_powerup()` sequence, the later stages include:
+1. `rk_phy_powerup()` / `regulator_enable(phy-supply)`;
+2. glue runtime-PM reference acquisition;
+3. integrated-PHY callback where applicable.
+
+If the GRF callback succeeds and a later regulator or PM acquisition fails, current A2 unwinds regulator/clocks but does not restore the successful GRF changes. This conflicts with the already-recorded complete-transaction requirement in the 2026-11-29 Patch A/B cross-audit.
+
+Required correction:
+- B must retain a per-transition snapshot and mark GRF configuration pending after prepare/readback.
+- A2 must commit only after every applicable powerup stage succeeds.
+- Any later powerup failure must restore all fields attempted by this transition and read them back.
+- A failed rollback must set a persistent fault state and prohibit automatic probe retry.
+- Do not restore the committed initial-probe GRF values during ordinary remove or suspend; rollback only the current uncommitted transition.
+
+### 17.2 B rollback is not yet verified
+
+The current B patch attempts reverse-order masked restoration of CON1 then CON0, but does not read either register back after restoration. It therefore cannot distinguish successful recovery from a failed or partial rollback.
+
+Add rollback readback verification for every owned field. Preserve both the original operation error and any rollback/readback error in diagnostics. A rollback failure must be a hard fault, not a successful recovery.
+
+### 17.3 A3 omits the previously required pm_runtime_set_active() error path
+
+The fixed source returns an integer from `pm_runtime_set_active(device)`. The current A3 patch leaves its return value unchecked and proceeds to `pm_runtime_enable()` and MDIO/PCS/phylink/netdev setup.
+
+This conflicts with the explicit requirement in the 2026-11-29 cross-audit §24.2. A3 must:
+- check `pm_runtime_set_active()`;
+- on failure, balance only the core probe reference acquired by `pm_runtime_get_noresume()`;
+- not call `pm_runtime_disable()` if this probe has not enabled runtime PM;
+- not release the separate Rockchip glue PM reference.
+
+### 17.4 A2 suspend/resume behavior does not match its status description
+
+The current A2 patch changes powerup/powerdown ownership flags, but does not change `rk_gmac_suspend()` or `rk_gmac_resume()`. In the fixed source, suspend ignores the return from `rk_gmac_powerdown()`, and resume ignores the return from `rk_gmac_powerup()`, then both return success.
+
+The status text claiming that suspend/resume now propagate errors is therefore premature. Either implement and verify the specified error propagation/state handling, or explicitly defer system-suspend behavior and do not claim it is fixed. The probe-only gate itself does not invoke suspend.
+
+### 17.5 Transition serialization is not implemented
+
+The existing cross-audit specifies serialization of powerup, powerdown, suspend, resume and exit state transitions. The current A2 patch adds boolean ownership flags but no transition mutex. This must be reviewed before claiming the patch is a generally safe lifecycle state machine. It is not necessary to expand the current hardware test into suspend/resume; the probe-only candidate must nevertheless avoid concurrent or duplicate cleanup paths.
+
+### 17.6 Runtime-PM API semantics confirmed
+
+The fixed 6.18.63 `pm_runtime_get_sync()` API increments the usage counter even when it returns an error. The A2 draft's explicit `pm_runtime_put_noidle()` for negative errors other than the expected disabled-runtime-PM `-EACCES` is consistent with that API contract; the `-EACCES` case represents the glue reference acquired before STMMAC enables runtime PM and must remain accounted for.
+
+The fixed `pm_runtime_put_sync()` decrements the usage counter even if it returns an error. Cleanup code must therefore distinguish a dropped usage reference from successful runtime suspend; it must not blindly repeat a put because the return value was negative.
+
+### 17.7 Hardware gate remains HOLD
+
+In addition to the patch gaps above:
+- exact G5-A1 DTB with GMAC parent enabled and MDIO/PHY children disabled has not been built or mechanically diffed against frozen G4-P1 DTB;
+- the four patches have not been proven applicable to the fixed source and have not passed compiler/build validation;
+- the shared RK809 SWITCH_REG1 / `vcc_3v3` provider is used by eMMC VMMC and GMAC PHY supply. Existing regulator-core semantics support separate consumer references, but actual eMMC consumer lifetime/reference state has not been captured. The probe gate must retain the pre/post eMMC and `vcc_3v3` read-only observations and STOP conditions already specified; do not use PMIC/register writes or regulator control operations to obtain a count.
+
+**Decision: G5-A1 hardware probe remains HOLD.** This does not revoke the user's previously recorded scope authorization; it means the technical prerequisites for exercising that scope are not yet satisfied. No device command, build, artifact, TF write, reboot, GMAC probe, MDIO activation, interface open, DMA or TX was performed in this review.
+
+### Next implementation order
+
+1. Extend B's GRF snapshot into a prepare/commit/rollback transaction spanning the complete A2 powerup.
+2. Add rollback readback and fault-state handling.
+3. Correct A3's `pm_runtime_set_active()` failure path.
+4. Correct or explicitly defer A2 suspend/resume error handling and add transition serialization before claiming general lifecycle safety.
+5. Only then run the fixed-source patch applicability check and build; separately construct and mechanically diff the exact G5-A1 DTB.
+6. Re-evaluate the shared-supply/eMMC observation gate before any hardware probe.
