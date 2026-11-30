@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project A <project-a@localhost>
+Date: Mon, 30 Nov 2026 10:00:00 +0800
+Subject: [PATCH 2/4] net: stmmac: rockchip: check RK3568 RGMII GRF writes
+
+The RK3568 path first writes the interface selector through the generic
+Rockchip path, then calls a void set_to_rgmii callback. That callback
+ignores both regmap_write() results. A failed write can therefore leave
+CON0/CON1 partially configured while probe continues.
+
+Add an RK3568-only checked callback. Snapshot the fields owned by this
+configuration, apply the interface selector, CON0 and CON1 in the
+existing order, and verify the final fields by readback. On any write or
+readback failure, restore the previously observed fields in reverse
+register order and report the original failure.
+
+Keep the legacy callback and all other SoC callback contracts unchanged.
+The checked callback is selected only for RK3568 RGMII interfaces.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 113 ++++++++++++++++++++++++-
+ 1 file changed, 110 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+@@ -47,6 +47,8 @@ struct rk_gmac_ops {
+ 	int (*init)(struct rk_priv_data *bsp_priv);
+ 	void (*set_to_rgmii)(struct rk_priv_data *bsp_priv,
+ 			     int tx_delay, int rx_delay);
++	int (*set_to_rgmii_checked)(struct rk_priv_data *bsp_priv,
++				     int tx_delay, int rx_delay, u8 intf);
+ 	void (*set_to_rmii)(struct rk_priv_data *bsp_priv);
+ 	void (*set_to_sgmii)(struct rk_priv_data *bsp_priv);
+ 	int (*set_speed)(struct rk_priv_data *bsp_priv,
+@@ -873,6 +875,104 @@ static void rk3568_set_to_rgmii(struct rk_priv_data *bsp_priv,
+ 		     RK3568_GMAC_TXCLK_DLY_ENABLE);
+ }
+ 
++static int rk3568_set_to_rgmii_checked(struct rk_priv_data *bsp_priv,
++				       int tx_delay, int rx_delay, u8 intf)
++{
++	const u16 con0_mask = GENMASK_U16(14, 8) | GENMASK_U16(6, 0);
++	const u16 con1_mask = GENMASK_U16(7, 0);
++	u32 con0, con1, old_con0, old_con1;
++	u32 con0_val, con1_val, val;
++	int ret, rollback_ret;
++
++	if (bsp_priv->id == 1) {
++		con0 = RK3568_GRF_GMAC1_CON0;
++		con1 = RK3568_GRF_GMAC1_CON1;
++	} else if (bsp_priv->id == 0) {
++		con0 = RK3568_GRF_GMAC0_CON0;
++		con1 = RK3568_GRF_GMAC0_CON1;
++	} else {
++		return -EINVAL;
++	}
++
++	ret = regmap_read(bsp_priv->grf, con0, &old_con0);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(bsp_priv->grf, con1, &old_con1);
++	if (ret)
++		return ret;
++
++	con0_val = RK3568_GMAC_CLK_RX_DL_CFG(rx_delay) |
++		   RK3568_GMAC_CLK_TX_DL_CFG(tx_delay);
++	con1_val = rk_encode_wm16(intf, GENMASK_U16(6, 4)) |
++		   RK3568_GMAC_MODE_RMII_RGMII |
++		   RK3568_GMAC_RXCLK_DLY_ENABLE |
++		   RK3568_GMAC_TXCLK_DLY_ENABLE;
++
++	/* Preserve the established order: selector, CON0, then CON1. */
++	val = rk_encode_wm16(intf, GENMASK_U16(6, 4));
++	ret = regmap_write(bsp_priv->grf, con1, val);
++	if (ret)
++		goto rollback;
++
++	ret = regmap_write(bsp_priv->grf, con0, con0_val);
++	if (ret)
++		goto rollback;
++
++	ret = regmap_write(bsp_priv->grf, con1,
++			   RK3568_GMAC_MODE_RMII_RGMII |
++			   RK3568_GMAC_RXCLK_DLY_ENABLE |
++			   RK3568_GMAC_TXCLK_DLY_ENABLE);
++	if (ret)
++		goto rollback;
++
++	ret = regmap_read(bsp_priv->grf, con0, &val);
++	if (ret)
++		goto rollback;
++	if ((val & con0_mask) != (con0_val & con0_mask)) {
++		ret = -EIO;
++		goto rollback;
++	}
++
++	ret = regmap_read(bsp_priv->grf, con1, &val);
++	if (ret)
++		goto rollback;
++	if ((val & con1_mask) != (con1_val & con1_mask)) {
++		ret = -EIO;
++		goto rollback;
++	}
++
++	return 0;
++
++rollback:
++	/* GRF uses upper-half write-enable bits; restore only owned fields. */
++	rollback_ret = regmap_write(bsp_priv->grf, con1,
++				    (con1_mask << 16) |
++				    (old_con1 & con1_mask));
++	if (rollback_ret)
++		dev_err(bsp_priv->dev, "failed to restore GMAC CON1: %d\n",
++			rollback_ret);
++
++	rollback_ret = regmap_write(bsp_priv->grf, con0,
++				    (con0_mask << 16) |
++				    (old_con0 & con0_mask));
++	if (rollback_ret)
++		dev_err(bsp_priv->dev, "failed to restore GMAC CON0: %d\n",
++			rollback_ret);
++
++	return ret;
++}
++
+ static void rk3568_set_to_sgmii(struct rk_priv_data *bsp_priv)
+ {
+ 	u32 con1;
+@@ -885,6 +985,7 @@ static const struct rk_gmac_ops rk3568_ops = {
+ 	.init = rk3568_init,
+ 	.set_to_rmii = rk3568_set_to_rmii,
+ 	.set_to_rgmii = rk3568_set_to_rgmii,
++	.set_to_rgmii_checked = rk3568_set_to_rgmii_checked,
+ 	.set_to_sgmii = rk3568_set_to_sgmii,
+ 
+ 	.set_speed = rk_set_clk_mac_speed,
+@@ -1466,7 +1567,9 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+ 	intf = ret;
+ 
+ 	if (bsp_priv->gmac_phy_intf_sel_mask ||
+-	    bsp_priv->gmac_rmii_mode_mask) {
++	    bsp_priv->gmac_rmii_mode_mask) {
++		if (bsp_priv->ops->set_to_rgmii_checked &&
++		    phy_interface_mode_is_rgmii(bsp_priv->phy_iface))
++			goto set_mode;
+ 		/* If defined, encode the phy_intf_sel value */
+ 		val = rk_encode_wm16(intf, bsp_priv->gmac_phy_intf_sel_mask);
+@@ -1493,11 +1596,18 @@ set_mode:
+ 	case PHY_INTERFACE_MODE_RGMII:
+ 		dev_info(dev, "init for RGMII\n");
+-		if (bsp_priv->ops->set_to_rgmii)
++		if (bsp_priv->ops->set_to_rgmii_checked)
++			ret = bsp_priv->ops->set_to_rgmii_checked(bsp_priv,
++							  bsp_priv->tx_delay,
++							  bsp_priv->rx_delay, intf);
++		else if (bsp_priv->ops->set_to_rgmii)
+ 			bsp_priv->ops->set_to_rgmii(bsp_priv,
+ 						    bsp_priv->tx_delay,
+ 						    bsp_priv->rx_delay);
++		if (ret)
++			goto clk_disable;
+ 		break;
+ 	case PHY_INTERFACE_MODE_RGMII_ID:
+ 		dev_info(dev, "init for RGMII_ID\n");
+-		if (bsp_priv->ops->set_to_rgmii)
++		if (bsp_priv->ops->set_to_rgmii_checked)
++			ret = bsp_priv->ops->set_to_rgmii_checked(bsp_priv, 0, 0, intf);
++		else if (bsp_priv->ops->set_to_rgmii)
+ 			bsp_priv->ops->set_to_rgmii(bsp_priv, 0, 0);
++		if (ret)
++			goto clk_disable;
+ 		break;
+ 	case PHY_INTERFACE_MODE_RGMII_RXID:
+ 		dev_info(dev, "init for RGMII_RXID\n");
+-		if (bsp_priv->ops->set_to_rgmii)
++		if (bsp_priv->ops->set_to_rgmii_checked)
++			ret = bsp_priv->ops->set_to_rgmii_checked(bsp_priv,
++							  bsp_priv->tx_delay, 0, intf);
++		else if (bsp_priv->ops->set_to_rgmii)
+ 			bsp_priv->ops->set_to_rgmii(bsp_priv,
+ 						    bsp_priv->tx_delay, 0);
++		if (ret)
++			goto clk_disable;
+ 		break;
+ 	case PHY_INTERFACE_MODE_RGMII_TXID:
+ 		dev_info(dev, "init for RGMII_TXID\n");
+-		if (bsp_priv->ops->set_to_rgmii)
++		if (bsp_priv->ops->set_to_rgmii_checked)
++			ret = bsp_priv->ops->set_to_rgmii_checked(bsp_priv,
++							  0, bsp_priv->rx_delay, intf);
++		else if (bsp_priv->ops->set_to_rgmii)
+ 			bsp_priv->ops->set_to_rgmii(bsp_priv,
+ 						    0, bsp_priv->rx_delay);
++		if (ret)
++			goto clk_disable;
+ 		break;
