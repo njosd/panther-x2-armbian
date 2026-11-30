@@ -25,7 +25,7 @@ diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/re
 index 000000000000..000000000000 100644
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -404,7 +404,8 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -405,6 +405,7 @@ static int rtl8211f_probe(struct phy_device *phydev)
  {
  	struct device *dev = &phydev->mdio.dev;
  	int ret;
@@ -33,7 +33,7 @@ index 000000000000..000000000000 100644
  	int i;
  
  	ret = rtl821x_probe(phydev);
-@@ -418,7 +419,17 @@ static int rtl8211f_probe(struct phy_device *phydev)
+@@ -421,6 +422,16 @@ static int rtl8211f_probe(struct phy_device *phydev)
  	if (ret < 0)
  		return ret;
  
