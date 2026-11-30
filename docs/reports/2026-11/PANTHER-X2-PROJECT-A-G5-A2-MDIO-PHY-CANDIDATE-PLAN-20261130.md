@@ -1,0 +1,139 @@
+# Project A G5-A2：MDIO / RTL8211F 最小启用候选设计审计
+
+日期：2026-11-30  
+状态：固定源码审计完成；DTB-only workflow 已提交；未触发构建、未生成候选 DTB、未进行硬件操作。
+
+## 1. 本轮范围
+
+固定目标源码：\`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f\`。  
+输入基线：已独立审计的 G5-A1 DTB-only artifact，Actions run \`46379061043\` / artifact \`15358250798\`；DTB SHA256 \`31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0\`。
+
+只做固定源码、既有报告和候选 workflow 审计。没有写内核源码、没有构建 Image、没有访问 Panther、没有 MDIO/PHY 操作、没有写 TF/eMMC。
+
+## 2. 阶段边界的精确澄清
+
+原 G0–G10 计划对 G5-A2 的职责是 MDIO bus、PHY address 0、RTL8211F ID 与 driver bind。不能把“PHY attach”“PHY config_init”“link negotiation”统称为一个动作。
+
+固定 6.18.63 的实际分层：
+
+1. GMAC platform probe 进入 STMMAC core probe。
+2. \`stmmac_mdio_register()\` 调用 \`of_mdiobus_register()\`。
+3. MDIO bus reset callback 执行（\`needs_reset\` 已由 MDIO firmware node 路径设置）。
+4. \`of_mdiobus_register()\` 读取 PHY ID 并枚举设备树 PHY 节点，创建 MDIO PHY device。
+5. PHY driver core match \`0x001cc916\`，绑定普通 RTL8211F driver，并运行 \`rtl8211f_probe()\`。
+6. PHYLIB 随后运行 \`phy_disable_interrupts()\`，RTL8211F \`config_intr()\` 将中断使能寄存器清零并读取/确认中断状态。
+7. STMMAC netdev 注册完成；保持接口 DOWN 时，不进入 \`stmmac_init_phy()\` / \`phylink_fwnode_phy_connect()\` 的 MAC-PHY attach 路径。
+8. RTL8211F \`config_init()\` 与完整 PHY attach / phylink start / link state machine 在接口 open 生命周期，留给后续阶段，不纳入 G5-A2。
+
+因此本阶段准确验收目标是：**MDIO bus 注册、PHY address 0 枚举、PHY ID 识别、RTL8211F driver probe/bind，并记录 PHYLIB 默认禁用 PHY interrupts 的结果**。不能宣称已完成 MAC-PHY attach、PHY config_init、link negotiation 或 carrier UP。
+
+## 3. 已确认的预期副作用
+
+### 3.1 MDIO bus reset callback 与板级 PHY reset GPIO
+
+固定源码 \`stmmac_mdio_reset()\` 使用：
+
+\`devm_gpiod_get_optional(priv->device, "snps,reset", GPIOD_OUT_LOW)\`
+
+GPIO lookup 对该 con_id 会匹配旧式设备树属性 \`snps,reset-gpio\`。Panther 已有的属性是 GPIO3_PA1、active-low，reset delays \`<0 20000 100000>\` 微秒。
+
+正常 callback 顺序：
+- 获取 reset GPIO descriptor，初始逻辑输出为 deassert；
+- delay[0] 若非零则先等待；
+- 逻辑置位 assert reset，等待 20ms；
+- 逻辑清零 deassert reset，等待 100ms；
+- GMAC4 路径不会执行旧式非-GMAC4 dummy MII address write。
+
+这是 G5-A2 的真实 GPIO 电气副作用，不是只读检查。已有板级属性和黄金基线资料支持其配置意图，但未证明当前板卡 reset pin 波形或实际电气连线。
+
+### 3.2 RTL8211F probe 与 PHYLIB interrupt setup
+
+固定 \`realtek_main.c\` 的普通 RTL8211F-CG 精确匹配 ID 为 \`0x001cc916\`。
+
+\`rtl8211f_probe()\` 调用 \`rtl821x_probe()\` 后，会执行：
+
+- Page \`0xd8a\` / register \`0x10\` 写 0，清除 PME event registers。
+
+随后 PHYLIB \`phy_probe()\` 调用 \`phy_disable_interrupts()\`；RTL8211F \`config_intr()\` 在 interrupt disabled 状态下：
+- Page \`0xa42\` / register \`0x12\` 写 0，禁用 PHY link interrupt；
+- 读取 Page \`0xa43\` / register \`0x1d\`，ack/清除 pending interrupt status。
+
+这些是内核正常 probe 产生的 PHY 寄存器写入。它们不是用户手工写寄存器，但也不是只读 PHY-ID 检查。当前设备树未声明 PHY IRQ 或 wakeup-source，仍应记录这些默认 probe 写入，不应把它们误判为链路协商。
+
+### 3.3 G5-A2 不会自动执行的动作
+
+按固定源码调用顺序，保持 \`eth0\` DOWN 时不应进入：
+- \`stmmac_init_phy()\` / \`phylink_fwnode_phy_connect()\`；
+- \`phy_init_hw()\` / RTL8211F \`config_init()\`；
+- RTL8211F RGMII delay、ALDPS、CLKOUT、EEE 配置初始化；
+- phylink start / autonegotiation；
+- interface open、DMA ring/init/start、TX/RX。
+
+G5-A2 绝不能执行 \`ip link set eth0 up\`、ethtool link setting、PHY 手工 MDIO 写入、suspend/resume 或 unbind/rebind。
+
+## 4. 最小 DTB delta
+
+只从独立审计通过的 G5-A1 DTB 生成，不重新编译内核，不重建 boot chain。
+
+唯一允许的两项语义变化：
+
+| 节点 | G5-A1 | G5-A2 候选 |
+|---|---|---|
+| \`/ethernet@fe010000\` | okay | 保持 okay |
+| \`/ethernet@fe010000/mdio\` | disabled | okay |
+| \`/ethernet@fe010000/mdio/ethernet-phy@0\` | disabled | okay |
+
+必须保持不变：
+- MDIO compatible \`snps,dwmac-mdio\`；
+- PHY compatible \`ethernet-phy-ieee802.3-c22\`，地址 \`reg=<0>\`；
+- GMAC \`phy-handle\`、\`phy-supply\`；
+- \`snps,reset-gpio\`、active-low 语义和 \`snps,reset-delays-us=<0 20000 100000>\`；
+- RGMII/input clock、assigned clocks、pinctrl、GRF、TX/RX delay；
+- 其他所有 FDT node/property；
+- 不新增 fixed-link，不移除 phy-handle。
+
+候选审计必须对完整 FDT node/property 集合做二进制语义比较，严格要求只有 MDIO 和 PHY 两个 status 从 disabled 变为 okay。Image 和 kernel.config 必须与 G5-A1 工件逐字节一致。
+
+## 5. 已提交的 build-only workflow
+
+新增：
+\`.github/workflows/build-panther-x2-g5-a2-mdio-phy-dtb-only.yml\`
+
+workflow commit：\`75495c3226b5faf21f192bee2e7bda5ec7e4b246\`。
+
+特点：
+- 仅 workflow_dispatch 手动触发；
+- 输入固定 G5-A1 DTB-only run ID，默认 \`46379061043\`；
+- 下载已审计 G5-A1 artifact；
+- 校验其 SHA256SUMS、Image/config/DTB provenance 与 manifest；
+- 仅改 MDIO、PHY 两个 status；
+- 以自包含 FDT parser 比较全部节点和属性，拒绝任何额外变化；
+- 输出 DTB、Image/config、反编译 diff、manifest、SHA256SUMS；
+- 不访问 Panther，不写任何物理介质，不触发硬件动作。
+
+workflow 文件已重新读取核对；但它尚未被 dispatch。**workflow source committed ≠ workflow PASS**。
+
+## 6. G5-A2 实机前置条件和 STOP
+
+即使 DTB-only candidate 构建通过，也不能直接刷卡或启动。此前 G5-A1 共享供电审计指出 eMMC VMMC 与 PHY \`vcc_3v3\` 共用 RK809 SWITCH_REG1，真实 consumer reference/lifetime 尚未实测。
+
+G5-A2 实机准入需另行复核：
+- 精确候选 Image/DTB/initramfs/boot package provenance 与独立审计；
+- eMMC 仍枚举、身份与状态基线；
+- \`vcc_3v3\` 状态和可用 consumer 信息前后对照；不可见就标 UNAVAILABLE，不为取得计数而挂载 debugfs 或访问 PMIC；
+- PHY reset GPIO provider 已绑定且无 deferred/error；
+- 单次 probe 观察方案与失败停止条件；
+- 用户对 SU08G 写入及 G5-A2 实机启动的单独明确授权。
+
+立即 STOP：eMMC 消失/异常、regulator 关闭或报错、GPIO/reset 获取失败、MDIO/PHY probe 失败、kernel warning/oops/panic、netdev 意外 UP、DMA/packet activity 意外发生，或任何持久存储异常。停止后不在同一会话中重试、unbind/rebind 或 power cycle。
+
+## 7. 状态与后续
+
+- G5-A1：probe-only runtime PASS；原状态不改变。
+- G5-A2 静态源码调用链与副作用审计：PASS。
+- G5-A2 DTB-only workflow：已提交，NOT RUN。
+- G5-A2 candidate DTB/artifact：NOT BUILT / NOT AVAILABLE。
+- G5-A2 hardware: NOT AUTHORIZED / NOT PERFORMED。
+- G6-A interface open/DMA、G6-B ABCD 单帧、G7 独立 peer pcap E6 均按原路线保留，未提前执行。
+
+下一步：由用户在 GitHub Actions 手动运行该 workflow；检查通过后再独立审核 artifact。此 workflow 不打包可启动 TF image，不会写卡。之后才准备单独 PREPARE-ONLY runtime package，并重新审查 G5-A2 实机准入。
