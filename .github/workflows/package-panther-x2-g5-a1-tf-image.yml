@@ -138,7 +138,7 @@ jobs:
                   token = struct.unpack(">I", data[pos:pos + 4])[0]
                   pos += 4
                   if token == 1:
-                      nul = data.index(b"\\0", pos)
+                      nul = data.index(b"\0", pos)
                       name = data[pos:nul].decode()
                       pos = (nul + 4) & ~3
                       stack.append(name)
@@ -148,7 +148,7 @@ jobs:
                   elif token == 3:
                       length, nameoff = struct.unpack(">II", data[pos:pos + 8])
                       pos += 8
-                      nul = strings.index(b"\\0", nameoff)
+                      nul = strings.index(b"\0", nameoff)
                       prop = strings[nameoff:nul].decode()
                       value = data[pos:pos + length]
                       pos = (pos + length + 3) & ~3
@@ -174,7 +174,7 @@ jobs:
               for prop in sorted(base[node]):
                   if base[node][prop] != cand[node][prop]:
                       changes.append((node, prop, base[node][prop], cand[node][prop]))
-          expected = [("/ethernet@fe010000", "status", b"disabled\\0", b"okay\\0")]
+          expected = [("/ethernet@fe010000", "status", b"disabled\0", b"okay\0")]
           if changes != expected:
               raise SystemExit(f"Unexpected DTB semantic changes: {changes!r}")
           print("PASS: candidate DTB differs only in GMAC1 parent status disabled -> okay")
