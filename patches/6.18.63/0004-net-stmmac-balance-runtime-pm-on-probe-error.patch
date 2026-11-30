@@ -39,9 +39,8 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	}
  
  	ret = stmmac_mdio_register(ndev);
-@@ -8327,3 +8330,6 @@ static int __stmmac_dvr_probe(struct device *device,
- 		goto error_mdio_register;
- 	error_mdio_register:
+@@ -8328,2 +8331,5 @@ static int __stmmac_dvr_probe(struct device *device,
+ error_mdio_register:
 +	if (pm_runtime_enabled_here)
 +		pm_runtime_disable(device);
 +	pm_runtime_put_noidle(device);
