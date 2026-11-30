@@ -315,3 +315,49 @@ Run #3 (`46346496291`) is now executing with that correction:
 https://github.com/njosd/panther-x2-armbian/actions/runs/46346496291
 
 The G4-P1 packager was reviewed as a known-good reference: it uses the same SU08G geometry, GPT partition start/end, ext4 layout, and raw-LBA-16384 U-Boot proper placement. The G5-A1 packager follows that established layout. The current failure was limited to the missing DTB directory. The image remains PREPARE-ONLY; no physical TF/eMMC writes or hardware boot have occurred.
+
+
+## 24. G5-A1 first TF hardware boot — kernel startup PASS (2026-11-30)
+
+The user flashed the Etcher-ready G5-A1 SU08G image, inserted the card and performed the first hardware boot. The supplied UART capture reaches the passive RAM initramfs BusyBox shell.
+
+### Verified from the UART capture
+
+- SPL DDR initialization completed: LPDDR4, dual chip-select, 4096 MiB; DDR frequency reached 1560 MHz and read/write/CA training results were printed for CS0 and CS1. This proves the boot ROM/SPL DDR initialization completed, but the numeric training margins have not been independently assessed against board design limits.
+- U-Boot loaded the TF boot script, G5-A1 Linux Image, RAM initramfs and the frozen G4-P1 DTB. The script banner is still labelled G4-P1 because the boot script/initramfs/DTB are intentionally reused; that banner is not the kernel identity.
+- The running kernel identifies as Linux 6.18.63+, build timestamp `Mon Nov 30 03:01:08 UTC 2026`, and reports `Machine model: Panther X2`. This is the G5-A1 Image built in successful full-kernel workflow run #18.
+- Four Cortex-A55 CPUs came online; Linux reports approximately 4 GiB RAM.
+- `/init` ran from RAM initramfs and reached the BusyBox shell.
+- eMMC enumerated as `DF4032 29.1 GiB`; TF enumerated as `SU08G 7.40 GiB`.
+- The initramfs mount table contains only rootfs, proc and sysfs. No persistent filesystem was mounted and no user-initiated block-device write is shown in this capture.
+- The reused DTB's IO-domain node is present and `okay`, with all nine supply properties. This is consistent with the frozen G4-P1 DTB baseline; the G4-P1 supply mapping/runtime work is not being repeated.
+- The GMAC1/MDIO/RTL8211F nodes remain disabled by the frozen DTB. No GMAC/PHY/MDIO probe, interface activation, DMA start or packet TX was attempted.
+
+### Important interpretation
+
+This is the first hardware boot of the G5-A1 kernel Image with the known G4-P1 mixed-boot DTB and passive initramfs. It is a **kernel boot/runtime baseline PASS**, not a G5-A1 GMAC patch runtime test and not a TX fix verification. The initramfs prompt label and boot-script banner remain G4-P1 by design; kernel build identity is the authoritative distinction.
+
+U-Boot prints `Model: Radxa ROCK3 Model C` while Linux reports `Panther X2`; record this as a bootloader identity string discrepancy only. The Linux model comes from the loaded DTB. U-Boot's generic scan messages (`Failed to load DTB, ret=-19`) precede the explicit boot script's successful DTB load and did not prevent boot.
+
+Other non-blocking observations to retain without expanding scope in this stage:
+- BL31 reports no OP-TEE and `opteed_fast` initialization failure, then continues to normal-world boot.
+- DRM reports no available VOP; no display is required for this UART-only test.
+- USB2 PHY reports runtime-PM usage-count underflow twice.
+- eMMC HS200 clock-reduction warnings appear, but eMMC subsequently enumerates successfully.
+- SCMI reports a malformed reply but initializes its protocol.
+- PSCI CPU hotplug tests pass; suspend tests are skipped because cpuidle is unavailable.
+
+### Validation ladder update
+
+- Ordered A1/B/A2/A3 patch applicability: PASS.
+- Changed translation-unit compilation: PASS.
+- Full ARM64 Image build and built-in symbol audit: PASS.
+- Frozen G4-P1 DTB provenance/status audit: PASS.
+- First TF boot of G5-A1 Image with GMAC disabled: **PASS**.
+- G5-A1-specific IO-domain behavior beyond the inherited G4-P1 baseline: not separately revalidated; no need to repeat the full G4-P1 mapping test.
+- GMAC/MDIO/PHY staged runtime: NOT STARTED.
+- DMA and physical TX delivery: NOT VERIFIED.
+
+### Next boundary
+
+Keep this session in the passive RAM shell. Perform only a short read-only runtime identity/boundary audit to confirm the active kernel release, loaded DTB GMAC node status, absence of a GMAC platform device/driver binding, and the existing MMC identities. Do not write PMIC/GRF registers, operate regulators, mount persistent filesystems, access block-device contents, reboot, or activate GMAC. After capturing that small audit, update the evidence record and prepare a separate single-variable GMAC-node activation plan for explicit review/authorization.
