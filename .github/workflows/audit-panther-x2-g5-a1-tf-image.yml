@@ -177,7 +177,7 @@ jobs:
           test "$UBOOT_HASH" = "$JP_UBOOT_SHA256"
           cmp <(dd if="$IMAGE" bs=1 skip=$((16384 * 512)) count="$UBOOT_SIZE" status=none) work/g4/output/JP-TvBox-u-boot.itb
 
-          grep -Fq "GMAC1 parent" work/mnt/TEST-INFO.txt
+          grep -Fq "GMAC1-parent-enabled" work/mnt/TEST-INFO.txt
           grep -Fq "MDIO and RTL8211F remain disabled" work/mnt/TEST-INFO.txt
           grep -Fq "does not enable PHY attach, interface UP, DMA or packet TX" work/mnt/TEST-INFO.txt
           grep -Fq "eMMC is not written" work/mnt/TEST-INFO.txt
