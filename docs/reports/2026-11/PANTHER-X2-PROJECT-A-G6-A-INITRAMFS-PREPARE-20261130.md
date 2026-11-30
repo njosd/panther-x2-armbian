@@ -102,3 +102,18 @@ G6-B 单帧 ABCD 和 G7 原计划保持独立授权门；原 G0–G10 阶段编�
 - boot.cmd 设置 `console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init`；从 `mmc 1:1` 加载 `/Image`、`/uInitrd`、`/dtb/rockchip/rk3566-panther-x2.dtb`，随后执行 `booti`。不保存 U-Boot 环境；加载/启动失败时停留，不自动 reset 或 fallback。
 - 若后续获准生成 G6-A 完整 SU08G PREPARE-ONLY 镜像，最小变量方案是只把 uInitrd 替换为本轮已审计的 G6-A uInitrd；Image、DTB、U-Boot、boot.scr、boot.cmd 和 GPT/分区布局逐字节/参数复用 G5-A2 已审计值。不要为美化启动横幅而改脚本，以免引入额外变量。
 - 该方案目前仅为只读推导，尚未生成 G6-A 完整磁盘镜像，也未写卡或启动。下一步需要用户单独授权是否生成该完整 PREPARE-ONLY 镜像；授权生成镜像不等于授权刷写或启动。
+
+## 10. 用户授权：完整 G6-A SU08G PREPARE-ONLY 镜像
+
+用户已明确授权生成完整的 G6-A PREPARE-ONLY SU08G 镜像。该授权仅覆盖 GitHub Actions runner 上的镜像组装、检查和工件发布，不覆盖实体 TF 写入、U-Boot 启动或 Panther X2 实机操作。
+
+- 新 workflow：`.github/workflows/package-panther-x2-g6-a-tf-image.yml`。
+- Workflow 创建提交：`e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 DTB artifact 名称的提交：`10b6d3e5d1872e3429348915c3ef631b4ba20e88`。
+- 固定输入：G5-A2 DTB-only run `46395415951` / artifact `15364309957`；G5-A2 diagnostic Image run `46419429461` / artifact `15380120938`；G5-A1 DTB baseline run `46379061043`；G4-P1 U-Boot/boot scripts run `46274025751`；G6-A initramfs run `46447330546` / artifact `15391564369`。
+- G6-A uInitrd SHA256 固定为 `0fc38cb4b64f18cae95a729dd0826b36fc20bb1949acfafef8f2993f1e5a7d6e`。Workflow 必须从 run #6 的 PREPARE-ONLY artifact 取件并验证其 SHA256SUMS 和该固定 uInitrd hash。
+- 镜像几何复用已审计 SU08G：7,948,206,080 bytes，512-byte sectors，GPT PANTHER_BOOT ext4，start LBA 32768、end LBA 15523806；JP-TvBox U-Boot proper raw LBA 16384。
+- Image、DTB、U-Boot proper、boot.scr、boot.cmd 与分区布局均按既有 G5-A2/G4-P1 工件原样复用；唯一启动载荷替换是 G6-A uInitrd。CI 必须验证各来源哈希、DTB 语义差异仍恰为 MDIO 与 PHY 两项 status disabled→okay、uInitrd hash、GPT/ext4、U-Boot LBA readback、文件 readback、压缩包可解压和最终清单哈希。
+- 镜像中的 `/init` 只挂载 procfs/sysfs、输出只读信息并提供 shell；不会自动执行 `ip link set eth0 up`，不配置地址，不发送测试帧，不挂载持久数据分区或写 block device。
+- G6-A 实机开接口前仍需先记录 eth0/regulator/eMMC/mount 基线；开接口后遇到 PHY attach/config_init、phylink、MAC/MTL/DMA reset/ring/IRQ 错误，尤其 DMA reset timeout/warning，立即停止，不重试。TX/RX、DHCP、ARP、IP 配置、G6-B 和 ABCD 单帧均不在本次范围。
+
+**当前状态：** workflow 已提交并触发 Actions。首次 run `46534009292` 对应初始提交 `e134dd8`，因 DTB artifact 名称误写而失败；修正后的 run `46534055875` 正在执行。失败 run 不构成硬件或输入工件问题；以修正提交的 run 结果为准。完整镜像 artifact 尚未产生，尚未下载独立审计，未写 SU08G，未启动 Panther X2。
