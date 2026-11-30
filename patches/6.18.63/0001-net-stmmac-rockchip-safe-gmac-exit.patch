@@ -1,50 +1,35 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 2a4e8d6d4d3c1f1a000000000000000000000001 Mon Sep 17 00:00:00 2001
 From: Project A <project-a@localhost>
 Date: Mon, 30 Nov 2026 09:10:00 +0800
-Subject: [PATCH 1/4] net: stmmac: rockchip: make rk_gmac_exit independent of
- netdev drvdata
+Subject: [PATCH 1/4] net: stmmac: rockchip: avoid netdev drvdata in exit
 
-The STMMAC platform wrapper invokes the Rockchip exit callback when the
-core probe fails after the Rockchip init callback has succeeded.  Some
-early failures in __stmmac_dvr_probe() happen before dev_set_drvdata()
-installs the net_device pointer.  Dereferencing dev_get_drvdata() in
-rk_gmac_exit() can therefore turn an ordinary probe failure into a NULL
-pointer dereference.
+stmmac_dvr_probe() invokes the platform exit callback when
+__stmmac_dvr_probe() fails. Several failures can occur before
+dev_set_drvdata() installs the net_device pointer. The Rockchip exit
+callback must therefore not dereference that pointer.
 
-The Rockchip private state already records whether the PHY is integrated
-and owns the non-devm PHY clock/reset handles.  Use that state directly
-and make the callback safe if invoked more than once.
-
-This patch deliberately does not change powerup/powerdown resource
-accounting; that is handled by the following A2 patch.
+The integrated-PHY state is already captured in rk_priv_data during
+rk_gmac_setup(). Use it to release the optional PHY clock and guard the
+optional reset handle. The normal successful powerup/powerdown sequence
+is unchanged.
 
 ---
- drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 13 +++++++++----
- 1 file changed, 9 insertions(+), 4 deletions(-)
+ drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
-index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
-@@ -90,6 +90,7 @@ struct rk_priv_data {
- 	bool supports_rgmii;
- 	bool supports_rmii;
- 	bool supports_sgmii;
-+	bool exit_done;
- 
- 	struct clk_bulk_data *clks;
- 	int num_clks;
-@@ -1636,15 +1637,19 @@ static int rk_gmac_init(struct device *dev, void *bsp_priv)
+@@ -1638,12 +1638,14 @@ static int rk_gmac_init(struct device *dev, void *bsp_priv)
  
  static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
  {
 -	struct stmmac_priv *priv = netdev_priv(dev_get_drvdata(dev));
  	struct rk_priv_data *bsp_priv = bsp_priv_;
  
-+	if (!bsp_priv || bsp_priv->exit_done)
++	if (!bsp_priv)
 +		return;
 +
-+	bsp_priv->exit_done = true;
  	rk_gmac_powerdown(bsp_priv);
  
 -	if (priv->plat->phy_node && bsp_priv->integrated_phy)
@@ -60,5 +45,5 @@ index 000000000000..111111111111 100644
 +	}
  }
  
- -- 
+-- 
 2.43.0
