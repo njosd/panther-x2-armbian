@@ -52,6 +52,9 @@ This is a single-translation-unit cross-build gate, not a full kernel build, not
 - Baseline ARM64 `realtek_main.o` SHA-256: `e9965b7f8b4ae1a7afc2f5b52680468e46e401ddd75dd4b3feaa450d074023fa`.
 - Patched ARM64 `realtek_main.o` SHA-256: `b1afd19b50aa854043e09e8683b49687c4cd7dce8b855b8dc3eca316d2045884`.
 - Both objects are ELF64 AArch64 relocatable objects; the hashes differ.
+- The downloaded artifact ZIP was independently re-hashed locally: size `164,437` bytes; SHA-256 `367fb015257af8ef2ac779ae01703a11d8cbca114c4fb0f619ee712b0263f71b`, matching GitHub artifact metadata.
+- The ZIP contains 10 expected files. Independent extraction confirmed `BUILD-VERDICT.txt`, `source-diff-numstat.txt`, source diff, ARM64 object file types and both object SHA-256 values.
+- The captured build config explicitly has `CONFIG_NET=y`, `CONFIG_NETDEVICES=y`, `CONFIG_MDIO_BUS=y`, `CONFIG_PHYLIB=y`, and `CONFIG_REALTEK_PHY=y`.
 - Ordered patch applicability, `git diff --check`, exact single-file / 11-insertion / 0-deletion source-scope assertion, diagnostic log assertions, and baseline/patched object compilation all PASS.
 - No source was applied to a Panther runtime image.
 - No full kernel or DTB build has been claimed.
