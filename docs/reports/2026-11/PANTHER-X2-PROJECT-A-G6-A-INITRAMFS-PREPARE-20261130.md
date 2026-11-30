@@ -116,4 +116,25 @@ G6-B 单帧 ABCD 和 G7 原计划保持独立授权门；原 G0–G10 阶段编�
 - 镜像中的 `/init` 只挂载 procfs/sysfs、输出只读信息并提供 shell；不会自动执行 `ip link set eth0 up`，不配置地址，不发送测试帧，不挂载持久数据分区或写 block device。
 - G6-A 实机开接口前仍需先记录 eth0/regulator/eMMC/mount 基线；开接口后遇到 PHY attach/config_init、phylink、MAC/MTL/DMA reset/ring/IRQ 错误，尤其 DMA reset timeout/warning，立即停止，不重试。TX/RX、DHCP、ARP、IP 配置、G6-B 和 ABCD 单帧均不在本次范围。
 
-**当前状态：** workflow 已提交并触发 Actions。首次 run `46534009292` 对应初始提交 `e134dd8`，因 DTB artifact 名称误写而失败；修正后的 run `46534055875` 正在执行。失败 run 不构成硬件或输入工件问题；以修正提交的 run 结果为准。完整镜像 artifact 尚未产生，尚未下载独立审计，未写 SU08G，未启动 Panther X2。
+**最终结果：** 修正后的 Actions run `46534055875`（commit `10b6d3e5d1872e3429348915c3ef631b4ba20e88`）SUCCESS，artifact ID `15434125053`，名称 `panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY`，大小 14,762,502 bytes。Artifact digest / 本地下载 ZIP SHA256：`9d7d9d4bfb342173a59638c8333d10c7d1258e95c138bcd266d799d8cb77adf0`。
+
+下载后独立审计：ZIP 完整性 PASS；内部 SHA256SUMS 19 项全部 PASS；压缩镜像 gzip 完整；解压 raw image 为 7,948,206,080 bytes，SHA256 `1e719605e23e7283a2073a6c489f43720b89f550ed9c7a2d02762a83201e495c`，与包内 raw manifest 一致；压缩镜像 SHA256 `05493ba03c2d2b790eda55fe53f9e96080a03833a2d7d9f02f768004794a5335`；GPT 主/备 header 与 partition-entry CRC 均 PASS；分区几何 start LBA 32768 / end LBA 15523806；ext4 superblock magic `0xef53`、block size 4096 验证通过；U-Boot proper 从 raw LBA 16384 读回后与包内 `JP-TvBox-u-boot.itb` 逐字节一致（1,464,832 bytes，SHA256 `a1ae35a8…500dbfdce`）。DTB 文本差异文件显示仍严格只有 MDIO 与 PHY 两项 status disabled→okay。`TF-FILES-SHA256.txt` 所列 Image、DTB、uInitrd、boot.scr、boot.cmd 哈希与此前已审计源工件完全一致；uInitrd SHA256 `0fc38cb4…f1e5a7d6e`。
+
+CI 内另完成 ext4 `e2fsck -fn`、只读 `ro,noload` 挂载、关键文件存在性及 Image/uInitrd/boot.scr/DTB 逐字节比较。当前独立审计容器缺少可用 loop device，故未在容器内独立挂载 ext4；这不影响已完成的 GPT/ext4 superblock 和 CI readback 证据，但明确记录为独立挂载未执行。首次 run `46534009292` 因初版 workflow 的 DTB artifact 名称误写而失败；修正 run 成功，不影响最终工件。
+
+**准入结论：** G6-A 完整 SU08G PREPARE-ONLY 镜像构建与限定范围独立审计 PASS。尚未写 SU08G、未启动 Panther X2、未执行 interface open；实体介质写入/启动仍需单独授权。
+
+## 11. G6-A 完整 SU08G PREPARE-ONLY 工件独立审计明细
+
+- Actions run: `46534055875` (SUCCESS); commit: `10b6d3e5d1872e3429348915c3ef631b4ba20e88`.
+- Artifact: `15434125053`; name: `panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY`; ZIP size: 14,762,502 bytes.
+- Artifact ZIP SHA256: `9d7d9d4bfb342173a59638c8333d10c7d1258e95c138bcd266d799d8cb77adf0` (GitHub digest matches local download).
+- Internal `SHA256SUMS`: 19 entries, all PASS.
+- Compressed raw image: 48,623,480 bytes; SHA256 `05493ba03c2d2b790eda55fe53f9e96080a03833a2d7d9f02f768004794a5335`.
+- Decompressed raw image: 7,948,206,080 bytes; SHA256 `1e719605e23e7283a2073a6c489f43720b89f550ed9c7a2d02762a83201e495c`.
+- GPT primary/backup header CRC and partition-entry array CRC PASS; geometry remains 15,523,840 sectors, PANTHER_BOOT start 32768/end 15523806.
+- ext4 superblock magic `0xef53`, block size 4096 PASS. CI `e2fsck -fn` and read-only `ro,noload` mount/file comparisons PASS. Independent local loop mount was unavailable; not claimed.
+- JP-TvBox U-Boot proper raw LBA 16384 readback byte-compared against package input, PASS (1,464,832 bytes).
+- DTB diff exactly two status transitions: MDIO and PHY `disabled -> okay`; no other DTB semantic delta.
+- Kernel Image, DTB, uInitrd, boot.scr and boot.cmd hashes match the already-audited fixed inputs. uInitrd SHA256 `0fc38cb4b64f18cae95a729dd0826b36fc20bb1949acfafef8f2993f1e5a7d6e`.
+- Manifest confirms `physical_media_writes=none`, `hardware_access=none`, `hardware_boot=not_performed`, `flash_authorization=not_granted`.
