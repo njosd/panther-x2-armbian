@@ -33,7 +33,13 @@ jobs:
           git status --short
           for patch in ../patches/6.18.63/000*.patch; do
             echo "=== $patch ==="
-            git apply --check "$patch"
+            if ! git apply --check "$patch"; then
+              echo "=== target context: dwmac-rk.c ==="
+              nl -ba drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | sed -n '1720,1815p'
+              echo "=== failing patch tail ==="
+              tail -n 45 "$patch"
+              exit 1
+            fi
             git apply "$patch"
           done
           git diff --check
