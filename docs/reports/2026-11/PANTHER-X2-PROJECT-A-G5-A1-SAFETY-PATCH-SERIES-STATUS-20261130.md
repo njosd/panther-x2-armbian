@@ -41,3 +41,24 @@ The implementation must preserve the Panther golden successful configuration and
 ## Gate
 
 G5-A1 remains HOLD until all four patches are complete, mechanically applicable to the fixed source, build-checked, and the exact DTB/Image/initramfs artifacts are hashed and reviewed. Once those prerequisites pass, proceed directly to the already-authorized G5-A1 probe-only session. Do not add more broad source audits.
+
+
+## 9. A1 draft correction after fixed-source control-flow review
+
+The initial A1 draft added an `exit_done` flag. That was unnecessary for the currently audited STMMAC call graph and enlarged the patch without evidence of a repeated callback in this path. The patch was revised in commit `8dbc2068156a5c249608a4d6ca4c56272e471b3f`:
+- remove the early `dev_get_drvdata()` / `netdev_priv()` dereference;
+- use the already-populated `bsp_priv->integrated_phy` state instead of looking up the netdev's plat data;
+- guard optional `clk_phy` and `phy_reset` handles and clear them after release;
+- do not add a speculative exit idempotence flag.
+
+Control-flow basis at the fixed source:
+- `stmmac_dvr_probe()` calls glue `init()`; if init returns an error, it returns immediately and does not call `exit()`.
+- Once glue init succeeds, `__stmmac_dvr_probe()` may fail before `dev_set_drvdata()`; its wrapper then invokes `exit()`. This is the exact NULL-drvdata window addressed by A1.
+- If `init()` succeeds, Rockchip powerup has already enabled the glue clocks, PHY supply and glue runtime-PM reference. Calling `rk_gmac_powerdown()` from the failure exit is therefore paired with successful powerup for this path.
+- `rk_gmac_setup()` sets `integrated_phy` before STMMAC probe and `rk_gmac_clk_init()` acquires `clk_phy` only when that state is true. The exit callback can safely use that stored state without netdev drvdata.
+
+This remains a draft: no actual patch application, compilation or build has been run. The hunk must still pass `git apply --check` against the exact source commit before being accepted.
+
+## 10. Scope clarification
+
+The previous plan's broad statement that every clock, regulator and PM operation needs a new generic ownership framework is too coarse. For G5-A1, the implementation should track only resources actually acquired by the relevant Rockchip path and preserve the successful sequence. In particular, `rk_phy_powerdown()` must never run unless `rk_phy_powerup()` succeeded; clock disable must never run unless the clock enable completed; glue PM put must never run unless the corresponding PM get succeeded. A2 should implement those exact paired states, not a large generic refactor.
