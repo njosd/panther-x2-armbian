@@ -116,7 +116,7 @@ jobs:
           require_y() { grep -qx "$1=y" work/output/kernel.config || { echo "::error::Expected $1=y"; exit 1; }; }
           require_off() { if grep -Eq "^$1=[ym]$" work/output/kernel.config; then echo "::error::Forbidden $1 enabled"; exit 1; fi; }
           for key in CONFIG_ARM64 CONFIG_ARCH_ROCKCHIP CONFIG_OF CONFIG_NET CONFIG_NETDEVICES \
-                     CONFIG_ETHERNET CONFIG_ETHTOOL_NETLINK CONFIG_PTP_1588_CLOCK_OPTIONAL \
+                     CONFIG_ETHERNET CONFIG_NET_VENDOR_STMICRO CONFIG_ETHTOOL_NETLINK CONFIG_PTP_1588_CLOCK_OPTIONAL \
                      CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP \
                      CONFIG_MDIO_BUS CONFIG_PHYLIB CONFIG_REALTEK_PHY CONFIG_MFD_SYSCON \
                      CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN \
