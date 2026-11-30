@@ -153,8 +153,8 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	struct rk_priv_data *bsp_priv = bsp_priv_;
 +	int ret;
  
-+	if (!bsp_priv)
-+		return;
+ 	if (!bsp_priv)
+ 		return;
 +
 -	rk_gmac_powerdown(bsp_priv);
 +	ret = rk_gmac_powerdown(bsp_priv);
