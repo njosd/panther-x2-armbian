@@ -161,3 +161,81 @@ GitHub Actions run \`46395415951\` / job \`141768084175\`，workflow_dispatch，
 - Panther 设备访问、TF/eMMC 写入、eth0 UP、MDIO/PHY 实际 probe：均未发生。
 
 下一步不应直接制作可启动镜像。先完成 G5-A2 实机前共享供电与 PHY reset GPIO 的准入复核，尤其确认 RK809 SWITCH_REG1 / eMMC VMMC / PHY vcc_3v3 的现有运行态与安全观察方式；只有准入清单和单次 probe STOP 条件审定后，才准备 PREPARE-ONLY runtime package 并另行请求实机授权。原 G0–G10 顺序及 G6/G7/ABCD 职责不变。
+
+
+## 9. 2026-11-30 G5-A2 hardware-entry prerequisite re-evaluation
+
+This section reuses the completed G5-A1 runtime and R2 GPIO-provider evidence. It does not repeat a device boot or request new hardware commands.
+
+### 9.1 Shared RK809 SWITCH_REG1 / eMMC VMMC / PHY vcc_3v3
+
+The G5-A1 runtime report confirms, in the same boot:
+- eMMC DF4032 remained enumerated as \`mmcblk0\` (29.1 GiB); SU08G remained \`mmcblk1\`.
+- RK809 \`vcc_3v3\` appeared as \`regulator.19\` and reported \`state=enabled\`.
+- G5-A1 GMAC1 platform probe completed, the DWMAC4 hardware was identified, and \`eth0\` registered DOWN.
+- The G5-A1 source path calls Rockchip \`rk_phy_powerup()\` during platform probe; that path invokes \`regulator_enable()\` on the GMAC PHY supply. Thus G5-A1 exercised acquisition of the GMAC consumer reference while the eMMC host/card remained enumerated in the same session.
+
+This is stronger than the earlier G4-P1-only observation: it provides a successful real probe with the second software consumer path active and no observed immediate eMMC disappearance. It does **not** expose the eMMC consumer \`enable_count\`, aggregate provider \`use_count\`, a regulator transition trace, or physical SWITCH_REG1 output voltage. No physical voltage claim is made.
+
+G5-A2's added actions are MDIO bus registration/reset and PHY ID/driver probe. The candidate DTB does not change \`phy-supply\`, and the G5-A2 MDIO/PHY enumeration path does not add a second PHY-supply enable/disable operation beyond the G5-A1 glue reference already acquired. Therefore the missing reference count is retained as an evidence limitation, but is **not by itself a reason to repeat G4-P1 or block the narrowly scoped G5-A2 ID/probe test**.
+
+During any separately authorized G5-A2 session, retain passive pre/post checks that the eMMC DF4032 remains present and \`vcc_3v3\` remains enabled. If either changes unexpectedly, STOP immediately. Do not use regulator control, PMIC writes, debugfs internals, or direct MMIO to obtain a reference count.
+
+### 9.2 GPIO3_PA1 reset path
+
+Existing R2 runtime evidence confirms:
+- GPIO0–GPIO4 are all bound to \`rockchip-gpio\` and registered as 32-line gpiochips.
+- GPIO3's platform device is \`fe760000.gpio\`; its gpiochip base is 608, with 32 lines.
+- G5-A1's GMAC platform device supplier inventory includes \`supplier:platform:fe760000.gpio\`, confirming the GPIO3 provider dependency is present for the GMAC node.
+- The fixed Panther DTB declares the PHY reset as GPIO3_PA1, active-low, with reset delays \`<0 20000 100000>\`.
+
+Static/source interpretation:
+- PA1 is GPIO3 line 1 (gpiochip base + 1 = global legacy GPIO number 609, if a legacy number is ever displayed; the test must use the descriptor path, not a hard-coded legacy GPIO number).
+- The MDIO reset callback requests the descriptor using the \`snps,reset\` connection ID and \`GPIOD_OUT_LOW\`; legacy DT property lookup matches \`snps,reset-gpio\`.
+- Because the DT flags are active-low, logical low at descriptor acquisition means physical deasserted/high. The callback then asserts reset (logical 1 → physical low) for 20 ms, deasserts (logical 0 → physical high), and waits 100 ms.
+- This is a deliberate, brief physical reset pulse to the external RTL8211F; it is not a passive read-only operation.
+
+Not established by existing evidence:
+- GPIO3 line 1's live consumer/ownership state before MDIO registration;
+- actual PA1 pad voltage or reset waveform;
+- board-level electrical connection from the SoC pad to the PHY reset pin;
+- measured PHY reset recovery behavior.
+
+No GPIO debugfs interface is mounted or required. Do not export, request, toggle, or read PA1 manually. Let the single kernel MDIO reset callback own the line. A GPIO request/deferred-probe error, unexpected line ownership conflict, or reset-related kernel error is an immediate STOP; no manual GPIO recovery attempt in the same session.
+
+### 9.3 Which remaining unknowns are and are not G5-A2 blockers
+
+| Item | Existing evidence | G5-A2 disposition |
+|---|---|---|
+| RK809 \`vcc_3v3\` provider | bound and enabled in G5-A1 runtime | reuse; passive monitor only |
+| eMMC under GMAC PHY-supply reference | remained enumerated during successful G5-A1 GMAC probe | no repeat; monitor for unexpected loss |
+| regulator consumer count | not exposed/captured | record unavailable; not a blocker for ID-only G5-A2 |
+| GPIO3 provider | runtime driver bound, gpiochip registered | PASS as provider readiness |
+| GPIO3_PA1 ownership | not observed | runtime request result is the bounded test; STOP on conflict |
+| reset pulse electrical waveform | not measured | retain as unverified; no manual probing in G5-A2 |
+| MDIO / PHY ID / RTL8211F driver | not yet tested on 6.18.63 | this is the actual G5-A2 acceptance objective |
+| 125 MHz external clock physical waveform | not measured; RTL8211F CLKOUT remains only a candidate source | not required to claim MDIO ID/driver-probe PASS; remains a prerequisite to later MAC link/data-path qualification |
+| PHY config_init / MAC-PHY attach / link negotiation | deliberately deferred | must not occur in G5-A2 |
+
+The 125 MHz clock source and waveform remain UNKNOWN. This does not invalidate an MDIO-management-only probe result, but no later G6 interface-open/DMA or G7 traffic stage may infer clock validity from a successful PHY ID read. Revisit the clock evidence before those later functional stages as required by the unchanged master roadmap.
+
+### 9.4 G5-A2 runtime session STOP list
+
+If separately authorized, one boot/session only; do not retry in the same session:
+1. eMMC DF4032 disappears, reports I/O error, or changes identity/state unexpectedly.
+2. \`vcc_3v3\` becomes disabled, reports an error, or has an unexplained state transition.
+3. GPIO3 provider is absent, reset GPIO request fails/deferred, or kernel reports reset/pinctrl/regmap errors.
+4. MDIO bus registration fails, PHY address 0 is absent, PHY ID differs from \`0x001cc916\`, or RTL8211F driver probe/bind fails.
+5. Kernel warning/oops/panic, unexpected PHY power/configuration activity beyond the audited probe path, or unexpected netdev state change.
+6. \`eth0\` becomes UP, DMA starts, packet counters/activity appear, or any packet transmission is observed.
+7. Any persistent storage mount/write or unexplained media state change.
+
+Expected success boundary remains: MDIO bus registered; PHY address 0 enumerated; ID \`0x001cc916\` read; RTL8211F driver probe/bind completed; \`eth0\` remains DOWN; no PHY \`config_init\`, MAC-PHY attach, link negotiation, DMA or packet traffic.
+
+### 9.5 Entry decision
+
+**Static G5-A2 prerequisite review: PASS WITH EXPLICIT UNVERIFIED ELECTRICAL ITEMS.**
+
+The already observed G5-A1 shared-supply probe and R2 GPIO-provider registration are sufficient to proceed to a PREPARE-ONLY G5-A2 runtime package. They do not authorize writing SU08G or booting the candidate. The separate hardware session still requires a fresh, explicit user authorization after the package is built and independently audited.
+
+No device command, hardware access, reset pulse, MDIO transaction, TF/eMMC write, or interface activation occurred during this re-evaluation.
