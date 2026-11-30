@@ -224,3 +224,13 @@ Runs #17 and #18 were triggered by the fragment and workflow corrections:
 Their results are pending at report update time.
 
 The exact G4-P1 artifact/config/DTB verification and four-patch application already passed in run #16. The remaining gate is to merge the Kconfig fragment successfully, compile the full Image, and validate built-in symbols. No physical device or media was accessed.
+
+### Run #17 live progress update
+
+Run #17 (commit 551a5e2) has now passed:
+- frozen G4-P1 artifact download and checksum verification;
+- exact kernel source checkout;
+- ordered A1/B/A2/A3 patch application;
+- G5-A1 Kconfig merge and all required/forbidden symbol assertions.
+
+It is currently executing the complete ARM64 `Image` build. The subsequent reused-DTB audit and built-in-symbol audit have not run yet. The workflow revision for this run predates the exact symbol-name correction, so even if the Image build succeeds, the later symbol audit may fail on the stale expected callback name. Run #18 is queued with the corrected assertion (`rk3568_set_to_rgmii_checked`) and will be the authoritative end-to-end result.
