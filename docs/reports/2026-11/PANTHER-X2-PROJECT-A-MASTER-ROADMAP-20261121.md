@@ -1330,7 +1330,7 @@ G5-A2 四项验收全部 PASS。后续复核确认先前上传的启动日志附
 
 本节以 [G5-A2 PHYCR2 实机诊断与 G5 收尾记录](PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md) 为详细证据源。实机运行时 DT 的 GMAC/MDIO/PHY 三节点均为 okay；GMAC 绑定 rk_gmac-dwmac，eth0 已注册且保持 DOWN（operstate=down、flags=0x1002）；RTL8211F probe 日志给出 post-reset PHYCR2=0x0023。这只证明本轮被动 probe/readback 范围通过，不证明 carrier、PHY attach/config_init、link negotiation、DMA、TX/RX 或网络连通性。carrier 文件读取报 Invalid argument，eth0/phydev 链接不存在，均按未解释观察记录。启动横幅及 shell prompt 仍标为 G4-P1，与运行时 DT 不一致；复用旧文案只是推测，不能用标签判定实际 DTB 身份。
 
-PREPARE-ONLY run 46426180640 / artifact 15382675131 的 workflow 内检查 PASS；最终 Artifact 下载后的独立 ZIP 与包内文件审计尚未完成。G5-A2 实机被动诊断限定范围 COMPLETE；G5 交付审计 PENDING；G6-A 仍 HOLD / NOT AUTHORIZED，尚未开始。未进行接口开启、DMA、TX/RX、DHCP 或 ABCD。原 G0–G10 顺序和 G6/G7/ABCD 责任不变。
+PREPARE-ONLY run 46426180640 / artifact 15382675131 的 workflow 内检查及下载后独立 ZIP/镜像审计均 PASS（限定范围）。G5-A2 实机被动诊断和 G5 交付审计均 COMPLETE；G6-A 仍 HOLD / NOT AUTHORIZED，尚未开始。未进行接口开启、DMA、TX/RX、DHCP 或 ABCD。原 G0–G10 顺序和 G6/G7/ABCD 责任不变。
 
 
 ### 2026-11-30 G5 PREPARE-ONLY Artifact 独立审计完成
