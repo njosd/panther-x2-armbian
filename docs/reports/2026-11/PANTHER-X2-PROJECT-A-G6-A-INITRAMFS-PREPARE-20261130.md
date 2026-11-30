@@ -41,7 +41,11 @@ G5-A2 运行时基线：`eth0` 为 DOWN（`operstate=down`、`flags=0x1002`）�
 - Actions run `46438938381`（run #4）已结束为 failure：BusyBox.net TCP/443 连接超时（curl exit 28），停在源码获取阶段；没有编译、initramfs 打包或 artifact。run #2 同样在源码获取阶段失败；run #3 已取消。
 - 已核实 Slackware mirror list 对 `busybox-1.37.0.tar.bz2` 公布的 SHA-256 与锁定值一致，并列出 SlackBuilds、kernel.org、Purdue 等镜像。来源说明见 [Slackware mirror list](https://mirrors.slackware.com/slackware/slackware-current/source/a/mkinitrd/busybox-1.37.0.tar.bz2.mirrorlist)。
 - 最新 workflow 文件 blob SHA：`59893c20a5d8a5786d6ab8d973d68ab27020c5a7`。
-- 最新修正提交：`07419dd5d60d6d6e3ff238102dc5e21399a644c9`。下载步骤改为三个有 SHA256 校验的固定版本镜像源顺序回退，失败即停止。该 revision 尚未有新的 CI 运行结果；artifact 尚未产生。
+- 最新源码下载修正提交：`07419dd5d60d6d6e3ff238102dc5e21399a644c9`。下载步骤改为三个有 SHA256 校验的固定版本镜像源顺序回退，失败即停止。
+- 对前一修正 revision `d69bdaf3ef7822653eec964dafa2ce01e10de159`，Actions run `46447219616`（run #5）已 PASS，artifact `15392926090` 已生成。GitHub artifact SHA-256：`81692f89ad70f7dfd995812eb1f62d27faec121fad0365deacfdf5f85e3eb7dc`；ZIP 大小 1,544,556 bytes。
+- 已下载并独立审计 run #5 artifact：ZIP 完整性通过；ZIP digest 与 GitHub artifact digest 一致；7 个内部 SHA256SUMS 条目全部通过。BusyBox ELF 为 AArch64 静态二进制（1,056,824 bytes）；13 个 applet 仅含 ash/cat/dmesg/echo/ip/ls/mkdir/mount/printf/sh/tail/test/uname；`ip-link-smoke.txt` 来自 CI 中 QEMU 对 `ip link` 的只读执行。配置启用 `CONFIG_IP=y`、`CONFIG_FEATURE_IP_LINK=y`，地址/路由/隧道/rule/neigh 及 DHCP/ARP/ping 等其他网络 applet 均未启用。
+- initramfs cpio.gz 为 507,399 bytes（SHA256 `d525281b8b32ccc56dd75266fcbbac1eb9ef2e81659bb452a58db4e08cbd2883`）；uInitrd 为 507,463 bytes（SHA256 `2886603214de2b97428b832a0d7dd11ff7044919b377e63050dfb1e3f0fdb81c`）。独立检查 gzip、newc CPIO 条目及 `/dev/console`、`/dev/null` 节点通过；uImage magic、header CRC、data CRC 均通过，uImage payload 与 cpio.gz 完全一致。
+- 重要边界：run #5 使用单一 Slackware 镜像 URL，但下载文件 SHA256 匹配锁定值；最新多镜像 fallback workflow revision `07419dd5...` 的 run #6 `46447330546` 已通过源码获取步骤，目前正在 BusyBox 构建阶段，尚未产出自己的 artifact。run #5 工件用于 PREPARE-ONLY 审计，不代表最新 workflow revision 已全程通过。
 
 ## 4. G6-A 当前准入状态
 
@@ -66,3 +70,12 @@ G5-A2 运行时基线：`eth0` 为 DOWN（`operstate=down`、`flags=0x1002`）�
 - 未发送 TX/RX 帧，未配置 DHCP/IP，未进入 G6-B/ABCD。
 
 G6-B 单帧 ABCD 和 G7 原计划保持独立授权门；原 G0–G10 阶段编号与顺序不变。
+
+## 6. Run #5 PREPARE-ONLY artifact 独立审计
+
+- Actions: [run #5](https://github.com/njosd/panther-x2-armbian/actions/runs/46447219616)
+- Artifact: `panther-x2-g6-a-initramfs-ip-PREPARE-ONLY`（ID `15392926090`）
+- Artifact ZIP SHA256: `81692f89ad70f7dfd995812eb1f62d27faec121fad0365deacfdf5f85e3eb7dc`
+- 内部 SHA256SUMS 全部通过；BusyBox 为静态 AArch64 ELF；app list 共 13 项，包含 ip，未包含 ifconfig/route/arp/ping/udhcpc 等。
+- uInitrd header/data CRC 均通过，payload 与 cpio.gz 完全一致；CPIO 包含可执行 /init、BusyBox symlinks、/dev/console 与 /dev/null。
+- 此 artifact 仅证明工件准备质量；没有在 Panther X2 上启动，也没有修改设备或打开 eth0。
