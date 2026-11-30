@@ -35,7 +35,7 @@ jobs:
       - name: Download G5-A2 DTB-only artifact
         uses: actions/download-artifact@v6
         with:
-          name: panther-x2-g6-a-mdio-phy-dtb-only
+          name: panther-x2-g5-a2-mdio-phy-dtb-only
           path: work/g5-a2
           repository: njosd/panther-x2-armbian
           run-id: "46395415951"
@@ -291,9 +291,9 @@ jobs:
             echo "status=PASS_PREPARE_ONLY"
             echo "deliverable=Etcher-ready compressed raw disk image (.img.gz)"
             echo "stage=G6-A"
-echo "g6_a_initramfs_run_id=46447330546"
-echo "g6_a_initramfs_artifact_id=15391564369"
-echo "g6_a_uinitrd_sha256=$G6_A_UINITRD_SHA256"
+            echo "g6_a_initramfs_run_id=46447330546"
+            echo "g6_a_initramfs_artifact_id=15391564369"
+            echo "g6_a_uinitrd_sha256=$G6_A_UINITRD_SHA256"
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
             echo "g5_a1_dtb_run_id=46379061043"
@@ -330,7 +330,7 @@ echo "g6_a_uinitrd_sha256=$G6_A_UINITRD_SHA256"
             cat work/output/tf-image-gzip-sha256.txt
           } | tee work/output/G6-A-TF-IMAGE-MANIFEST.txt
           (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
-      - name: Upload G5-A2 PREPARE-ONLY image
+      - name: Upload G6-A PREPARE-ONLY image
         uses: actions/upload-artifact@v6
         with:
           name: panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY
