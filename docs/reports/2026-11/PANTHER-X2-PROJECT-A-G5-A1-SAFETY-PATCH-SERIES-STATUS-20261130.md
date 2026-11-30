@@ -576,3 +576,10 @@ The following GitHub Actions runs were triggered by commit `65a78ca8850fe332d7f7
 Therefore the new A2 patch is **submitted but not yet validated**. Do not infer apply, compile, full-build, image-package or hardware success from the commit alone. Re-check all three runs before advancing.
 
 No device was accessed; no software was installed; no system configuration, kernel, driver, DTB, TF or eMMC on the Panther X2 was changed. No GMAC probe, MDIO activation, interface open, DMA start or packet transmission occurred.
+
+
+### A2 patch-format correction after run #17
+
+Run #17 reached the ordered patch check and confirmed A1 and B apply, but A2 was rejected as a corrupt patch at its final hunk. Inspection showed incorrect unified-diff hunk counts, not a source-context mismatch. The hunk counts in A2 were recalculated mechanically from the actual diff lines and corrected in commit `9c59c433e531649e756e9fca8d0eaab308b70fc6`.
+
+This is a format-only correction; no C logic was changed. A fresh ordered applicability run is required. The earlier run #17 remains **FAIL** and must not be reported as a pass. The object-build and full-kernel workflows triggered by the preceding A2 commit are not validation for this corrected patch; check their exact commit inputs before drawing any conclusion.
