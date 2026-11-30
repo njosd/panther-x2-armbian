@@ -57,6 +57,7 @@ jobs:
           scripts/config --enable CONFIG_NET
           scripts/config --enable CONFIG_NETDEVICES
           scripts/config --enable CONFIG_STMMAC_ETH
+          scripts/config --enable CONFIG_STMMAC_PLATFORM
           scripts/config --enable CONFIG_DWMAC_ROCKCHIP
           scripts/config --enable CONFIG_PHYLINK
           scripts/config --enable CONFIG_PHYLIB
@@ -66,7 +67,7 @@ jobs:
           scripts/config --enable CONFIG_OF
           scripts/config --enable CONFIG_MFD_SYSCON
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          for key in CONFIG_ARCH_ROCKCHIP CONFIG_STMMAC_ETH CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_REGULATOR CONFIG_PM CONFIG_OF CONFIG_MFD_SYSCON; do
+          for key in CONFIG_ARCH_ROCKCHIP CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_REGULATOR CONFIG_PM CONFIG_OF CONFIG_MFD_SYSCON; do
             grep -qx "$key=y" .config || { echo "::error::$key is not enabled after olddefconfig"; exit 1; }
           done
           cp .config ../kernel-arm64-defconfig
