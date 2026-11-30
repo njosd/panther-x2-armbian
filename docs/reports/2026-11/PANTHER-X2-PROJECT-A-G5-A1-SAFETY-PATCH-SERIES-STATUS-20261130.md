@@ -120,3 +120,21 @@ The patch hunk counts and sequential line offsets were recalculated against the 
 The branch workflow g5-a1-patch-check.yml exists, but the latest commit combined status query returned no checks. CI execution/result remains UNKNOWN / NOT VERIFIED. Do not treat patch applicability as established.
 
 The next step is to review A2's call graph and suspend/resume semantics, then audit only the exact STMMAC core PM ownership path for A3. Once all four drafts are complete, the fixed-source applicability workflow must return PASS, followed by a kernel build check. No deployment or hardware action is authorized by these code drafts alone.
+
+## 16. Patch 4/4 draft: STMMAC runtime-PM probe-error balance
+
+File: patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch.
+
+Fixed-source review of __stmmac_dvr_probe() found that it calls pm_runtime_get_noresume(), pm_runtime_set_active(), and may enable runtime PM before MDIO/PCS/phylink/netdev registration. Errors after that point converge at error_mdio_register and return without balancing the get_noresume usage reference or disabling runtime PM when this function enabled it.
+
+The A3 draft adds a local pm_runtime_enabled_here flag. It is set only when this probe path actually calls pm_runtime_enable(). At the shared post-runtime-PM error label, it disables runtime PM only when that flag is set, then balances the acquired usage reference with pm_runtime_put_noidle(). The successful path remains unchanged and still calls pm_runtime_put(). The remove-path pm_runtime_get_sync()/pm_runtime_put_noidle() pair is intentionally unchanged: get_sync increments the usage count even if the resume callback reports an error, so put_noidle is the matching count balance there.
+
+This is a source-level draft only. It has not passed the ordered apply check or a build yet.
+
+## 17. CI evidence and current blocker
+
+Run #10 (commit c04f2bc) passed A1 and B application, then failed at A2 exit hunk. Run #11 (commit 96a90eb) also passed A1 and B but failed at the A2 exit hunk after a line-offset-only adjustment. This demonstrates the problem is not resolved by simply changing the hunk start line.
+
+The workflow was updated in commit ffeb992 to print the exact target context and patch tail when an application check fails. Run #12 (commit 573337a, which adds A3) was triggered before that diagnostic workflow update and was still in progress at the time of this report. The next diagnostic run is expected to expose the actual post-A1/B target context; do not continue guessing hunk line numbers.
+
+No patch series PASS, no compile PASS and no runtime PASS have been established.
