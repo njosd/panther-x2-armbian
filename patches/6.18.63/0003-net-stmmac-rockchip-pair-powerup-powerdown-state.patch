@@ -1,0 +1,161 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project A <project-a@localhost>
+Date: Mon, 30 Nov 2026 10:30:00 +0800
+Subject: [PATCH 3/4] net: stmmac: rockchip: pair powerup and powerdown state
+
+The Rockchip glue powerdown path currently disables the PHY regulator and
+drops a runtime-PM reference unconditionally. That is unsafe when a
+powerup stage fails before those resources were acquired. The runtime-PM
+get result is also ignored.
+
+Track successful acquisition of the PHY supply, glue runtime-PM reference
+and integrated-PHY power state. Use pm_runtime_resume_and_get() so a
+failed resume does not leave an unmatched usage-count increment. Make
+powerdown release only acquired resources, in the existing reverse
+sequence, and propagate suspend/resume errors.
+
+The existing clock helper already tracks its completed enable state and
+is retained unchanged.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c | 57 +++++++++++++++++++++-----
+ 1 file changed, 45 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+@@ -99,6 +99,9 @@ struct rk_priv_data {
+ 	bool clk_enabled;
++	bool phy_supply_enabled;
++	bool pm_ref_held;
++	bool integrated_phy_enabled;
+ 	bool clock_input;
+ 	bool integrated_phy;
+ 	bool supports_rgmii;
+@@ -1220,21 +1223,31 @@ static int rk_phy_powerup(struct rk_priv_data *bsp_priv)
+ {
+ 	struct regulator *ldo = bsp_priv->regulator;
+ 	int ret;
+ 
++	if (bsp_priv->phy_supply_enabled)
++		return 0;
++
+ 	ret = regulator_enable(ldo);
+-	if (ret)
++	if (ret) {
+ 		dev_err(bsp_priv->dev, "fail to enable phy-supply\n");
++	} else {
++		bsp_priv->phy_supply_enabled = true;
++	}
+ 
+ 	return ret;
+ }
+ 
+-static void rk_phy_powerdown(struct rk_priv_data *bsp_priv)
++static int rk_phy_powerdown(struct rk_priv_data *bsp_priv)
+ {
+ 	struct regulator *ldo = bsp_priv->regulator;
+ 	int ret;
+ 
++	if (!bsp_priv->phy_supply_enabled)
++		return 0;
++
+ 	ret = regulator_disable(ldo);
+-	if (ret)
++	if (ret) {
+ 		dev_err(bsp_priv->dev, "fail to disable phy-supply\n");
++	} else {
++		bsp_priv->phy_supply_enabled = false;
++	}
++
++	return ret;
+ }
+@@ -1533,28 +1546,56 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+ 	ret = rk_phy_powerup(bsp_priv);
+ 	if (ret)
+ 		goto clk_disable;
+ 
+-	pm_runtime_get_sync(dev);
++	if (!bsp_priv->pm_ref_held) {
++		ret = pm_runtime_resume_and_get(dev);
++		if (ret < 0)
++			goto phy_disable;
++		bsp_priv->pm_ref_held = true;
++	}
+ 
+-	if (bsp_priv->integrated_phy && bsp_priv->ops->integrated_phy_powerup)
++	if (bsp_priv->integrated_phy && bsp_priv->ops->integrated_phy_powerup &&
++	    !bsp_priv->integrated_phy_enabled) {
+ 		bsp_priv->ops->integrated_phy_powerup(bsp_priv);
++		bsp_priv->integrated_phy_enabled = true;
++	}
+ 
+ 	return 0;
+ 
++phy_disable:
++	rk_phy_powerdown(bsp_priv);
+ clk_disable:
+ 	gmac_clk_enable(bsp_priv, false);
+ 	return ret;
+ }
+ 
+-static void rk_gmac_powerdown(struct rk_priv_data *gmac)
++static int rk_gmac_powerdown(struct rk_priv_data *gmac)
+ {
+-	if (gmac->integrated_phy && gmac->ops->integrated_phy_powerdown)
++	int ret = 0;
++	int err;
++
++	if (gmac->integrated_phy_enabled &&
++	    gmac->ops->integrated_phy_powerdown) {
+ 		gmac->ops->integrated_phy_powerdown(gmac);
++		gmac->integrated_phy_enabled = false;
++	}
+ 
+-	pm_runtime_put_sync(gmac->dev);
++	if (gmac->pm_ref_held) {
++		err = pm_runtime_put_sync(gmac->dev);
++		if (err < 0)
++			ret = err;
++		gmac->pm_ref_held = false;
++	}
+ 
+-	rk_phy_powerdown(gmac);
+-	gmac_clk_enable(gmac, false);
++	err = rk_phy_powerdown(gmac);
++	if (err && !ret)
++		ret = err;
++
++	err = gmac_clk_enable(gmac, false);
++	if (err && !ret)
++		ret = err;
++
++	return ret;
+ }
+@@ -1611,17 +1652,14 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
+ 	/* Keep the PHY up if we use Wake-on-Lan. */
+ 	if (!device_may_wakeup(dev))
+-		rk_gmac_powerdown(bsp_priv);
++		return rk_gmac_powerdown(bsp_priv);
+ 
+ 	return 0;
+ }
+@@ -1622,13 +1660,10 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
+ 	/* The PHY was up for Wake-on-Lan. */
+ 	if (!device_may_wakeup(dev))
+-		rk_gmac_powerup(bsp_priv);
++		return rk_gmac_powerup(bsp_priv);
+ 
+ 	return 0;
+ }
+@@ -1638,7 +1673,10 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
+ {
+ 	struct rk_priv_data *bsp_priv = bsp_priv_;
++	int ret;
+ 
+-	rk_gmac_powerdown(bsp_priv);
++	ret = rk_gmac_powerdown(bsp_priv);
++	if (ret)
++		dev_err(dev, "failed to power down Rockchip GMAC: %d\n", ret);
+ 
+ 	if (bsp_priv->integrated_phy && bsp_priv->clk_phy) {
