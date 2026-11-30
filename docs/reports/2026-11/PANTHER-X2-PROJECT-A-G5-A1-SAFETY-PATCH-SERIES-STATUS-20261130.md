@@ -642,3 +642,26 @@ This closes the CI full-build gate for the exact corrected A2 commit. It does **
 - Physical TX delivery: **NOT VERIFIED**.
 
 Next step is artifact-content inspection and preparation of a clearly labelled SU08G-only PREPARE-ONLY image package, with no physical media write. Any device-side test remains a separate, explicitly authorized step.
+
+
+### G5-A1 evidence artifact offline inspection and SU08G package gate — 2026-11-30
+
+Downloaded artifact ID `15351046596` from full-kernel run #7 and independently inspected the ZIP:
+
+- ZIP archive integrity: PASS.
+- Outer artifact SHA256: `7dd23c3fcf200971f3f396ebf04fde56ccd5d3dbee75018886f447223c917322`, matching the GitHub artifact digest.
+- All 14 entries listed in `output/SHA256SUMS`: PASS.
+- `output/Image`: 33,081,856 bytes; identified as ARM64 boot executable, little-endian, 4K pages.
+- Frozen DTB SHA256: `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`, matching the audited G4-P1 DTB.
+- The G5-A1 artifact intentionally contains the new Image, kernel config, System.map/vmlinux, DTB, source/build manifests and logs; it does not contain the bootloader or initramfs. The packaging workflow obtains those support files from the frozen G4-P1 PREPARE-ONLY artifact.
+
+The existing workflow `.github/workflows/package-panther-x2-g5-a1-tf-image.yml` was inspected. It already references the correct G5-A1 full-kernel run ID `46358998489` and the correct frozen G4-P1 support run ID `46274025751`. An earlier conversational statement that it referenced an old G5 run ID was incorrect; no stale run ID was found.
+
+The workflow was strengthened in commit `59266f1236c49d99303fd539aa2c0d62b1135daf` to compare every current branch patch SHA256 with the G5-A1 source lock and verify the kernel.config hash against its Kconfig manifest before packaging. This commit triggered package workflow run #5:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46363753446
+
+At report time, run #5 was queued/pending; no package artifact had yet been produced. Packaging remains PREPARE-ONLY: it assembles a disk image in the GitHub runner, performs filesystem/image verification, and uploads an artifact. It does not write any physical TF or eMMC. The package's presence does not authorize flashing or booting.
+
+The planned image geometry is the already documented SU08G target: 7,948,206,080 bytes, 512-byte sectors, GPT PANTHER_BOOT ext4 partition from LBA 32768 to 15523806, with JP-TvBox U-Boot proper at raw LBA 16384. The image reuses the G4-P1 uInitrd and boot scripts, and the exact frozen DTB; only the kernel Image is replaced by the G5-A1 build. GMAC1 remains disabled by DTB.
+
+No hardware was accessed; no TF/eMMC write, reboot, GMAC probe, MDIO activation, interface open, DMA start or packet transmission occurred.
