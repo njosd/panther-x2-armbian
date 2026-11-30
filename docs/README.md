@@ -4,6 +4,8 @@
 
 ## 当前唯一执行主线：项目 A
 
+- [G5-A2 实机运行验证 PASS（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md)：MDIO/PHY ID/RTL8211F probe-bind 实机 PASS；eth0 保持 DOWN；G6 未开始，125MHz 外部时钟仍待核验。
+
 - [6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)：补充 DMA/GRF/RGMII/PHY/IRQ/NAPI 静态结论与未决观察项；不替代 R5/R6 精确黄金基线报告，不改变硬件准入状态。
 
 - [Patch A/B 错误路径交叉审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
