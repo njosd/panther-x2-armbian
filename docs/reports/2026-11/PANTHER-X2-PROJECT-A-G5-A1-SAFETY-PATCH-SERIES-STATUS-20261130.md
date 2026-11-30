@@ -209,3 +209,18 @@ Current validation ladder:
 - Physical TX delivery: NOT VERIFIED.
 
 No eMMC or TF writes, no hardware access, and no GMAC runtime activation occurred during these GitHub build steps.
+
+### Run #16 Kconfig failure: inherited vendor parent was disabled
+
+Run #16 (commit 5f537cb) successfully downloaded and verified the exact G4-P1 artifact, verified its config SHA256 and DTB statuses, checked out the fixed kernel source and applied all four patches. It then failed at Kconfig validation: `CONFIG_STMMAC_ETH` was dropped by `olddefconfig`.
+
+This was traced to the inherited G4-P1 configuration explicitly setting `# CONFIG_NET_VENDOR_STMICRO is not set`. In the fixed source, `drivers/net/ethernet/stmicro/Kconfig` wraps the STMMAC Kconfig in `if NET_VENDOR_STMICRO`; setting `CONFIG_STMMAC_ETH=y` alone cannot expose the option. The G5-A1 fragment now explicitly enables `CONFIG_NET_VENDOR_STMICRO=y`, and the workflow verifies it. This is a Kconfig dependency correction, not a driver code compile failure.
+
+The same review corrected the built-in symbol audit to use the actual callback name introduced by patch B: `rk3568_set_to_rgmii_checked` (not the earlier guessed name `rk3568_set_rgmii_speed`).
+
+Runs #17 and #18 were triggered by the fragment and workflow corrections:
+- #17: fragment includes STMicro vendor parent; uses the earlier workflow revision.
+- #18: includes both the vendor-parent assertion and corrected exact symbol audit.
+Their results are pending at report update time.
+
+The exact G4-P1 artifact/config/DTB verification and four-patch application already passed in run #16. The remaining gate is to merge the Kconfig fragment successfully, compile the full Image, and validate built-in symbols. No physical device or media was accessed.
