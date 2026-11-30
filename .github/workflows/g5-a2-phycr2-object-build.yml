@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ophub/linux-6.18.y
-          ref: aee4e352a15d636cbc484f56819c6e59474dfd9
+          ref: aee4e352a15d636cbc484f56819c6e59474dfd9f
           path: linux
 
       - name: Install AArch64 kernel build dependencies
@@ -97,7 +97,7 @@ jobs:
           sha256sum ../realtek_main.baseline.o ../realtek_main.patched.o | tee ../object-pair-sha256.txt
           {
             echo "status=PASS_OBJECT_BUILD"
-            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9"
+            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
             echo "scope=drivers/net/phy/realtek/realtek_main.c only"
             echo "change=RTL8211F-CG probe post-PME PHYCR2 paged readback log"
             echo "probe_return_code=unchanged"
