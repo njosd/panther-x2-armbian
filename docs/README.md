@@ -4,7 +4,7 @@
 
 ## 当前唯一执行主线：项目 A
 
-- [Project A G6-A interface open/DMA 准入审查（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G6-A-INTERFACE-OPEN-DMA-ENTRY-GATE-REVIEW-20261130.md)：G6-A HOLD/NOT AUTHORIZED；先完成主机侧只读交叉核对，重点保留 125MHz 时钟未知项与 DMA reset STOP 条件。
+- [Project A G6-A interface open/DMA 准入审查（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G6-A-INTERFACE-OPEN-DMA-ENTRY-GATE-REVIEW-20261130.md)：G6-A HOLD/NOT AUTHORIZED；6.18 PHY config_init 不主动设置 CLKOUT bit0/bit11，黄金 workaround 有位域矛盾；下一步仅审查 PHYCR2 分页只读观测方案。
 
 - [G5-A2 实机运行验证 PASS（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md)：MDIO/PHY ID/RTL8211F probe-bind 实机 PASS；eth0 保持 DOWN；G6 未开始，125MHz 外部时钟仍待核验。
 
