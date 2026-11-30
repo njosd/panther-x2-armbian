@@ -491,3 +491,61 @@ This is not proof of electrical damage, but it violates the earlier requirement 
 - G5-A1 execution: **HOLD**. No new DTB, image, artifact, TF write, reboot or hardware activation is authorized by this source audit.
 
 No hardware was accessed and no repository patch source was changed in this audit; only this report was updated.
+
+
+## 28. A2 corrected runtime-PM reference design and GRF rollback policy — DESIGN REVIEW (2026-11-30)
+
+Follow-up source audit covered the fixed 6.18.63 implementations of:
+- `pm_runtime_get_noresume()`, `pm_runtime_put_noidle()`, `pm_runtime_resume_and_get()`, `pm_runtime_put_sync()`, and `pm_runtime_enabled()`.
+- `stmmac_dvr_probe()`, `__stmmac_dvr_probe()`, `stmmac_dvr_remove()`, and the STMMAC runtime/system-sleep callbacks.
+
+### 28.1 Corrected A2 PM acquisition/release model
+
+The initial Rockchip glue `init` callback runs before STMMAC core calls `pm_runtime_set_active()` and `pm_runtime_enable()`. The correct acquisition policy must therefore be state-dependent:
+
+- If `pm_runtime_enabled(dev)` is true, use `pm_runtime_resume_and_get(dev)`; set `pm_ref_held` only on success.
+- If runtime PM is not enabled yet, use `pm_runtime_get_noresume(dev)` and set `pm_ref_held`. This only takes the glue-owned usage reference; it does not pretend the device is ACTIVE or run a resume callback. STMMAC core subsequently establishes its own PM state and reference.
+- Keep the `pm_ref_held` guard so repeated powerup does not double-acquire.
+
+Release must match the current PM state:
+
+- If `pm_ref_held` and runtime PM is enabled, use `pm_runtime_put_sync(dev)` and record any callback error. The usage reference is consumed by the GET_PUT path even if the subsequent idle/suspend operation reports an error.
+- If `pm_ref_held` and runtime PM is disabled, use `pm_runtime_put_noidle(dev)`; do not call a synchronous idle/suspend helper against a disabled device. Clear the ownership flag after the reference decrement.
+
+This covers three distinct call sites:
+1. Initial glue init, before core PM setup: get-noresume.
+2. Normal system suspend/resume while PM is enabled: put-sync / resume-and-get as appropriate.
+3. Probe-error unwind and normal remove: STMMAC disables runtime PM before calling the platform exit callback, so glue release must use put-noidle.
+
+The ordering was checked against the exact source:
+- On `__stmmac_dvr_probe()` failure after PM setup, patch A3's error path disables runtime PM (when enabled there) and drops only the core-owned get-noresume reference. `stmmac_dvr_probe()` then calls the Rockchip exit callback, which must drop the separate glue-owned reference with put-noidle.
+- On normal remove, `stmmac_dvr_remove()` obtains its temporary PM reference, unregisters the netdev, disables runtime PM, drops its temporary reference, and only then invokes the platform exit callback. The glue-owned reference is therefore also released with put-noidle.
+- On a failure inside the Rockchip init callback itself, STMMAC returns immediately and does **not** invoke the platform exit callback. The Rockchip init/powerup path must fully unwind every resource it acquired itself.
+
+This design is not yet implemented or compiled. It is the proposed correction to patch 0003; do not test the current A2 patch on hardware.
+
+### 28.2 GRF rollback ownership across the full probe lifetime
+
+The current checked RK3568 callback keeps its old CON0/CON1 snapshots only on the stack. Its local rollback covers failures inside that callback, but not later failures in PHY regulator or PM acquisition. Also, because STMMAC does not call platform `exit` when the platform `init` callback itself returns an error, rollback cannot rely solely on `rk_gmac_exit()`.
+
+Recommended design:
+
+- Extend `rk_priv_data` with a saved-snapshot-valid flag and the original owned CON0/CON1 fields.
+- In the checked callback, always take a local pre-write snapshot for immediate transaction rollback. On the first successful configuration only, preserve the original fields in `rk_priv_data`; do not overwrite that original snapshot during later resume/reconfiguration.
+- If the first `rk_gmac_powerup()` succeeds at GRF configuration but a later PHY-supply or PM acquisition step fails, restore the preserved original GRF fields before returning from the init callback. Verify the restoration by readback. If restoration fails, log a distinct rollback failure and retain an explicit fault/unknown-state indication rather than claiming recovery.
+- If initial powerup succeeds and a later STMMAC core probe stage fails, `rk_gmac_exit()` is called; power down acquired resources, then restore and verify the saved original GRF fields.
+- On normal driver removal, use the same exit cleanup and restore the pre-probe GRF state. During ordinary suspend/resume, do not restore the original snapshot; retain the driver's configured state and reapply/verify it as needed.
+- On any failed local or cross-stage restore, preserve the first operational error while separately reporting rollback failure.
+
+This gives the GRF configuration a clear transaction boundary spanning Rockchip init and STMMAC core probe, without restoring it during routine suspend.
+
+### 28.3 Additional verified ordering detail
+
+The STMMAC runtime PM callbacks in this source only manage the STMMAC bus clocks and optional platform `clks_config`; they are distinct from the Rockchip system-sleep `plat->suspend/resume` callbacks. The glue's PM reference must therefore be treated as a usage-count ownership reference, not as a substitute for the Rockchip regulator/clock power sequence.
+
+### 28.4 Gate
+
+- A2 current implementation: **REJECTED for hardware testing** due to pre-core runtime-PM ordering.
+- Proposed get-noresume / state-aware release model: **DESIGN REVIEW READY; not yet implemented or compile-validated**.
+- GRF cross-stage snapshot/restore: **DESIGN REVIEW READY; not yet implemented or compile-validated**.
+- No source patch, build artifact, DTB, TF image, device configuration or hardware state was changed in this design review.
