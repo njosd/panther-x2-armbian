@@ -1304,6 +1304,6 @@ Workflow source committed and branch copies verified identical; **not yet dispat
 
 G5-A2 PREPARE-ONLY artifact `15369083237` 已由用户烧录至 SU08G 并启动。内核为 Linux 6.18.63+（#1 SMP Mon Nov 30 05:51:10 UTC 2026）。实机 sysfs 证据确认 MDIO device `stmmac-0:00`、PHY ID `0x001cc916`、RTL8211F driver binding；`eth0` 保持 DOWN（`flags=0x1002`）。`vcc_3v3` 状态为 enabled；eMMC DF4032 与 SU08G 均被枚举；`/proc/mounts` 仅有 RAM rootfs、proc、sysfs。
 
-G5-A2 四项验收全部 PASS。启动日志及所有非阻塞告警已在 G5-A2 专项报告 §12.3 分项归档；原始会话文本另存为 `PANTHER-X2-PROJECT-A-G5-A2-RUNTIME-SESSION-RAW-20261130.log`。boot script/initramfs 的 G4-P1 文字是复用 frozen boot-support 时遗留的标签，不作为实际 DTB 状态证据；实际 PHY ID/driver binding 以本次 sysfs 结果为准。
+G5-A2 四项验收全部 PASS。后续复核确认先前上传的启动日志附件实际属于 G4-P1，不是本轮 G5-A2；误命名的 G5-A2 原始日志副本已删除。G5-A2 原始 UART 日志 NOT AVAILABLE / NOT ARCHIVED；本轮结论以 `/proc/version`、MDIO/PHY sysfs、regulator sysfs、eth0 flags 和 `/proc/mounts` 结果为依据。G5-A2 专项报告 §12.3 已纠正日志归属。
 
 **严格边界：** 未执行 interface UP、PHY config_init/attach、link negotiation、DMA 启动、TX/RX、DHCP 或 ABCD 发送。125MHz 外部时钟来源/波形仍 UNKNOWN；G6 尚未开始。下一步先回读原 G0–G10 硬件准入计划，逐项核对 G6 的准入、STOP 与回退条件；不改变原 G6/G7/ABCD 顺序和职责。未授权不得进行新的接口开启或硬件操作。
