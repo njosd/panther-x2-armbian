@@ -596,3 +596,16 @@ A follow-up review found that the A2 implementation briefly drifted from the exp
 - No use of `pm_runtime_resume_and_get()` or `pm_runtime_get_noresume()` remains in A2.
 
 This is a source-level correction only. The previous ordered-apply success was for the earlier A2 blob and does **not** validate this corrected blob. A new ordered patch check, changed-object compile and full fixed-source build are required against commit `1bf2f813329d1d2a38ddae661583c23efff57c76`. No hardware action is authorized by this correction.
+
+
+### Corrected A2 validation update — 2026-11-30
+
+For corrected A2 commit `1bf2f813329d1d2a38ddae661583c23efff57c76`:
+
+- Ordered patch applicability run #19: **PASS** — [GitHub Actions](https://github.com/njosd/panther-x2-armbian/actions/runs/46358998467).
+- AArch64 changed-object compile run #5: **PASS** — [GitHub Actions](https://github.com/njosd/panther-x2-armbian/actions/runs/46358998446).
+- Full ARM64 kernel build run #7: **PENDING** at the time of this update — [GitHub Actions](https://github.com/njosd/panther-x2-armbian/actions/runs/46358998489).
+
+The earlier full-kernel run #6 targets commit `9c59c433`, which predates the final A2 runtime-PM API correction; its result must not be used to validate the current A2. The final full-kernel run is queued separately and must complete against `1bf2f813`.
+
+No TF image is authorized or prepared by this validation update. No Panther hardware was accessed.
