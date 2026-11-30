@@ -148,7 +148,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1753,8 +1798,12 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
+@@ -1766,8 +1811,12 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
  {
  	struct rk_priv_data *bsp_priv = bsp_priv_;
 +	int ret;
