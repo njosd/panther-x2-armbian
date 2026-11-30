@@ -106,6 +106,40 @@ G0.4 与 RTL8211F PHYCR2 专题审计保留以下未决项：
 
 该读数只证明 PHY 管理寄存器配置，不证明 pin35 实际波形或 PCB 连线。若读数符合预期，可将其作为 G6-A 风险评估的正向软件证据，再结合黄金 6.1.65 link-up 证据决定是否申请 G6-A；若不符合预期或读取失败，保持 HOLD，不写 PHYCR2、不强制 CLKOUT。
 
+### 5.2 精确补丁边界与返回码保护（仅设计，未修改源码）
+
+目标源码交叉核对结果：
+
+- `rtl8211f_probe()` 的 PHY ID 匹配表是精确 `0x001cc916`，名称为 `RTL8211F Gigabit Ethernet`，其 `.probe = rtl8211f_probe`。RTL8211F-VD（`0x001cc878`）使用另一条 `rtl821x_probe` 路径，不会误触发本诊断。
+- probe 当前先执行 `rtl821x_probe()`，解析 LED trigger，然后写 WOL page 关闭 PME events；该写操作失败会立即返回。诊断读取应放在 PME 清理成功之后、wakeup-source 处理之前。
+- `phy_read_paged()` 内部调用 `phy_select_page()`、`__phy_read()`、`phy_restore_page()`。page helper 持有 MDIO bus lock，恢复原 page 后释放锁，并传播最早错误。其 page selector 切换/恢复会有管理性 MDIO 写事务；PHYCR2 数据寄存器本身只读。
+- `RTL8211F_PHYCR_PAGE=0xa43`、`RTL8211F_PHYCR2=0x19` 已是同一驱动既有宏；无需增加寄存器地址或 bit mask。PHYCR2 bit11 的 125MHz 选择值按原始 16-bit 值记录，不在诊断代码中新增未经驱动定义的写操作。
+
+若后续经单独授权实现，建议的唯一逻辑增量如下（示意，不是已提交 patch）：
+
+```c
+int phycr2;
+
+/* after the existing successful PME-event clear */
+phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,
+                        RTL8211F_PHYCR2);
+if (phycr2 < 0)
+        dev_warn(dev, "PHYCR2 post-reset read failed: %d\\n",
+                 phycr2);
+else
+        dev_info(dev, "PHYCR2 post-reset readback: 0x%04x\\n",
+                 phycr2);
+```
+
+关键约束：
+- 必须使用独立的 `phycr2` 局部变量；**不能覆盖现有 `ret`**。现有 `ret` 保存 PME 写操作的成功结果，并在函数末尾返回；把寄存器值放进 `ret` 会把正数寄存器值当成 probe 返回值，破坏驱动绑定。
+- 读失败只打印诊断告警；不改变现有 `ret`，不改变 probe 的返回行为。
+- 仅精确匹配的 RTL8211F-CG probe 执行；不改 RTL8211F-VD 或其他 PHY。
+- 读取时机是 MDIO probe 阶段、G5-A2 已执行的 GPIO reset 之后、后续 PHY `config_init()` 之前。因此该读数是 **post-reset / pre-config_init**。6.18 `config_init()` 对 PHYCR2 bit5 的 mask-RMW 会保留 bit0/bit11（除非 MDIO 读写发生错误）；所以这条读数可以判断 reset 后 CLKOUT/RXC 配置，不能替代 link/波形验证。
+- 不增设 Kconfig、不改 DTS、不写 PHYCR2、不调用 reset、不启动接口、不触发 DMA。
+
+**源码审查状态：** 补丁插入点、匹配范围、页锁 API 和返回码陷阱均已定位。当前仍未修改内核源码、未构建、未产生新 artifact。该设计可进入“用户审阅/授权实现”门槛，但 G6-A 仍 HOLD。
+
 ## 6. G6-A 另一个强制 STOP 项：DMA software reset
 
 6.1.116 与 6.18.63 的固定源码对照确认：
