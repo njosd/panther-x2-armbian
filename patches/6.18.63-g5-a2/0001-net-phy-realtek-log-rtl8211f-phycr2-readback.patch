@@ -15,7 +15,7 @@ This is diagnostic-only. It does not configure PHYCR2, reset the PHY,
 change link state, or open the MAC.
 
 Target source:
-ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9
+ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f
 
 ---
  drivers/net/phy/realtek/realtek_main.c | 10 ++++++++++
