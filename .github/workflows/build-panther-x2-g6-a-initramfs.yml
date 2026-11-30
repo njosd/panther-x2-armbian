@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y binutils build-essential cpio curl gcc-aarch64-linux-gnu gzip make python3 qemu-user-static
+          sudo apt-get install -y binutils build-essential cpio curl gcc-aarch64-linux-gnu gzip make python3 qemu-user-static u-boot-tools
 
       - name: Fetch and verify pinned BusyBox source
         run: |
