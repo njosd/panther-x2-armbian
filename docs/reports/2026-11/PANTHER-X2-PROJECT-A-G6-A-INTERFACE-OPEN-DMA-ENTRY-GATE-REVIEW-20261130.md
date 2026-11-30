@@ -79,6 +79,25 @@ G0.4 与 RTL8211F PHYCR2 专题审计保留以下未决项：
 - `PANTHER-X2-JL2XX1-WORKAROUND-RTL8211F-REGISTER-SEMANTICS-20261119.md` §§2–7；
 - `PANTHER-X2-PROJECT-A-G5-A2-MDIO-PHY-CANDIDATE-PLAN-20261130.md` §§9、12。
 
+## 5. 主机侧只读交叉核对结论：当前时钟证据不足以放行
+
+本轮继续回读方向五 PHY 静态审计、G0.4、R6 与黄金运行记录，得到以下更精确的调用链结论：
+
+1. Panther DTS 没有 `realtek,clkout-disable`、`realtek,aldps-enable` 或 PHY 专属 clock 属性；实际 PHY 为普通 RTL8211F-CG（ID `0x001cc916`）。
+2. G5-A2 启用 MDIO bus 时，STMMAC 的 MDIO registration 路径会按 DTS reset GPIO 配置执行 PHY reset callback；这属于 probe 路径的预期副作用。G5-A2 实机已证明 PHY 随后可通过 MDIO 响应并被 RTL8211F driver 绑定，但这不等于确认 PHYCR2 的 CLKOUT 位值。
+3. 6.18.63 普通 CG 的 `rtl8211f_probe()` 不再像历史版本那样读取并缓存 PHYCR2 当前 CLKOUT_EN；Panther 没有 `realtek,clkout-disable`，所以 `rtl8211f_config_clk_out()` 不执行，不会由该分支发起 soft reset，也不会主动改写 CLKOUT enable/频率选择。
+4. 6.18.63 `rtl8211f_config_init()` 会对 PHYCR2 bit 5 做 mask-RMW 清零；它不设置 bit 0 CLKOUT enable、不设置 bit 11 125MHz select，也不覆盖 bits[13:12]。普通默认路径不再无条件执行旧版 `genphy_soft_reset()`。
+5. 6.1.65/6.1.116 的普通 CG driver `config_init()` 与完整 STMMAC MDIO 初始化序列必须分开看：两条黄金线另有位于 PHY driver config_init 前的 JL2xx1 四次 MDIO 写入（含整字 `0x1801` 和 BMCR reset）。其中 6.1.65/6.1.116 实际网络正常是正向证据，但 `0x1801` 同时清除 RXC bit 1、EEE bit 5 并写入 bits[13:12]=01 保留组合，最终 PHYCR2 回读与 RXC/CLKOUT 波形都缺失。不得直接将其复制到 6.18。
+6. 旧 6.1.65 `clk_summary` 的 125MHz enabled 与 1Gbps Full Duplex link-up，证明黄金组合当时工作；它不能证明 G5-A2 PHY reset 后 6.18 的 CLKOUT 状态，也不能证明当前 PCB pin35 到 SoC 的物理连线。
+
+**结论：** 黄金正向证据值得保留，但结合 G5-A2 已执行的 reset 路径和 6.18 不主动设置 CLKOUT bit0/bit11 的事实，当前仍不能确认 PHY→GMAC 外部 125MHz 输入在 G6-A open 时有效。这里是一个具体、可测试的前置不确定项，不是已经发现硬件故障。**G6-A 继续 HOLD。**
+
+### 5.1 最小补证方向（仅方案，不执行）
+
+下一项只读研究应评估：在不改变 PHY 寄存器、不触发 reset、不启动接口的条件下，能否通过内核现有 PHY/MDIO page-lock API，对 Page `0xa43` / Reg `0x19`（PHYCR2）进行一次只读读取，并明确记录 bit 0、bit 11、bit 1。现有审计指出用户态没有已确认的原子分页读取接口；不能用分开的 MDIO page-select/read 命令冒充安全读取。
+
+优先审查是否存在已经可用的内核观测入口；若没有，再评估一个**仅增加只读观测、无 PHY 写入/无 reset/无接口 open**的最小诊断构建方案。该方案需单独审查 page lock、错误返回、读操作副作用与输出位置，并独立构建/审计；当前不实现、不构建、不启动。若无法证明读取不会改变状态，就不做寄存器读取，保留 UNKNOWN，另行讨论是否需要经授权的高阻物理测量。
+
 ## 5. G6-A 另一个强制 STOP 项：DMA software reset
 
 6.1.116 与 6.18.63 的固定源码对照确认：
@@ -142,4 +161,4 @@ G7 由独立 LAN 对端逐帧 pcap 完成 E6。只有对端收到 MAC/EtherType/
 - 6.1.65 既有 125MHz clock tree 和 1Gbps link-up 是正向证据；优先复用，不重跑、不要求默认测板。
 - 不改变 G0–G10 原阶段顺序；不合并 G6-A/G6-B/G7；不执行接口 UP 或发包。
 
-**下一项唯一任务：** 完成第 6.1 项所述的主机侧只读交叉核对，回答“现有黄金系统正向证据 + 6.18 PHY config_init 路径是否足以放行 G6-A，还是仍需一项最小补证”。在该结论形成并由用户审阅前，不进入设备操作。
+**下一项唯一任务：** 只读审查现有 PHY/MDIO page-lock API 与可用观测入口，形成 PHYCR2 Page 0xa43 / Reg 0x19 的最小只读补证方案；不实施补丁、不构建、不访问设备。补证结果或替代方案经用户审阅前，不放行 G6-A。
