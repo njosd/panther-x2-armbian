@@ -1006,3 +1006,42 @@ This is not yet a PREPARE-ONLY boot package. It has no boot script/initramfs and
 ### 33.4 Next safe action
 
 Prepare a separate **PREPARE-ONLY** package by reusing the exact G5-A1 Image and audited candidate DTB, while preserving the already validated G4-P1 boot script/initramfs/bootargs and partition packaging where applicable. Before packaging, inspect and identify the exact known-good G4-P1 runtime package artifact and its hashes; do not reconstruct or casually alter boot metadata. Include a package manifest and complete SHA256SUMS, then independently inspect the package contents. This remains a preparation-only operation: no write to SU08G, SN64G or eMMC and no device reboot. After the package is reviewed, separately re-check the single-session probe stop conditions and shared `vcc_3v3`/eMMC observation plan before physical execution.
+
+
+## 34. G5-A1 SU08G image workflow updated to consume the audited GMAC-parent DTB candidate (2026-11-30)
+
+### 34.1 Pinned source artifacts
+
+The packaging workflow now pins all three exact inputs:
+
+- G5-A1 kernel run `46358998489`, artifact ID `15351046596`, artifact ZIP SHA256 `7dd23c3fcf200971f3f396ebf04fde56ccd5d3dbee75018886f447223c917322`.
+- G5-A1 GMAC-parent DTB candidate run `46379061043`, artifact ID `15358250798`, artifact ZIP SHA256 `85c66ee1ce331e805ad97bdcc8811a8c154a1cb1e8c24c295cb8cbae9932fde1`, candidate DTB SHA256 `31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0`.
+- Frozen G4-P1 runtime support run `46274025751`, artifact ID `15314962736`, artifact ZIP SHA256 `c694aa6d38f2c0a469c1c304c174b8b79a6b327f16e9c3679805284dda6d46ff`.
+
+### 34.2 Workflow changes committed
+
+File: `.github/workflows/package-panther-x2-g5-a1-tf-image.yml`
+
+- Downloads the independently audited G5-A1 DTB-only candidate separately from the kernel build and G4-P1 runtime support artifacts.
+- Verifies the candidate artifact's internal SHA256SUMS, source run/artifact names, pinned kernel source commit, and candidate manifest assertions.
+- Verifies candidate Image and kernel.config are byte-identical to the G5-A1 kernel artifact.
+- Verifies the frozen G4-P1 base DTB hash, then independently parses both binary FDTs and requires exactly one semantic change: `/ethernet@fe010000/status: disabled -> okay`.
+- Requires MDIO and RTL8211F PHY to remain disabled; verifies RGMII and input clock mode; retains the G4-P1 boot script, initramfs, boot command and U-Boot proper.
+- Uses the candidate DTB in the assembled TF image; updates TEST-INFO and final manifest to state the G5-A1 probe-only boundary and records all source artifact IDs and archive digests.
+- Corrects the Python FDT parser NUL terminator literals so the binary semantic comparison searches for actual NUL bytes.
+
+Workflow edits were committed sequentially on `project-a-g5-a1-safety`:
+- `85869d5c49e11a2b974124d776329e6031cca9af` — initial candidate DTB input and semantic gate.
+- `85aaef6bb80b465ed6f4875ff939b60bec5331a1` — correct FDT NUL-byte parsing.
+- `3ad8f865f4e71cf3fbe5b35de795799f449827fa` — pin source artifact IDs and archive digests in final manifest.
+
+### 34.3 Current exact status
+
+- Workflow source updated: **COMMITTED**.
+- G5-A1 kernel artifact and candidate DTB source identities: **PINNED**.
+- Candidate semantic comparison and image packaging logic: **ADDED; pending GitHub Actions execution**.
+- New G5-A1 PREPARE-ONLY image artifact: **NOT YET VERIFIED / NOT YET AVAILABLE**.
+- Independent audit of the newly assembled full image: **NOT YET RUN**.
+- Physical media write, Panther boot and runtime probe: **NOT PERFORMED**.
+
+The workflow is configured to run on a push to this branch when this workflow file changes. The resulting Actions run must be located and inspected; do not infer success from the commits alone. Once it completes, independently inspect its logs and artifact before any write to SU08G. SN64G and eMMC remain strictly excluded.
