@@ -70,7 +70,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +
 +	return ret;
  }
-@@ -1533,26 +1641,54 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1533,26 +1665,54 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	ret = rk_phy_powerup(bsp_priv);
  	if (ret)
  		goto clk_disable;
@@ -132,7 +132,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +
 +	return ret;
  }
-@@ -1611,6 +1747,6 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
+@@ -1611,6 +1771,6 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
  	/* Keep the PHY up if we use Wake-on-Lan. */
  	if (!device_may_wakeup(dev))
 -		rk_gmac_powerdown(bsp_priv);
@@ -140,7 +140,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1622,6 +1758,6 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
+@@ -1622,6 +1782,6 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
  	/* The PHY was up for Wake-on-Lan. */
  	if (!device_may_wakeup(dev))
 -		rk_gmac_powerup(bsp_priv);
@@ -148,7 +148,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1638,6 +1774,9 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
+@@ -1638,6 +1798,9 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
  {
  	struct rk_priv_data *bsp_priv = bsp_priv_;
 +	int ret;
