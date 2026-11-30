@@ -147,8 +147,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +			goto set_mode;
  		/* If defined, encode the phy_intf_sel value */
  		val = rk_encode_wm16(intf, bsp_priv->gmac_phy_intf_sel_mask);
-@@ -1493,11 +1596,19 @@ set_mode:
-+	ret = 0;
+@@ -1493,11 +1596,18 @@ set_mode:
  	case PHY_INTERFACE_MODE_RGMII:
  		dev_info(dev, "init for RGMII\n");
 -		if (bsp_priv->ops->set_to_rgmii)
