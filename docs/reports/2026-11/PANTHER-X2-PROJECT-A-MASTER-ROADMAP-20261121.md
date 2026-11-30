@@ -1266,3 +1266,10 @@ The final G5-A1 build artifact \`15351046596\` contains \`kernel.config\` SHA-25
 The DT declares MAC clocks \`stmmaceth\`, \`mac_clk_rx\`, \`mac_clk_tx\`, \`clk_mac_refout\`, \`aclk_mac\`, \`pclk_mac\`, \`clk_mac_speed\`, and \`ptp_ref\`. Fixed-source review shows generic CSR/APB clocks are prepared during platform config and Rockchip GMAC clock bulk + IO clock selection/RGMII mode-delay setup are activated by the driver's probe-time init callback. Runtime log confirms input clock mode, RGMII and TX/RX delay setup; actual live rates/gate states remain NOT VERIFIED.
 
 MAC MMIO resource is \`0xfe010000\` size \`0x10000\`; probe-read IDs/capabilities are verified. No arbitrary-register userspace sysfs read interface is established. Debugfs is compiled in but mount/presence is unknown. Do not mount it, use /dev/mem/devmem, or perform register writes. A bounded read-only presence check of already-mounted debugfs clock/regmap paths may be done; if unavailable, record that and proceed. This is not a new top-level phase and does not block original G5-A2/G6/G7/ABCD plan.
+
+
+### 2026-11-30 G5-A1 live read-only clock/register interface inventory
+
+The user-provided RAM-only runtime inventory confirms \`/sys/bus/platform/devices/fe010000.ethernet\` exists and exposes its driver/of_node and supplier relationships. The minimal shell lacks \`readlink\`; this is only a tool limitation. \`/sys/kernel/debug/clk\`, \`clk_summary\`, and \`/sys/kernel/debug/regmap\` are absent, so live clock rates/gate states and regmap debug readback are NOT AVAILABLE in this runtime. Do not mount debugfs or install tools to pursue them.
+
+\`eth0/operstate=down\` and \`eth0/flags=0x1002\` (IFF_UP clear), as expected for G5-A1 probe-only. This does not indicate a probe failure. Close this optional inventory and proceed with original G5-A2 preparation; preserve original G0–G10 ordering and G6/G7/ABCD responsibilities.
