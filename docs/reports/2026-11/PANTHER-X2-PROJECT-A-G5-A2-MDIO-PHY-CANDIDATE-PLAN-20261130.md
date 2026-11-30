@@ -239,3 +239,22 @@ Expected success boundary remains: MDIO bus registered; PHY address 0 enumerated
 The already observed G5-A1 shared-supply probe and R2 GPIO-provider registration are sufficient to proceed to a PREPARE-ONLY G5-A2 runtime package. They do not authorize writing SU08G or booting the candidate. The separate hardware session still requires a fresh, explicit user authorization after the package is built and independently audited.
 
 No device command, hardware access, reset pulse, MDIO transaction, TF/eMMC write, or interface activation occurred during this re-evaluation.
+
+
+## 10. G5-A2 PREPARE-ONLY runtime image workflow
+
+Added \`.github/workflows/package-panther-x2-g5-a2-tf-image.yml\`.
+
+- Feature-branch commit: \`514d23ab48844efebe5feadf4ac1a74de3e974da\` (correction to the initial workflow commit \`ebb8979711abc98393a74d461a001c988ee28b10\)).
+- Default-branch registration commit: \`b97fd03262e165f8e35b9c290ca763c720840274\`.
+- Workflow file content is identical on \`main\` and \`project-a-g5-a1-safety\` (blob \`2b5f92117a6c4191f15df21f32d304bcf6342329\`).
+- Manual \`workflow_dispatch\`; no automatic build on push.
+- Downloads the independently audited G5-A2 DTB-only artifact (run \`46395415951\` / artifact \`15364309957\`), G5-A1 DTB baseline (run \`46379061043\` / artifact \`15358250798\`), and frozen G4-P1 runtime support (run \`46274025751\`).
+- Rechecks artifact manifests/checksums, exact kernel Image/config hashes, G5-A2 DTB hash, and exact two-property FDT semantic delta.
+- Reuses G5-A1 Image/config unchanged, G5-A2 DTB, and G4-P1 frozen uInitrd/boot script/boot.cmd/JP-TvBox U-Boot support. It constructs only a CI runner-local SU08G-geometry disk image and compressed raw image artifact; no physical media is accessed.
+- Package manifest explicitly limits intended runtime to MDIO registration, PHY address 0 enumeration/ID and RTL8211F probe/bind. It records the expected reset GPIO pulse, PME clear and PHY interrupt disable/ack; it explicitly defers PHY config_init, MAC-PHY attach, link negotiation, DMA, TX/RX and DHCP.
+- Artifact is labeled PREPARE-ONLY; manifest states hardware_boot=not_performed and flash_authorization=not_granted.
+
+Important provenance distinction: the frozen G4-P1 boot-support DTB is the pre-G5-A1 baseline (\`f61ec741...\`), with GMAC parent disabled. It is checked against its own frozen hash, but is **not** byte-compared to the G5-A1/G5-A2 candidate DTB, which intentionally enables GMAC parent and MDIO/PHY. The actual boot payload uses the G5-A2 candidate DTB. An initially added invalid cross-generation comparison was removed before the workflow was registered on \`main\`.
+
+Current status: workflow source committed and branch copies verified identical; **workflow not yet dispatched**, package artifact not built, no TF/eMMC write and no Panther hardware access. After manual dispatch, inspect job logs and independently audit the complete image artifact before requesting separate explicit hardware authorization.
