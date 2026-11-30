@@ -18,11 +18,17 @@ concurrency:
 
 env:
   G5_A1_RUN_ID: "46358998489"
+  G5_A1_ARTIFACT_ID: "15351046596"
+  G5_A1_ARTIFACT_SHA256: "7dd23c3fcf200971f3f396ebf04fde56ccd5d3dbee75018886f447223c917322"
   G5_A1_ARTIFACT: panther-x2-g5-a1-full-kernel-build-evidence
   G5_A1_DTB_RUN_ID: "46379061043"
+  G5_A1_DTB_ARTIFACT_ID: "15358250798"
+  G5_A1_DTB_ARTIFACT_SHA256: "85c66ee1ce331e805ad97bdcc8811a8c154a1cb1e8c24c295cb8cbae9932fde1"
   G5_A1_DTB_ARTIFACT: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
   G5_A1_DTB_SHA256: "31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
   G4_P1_RUN_ID: "46274025751"
+  G4_P1_ARTIFACT_ID: "15314962736"
+  G4_P1_ARTIFACT_SHA256: "c694aa6d38f2c0a469c1c304c174b8b79a6b327f16e9c3679805284dda6d46ff"
   G4_P1_ARTIFACT: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
   G4_P1_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
   JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
@@ -343,7 +349,14 @@ jobs:
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
             echo "g5_a1_run_id=$G5_A1_RUN_ID"
+            echo "g5_a1_kernel_artifact_id=$G5_A1_ARTIFACT_ID"
+            echo "g5_a1_kernel_artifact_zip_sha256=$G5_A1_ARTIFACT_SHA256"
+            echo "g5_a1_dtb_run_id=$G5_A1_DTB_RUN_ID"
+            echo "g5_a1_dtb_artifact_id=$G5_A1_DTB_ARTIFACT_ID"
+            echo "g5_a1_dtb_artifact_zip_sha256=$G5_A1_DTB_ARTIFACT_SHA256"
             echo "g4_p1_boot_support_run_id=$G4_P1_RUN_ID"
+            echo "g4_p1_boot_support_artifact_id=$G4_P1_ARTIFACT_ID"
+            echo "g4_p1_boot_support_artifact_zip_sha256=$G4_P1_ARTIFACT_SHA256"
             echo "patch_series=A1,B,A2,A3"
             echo "gmac1_node_status=okay"
             echo "gmac1_mdio_node_status=disabled"
