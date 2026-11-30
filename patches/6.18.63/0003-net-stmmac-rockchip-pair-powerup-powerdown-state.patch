@@ -24,7 +24,7 @@ is retained unchanged.
 diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
-@@ -99,4 +101,7 @@ struct rk_priv_data {
+@@ -101,4 +101,7 @@ struct rk_priv_data {
  	bool clk_enabled;
 +	bool phy_supply_enabled;
 +	bool pm_ref_held;
@@ -32,7 +32,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  	bool clock_input;
  	bool integrated_phy;
  	bool supports_rgmii;
-@@ -1220,20 +1314,34 @@ static int rk_phy_powerup(struct rk_priv_data *bsp_priv)
+@@ -1311,20 +1314,34 @@ static int rk_phy_powerup(struct rk_priv_data *bsp_priv)
  {
  	struct regulator *ldo = bsp_priv->regulator;
  	int ret;
@@ -70,7 +70,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +
 +	return ret;
  }
-@@ -1533,26 +1665,54 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
+@@ -1648,26 +1665,54 @@ static int rk_gmac_powerup(struct rk_priv_data *bsp_priv)
  	ret = rk_phy_powerup(bsp_priv);
  	if (ret)
  		goto clk_disable;
@@ -132,7 +132,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
 +
 +	return ret;
  }
-@@ -1611,6 +1771,6 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
+@@ -1726,6 +1771,6 @@ static int rk_gmac_suspend(struct device *dev, void *bsp_priv_)
  	/* Keep the PHY up if we use Wake-on-Lan. */
  	if (!device_may_wakeup(dev))
 -		rk_gmac_powerdown(bsp_priv);
@@ -140,7 +140,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1622,6 +1782,6 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
+@@ -1737,6 +1782,6 @@ static int rk_gmac_resume(struct device *dev, void *bsp_priv_)
  	/* The PHY was up for Wake-on-Lan. */
  	if (!device_may_wakeup(dev))
 -		rk_gmac_powerup(bsp_priv);
@@ -148,11 +148,14 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c b/drivers/net/ethern
  
  	return 0;
  }
-@@ -1638,6 +1798,9 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
+@@ -1753,8 +1798,12 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
  {
  	struct rk_priv_data *bsp_priv = bsp_priv_;
 +	int ret;
  
++	if (!bsp_priv)
++		return;
++
 -	rk_gmac_powerdown(bsp_priv);
 +	ret = rk_gmac_powerdown(bsp_priv);
 +	if (ret)
