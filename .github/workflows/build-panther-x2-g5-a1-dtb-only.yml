@@ -1,0 +1,220 @@
+name: Panther X2 Project A G5-A1 GMAC-parent DTB-only candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      g5_a1_kernel_run_id:
+        description: "Successful G5-A1 full ARM64 kernel build run ID"
+        required: true
+        default: "46358998489"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-g5-a1-dtb-only
+  cancel-in-progress: false
+
+jobs:
+  g5-a1-dtb-only:
+    name: Enable only GMAC1 parent in frozen G4-P1 DTB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact project revision
+        uses: actions/checkout@v6
+
+      - name: Install device-tree inspection tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler python3
+
+      - name: Download frozen G5-A1 full-kernel build artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-full-kernel-build-evidence
+          path: work/g5-a1
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.g5_a1_kernel_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen kernel and G4-P1 DTB inputs
+        run: |
+          set -euo pipefail
+          INPUT=work/g5-a1/output
+          BASE="$INPUT/dtb/rockchip/rk3566-panther-x2.dtb"
+
+          for f in "$INPUT/Image" "$INPUT/kernel.config" "$BASE" \
+                   "$INPUT/G5-A1-BUILD-MANIFEST.txt" \
+                   "$INPUT/G5-A1-FROZEN-INPUTS.txt" \
+                   "$INPUT/G5-A1-DTB-AUDIT.txt" \
+                   "$INPUT/G5-A1-SOURCE-LOCK.txt" \
+                   "$INPUT/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing frozen input: $f"; exit 1; }
+          done
+          (cd "$INPUT" && sha256sum --check SHA256SUMS)
+
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" "$INPUT/G5-A1-SOURCE-LOCK.txt"
+          grep -Fxq "patch_series=A1,B,A2,A3" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
+          grep -Fxq "patch_applicability=PASS" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
+          grep -Fxq "runtime_gmac_activation=disabled; frozen G4-P1 DTB reused" "$INPUT/G5-A1-BUILD-MANIFEST.txt"
+          grep -Fxq "dtb_policy=reuse exact audited G4-P1 mixed-boot DTB; no DTB source changes in G5-A1" "$INPUT/G5-A1-FROZEN-INPUTS.txt"
+          grep -Fxq "gmac1_node_status=disabled" "$INPUT/G5-A1-DTB-AUDIT.txt"
+
+          EXPECTED_BASE_DTB=f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c
+          ACTUAL_BASE_DTB="$(sha256sum "$BASE" | awk '{print $1}')"
+          test "$ACTUAL_BASE_DTB" = "$EXPECTED_BASE_DTB"
+
+          test "$(fdtget -t s "$BASE" / model)" = "Panther X2"
+          GMAC=/ethernet@fe010000
+          MDIO=/ethernet@fe010000/mdio
+          PHY=/ethernet@fe010000/mdio/ethernet-phy@0
+          test "$(fdtget -t s "$BASE" "$GMAC" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$MDIO" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$PHY" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$GMAC" phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$BASE" "$GMAC" clock_in_out)" = "input"
+          fdtget -t x "$BASE" "$GMAC" phy-handle >/dev/null
+          fdtget -t x "$BASE" "$GMAC" phy-supply >/dev/null
+
+      - name: Change only GMAC1 parent status and prove semantic identity otherwise
+        run: |
+          set -euo pipefail
+          INPUT=work/g5-a1/output
+          BASE="$INPUT/dtb/rockchip/rk3566-panther-x2.dtb"
+          mkdir -p work/output/dtb/rockchip work/logs
+          cp "$BASE" work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          cp "$INPUT/Image" work/output/Image
+          cp "$INPUT/kernel.config" work/output/kernel.config
+          cp "$INPUT/G5-A1-BUILD-MANIFEST.txt" work/output/G5-A1-KERNEL-BUILD-MANIFEST.txt
+          cp "$INPUT/G5-A1-SOURCE-LOCK.txt" work/output/G5-A1-SOURCE-LOCK.txt
+
+          DTB=work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          fdtput -t s "$DTB" /ethernet@fe010000 status okay
+
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-handle >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-supply >/dev/null
+
+          python3 - <<'PY'
+          import struct
+          import sys
+
+          def parse(path):
+              data = open(path, "rb").read()
+              if len(data) < 40:
+                  raise SystemExit(f"{path}: truncated FDT")
+              magic, total, off_struct, off_strings, off_rsv, version, last, boot, strings_size, struct_size = struct.unpack(">10I", data[:40])
+              if magic != 0xd00dfeed or total > len(data):
+                  raise SystemExit(f"{path}: invalid FDT header")
+              strings = data[off_strings:off_strings + strings_size]
+              pos, end = off_struct, off_struct + struct_size
+              stack, nodes = [], {}
+              while pos < end:
+                  token = struct.unpack(">I", data[pos:pos + 4])[0]
+                  pos += 4
+                  if token == 1:  # FDT_BEGIN_NODE
+                      nul = data.index(b"\0", pos)
+                      name = data[pos:nul].decode()
+                      pos = (nul + 4) & ~3
+                      stack.append(name)
+                      node = "/" + "/".join(x for x in stack if x)
+                      nodes[node] = {}
+                  elif token == 2:  # FDT_END_NODE
+                      if not stack:
+                          raise SystemExit(f"{path}: unmatched END_NODE")
+                      stack.pop()
+                  elif token == 3:  # FDT_PROP
+                      length, nameoff = struct.unpack(">II", data[pos:pos + 8])
+                      pos += 8
+                      nul = strings.index(b"\0", nameoff)
+                      prop = strings[nameoff:nul].decode()
+                      value = data[pos:pos + length]
+                      pos = (pos + length + 3) & ~3
+                      node = "/" + "/".join(x for x in stack if x)
+                      nodes[node][prop] = value
+                  elif token == 4:  # FDT_NOP
+                      continue
+                  elif token == 9:  # FDT_END
+                      break
+                  else:
+                      raise SystemExit(f"{path}: unknown FDT token {token:#x}")
+              if stack:
+                  raise SystemExit(f"{path}: unclosed nodes")
+              return nodes
+
+          base = parse("work/g5-a1/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          cand = parse("work/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          if set(base) != set(cand):
+              raise SystemExit("node set changed")
+          target = "/ethernet@fe010000"
+          changes = []
+          for node in sorted(base):
+              if set(base[node]) != set(cand[node]):
+                  raise SystemExit(f"property set changed at {node}")
+              for prop in sorted(base[node]):
+                  if base[node][prop] != cand[node][prop]:
+                      changes.append((node, prop, base[node][prop], cand[node][prop]))
+          expected = [(target, "status", b"disabled\0", b"okay\0")]
+          if changes != expected:
+              raise SystemExit(f"unexpected semantic DTB changes: {changes!r}")
+          print("PASS: the sole semantic DTB change is /ethernet@fe010000/status disabled -> okay")
+          PY
+
+          dtc -I dtb -O dts -o work/logs/G5-A1-base.dts "$BASE"
+          dtc -I dtb -O dts -o work/logs/G5-A1-candidate.dts "$DTB"
+          diff -u work/logs/G5-A1-base.dts work/logs/G5-A1-candidate.dts > work/logs/G5-A1-DTB.diff || test "$?" -eq 1
+          python3 - <<'PY'
+          lines = [x for x in open("work/logs/G5-A1-DTB.diff") if x.startswith(("+", "-")) and not x.startswith(("+++", "---"))]
+          if len(lines) != 2:
+              raise SystemExit(f"expected exactly one property replacement, got: {lines}")
+          if not any('status = "disabled";' in x for x in lines if x.startswith("-")):
+              raise SystemExit(f"missing disabled status removal: {lines}")
+          if not any('status = "okay";' in x for x in lines if x.startswith("+")):
+              raise SystemExit(f"missing okay status addition: {lines}")
+          print("PASS: DTS diff contains exactly one removed and one added status property line")
+          PY
+
+          {
+            echo "candidate=G5-A1-GMAC1-parent-enabled-DTB-only"
+            echo "source_kernel_run_id=${{ inputs.g5_a1_kernel_run_id }}"
+            echo "source_kernel_artifact=panther-x2-g5-a1-full-kernel-build-evidence"
+            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
+            echo "patch_series=A1,B,A2,A3"
+            echo "patch_applicability=PASS (verified in source artifact)"
+            echo "kernel_Image_sha256=$(sha256sum work/output/Image | awk '{print $1}')"
+            echo "kernel_config_sha256=$(sha256sum work/output/kernel.config | awk '{print $1}')"
+            echo "base_g4_p1_dtb_sha256=$EXPECTED_BASE_DTB"
+            echo "candidate_dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "sole_DTB_change=/ethernet@fe010000/status:disabled->okay"
+            echo "phy_handle=preserved"
+            echo "phy_supply=preserved"
+            echo "mdio_status=disabled"
+            echo "rtl8211f_phy_status=disabled"
+            echo "fixed_link=not_added"
+            echo "kernel_rebuild=none"
+            echo "hardware_access=none"
+            echo "physical_media_writes=none"
+            echo "probe_authorization=not_executed_by_this_workflow"
+          } | tee work/output/G5-A1-DTB-MANIFEST.txt
+
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload G5-A1 DTB-only candidate artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+          path: |
+            work/output/
+            work/logs/G5-A1-DTB.diff
+            work/logs/G5-A1-base.dts
+            work/logs/G5-A1-candidate.dts
+          if-no-files-found: error
+          retention-days: 30
