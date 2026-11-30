@@ -96,3 +96,27 @@ Before A2 is drafted, B requires a narrow review of:
 A2 then adds only paired ownership states for: clock enable, PHY regulator enable, glue runtime-PM reference, and integrated-PHY power state. Use pm_runtime_resume_and_get() (or a correctly balanced equivalent) rather than ignoring pm_runtime_get_sync() failure. Ensure suspend/resume and probe-failure paths use the same paired state, and never disable a regulator or put a PM reference that was not successfully acquired.
 
 No kernel build, DTB build, TF write, reboot, eMMC operation, GMAC probe, MDIO activation, interface open, DMA start or packet TX has occurred.
+
+## 14. Patch 3/4 draft: paired Rockchip power state
+
+File: patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch.
+
+A targeted A2 draft has been added. It tracks:
+- successful PHY regulator enable;
+- successful glue runtime-PM reference acquisition;
+- integrated-PHY powerup callback completion.
+
+It uses pm_runtime_resume_and_get() and checks the result. On PM-resume failure it attempts to disable only the successfully enabled PHY supply, then disables the already-tracked clocks. Powerdown now releases only states actually acquired, in the existing order: integrated PHY, PM reference, PHY regulator, clocks. The existing clock helper's clk_enabled ownership tracking is retained. Suspend/resume now propagate powerdown/powerup errors. The A1 exit path logs a powerdown failure and preserves the A1 NULL guard.
+
+The patch hunk counts and sequential line offsets were recalculated against the ordered A1 + B + A2 series. This is a textual consistency check only; no git apply --check or compile has run. The cleanup path logs but cannot guarantee regulator_disable succeeds; if it fails, the tracked state remains enabled for any later cleanup attempt. No hardware conclusion follows.
+
+## 15. Current patch-series status
+
+1. A1 NULL-safe exit: draft.
+2. B checked RK3568 GRF sequence: draft; rollback readback verification and later-failure transaction boundary still require review.
+3. A2 paired clocks/regulator/PM/integrated-PHY state: draft.
+4. A3 STMMAC core PM reference cleanup: not yet drafted.
+
+The branch workflow g5-a1-patch-check.yml exists, but the latest commit combined status query returned no checks. CI execution/result remains UNKNOWN / NOT VERIFIED. Do not treat patch applicability as established.
+
+The next step is to review A2's call graph and suspend/resume semantics, then audit only the exact STMMAC core PM ownership path for A3. Once all four drafts are complete, the fixed-source applicability workflow must return PASS, followed by a kernel build check. No deployment or hardware action is authorized by these code drafts alone.
