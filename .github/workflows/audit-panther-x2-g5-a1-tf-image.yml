@@ -1,0 +1,283 @@
+name: G5-A1 independently audit SU08G Etcher image
+
+on:
+  push:
+    branches:
+      - project-a-g5-a1-safety
+    paths:
+      - '.github/workflows/audit-panther-x2-g5-a1-tf-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-g5-a1-independent-image-audit
+  cancel-in-progress: false
+
+env:
+  PACKAGE_RUN_ID: "46383369668"
+  PACKAGE_ARTIFACT_ID: "15360485247"
+  PACKAGE_ARTIFACT_SHA256: "cf910db4b10dc2f888d86719cd5c96f6fff2dd824027795e78210059d392b8e1"
+  PACKAGE_ARTIFACT: panther-x2-g5-a1-SU08G-Etcher-image-PREPARE-ONLY
+  G5_A1_RUN_ID: "46358998489"
+  G5_A1_ARTIFACT: panther-x2-g5-a1-full-kernel-build-evidence
+  G5_A1_DTB_RUN_ID: "46379061043"
+  G5_A1_DTB_ARTIFACT: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+  G4_P1_RUN_ID: "46274025751"
+  G4_P1_ARTIFACT: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+  JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+  G5_A1_DTB_SHA256: "31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
+  G4_P1_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
+
+jobs:
+  independent-audit:
+    name: Independently inspect the complete G5-A1 disk image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact audit workflow revision
+        uses: actions/checkout@v6
+
+      - name: Install independent disk and FDT inspection tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip python3 util-linux
+
+      - name: Download packaged G5-A1 PREPARE-ONLY image
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/package
+          repository: njosd/panther-x2-armbian
+          run-id: 46383369668
+          github-token: \${{ github.token }}
+
+      - name: Download pinned G5-A1 kernel artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-full-kernel-build-evidence
+          path: work/g5
+          repository: njosd/panther-x2-armbian
+          run-id: 46358998489
+          github-token: \${{ github.token }}
+
+      - name: Download audited G5-A1 DTB candidate
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+          path: work/g5-dtb
+          repository: njosd/panther-x2-armbian
+          run-id: 46379061043
+          github-token: \${{ github.token }}
+
+      - name: Download frozen G4-P1 boot support
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+          path: work/g4
+          repository: njosd/panther-x2-armbian
+          run-id: 46274025751
+          github-token: \${{ github.token }}
+
+      - name: Verify package evidence, compressed image and raw disk geometry
+        run: |
+          set -euo pipefail
+          cd work/package
+          IMAGE_GZ=panther-x2-project-a-g5-a1-SU08G-PREPARE-ONLY.img.gz
+          test -s "$IMAGE_GZ"
+          test -s G5-A1-TF-IMAGE-MANIFEST.txt
+          test -s SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+          grep -Fxq "status=PASS_PREPARE_ONLY" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "g5_a1_run_id=$G5_A1_RUN_ID" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "g5_a1_dtb_run_id=$G5_A1_DTB_RUN_ID" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "g4_p1_boot_support_run_id=$G4_P1_RUN_ID" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "g5_a1_dtb_sha256=$G5_A1_DTB_SHA256" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "g4_p1_base_dtb_sha256=$G4_P1_DTB_SHA256" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "gmac1_node_status=okay" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "gmac1_mdio_node_status=disabled" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "rtl8211f_phy_node_status=disabled" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "physical_media_writes=none" G5-A1-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "hardware_boot=not_performed" G5-A1-TF-IMAGE-MANIFEST.txt
+
+          EXPECTED_GZ="$(awk '{print $1}' tf-image-gzip-sha256.txt)"
+          ACTUAL_GZ="$(sha256sum "$IMAGE_GZ" | awk '{print $1}')"
+          test "$ACTUAL_GZ" = "$EXPECTED_GZ"
+          gzip -t "$IMAGE_GZ"
+          gzip -dc "$IMAGE_GZ" > ../G5-A1-independent-audit.img
+          cd ..
+
+          IMAGE=G5-A1-independent-audit.img
+          test "$(stat -c %s "$IMAGE")" -eq 7948206080
+          EXPECTED_RAW="$(awk '{print $1}' package/tf-image-raw-sha256.txt)"
+          ACTUAL_RAW="$(sha256sum "$IMAGE" | awk '{print $1}')"
+          test "$ACTUAL_RAW" = "$EXPECTED_RAW"
+          sgdisk -v "$IMAGE" | tee work/GPT-VERIFY.txt
+          sgdisk -i 1 "$IMAGE" | tee work/GPT-PARTITION-1.txt
+          grep -Fq "First sector: 32768" work/GPT-PARTITION-1.txt
+          grep -Fq "Last sector: 15523806" work/GPT-PARTITION-1.txt
+          grep -Fq "Partition name: 'PANTHER_BOOT'" work/GPT-PARTITION-1.txt
+
+          {
+            echo "package_artifact_id=$PACKAGE_ARTIFACT_ID"
+            echo "package_artifact_zip_sha256=$PACKAGE_ARTIFACT_SHA256"
+            echo "package_run_id=$PACKAGE_RUN_ID"
+            echo "compressed_image_sha256=$ACTUAL_GZ"
+            echo "raw_image_sha256=$ACTUAL_RAW"
+            echo "raw_image_bytes=$(stat -c %s "$IMAGE")"
+            echo "gpt=PASS"
+            echo "partition_1=GPT PANTHER_BOOT ext4; start=32768; end=15523806"
+          } | tee work/G5-A1-INDEPENDENT-AUDIT-PARTIAL.txt
+
+      - name: Independently inspect filesystem, boot files and U-Boot raw sector
+        run: |
+          set -euo pipefail
+          IMAGE=work/G5-A1-independent-audit.img
+          mkdir -p work/mnt
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup() {
+            sudo umount work/mnt 2>/dev/null || true
+            sudo losetup -d "$LOOP" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          PART="\${LOOP}p1"
+          test -b "$PART"
+          sudo e2fsck -fn "$PART" | tee work/EXT4-FSCK.txt
+          sudo mount -o ro,noload "$PART" work/mnt
+          for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "work/mnt/$item"
+          done
+
+          (
+            cd work/mnt
+            sha256sum --check "$GITHUB_WORKSPACE/work/package/TF-FILES-SHA256.txt"
+          )
+          cmp work/mnt/Image work/g5/output/Image
+          cmp work/mnt/dtb/rockchip/rk3566-panther-x2.dtb work/g5-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
+          cmp work/mnt/uInitrd work/g4/boot/uInitrd
+          cmp work/mnt/boot.scr work/g4/boot/boot.scr
+          cmp work/mnt/boot.cmd work/g4/output/boot.cmd
+
+          test "$(sha256sum work/mnt/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G5_A1_DTB_SHA256"
+          test "$(fdtget -t s work/mnt/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s work/mnt/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio status)" = "disabled"
+          test "$(fdtget -t s work/mnt/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "disabled"
+          test "$(fdtget -t s work/mnt/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s work/mnt/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000 clock_in_out)" = "input"
+          test "$(sha256sum work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G4_P1_DTB_SHA256"
+
+          UBOOT_SIZE="$(stat -c %s work/g4/output/JP-TvBox-u-boot.itb)"
+          UBOOT_HASH="$(dd if="$IMAGE" bs=1 skip=$((16384 * 512)) count="$UBOOT_SIZE" status=none | sha256sum | awk '{print $1}')"
+          test "$UBOOT_HASH" = "$JP_UBOOT_SHA256"
+          cmp <(dd if="$IMAGE" bs=1 skip=$((16384 * 512)) count="$UBOOT_SIZE" status=none) work/g4/output/JP-TvBox-u-boot.itb
+
+          grep -Fq "GMAC1 parent" work/mnt/TEST-INFO.txt
+          grep -Fq "MDIO and RTL8211F remain disabled" work/mnt/TEST-INFO.txt
+          grep -Fq "does not enable PHY attach, interface UP, DMA or packet TX" work/mnt/TEST-INFO.txt
+          grep -Fq "eMMC is not written" work/mnt/TEST-INFO.txt
+
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+      - name: Independently compare every DTB node and property
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import struct
+
+          def parse(path):
+              data = open(path, "rb").read()
+              if len(data) < 40:
+                  raise SystemExit(f"{path}: truncated FDT")
+              magic, total, off_struct, off_strings, off_rsv, version, last, boot, strings_size, struct_size = struct.unpack(">10I", data[:40])
+              if magic != 0xd00dfeed or total > len(data):
+                  raise SystemExit(f"{path}: invalid FDT header")
+              strings = data[off_strings:off_strings + strings_size]
+              pos, end = off_struct, off_struct + struct_size
+              stack, nodes = [], {}
+              while pos < end:
+                  token = struct.unpack(">I", data[pos:pos + 4])[0]
+                  pos += 4
+                  if token == 1:
+                      nul = data.index(b"\0", pos)
+                      name = data[pos:nul].decode()
+                      pos = (nul + 4) & ~3
+                      stack.append(name)
+                      nodes["/" + "/".join(x for x in stack if x)] = {}
+                  elif token == 2:
+                      if not stack:
+                          raise SystemExit(f"{path}: unmatched END_NODE")
+                      stack.pop()
+                  elif token == 3:
+                      length, nameoff = struct.unpack(">II", data[pos:pos + 8])
+                      pos += 8
+                      nul = strings.index(b"\0", nameoff)
+                      prop = strings[nameoff:nul].decode()
+                      value = data[pos:pos + length]
+                      pos = (pos + length + 3) & ~3
+                      nodes["/" + "/".join(x for x in stack if x)][prop] = value
+                  elif token == 4:
+                      continue
+                  elif token == 9:
+                      break
+                  else:
+                      raise SystemExit(f"{path}: unknown FDT token {token:#x}")
+              if stack:
+                  raise SystemExit(f"{path}: unclosed nodes")
+              return nodes
+
+          base = parse("work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb")
+          cand = parse("work/mnt/dtb/rockchip/rk3566-panther-x2.dtb")
+          if set(base) != set(cand):
+              raise SystemExit("DTB node set changed")
+          changes = []
+          for node in sorted(base):
+              if set(base[node]) != set(cand[node]):
+                  raise SystemExit(f"DTB property-name set changed at {node}")
+              for prop in sorted(base[node]):
+                  if base[node][prop] != cand[node][prop]:
+                      changes.append((node, prop, base[node][prop], cand[node][prop]))
+          expected = [("/ethernet@fe010000", "status", b"disabled\0", b"okay\0")]
+          if changes != expected:
+              raise SystemExit(f"Unexpected DTB semantic changes: {changes!r}")
+          print("PASS: the only semantic DTB delta is GMAC1 parent status disabled -> okay")
+          PY
+
+      - name: Record independent audit evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p work/audit-output
+          {
+            echo "package_run_id=$PACKAGE_RUN_ID"
+            echo "package_artifact_id=$PACKAGE_ARTIFACT_ID"
+            echo "package_artifact_zip_sha256=$PACKAGE_ARTIFACT_SHA256"
+            echo "g5_a1_kernel_run_id=$G5_A1_RUN_ID"
+            echo "g5_a1_dtb_run_id=$G5_A1_DTB_RUN_ID"
+            echo "g4_p1_boot_support_run_id=$G4_P1_RUN_ID"
+            if test -s work/G5-A1-INDEPENDENT-AUDIT-PARTIAL.txt; then
+              cat work/G5-A1-INDEPENDENT-AUDIT-PARTIAL.txt
+            fi
+            if test -s work/GPT-VERIFY.txt; then echo "gpt_verification_log=present"; fi
+            if test -s work/EXT4-FSCK.txt; then echo "ext4_fsck_log=present"; fi
+            echo "audit_result=see job conclusion and step results"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+          } | tee work/audit-output/G5-A1-INDEPENDENT-AUDIT.txt
+          (cd work/audit-output && sha256sum G5-A1-INDEPENDENT-AUDIT.txt > SHA256SUMS)
+
+      - name: Upload independent audit report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g5-a1-SU08G-independent-audit
+          path: work/audit-output/
+          if-no-files-found: warn
+          retention-days: 30
