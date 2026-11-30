@@ -85,6 +85,7 @@ jobs:
           set -euo pipefail
           INPUT=work/g5-a1/output
           BASE="$INPUT/dtb/rockchip/rk3566-panther-x2.dtb"
+          EXPECTED_BASE_DTB=f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c
           mkdir -p work/output/dtb/rockchip work/logs
           cp "$BASE" work/output/dtb/rockchip/rk3566-panther-x2.dtb
           cp "$INPUT/Image" work/output/Image
