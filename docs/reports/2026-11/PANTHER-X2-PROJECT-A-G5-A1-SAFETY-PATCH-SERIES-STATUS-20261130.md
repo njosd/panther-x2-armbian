@@ -760,3 +760,57 @@ In addition to the patch gaps above:
 4. Correct or explicitly defer A2 suspend/resume error handling and add transition serialization before claiming general lifecycle safety.
 5. Only then run the fixed-source patch applicability check and build; separately construct and mechanically diff the exact G5-A1 DTB.
 6. Re-evaluate the shared-supply/eMMC observation gate before any hardware probe.
+
+
+## 18. Scope correction — positive-impact-first execution policy (2026-11-30)
+
+This section clarifies the execution priority and supersedes any interpretation of §17 that all listed lifecycle concerns must be fixed before the project can advance.
+
+### 18.1 Primary purpose of the current patch series
+
+The immediate objective of A1/B/A2/A3 is deliberately narrow: make the 6.18 Rockchip GMAC path capable of a controlled **probe/register-only** stage while keeping MDIO and PHY disabled, the network interface DOWN, and avoiding PHY attach, DMA start and packet traffic.
+
+The intended positive effects are:
+1. Allow the GMAC platform driver to probe and register a netdev without requiring MDIO/PHY activation.
+2. Apply the required RK3566/RK3568 GRF route and clock/power sequencing so the MAC glue can reach a valid initialized state.
+3. Correct the runtime-PM acquisition order for the pre-runtime-PM and post-runtime-PM phases, avoiding use of an incompatible resume/get sequence before the core enables runtime PM.
+4. Keep the device at a passive boundary: netdev registered but DOWN; no PHY link negotiation, no DMA queues started by interface-up, and no TX/RX traffic.
+
+These are the positive outcomes to prove. A source-level call-order review is supporting evidence, not proof of hardware behavior. The staged hardware observations must establish each outcome separately.
+
+### 18.2 Immediate fix criteria
+
+Only make a code change now when all three are true:
+- a concrete 6.18 behavior or source-level defect is identified;
+- the proposed change has a clear positive effect on the probe/register-only objective;
+- the change can be isolated and validated without bundling unrelated lifecycle cleanup.
+
+Keep the patch set minimal. Change one variable at a time, preserve the known-good G5-A1 baseline and rollback artifact, and avoid copying broad legacy driver code or expanding into unrelated subsystem audits.
+
+### 18.3 Concerns from §17 retained as deferred records, not current project gates
+
+The following remain recorded for later review, but are **not blanket prerequisites** for the immediate probe/register-only milestone:
+- whole-powerup GRF rollback coverage for failures occurring after the GRF callback;
+- rollback readback verification and explicit unknown-state/fault handling;
+- complete glue/core runtime-PM reference accounting across every rare failure and remove path;
+- `pm_runtime_set_active()` failure-path cleanup review;
+- system suspend/resume error propagation;
+- serialization of all lifecycle transitions;
+- exhaustive remove, retry, and concurrent-transition behavior.
+
+These items should be promoted into the active patch only if the current narrow objective depends on them, a concrete failure is reproduced, or the next stage would otherwise be unsafe. Do not redesign the entire driver lifecycle preemptively.
+
+### 18.4 Staged progression and stop boundary
+
+Proceed in this order:
+1. Re-check the positive-effect path and identify the smallest necessary patch delta.
+2. Apply only that delta to the isolated Project A branch.
+3. Run patch applicability, focused diff review and build validation.
+4. Build a candidate DTB that enables only the GMAC parent while MDIO and PHY child nodes remain disabled; mechanically compare it with the frozen G4-P1 DTB.
+5. Review the shared-supply observation/stop boundary already documented.
+6. Advance to the already scoped hardware probe/register-only stage when its direct prerequisites pass.
+7. Keep interface DOWN. Do not enter PHY attach/link, interface UP, DMA, RX or TX in this milestone.
+
+The existing §17 findings remain valid observations about additional robustness work. The prior blanket **HOLD** is narrowed: it means no hardware action until the minimal positive-impact candidate is built and its direct prerequisites pass; it does not mean every deferred lifecycle concern must be completed first.
+
+No source code, device configuration, TF/eMMC contents or running hardware state was changed by this scope correction.
