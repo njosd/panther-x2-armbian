@@ -71,7 +71,7 @@ jobs:
           git diff --check
           test "$(git diff --name-only)" = "drivers/net/phy/realtek/realtek_main.c"
           git diff --numstat | tee ../source-diff-numstat.txt
-          test "$(git diff --numstat | awk '{print $1 \" \" $2}')" = "10 0"
+          test "$(git diff --numstat | awk '{print $1 \" \" $2}')" = "11 0"
           git diff -- drivers/net/phy/realtek/realtek_main.c | tee ../source-diff.patch
           grep -Fq 'phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,' drivers/net/phy/realtek/realtek_main.c
           grep -Fq 'dev_warn(dev, "PHYCR2 post-reset read failed: %d\n",' drivers/net/phy/realtek/realtek_main.c
