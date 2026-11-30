@@ -180,3 +180,32 @@ No object compilation PASS has yet been established.
 - These changes make probe/cleanup more deterministic; none by itself proves the original TX failure root cause or fixes the physical TX path.
 
 Current gate state: full ordered patch applicability PASS; affected-object compile PENDING; full kernel build NOT RUN; DTB build/inspection NOT RUN; TF runtime validation NOT RUN; physical TX verification NOT RUN.
+
+## 20. Full-kernel build gate and frozen G4-P1 baseline
+
+The fixed-source AArch64 object build (run #15, commit a2e59cb) completed successfully. It applied the ordered A1/B/A2/A3 series, validated ARM64 Kconfig and compiled both changed translation units, `dwmac-rk.o` and `stmmac_main.o`. Artifact `g5-a1-stmmac-object-build-evidence` contains the resulting .config, object format report and SHA256 values:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46339759403
+
+The G4-P0 checkpoint artifact (run 46257195677) and G4-P1 runtime PREPARE-ONLY artifact (run 46274025751) were retrieved and inspected. Their frozen kernel.config files have identical SHA256:
+`c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2`.
+The G4-P1 runtime artifact's manifest records kernel source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`, IO domains okay, eMMC/TF hosts okay, SDIO disabled, GMAC/MDIO/PHY disabled, and no physical media writes.
+
+A reviewed G5-A1 Kconfig fragment was added at `scripts/panther-x2-g5-a1/g5-a1-stmmac-network.fragment`. It enables only the wired networking path needed for the target: NET, NETDEVICES, ETHERNET, STMMAC_ETH, STMMAC_PLATFORM, DWMAC_ROCKCHIP, MDIO_BUS, PHYLIB and REALTEK_PHY plus explicit dependencies. It leaves Bluetooth and Wi-Fi stacks disabled. This config enables the driver in the kernel image, but the exact G4-P1 DTB is reused unchanged and its `/ethernet@fe010000` node remains disabled. Therefore this build does not probe or activate GMAC at runtime.
+
+New workflow: `.github/workflows/g5-a1-full-kernel-build.yml`. It downloads the exact frozen G4-P1 runtime artifact, verifies config/DTB hashes and manifest, checks out the pinned 6.18.63 source, applies all four patches, merges the G5-A1 fragment, builds the complete ARM64 `Image` and audits built-in symbols. It reuses the already audited G4-P1 mixed-boot DTB rather than rebuilding it from the unmodified DTS, because G4-P1's exact DTB includes deliberate nine-supply IO-domain restoration and mixed eMMC/TF enablement not present in the source DTS. This is a deliberate frozen-DTB reuse, not a claim that the DTB was rebuilt.
+
+Run #16 is now in progress:
+https://github.com/njosd/panther-x2-armbian/actions/runs/46341074242
+At the time of this report, runner setup and checkout passed and dependency installation was running. No full Image build result is available yet.
+
+Current validation ladder:
+- Ordered four-patch applicability: PASS.
+- Changed STMMAC translation-unit compile: PASS.
+- Full kernel Image with G5-A1 config: PENDING.
+- Reused G4-P1 DTB hash/status audit within G5-A1 build: PENDING.
+- New DTB rebuild: intentionally NOT RUN; exact known-good G4-P1 DTB is reused.
+- TF runtime with GMAC node disabled: already established by G4-P1, not repeated here.
+- G5-A1 GMAC staged runtime / PHY-MDIO / DMA / TX: NOT STARTED.
+- Physical TX delivery: NOT VERIFIED.
+
+No eMMC or TF writes, no hardware access, and no GMAC runtime activation occurred during these GitHub build steps.
