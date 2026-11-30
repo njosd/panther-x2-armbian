@@ -1,0 +1,339 @@
+name: G6-A PREPARE-ONLY Etcher-ready SU08G TF image (G6-A boot chain + G6-A uInitrd)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - project-a-g6-a-initramfs-ip-tool
+    paths:
+      - '.github/workflows/package-panther-x2-g6-a-tf-image.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: panther-x2-g6-a-tf-image-package
+  cancel-in-progress: false
+env:
+  G5_A1_DTB_SHA256: "31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
+  G5_A2_DTB_SHA256: "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+  G5_IMAGE_SHA256: "add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
+  G5_CONFIG_SHA256: "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+  G4_P1_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
+  JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+  G6_A_UINITRD_SHA256: "0fc38cb4b64f18cae95a729dd0826b36fc20bb1949acfafef8f2993f1e5a7d6e"
+jobs:
+  package:
+    name: Assemble and verify G6-A SU08G PREPARE-ONLY image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install image tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip u-boot-tools
+      - name: Download G5-A2 DTB-only artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-a-mdio-phy-dtb-only
+          path: work/g5-a2
+          repository: njosd/panther-x2-armbian
+          run-id: "46395415951"
+          github-token: ${{ github.token }}
+      - name: Download G5-A2 PHYCR2 diagnostic full-kernel artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a2-phycr2-full-kernel-build-evidence
+          path: work/diag
+          repository: njosd/panther-x2-armbian
+          run-id: "46419429461"
+          github-token: ${{ github.token }}
+      - name: Download G5-A1 DTB-only baseline
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+          path: work/g5-a1
+          repository: njosd/panther-x2-armbian
+          run-id: "46379061043"
+          github-token: ${{ github.token }}
+      - name: Download frozen G4-P1 runtime support
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+          path: work/g4
+          repository: njosd/panther-x2-armbian
+          run-id: "46274025751"
+          github-token: ${{ github.token }}
+      - name: Download G6-A minimal ip-link initramfs artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-a-initramfs-ip-PREPARE-ONLY
+          path: work/g6
+          repository: njosd/panther-x2-armbian
+          run-id: "46447330546"
+          github-token: ${{ github.token }}
+      - name: Verify inputs and exact G5-A2 DTB delta
+        run: |
+          set -euo pipefail
+          A2=work/g5-a2/output
+          A1=work/g5-a1/output
+          DIAG=work/diag/output
+          G4=work/g4
+          for f in "$A2/Image" "$A2/kernel.config" "$A2/dtb/rockchip/rk3566-panther-x2.dtb" "$A2/G5-A2-DTB-MANIFEST.txt" "$A2/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing G5-A2 input $f"; exit 1; }
+          done
+          (cd "$A2" && sha256sum --check SHA256SUMS)
+          test "$(sha256sum "$A2/Image" | awk '{print $1}')" = "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
+          test "$(sha256sum "$A2/kernel.config" | awk '{print $1}')" = "$G5_CONFIG_SHA256"
+          for f in "$DIAG/Image" "$DIAG/kernel.config" "$DIAG/BUILD-MANIFEST.txt" "$DIAG/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing PHYCR2 diagnostic kernel input $f"; exit 1; }
+          done
+          (cd "$DIAG" && sha256sum --check SHA256SUMS)
+          test "$(sha256sum "$DIAG/Image" | awk '{print $1}')" = "$G5_IMAGE_SHA256"
+          test "$(sha256sum "$DIAG/kernel.config" | awk '{print $1}')" = "$G5_CONFIG_SHA256"
+          grep -Fxq "status=IMAGE_BUILT" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "kernel_version=6.18.63" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" "$DIAG/BUILD-MANIFEST.txt"
+          grep -Fxq "diagnostic_Image_sha256=$G5_IMAGE_SHA256" "$DIAG/BUILD-MANIFEST.txt"
+          test "$(sha256sum "$A2/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G5_A2_DTB_SHA256"
+          grep -Fxq "candidate_dtb_sha256=$G5_A2_DTB_SHA256" "$A2/G5-A2-DTB-MANIFEST.txt"
+          grep -Fxq "source_g5_a1_dtb_sha256=$G5_A1_DTB_SHA256" "$A2/G5-A2-DTB-MANIFEST.txt"
+          grep -Fxq "phy_address=0" "$A2/G5-A2-DTB-MANIFEST.txt"
+          grep -Fxq "fixed_link=not_added" "$A2/G5-A2-DTB-MANIFEST.txt"
+          for f in "$A1/Image" "$A1/kernel.config" "$A1/dtb/rockchip/rk3566-panther-x2.dtb" "$A1/G5-A1-DTB-MANIFEST.txt" "$A1/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing G5-A1 baseline $f"; exit 1; }
+          done
+          (cd "$A1" && sha256sum --check SHA256SUMS)
+          test "$(sha256sum "$A1/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G5_A1_DTB_SHA256"
+          cmp "$A1/Image" "$A2/Image"
+          cmp "$A1/kernel.config" "$A2/kernel.config"
+          cmp "$A2/kernel.config" "$DIAG/kernel.config"
+          for f in "$G4/boot/uInitrd" "$G4/boot/boot.scr" "$G4/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$G4/output/JP-TvBox-u-boot.itb" "$G4/output/boot.cmd" "$G4/output/RUNTIME-MANIFEST.txt" "$G4/output/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing G4-P1 boot support $f"; exit 1; }
+          done
+          (cd "$G4/output" && sha256sum --check SHA256SUMS)
+          grep -Fqx 'gmac1_mdio_phy=disabled' "$G4/output/RUNTIME-MANIFEST.txt"
+          for f in work/g6/uInitrd work/g6/SHA256SUMS work/g6/G6-A-INITRAMFS-MANIFEST.txt work/g6/busybox work/g6/busybox.config; do
+            test -s "$f" || { echo "::error::Missing G6-A initramfs input $f"; exit 1; }
+          done
+          (cd work/g6 && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/g6/uInitrd | awk '{print $1}')" = "$G6_A_UINITRD_SHA256"
+          grep -Fxq "status=PASS_PREPARE_ONLY" work/g6/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq "stage=G6-A" work/g6/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq "busybox_ip_link= built_and_read_only_smoke_tested" work/g6/G6-A-INITRAMFS-MANIFEST.txt
+          test "$(sha256sum "$G4/output/JP-TvBox-u-boot.itb" | awk '{print $1}')" = "$JP_UBOOT_SHA256"
+          test "$(sha256sum "$G4/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')" = "$G4_P1_DTB_SHA256"
+          # G4-P1 boot-support DTB is the frozen pre-G5-A1 baseline (GMAC parent disabled).
+          # It must not be byte-compared with the G5-A1 candidate (GMAC parent enabled).
+          DTB="$A2/dtb/rockchip/rk3566-panther-x2.dtb"
+          test "$(fdtget -t s "$DTB" / model)" = "Panther X2"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio compatible)" = "snps,dwmac-mdio"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 compatible)" = "ethernet-phy-ieee802.3-c22"
+          test "$(fdtget -t x "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 reg)" = "0"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-handle >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-supply >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 snps,reset-gpio >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 snps,reset-delays-us >/dev/null
+          python3 - <<'PY'
+          import struct
+          def parse(path):
+              data=open(path,"rb").read()
+              if len(data)<40: raise SystemExit("truncated FDT")
+              magic,total,os,ot,orr,ver,last,boot,ss,sz=struct.unpack(">10I",data[:40])
+              if magic!=0xd00dfeed or total>len(data): raise SystemExit("invalid FDT")
+              strings=data[ot:ot+ss]; pos,end=os,os+sz; stack=[]; nodes={}
+              while pos<end:
+                  token=struct.unpack(">I",data[pos:pos+4])[0]; pos+=4
+                  if token==1:
+                      nul=data.index(b"\0",pos); name=data[pos:nul].decode(); pos=(nul+4)&~3
+                      stack.append(name); nodes["/"+"/".join(x for x in stack if x)]={}
+                  elif token==2:
+                      if not stack: raise SystemExit("unmatched END_NODE")
+                      stack.pop()
+                  elif token==3:
+                      length,no=struct.unpack(">II",data[pos:pos+8]); pos+=8
+                      nul=strings.index(b"\0",no); prop=strings[no:nul].decode()
+                      val=data[pos:pos+length]; pos=(pos+length+3)&~3
+                      nodes["/"+"/".join(x for x in stack if x)][prop]=val
+                  elif token==4: pass
+                  elif token==9: break
+                  else: raise SystemExit("unknown FDT token")
+              if stack: raise SystemExit("unclosed FDT node")
+              return nodes
+          b=parse("work/g5-a1/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          c=parse("work/g5-a2/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          if set(b)!=set(c): raise SystemExit("node set changed")
+          changes=[]
+          for n in sorted(b):
+              if set(b[n])!=set(c[n]): raise SystemExit("property set changed: "+n)
+              for p in sorted(b[n]):
+                  if b[n][p]!=c[n][p]: changes.append((n,p,b[n][p],c[n][p]))
+          expected=[("/ethernet@fe010000/mdio","status",b"disabled\0",b"okay\0"),("/ethernet@fe010000/mdio/ethernet-phy@0","status",b"disabled\0",b"okay\0")]
+          if changes!=expected: raise SystemExit(f"unexpected DTB delta: {changes!r}")
+          print("PASS: exactly two authorized G5-A2 status changes")
+          PY
+          file "$A2/Image" | tee work/kernel-image-file.txt
+          test "$(od -An -tx1 -j56 -N4 "$A2/Image" | tr -d ' \n')" = "41524d64"
+      - name: Assemble G6-A boot payload
+        run: |
+          set -euo pipefail
+          mkdir -p work/boot/dtb/rockchip work/output
+          install -m 0644 work/diag/output/Image work/boot/Image
+          install -m 0644 work/g5-a2/output/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          install -m 0644 work/g6/uInitrd work/boot/uInitrd
+          install -m 0644 work/g4/boot/boot.scr work/boot/boot.scr
+          install -m 0644 work/g4/output/boot.cmd work/boot/boot.cmd
+          install -m 0644 work/g4/output/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
+          install -m 0644 work/diag/output/kernel.config work/output/kernel.config
+          install -m 0644 work/g5-a2/output/G5-A2-DTB-MANIFEST.txt work/output/G5-A2-DTB-MANIFEST.txt
+          install -m 0644 work/g4/output/RUNTIME-MANIFEST.txt work/output/G4-P1-BOOT-SUPPORT-MANIFEST.txt
+          install -m 0644 work/g4/output/initramfs-sha256.txt work/output/G4-P1-INITRAMFS-SHA256.txt
+          install -m 0644 work/g6/G6-A-INITRAMFS-MANIFEST.txt work/output/G6-A-INITRAMFS-MANIFEST.txt
+          install -m 0644 work/g6/SHA256SUMS work/output/G6-A-INITRAMFS-SHA256SUMS.txt
+          install -m 0644 work/kernel-image-file.txt work/output/kernel-image-file.txt
+          dtc -I dtb -O dts -o work/output/G5-A2-candidate.dts work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          dtc -I dtb -O dts -o work/output/G5-A1-baseline.dts work/g5-a1/output/dtb/rockchip/rk3566-panther-x2.dtb
+          diff -u work/output/G5-A1-baseline.dts work/output/G5-A2-candidate.dts > work/output/G5-A2-DTB.diff || test "$?" -eq 1
+          {
+            echo "kernel_image_sha256=$(sha256sum work/boot/Image | awk '{print $1}')"
+            echo "dtb_sha256=$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')"
+            echo "uinitrd_sha256=$(sha256sum work/boot/uInitrd | awk '{print $1}')"
+            echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
+            echo "bootcmd_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
+            echo "jp_uboot_sha256=$(sha256sum work/output/JP-TvBox-u-boot.itb | awk '{print $1}')"
+          } | tee work/output/G6-A-BOOT-PAYLOAD-SHA256.txt
+          mkimage -l work/boot/uInitrd | tee work/output/uinitrd-header.txt
+          test "$(sha256sum work/boot/uInitrd | awk '{print $1}')" = "$G6_A_UINITRD_SHA256"
+          mkimage -l work/boot/boot.scr | tee work/output/bootscr-header.txt
+          test -s work/output/uinitrd-header.txt
+          test -s work/output/bootscr-header.txt
+      - name: Build PREPARE-ONLY SU08G disk image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img
+          TF_IMAGE_BYTES=7948206080
+          TF_SECTOR_SIZE=512
+          TF_TOTAL_SECTORS=15523840
+          TF_LAST_USABLE_SECTOR=$((TF_TOTAL_SECTORS-34))
+          test "$((TF_TOTAL_SECTORS*TF_SECTOR_SIZE))" -eq "$TF_IMAGE_BYTES"
+          test "$TF_LAST_USABLE_SECTOR" -eq 15523806
+          truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
+          sgdisk --clear --new=1:32768:15523806 --typecode=1:8300 --change-name=1:PANTHER_BOOT "$IMAGE"
+          mkdir -p work/tf-mnt
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"; sleep 2
+          PART="$LOOP"p1
+          test -b "$PART"
+          sudo mkfs.ext4 -F -L PANTHER_BOOT "$PART"
+          sudo mount "$PART" work/tf-mnt
+          sudo install -m 0644 work/boot/Image work/tf-mnt/Image
+          sudo install -m 0644 work/boot/uInitrd work/tf-mnt/uInitrd
+          sudo install -m 0644 work/boot/boot.scr work/tf-mnt/boot.scr
+          sudo install -m 0644 work/boot/boot.cmd work/tf-mnt/boot.cmd
+          sudo mkdir -p work/tf-mnt/dtb/rockchip
+          sudo install -m 0644 work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb
+          printf '%s\n' \
+            "Panther X2 Project-A G6-A; Etcher-ready SU08G TF disk image; PREPARE-ONLY." \
+            "Target SU08G: 7,948,206,080 bytes; 512-byte sectors; GPT PANTHER_BOOT ext4." \
+            "Partition start LBA 32768; end LBA 15523806; JP-TvBox U-Boot proper raw LBA 16384." \
+            "Linux 6.18.63 Image/config and G5-A2 DTB reused byte-for-byte; G5-A2 enables GMAC1, MDIO and RTL8211F PHY address 0." \
+            "Frozen G4-P1 U-Boot, boot.scr and boot.cmd reused; only uInitrd replaced with audited G6-A minimal RAM initramfs." \
+            "G6-A scope: manual eth0 interface open; observe PHY attach/config_init and first MAC/MTL/DMA initialization only." \
+            "Before open, record eth0 flags/state, vcc_3v3 regulator, eMMC identity and mounts. After open inspect PHY/phylink/DMA/IRQ logs." \
+            "STOP on DMA reset timeout/warning, PHY attach/config_init or phylink errors, MAC/MTL/DMA/IRQ/ring errors, or eMMC/regulator anomaly." \
+            "No test frames, packet TX/RX, DHCP, ARP, IP address configuration, G6-B or ABCD single-frame test." \
+            "RAM initramfs does not auto-open eth0, mount persistent filesystems or write block devices." \
+            "PREPARE-ONLY: not booted; physical flash and boot require separate authorization." \
+            | sudo tee work/tf-mnt/TEST-INFO.txt >/dev/null
+          sync
+          sudo umount work/tf-mnt
+          sudo e2fsck -fn "$PART"
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          dd if=work/output/JP-TvBox-u-boot.itb of="$IMAGE" bs=512 seek=16384 conv=notrunc status=none
+          sgdisk -v "$IMAGE"
+          UBOOT_SIZE="$(stat -c %s work/output/JP-TvBox-u-boot.itb)"
+          UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count="$UBOOT_SIZE" status=none | sha256sum | awk '{print $1}')"
+          test "$UBOOT_READBACK" = "$JP_UBOOT_SHA256"
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup(){ sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"; sleep 2
+          sudo mount -o ro,noload "$LOOP"p1 work/tf-mnt
+          for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do test -s "work/tf-mnt/$item"; done
+          cmp work/tf-mnt/Image work/boot/Image
+          cmp work/tf-mnt/uInitrd work/boot/uInitrd
+          cmp work/tf-mnt/boot.scr work/boot/boot.scr
+          cmp work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          (cd work/tf-mnt && find . -path './lost+found' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) | tee work/output/TF-FILES-SHA256.txt
+          sudo umount work/tf-mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          RAW_EXPECTED="$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          RAW_DECOMPRESSED="$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')"
+          test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          rm -f "$IMAGE"
+      - name: Write manifest and verify inventory
+        run: |
+          set -euo pipefail
+          {
+            echo "status=PASS_PREPARE_ONLY"
+            echo "deliverable=Etcher-ready compressed raw disk image (.img.gz)"
+            echo "stage=G6-A"
+echo "g6_a_initramfs_run_id=46447330546"
+echo "g6_a_initramfs_artifact_id=15391564369"
+echo "g6_a_uinitrd_sha256=$G6_A_UINITRD_SHA256"
+            echo "kernel_version=6.18.63"
+            echo "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
+            echo "g5_a1_dtb_run_id=46379061043"
+            echo "g5_a2_dtb_run_id=46395415951"
+            echo "g5_a2_phycr2_full_kernel_build_run_id=46419429461"
+            echo "g5_a2_phycr2_full_kernel_build_artifact_id=15380120938"
+            echo "g5_a2_dtb_artifact_id=15364309957"
+            echo "g5_a2_dtb_sha256=$G5_A2_DTB_SHA256"
+            echo "kernel_image_sha256=$G5_IMAGE_SHA256"
+            echo "kernel_config_sha256=$G5_CONFIG_SHA256"
+            echo "g4_p1_boot_support_run_id=46274025751"
+            echo "g4_p1_base_dtb_sha256=$G4_P1_DTB_SHA256"
+            echo "gmac1_node_status=okay"
+            echo "gmac1_mdio_node_status=okay"
+            echo "rtl8211f_phy_node_status=okay"
+            echo "phy_address=0"
+            echo "phy_id_expected=0x001cc916"
+            echo "dtb_semantic_changes=only MDIO and PHY status disabled->okay"
+            echo "initramfs=G6-A minimal RAM initramfs; G4-P1 U-Boot/boot scripts reused"
+            echo "runtime_scope=G6-A manual interface open; PHY attach/config_init; MAC/MTL/DMA initialization observation"
+            echo "expected_side_effects=interface open; PHY attach/config_init; phylink activation; MAC/MTL/DMA reset and ring/IRQ setup"
+            echo "deferred=TX/RX frames; DHCP; ARP; IP configuration; G6-B; ABCD single-frame test"
+            echo "target_media=SU08G TF"
+            echo "target_capacity_bytes=7948206080"
+            echo "target_sector_size_bytes=512"
+            echo "target_total_sectors=15523840"
+            echo "partition=GPT PANTHER_BOOT ext4; start LBA 32768; end LBA 15523806"
+            echo "uboot_proper_location=raw LBA 16384 (8 MiB)"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "flash_authorization=not_granted"
+            cat work/output/tf-image-raw-sha256.txt
+            cat work/output/tf-image-gzip-sha256.txt
+          } | tee work/output/G6-A-TF-IMAGE-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Upload G5-A2 PREPARE-ONLY image
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
