@@ -153,8 +153,10 @@ jobs:
           # Reuse the already-audited G0.5 one-frame sender; --self-test never transmits.
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
             -o work/output/panther-abcd-tx scripts/panther-abcd-tx/panther-abcd-tx.c
-          readelf -h work/output/panther-abcd-tx | grep -q 'AArch64'
-          if readelf -l work/output/panther-abcd-tx | grep -q 'INTERP'; then
+          aarch64-linux-gnu-readelf -h work/output/panther-abcd-tx > work/output/panther-abcd-tx-elf-header.txt
+          aarch64-linux-gnu-readelf -l work/output/panther-abcd-tx > work/output/panther-abcd-tx-program-headers.txt
+          grep -q 'AArch64' work/output/panther-abcd-tx-elf-header.txt
+          if grep -q 'INTERP' work/output/panther-abcd-tx-program-headers.txt; then
             echo "::error::ABCD sender must be statically linked"
             exit 1
           fi
