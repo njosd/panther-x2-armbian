@@ -1,6 +1,6 @@
 # G6-B 实施节点计划与跨对话续接指南
 
-- 计划版本：v1.2
+- 计划版本：v1.3
 - 日期：2026-12-01
 - 项目：Panther X2 G6-B TX Diagnostics
 - 目标内核：Linux 6.18.63+
@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：D1 — 补丁、配置、对象编译与完整 ARM64 Image 构建均 PASS；下一步审查完整内核工件并准备 N3 操作单；N3 仍 HOLD，需单独授权
+- 当前执行位置：D1 — 补丁、配置、对象编译与完整 ARM64 Image 构建均 PASS；N3 tracefs 操作单已准备；新 Etcher 工件、SU08G 写卡和 tracefs 挂载分别等待授权，N3 仍 HOLD
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -109,7 +109,7 @@ flowchart TB
 | L2 | PHY 环回 | 暂不执行；等待前序边界证据 |
 | E6 | iMac 对端同帧验收 | 既有两次未收到；下一轮必须重新准备抓包并单独授权发送 |
 
-**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；Image 尚未在 Panther 上启动。下一步先审查构建工件，再准备 N3 独立操作单；N3/N4 仍按授权门槛执行。CI 构建通过不代表实机环回或物理 TX 通过。
+**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；Image 尚未在 Panther 上启动。N3 tracefs 仅读操作单已准备，但旧 G6-B 镜像缺少新 trace controller 与卸载 applets；必须先准备新的 PREPARE-ONLY Etcher 工件，并分别取得 SU08G 写卡和 tracefs 临时挂载授权。N3/N4 继续 HOLD；CI 构建通过不代表实机环回或物理 TX 通过。
 
 ---
 
@@ -323,7 +323,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；G6-B PREPARE-ONLY 工具包 CI 构建 COMPLETE；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）；尚未进行 Panther 实机启动、环回或发包；N3 HOLD（等待单独授权）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；G6-B PREPARE-ONLY 工具包 CI 构建 COMPLETE；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）；N3 tracefs 仅读操作单 PREPARED；尚未进行 Panther 实机启动、环回或发包；N3 HOLD（等待新工具镜像、SU08G 写卡及挂载动作的分别授权）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
@@ -354,9 +354,9 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前工作：审查 D1 full-kernel artifact 并准备 N3 独立操作单；N3 仍保持 HOLD
-最近完成：N0、N1、N2；trace controller 与 ABCD sender 已进入 PREPARE-ONLY initramfs，Actions run 46612114431 构建成功，artifact ID 15468551902；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)
-下一项：审查 [D1 full-kernel workflow run 46626221696](https://github.com/njosd/panther-x2-armbian/actions/runs/46626221696) 的 Image/System.map/vmlinux、manifest 与 SHA256 工件；随后准备 N3 临时挂载操作单。DWMAC4 只读 getter 与安全单项 debugfs 入口已实现并通过编译，但尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+当前工作：N3 新 PREPARE-ONLY Etcher 工件准备与授权边界确认；N3 仍保持 HOLD
+最近完成：N0、N1、N2；trace controller 与 ABCD sender 已进入 PREPARE-ONLY initramfs，Actions run 46612114431 构建成功，artifact ID 15468551902；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 tracefs 仅读操作单已准备，见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+下一项：先取得用户对构建新的 PREPARE-ONLY Etcher 工件的明确同意；该工件不写卡。随后 SU08G 写卡与 N3 tracefs 临时挂载仍须分别单独授权。DWMAC4 只读 getter 与安全单项 debugfs 入口已编译进完整 Image，但尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
@@ -378,6 +378,7 @@ kprobe/event 注册授权：无
 - [D1 单项 MAC loopback 入口源码审计](./reports/2026-12-01-D1-mac-loopback-entry-source-audit.md)
 - [D1 补丁应用、配置、对象编译与完整 Image 构建验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)
 - [G6-B D1 full-kernel build workflow](../../../.github/workflows/g6-b-d1-full-kernel-build.yml)
+- [N3 Tracefs 仅读挂载操作单（未执行）](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
 
 ---
 
