@@ -78,8 +78,8 @@ Neither workflow was dispatched for a build. The build workflow is prepared, not
 Host-only GitHub Actions workflow:
 
 - Workflow: [G6-B trace controller shell validation](https://github.com/njosd/panther-x2-armbian/actions/workflows/test-panther-x2-g6-b-trace.yml)
-- Latest script revision checked: `aca2b15a415d1fc80e309af94945e03e45760986`
-- Run: [46579515389](https://github.com/njosd/panther-x2-armbian/actions/runs/46579515389)
+- Latest script revision checked: `07c5d100a10bd9daa12bc54393946a14e9a02860`
+- Run: [46580140980](https://github.com/njosd/panther-x2-armbian/actions/runs/46580140980)
 - Result: PASS
 
 The job installed BusyBox only on the disposable GitHub runner and performed:
