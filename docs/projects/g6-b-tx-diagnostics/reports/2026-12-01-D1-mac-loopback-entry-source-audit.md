@@ -83,7 +83,11 @@ GitHub Actions workflow `build-panther-x2-g6-b-initramfs.yml` 已在 commit `866
 
 legacy `dev_ethtool()` 的调用顺序是 `rtnl_lock()` → `__dev_ethtool()`；后者再执行 `netdev_lock_ops(dev)` 并调用 ethtool op。该锁顺序可作为自定义控制入口的审计参照。进一步核对 `include/net/netdev_lock.h`：`netdev_lock_ops()` 仅在 `netdev_need_ops_lock(dev)` 为真时获取 `dev->lock`，否则依赖调用者已持有 RTNL；对应 unlock 具有相同条件。因此 debugfs 入口不能只调用 `netdev_lock_ops()`，而应按 `rtnl_lock()` → `netdev_lock_ops(dev)` → 测试 → `netdev_unlock_ops(dev)` → `rtnl_unlock()` 配对执行。不得在已经持有 RTNL/ops lock 的上下文重复加锁。该锁顺序可串行化设备管理操作，但不能仅凭 RTNL/ops lock 就认为数据面 TX 已静默。
 
-**风险：**MAC loopback 使 MAC TX 帧转入内部 RX 路径。在 loopback bit 打开的窗口内，若有无关的 eth0 TX 流量，它也可能被内部回环而不再从外部 PHY 发送。RTNL、netdev ops lock 和 `netif_testing` 均不等同于数据面静默。因此单项入口必须限制在 G6-B 隔离诊断环境，并在执行前确认没有 DHCP client、IP 服务或其他会产生 eth0 TX 的任务；不能把该入口用于承载家庭网络业务的常驻系统。
+**风险：**MAC loopback 使 MAC TX 帧转入内部 RX 路径。在 loopback bit 打开的窗口内，若有无关的 eth0 TX 流量，它也可能被内部回环而不再从外部 PHY 发送。RTNL、netdev ops lock 和 `netif_testing` 均不等同于数据面静默。
+
+进一步核对 `net/core/dev.c` 的 `__dev_direct_xmit()` 发现：它在拿到 TX queue 锁后，只有当 queue 未处于 frozen/driver-stopped 状态时才调用 `netdev_start_xmit()`。`netif_tx_disable()` 会逐队列加锁并设置 driver-stopped；因此若为了隔离外部流量而先 stop all queues，复用的上游 `dev_direct_xmit()` 自己也会被拒绝。若持有 TX queue lock 跨越测试，同样会与 `dev_direct_xmit()` 的 `HARD_TX_LOCK` 冲突。**结论：不能用“停队列”或“持有 TX lock”作为这项单帧测试的隔离办法。**
+
+首轮应采用环境隔离，而非改变 TX queue 语义：仅在 G6-B RAM-only initramfs 运行；无 DHCP client、网络管理 daemon、IPv4 地址/路由；测试前关闭 eth0 IPv6 自动地址生成/IPv6（防止 link-local/DAD 产生额外 TX）；无后台网络工具，只由本地 UART shell 显式触发一次测试。测试入口仍需拒绝并发触发。若同一窗口已获授权启用 `net:net_dev_start_xmit`，按设备过滤并核对该窗口只有预期的一次 start_xmit；多于一次则将本轮标记为 contaminated/invalid，不解释为 loopback PASS/FAIL。这个计数只能检测额外 TX，不能阻止额外帧被内部回环，因此 G6-B 环境隔离仍是必要条件。该方案尚未实机执行。
 
 ## 4. DWMAC4/5 loopback callback（已验证）
 
@@ -93,7 +97,11 @@ legacy `dev_ethtool()` 的调用顺序是 `rtnl_lock()` → `__dev_ethtool()`；
 
 固定版本的 `dwmac4_core.c` 中，`dwmac4_set_mac_loopback()` 只读改写 `GMAC_CONFIG_LM` 位；DWMAC4、DWMAC410、DWMAC510 三套 ops 均注册该 callback。它不主动 reset PHY、DMA 或 GMAC，也不修改 RGMII delayline。
 
-但 callback 本身是 void，没有读回/保存原始 LM 状态的接口；上游 runner 最后固定调用 `set_mac_loopback(false)`，隐含假设测试开始前 LM 为关闭状态。**自定义入口不能不加检查地把“测试后设为 false”当成“恢复原始状态”。**下一轮设计应明确保证入口只在确认原 LM=0 时开始，或者为 loopback 状态提供可审计的只读获取/原值恢复机制；若无法确认，不得执行。
+但 callback 本身是 void，没有读回/保存原始 LM 状态的接口；上游 runner 最后固定调用 `set_mac_loopback(false)`，隐含假设测试开始前 LM 为关闭状态。**自定义入口不能不加检查地把“测试后设为 false”当成“恢复原始状态”。**
+
+本轮已找到低风险的源码级补足方式：在 `struct stmmac_ops` 增加只读 `get_mac_loopback(ioaddr, bool *enabled)` callback，并为 DWMAC4/DWMAC410/DWMAC510 实现 `readl(ioaddr + GMAC_CONFIG) & GMAC_CONFIG_LM`；同时提供与现有 setter 对称的 wrapper，缺少 getter 时返回 `-EINVAL`。DWMAC4 的 `GMAC_CONFIG` 定义为 MAC config register offset 0x0，LM 为 bit 12；当前 setter 本身也是 read-modify-write 该寄存器。因此 getter 不需要写寄存器、不需要额外硬件动作。该方案目前是**源码设计候选**，尚未补丁或编译验证；硬件 readback 行为仍需后续专用内核确认。
+
+入口启动前必须读取 LM；若读取失败或 LM 已经为 1，则拒绝测试，不尝试覆盖既有状态。仅在确认原值为 0 后，才允许置位；统一清理时清除 LM 并再次只读确认 bit=0。只保存/恢复 LM 位，不缓存并回写整个 GMAC_CONFIG，避免覆盖其他配置位。若清理后的 readback 仍为 1，结果必须标记为恢复失败，不能报告普通 PASS。
 
 G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback 指针仍未在专用诊断内核中验证。
 
@@ -105,10 +113,10 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 1. 只执行 MAC loopback 一项；不调用 `stmmac_selftest_run()`，不遍历 selftest 数组。
 2. 先验证设备 registered/running/carrier、callback 存在、当前未处于 testing 状态；对并发执行做明确串行化。
 3. 按 RTNL → netdev ops lock 的既有顺序同步设备管理操作；在访问 GMAC MMIO 前取得 runtime-PM 引用，结束时释放；另行确认测试期间没有无关 TX 业务，不能把管理锁当作数据面隔离。
-4. 开始前确认 MAC loopback 原状态为关闭；若状态无法确认则拒绝运行。
+4. 通过 DWMAC4 getter 读取 MAC loopback 原状态；若 getter 不存在、读取条件不满足或 LM 已为 1，则拒绝运行。只在原 LM=0 时置位；统一清理时清零并 readback 确认，不回写整个 GMAC_CONFIG。
 5. 仅打开 MAC loopback bit，调用一次 `stmmac_test_mac_loopback()`，无论 PASS/FAIL/timeout 都走单一清理出口。
 6. 确保 packet_type 移除及 `synchronize_net()` 完成后再释放测试上下文；loopback 状态恢复后才允许入口返回。
-7. 记录测试前后 carrier、队列状态、TX/RX counters 和错误结果；不要执行 PHY reset、DMA reset、GMAC reset 或 delayline 修改。
+7. 记录测试前后 carrier、队列状态、TX/RX counters 和错误结果；若已启用并获准 `net:net_dev_start_xmit`，核对测试窗口 eth0 只有一笔预期 TX；不要执行 PHY reset、DMA reset、GMAC reset 或 delayline 修改。
 8. 默认不自动执行，不在 `/init`、启动流程或常驻网络服务中触发。
 
 ### 4.1 debugfs 集成点与设备生命周期（已验证）
@@ -122,7 +130,7 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 另一个必须补齐的条件是 runtime PM：legacy ethtool 路径在持有 RTNL/ops lock 时会对设备 parent 执行 runtime-PM get，完成后 put。debugfs 回调不能假设 GMAC MMIO 时钟始终开启；触碰 loopback callback 前必须取得 `priv->device` 的 runtime-PM 引用，并在统一清理出口释放。
 
-尚待审计：如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
+尚待审计：如何将环境隔离条件做成可靠 preflight（包括 IPv6 禁用状态、地址/路由和后台进程）；如何限制只在 Panther G6-B 诊断构建启用；DWMAC4 LM readback 尚待专用内核验证。
 
 ## 6. 状态划分
 
@@ -132,11 +140,13 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 - 上游单项测试的 skb、直接发送、packet_type 接收、timeout 与清理调用链已核对。
 - 标准 ethtool runner 会运行完整测试数组；不能用 `ethtool -t` 触发单项测试。
 - DWMAC4/5 callback 只切换 MAC loopback LM 位。
+- DWMAC4 GMAC_CONFIG offset 0x0、LM bit 12；增加只读 getter callback 可检查并恢复 LM 原状态（设计候选，未实现）。
+- `netif_tx_disable()` 会 stop TX queues，导致 `__dev_direct_xmit()` 跳过 `netdev_start_xmit()`；不能用停队列/持有 TX lock 隔离普通流量后再复用上游 selftest。
 
 ### 未验证
 - Panther 当前运行内核是否编译启用 `CONFIG_STMMAC_SELFTESTS`。
 - G6-B 当前运行实例的具体 MAC ops callback 指针。
-- 自定义入口的锁实现、LM 原状态读取/恢复和数据面隔离机制。
+- 自定义入口的锁实现、LM getter/readback 在 Panther 实机的行为、数据面隔离 preflight 和额外 TX 检测机制。
 - 诊断内核补丁能否构建及启动。
 
 ### 未执行
@@ -147,5 +157,5 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 ## 7. 下一步
 
-继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`；现有 STMMAC per-netdev debugfs 目录可作为诊断入口集成点，写回调还必须持有 runtime-PM 引用。debugfs 常规安全 fops 的 remove 同步语义也已确认；剩余重点是 DWMAC4 LM 位的只读状态获取/恢复和数据面静默准入。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
+继续只读源码审计：已确认 `netdev_lock_ops`、常规 debugfs fops 生命周期与 runtime-PM 要求；DWMAC4 LM readback 可通过新增只读 getter callback 实现，且只保存/恢复 bit 12。已确认停 TX queues 会让上游 `dev_direct_xmit()` 自己无法发测试包，因此数据面隔离应依赖 G6-B RAM-only 无网络服务/无地址环境，并用已授权 tracepoint 检查是否只有预期一笔 TX。剩余工作转为设计 preflight 和专用配置的最小实现范围；本报告不授权任何实机动作。
 
