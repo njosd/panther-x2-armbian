@@ -88,7 +88,7 @@ index 000000000000..111111111111 100644
 +{
 +	/* Not enabled */
 +}
- #endif
+ #endif /* CONFIG_STMMAC_SELFTESTS */
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
