@@ -98,3 +98,10 @@ G6-B 必须先复用 Project B 已归档的 P1–P4、B2-0 和 G0.5 结论。DHC
 工作假设优先放在当前 6.18 软件组件的配置、初始化、状态交接和驱动处理，不把硬件本体作为默认嫌疑对象。以同一帧 TX 数据流找到第一个异常边界，再检查该组件必要配置是否正确和生效。外部对端抓包仅用于最终确认帧是否真正到达，不预先扩大成硬件故障调查。
 
 诊断工具遵循“一次准备、一次打包、一次烧录”原则：优先复用 G0.5 ABCD sender 和 pcap verifier；仅补齐当前 G6-B BusyBox 缺少的 tracefs 清理 applets 和必要 RAM-only capture/cleanup 脚本。不加入通用 tracing 工具链，不为低适用性案例安装 ethtool 等额外工具。
+
+
+## 11. N2 静态设计收尾
+
+N2 已完成离线设计并关闭（COMPLETE：静态设计完成，运行时未验证）。RAM-only trace 控制/采集/清理脚本的分阶段命令、mount ownership、tracing 全局状态前置检查、探针逐项登记与逆序回滚、幂等清理、/tmp 证据保存和 UART 导出策略，见 [N2 最终设计报告](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。
+
+**当前唯一下一节点为 N3（HOLD，需单独授权）**。尚未实现或测试脚本，尚未构建/烧录新镜像，也未在目标机挂载 tracefs、注册事件/探针或发送数据帧。N2 完成不构成任何后续设备操作授权。
