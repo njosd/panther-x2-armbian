@@ -95,22 +95,23 @@ do_mount() {
     if is_set mount_owned; then fail "ledger claims mount ownership but mount is absent"; return 1; fi
     if test -d "$TRACEFS"; then clear_mark mountpoint_owned || return 1
     else
-        mkdir "$TRACEFS" || { fail "cannot create $TRACEFS"; return 1; }
-        set_mark mountpoint_owned || { rmdir "$TRACEFS"; fail "cannot record mountpoint ownership"; return 1; }
+        set_mark mountpoint_owned || { fail "cannot record mountpoint ownership"; return 1; }
+        mkdir "$TRACEFS" || { clear_mark mountpoint_owned; fail "cannot create $TRACEFS"; return 1; }
     fi
+    set_mark mount_owned || { fail "cannot record intended tracefs mount ownership"; return 1; }
     if ! mount -t tracefs tracefs "$TRACEFS"; then
-        fail "tracefs mount failed"
+        mount_state || return 1
+        if test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs; then
+            fail "mount returned failure but tracefs is present; ownership marker retained for recovery"
+            return 1
+        fi
+        clear_mark mount_owned
         if is_set mountpoint_owned && rmdir "$TRACEFS"; then clear_mark mountpoint_owned; fi
+        fail "tracefs mount failed"
         return 1
     fi
     mount_state || return 1
-    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs || { fail "mount not confirmed by /proc/mounts"; return 1; }
-    if ! set_mark mount_owned; then
-        umount "$TRACEFS"
-        if is_set mountpoint_owned; then rmdir "$TRACEFS"; clear_mark mountpoint_owned; fi
-        fail "tracefs mounted but ledger write failed; attempted immediate rollback"
-        return 1
-    fi
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs || { fail "mount not confirmed by /proc/mounts; ownership marker retained"; return 1; }
     say "tracefs mounted; ownership recorded in RAM ledger"
 }
 
@@ -181,10 +182,14 @@ rollback_register() {
 }
 add_probe() {
     m=$1; definition=$2; n=$3
-    printf '%s\n' "$definition" >> "$TRACEFS/kprobe_events" || { fail "probe registration failed: $n"; return 1; }
-    if ! set_mark "$m"; then
-        printf '%s\n' "-:g6b/$n" >> "$TRACEFS/kprobe_events"
-        fail "probe registered but ledger update failed: $n"
+    set_mark "$m" || { fail "cannot record probe ownership: $n"; return 1; }
+    if ! printf '%s\n' "$definition" >> "$TRACEFS/kprobe_events"; then
+        if test -d "$TRACEFS/events/g6b/$n"; then
+            fail "probe write reported failure but event exists; ownership retained for rollback: $n"
+        else
+            clear_mark "$m"
+            fail "probe registration failed: $n"
+        fi
         return 1
     fi
 }
@@ -214,8 +219,13 @@ do_register() {
 enable_event() {
     e=$1; m=$2
     event_enable "$e"
-    printf '1\n' > "$ENABLE_FILE" || { fail "event enable failed: $e"; return 1; }
-    if ! set_mark "$m"; then printf '0\n' > "$ENABLE_FILE"; fail "event enabled but ledger update failed: $e"; return 1; fi
+    set_mark "$m" || { fail "cannot record event ownership: $e"; return 1; }
+    if ! printf '1\n' > "$ENABLE_FILE"; then
+        if ! printf '0\n' > "$ENABLE_FILE"; then fail "event enable/rollback failed: $e; ledger retained"; return 1; fi
+        clear_mark "$m"
+        fail "event enable failed: $e"
+        return 1
+    fi
 }
 disable_event() {
     e=$1; m=$2
@@ -252,6 +262,10 @@ do_start() {
     for m in probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status; do is_set "$m" || { fail "missing probe $m"; return 1; }; done
     is_set tracing_owned && { fail "tracing session already recorded"; return 1; }
     global_idle || return 1
+    for cpu in cpu0 cpu1 cpu2 cpu3; do
+        : > "$STATE/before_$cpu.stats"
+        : > "$STATE/after_$cpu.stats"
+    done
     printf '\n' > "$TRACEFS/trace" || { fail "trace buffer reset failed"; return 1; }
     save_stats before || return 1
     enable_event net/net_dev_queue enabled_net_dev_queue || { disable_our_events; return 1; }
@@ -297,7 +311,7 @@ stat_value() {
 compare_stats() {
     incomplete=0; found_after=0
     for af in "$STATE"/after_cpu*.stats; do
-        test -r "$af" || continue
+        test -s "$af" || continue
         found_after=1
         ab=\${af##*/}
         cpu=\${ab#after_}
@@ -310,10 +324,17 @@ compare_stats() {
             if ! stat_value "$af" "$key"; then printf 'TRACE INCOMPLETE: after %s missing %s\n' "$cpu" "$key"; incomplete=1; continue; fi
             av=$STAT_VALUE
             case "$bv:$av" in
-                *[!0-9:]*|:*) printf 'TRACE INCOMPLETE: non-numeric %s %s (%s -> %s)\n' "$cpu" "$key" "$bv" "$av"; incomplete=1 ;;
+                *[!0-9:]*|:*|*:) printf 'TRACE INCOMPLETE: non-numeric %s %s (%s -> %s)\n' "$cpu" "$key" "$bv" "$av"; incomplete=1 ;;
                 *) if test "$av" -gt "$bv"; then printf 'TRACE INCOMPLETE: %s %s increased (%s -> %s)\n' "$cpu" "$key" "$bv" "$av"; incomplete=1; fi ;;
             esac
         done
+    done
+    for bf in "$STATE"/before_cpu*.stats; do
+        test -s "$bf" || continue
+        bb=${bf##*/}
+        cpu=${bb#before_}
+        cpu=${cpu%.stats}
+        test -s "$STATE/after_${cpu}.stats" || { printf 'TRACE INCOMPLETE: after stats missing for %s\n' "$cpu"; incomplete=1; }
     done
     if test "$found_after" -eq 0; then say "TRACE INCOMPLETE: no after-stats"; incomplete=1; fi
     return "$incomplete"
@@ -369,7 +390,9 @@ do_cleanup() {
     clear_filter net/net_dev_xmit filter_net_dev_xmit || return 1
     clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit || return 1
     clear_filter net/net_dev_queue filter_net_dev_queue || return 1
-    test ! -d "$TRACEFS/events/g6b" || { fail "g6b probe group remains; refusing unmount"; return 1; }
+    for n in stmmac_xmit tx_owner tail_ptr wb_status; do
+        test ! -d "$TRACEFS/events/g6b/$n" || { fail "probe g6b/$n remains; refusing unmount"; return 1; }
+    done
     for e in $EVENTS; do
         event_enable "$e"
         v=$(cat "$ENABLE_FILE") || return 1
