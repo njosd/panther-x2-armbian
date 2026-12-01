@@ -130,6 +130,16 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 另一个必须补齐的条件是 runtime PM：legacy ethtool 路径在持有 RTNL/ops lock 时会对设备 parent 执行 runtime-PM get，完成后 put。debugfs 回调不能假设 GMAC MMIO 时钟始终开启；触碰 loopback callback 前必须取得 `priv->device` 的 runtime-PM 引用，并在统一清理出口释放。
 
+### 4.2 Selftests 编译门与最小 glue 位置（已验证）
+
+固定版本 `drivers/net/ethernet/stmicro/stmmac/Kconfig`：
+- `CONFIG_STMMAC_SELFTESTS` 是 bool，依赖 `INET`，默认 `n`；
+- `Makefile` 仅在 `CONFIG_STMMAC_SELFTESTS` 时把 `stmmac_selftests.o` 加入 `stmmac` 对象。
+
+因此 G6-B 当前运行镜像不能被假定已包含 `stmmac_test_mac_loopback()`；D1 专用内核配置必须显式启用 `CONFIG_STMMAC_SELFTESTS=y` 和 `CONFIG_INET=y`。这只编译测试代码，不会自动执行测试；普通 `ethtool -t` 仍会触发全量 runner，诊断 initramfs 不应调用它。
+
+最小 glue 候选：在 `stmmac_selftests.c` 中增加一个只执行 `stmmac_test_mac_loopback()` 的受控 helper/debugfs handler，或由 `stmmac_main.c` 的现有 per-netdev debugfs 初始化点创建控制文件并调用该 helper。由于 selftests object 条件编译，跨文件原型/未启用时的 stub 必须用 `IS_ENABLED(CONFIG_STMMAC_SELFTESTS)` 正确保护。具体落点尚未修改；优先避免把自测试 ABI 暴露给所有平台，最好仅在 Panther 专用诊断配置中开启控制入口。
+
 尚待审计：如何将环境隔离条件做成可靠 preflight（包括 IPv6 禁用状态、地址/路由和后台进程）；如何限制只在 Panther G6-B 诊断构建启用；DWMAC4 LM readback 尚待专用内核验证。
 
 ## 6. 状态划分
@@ -139,6 +149,7 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 - 构建提交与当前分支的差异仅为文档，不影响 artifact 输入。
 - 上游单项测试的 skb、直接发送、packet_type 接收、timeout 与清理调用链已核对。
 - 标准 ethtool runner 会运行完整测试数组；不能用 `ethtool -t` 触发单项测试。
+- `CONFIG_STMMAC_SELFTESTS` 默认 n 且依赖 INET；Makefile 仅在启用时编入 `stmmac_selftests.o`，D1 诊断内核需显式启用。
 - DWMAC4/5 callback 只切换 MAC loopback LM 位。
 - DWMAC4 GMAC_CONFIG offset 0x0、LM bit 12；增加只读 getter callback 可检查并恢复 LM 原状态（设计候选，未实现）。
 - `netif_tx_disable()` 会 stop TX queues，导致 `__dev_direct_xmit()` 跳过 `netdev_start_xmit()`；不能用停队列/持有 TX lock 隔离普通流量后再复用上游 selftest。
@@ -157,5 +168,5 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 ## 7. 下一步
 
-继续只读源码审计：已确认 `netdev_lock_ops`、常规 debugfs fops 生命周期与 runtime-PM 要求；DWMAC4 LM readback 可通过新增只读 getter callback 实现，且只保存/恢复 bit 12。已确认停 TX queues 会让上游 `dev_direct_xmit()` 自己无法发测试包，因此数据面隔离应依赖 G6-B RAM-only 无网络服务/无地址环境，并用已授权 tracepoint 检查是否只有预期一笔 TX。剩余工作转为设计 preflight 和专用配置的最小实现范围；本报告不授权任何实机动作。
+继续只读源码审计：已确认 `netdev_lock_ops`、常规 debugfs fops 生命周期与 runtime-PM 要求；DWMAC4 LM readback 可通过新增只读 getter callback 实现，且只保存/恢复 bit 12。已确认停 TX queues 会让上游 `dev_direct_xmit()` 自己无法发测试包，因此数据面隔离应依赖 G6-B RAM-only 无网络服务/无地址环境，并用已授权 tracepoint 检查是否只有预期一笔 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用。剩余工作转为设计 preflight 和专用配置的最小实现范围；本报告不授权任何实机动作。
 
