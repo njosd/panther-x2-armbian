@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - project-a-g6-a-initramfs-ip-tool
+      - project-g6-b-tx-diagnostics
     paths:
       - '.github/workflows/build-panther-x2-g6-b-initramfs.yml'
       - 'scripts/panther-x2-g6-a-initramfs/**'
