@@ -259,8 +259,8 @@ enable_probe() {
     ENABLE_FILE=$TRACEFS/events/g6b/$n/enable
     test -r "$ENABLE_FILE" && test -w "$ENABLE_FILE" || { fail "probe enable unavailable: g6b/$n"; return 1; }
     set_mark "$m" || { fail "cannot record probe enable ownership: $n"; return 1; }
-    if ! printf '1\\n' > "$ENABLE_FILE"; then
-        if ! printf '0\\n' > "$ENABLE_FILE"; then fail "probe enable/rollback failed: $n; ledger retained"; return 1; fi
+    if ! printf '1\n' > "$ENABLE_FILE"; then
+        if ! printf '0\n' > "$ENABLE_FILE"; then fail "probe enable/rollback failed: $n; ledger retained"; return 1; fi
         clear_mark "$m"
         fail "probe enable failed: $n"
         return 1
@@ -272,7 +272,7 @@ disable_probe() {
     n=$1; m=$2
     is_set "$m" || return 0
     ENABLE_FILE=$TRACEFS/events/g6b/$n/enable
-    printf '0\\n' > "$ENABLE_FILE" || { fail "probe disable failed: $n"; return 1; }
+    printf '0\n' > "$ENABLE_FILE" || { fail "probe disable failed: $n"; return 1; }
     disabled_check=$(cat "$ENABLE_FILE") || return 1
     test "$disabled_check" = 0 || { fail "probe remains enabled: $n"; return 1; }
     clear_mark "$m"
@@ -349,12 +349,12 @@ do_start() {
     read_tracing || return 1
     BASELINE_TRACING=$TRACING
     case "$BASELINE_TRACING" in 0|1) ;; *) fail "unexpected baseline tracing_on=$BASELINE_TRACING"; return 1 ;; esac
-    printf '%s\\n' "$BASELINE_TRACING" > "$STATE/tracing_baseline" || { fail "cannot record tracing baseline"; return 1; }
+    printf '%s\n' "$BASELINE_TRACING" > "$STATE/tracing_baseline" || { fail "cannot record tracing baseline"; return 1; }
     set_mark tracing_owned || { fail "cannot record tracing ownership"; return 1; }
     set_mark trace_session_started || { clear_mark tracing_owned; fail "cannot record trace-session ownership"; return 1; }
 
     # Quiesce global tracing before enabling any event, including on the N4 baseline=1.
-    if ! printf '0\\n' > "$TRACEFS/tracing_on"; then
+    if ! printf '0\n' > "$TRACEFS/tracing_on"; then
         fail "cannot quiesce tracing before event setup; ownership ledger retained"
         return 1
     fi
@@ -378,18 +378,18 @@ do_start() {
     enable_probe tail_ptr enabled_probe_tail_ptr || { disable_our_events; return 1; }
     enable_probe wb_status enabled_probe_wb_status || { disable_our_events; return 1; }
 
-    printf '\\n' > "$TRACEFS/trace" || { disable_our_events; fail "trace buffer reset failed; ledger retained"; return 1; }
-    if ! printf '1\\n' > "$TRACEFS/tracing_on"; then
+    printf '\n' > "$TRACEFS/trace" || { disable_our_events; fail "trace buffer reset failed; ledger retained"; return 1; }
+    if ! printf '1\n' > "$TRACEFS/tracing_on"; then
         disable_our_events
         fail "cannot enable tracing capture window; ownership ledger retained"
         return 1
     fi
     read_tracing || { fail "cannot verify capture tracing state; ledger retained"; return 1; }
     test "$TRACING" = 1 || { fail "tracing_on is not 1 during capture; ledger retained"; return 1; }
-    if ! printf 'G6B_BEGIN\\n' > "$TRACEFS/trace_marker"; then
-        printf '0\\n' > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and tracing quiesce failed; ledger retained"; return 1; }
+    if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
+        printf '0\n' > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and tracing quiesce failed; ledger retained"; return 1; }
         disable_our_events || { fail "BEGIN marker failed and event disable incomplete; ledger retained"; return 1; }
-        printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and baseline restore failed; ledger retained"; return 1; }
+        printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and baseline restore failed; ledger retained"; return 1; }
         clear_mark tracing_owned
         clear_mark trace_session_started
         fail "BEGIN marker failed; baseline restored; no sender invoked"
@@ -405,8 +405,8 @@ do_stop() {
     BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
     case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
     if test "$TRACING" = 1; then
-        printf 'G6B_END\\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
-        printf '0\\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing before disabling events; ledger retained"; return 1; }
+        printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
+        printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing before disabling events; ledger retained"; return 1; }
     elif test "$TRACING" != 0; then
         fail "unexpected tracing_on=$TRACING; ledger retained"
         return 1
@@ -414,7 +414,7 @@ do_stop() {
     read_tracing || { fail "cannot verify tracing quiescence; ledger retained"; return 1; }
     test "$TRACING" = 0 || { fail "tracing_on is not 0 before event disable; ledger retained"; return 1; }
     disable_our_events || { fail "event/probe disable incomplete; ledger retained"; return 1; }
-    printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING; ledger retained"; return 1; }
+    printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING; ledger retained"; return 1; }
     read_tracing || { fail "cannot verify tracing baseline restoration; ledger retained"; return 1; }
     test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING; ledger retained"; return 1; }
     clear_mark tracing_owned || return 1
@@ -422,7 +422,7 @@ do_stop() {
         say "STOP PARTIAL: baseline restored and events disabled, but END marker is missing; capture is still available"
         return 1
     fi
-    printf 'tracing_on_restored=%s; all script-owned tracepoints and kprobes disabled\\n' "$BASELINE_TRACING"
+    printf 'tracing_on_restored=%s; all script-owned tracepoints and kprobes disabled\n' "$BASELINE_TRACING"
     return 0
 }
 stat_value() {
@@ -501,14 +501,14 @@ do_cleanup() {
         BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
         case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
         if test "$TRACING" = 1; then
-            printf 'G6B_CLEANUP_STOP\\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
-            printf '0\\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing for cleanup"; return 1; }
+            printf 'G6B_CLEANUP_STOP\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
+            printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing for cleanup"; return 1; }
         elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
         fi
         read_tracing || { fail "cannot verify cleanup quiescence; ownership ledger retained"; return 1; }
         test "$TRACING" = 0 || { fail "tracing_on is not 0 during cleanup; ledger retained"; return 1; }
         disable_our_events || { fail "cannot disable script-owned events/probes during cleanup"; return 1; }
-        printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING"; return 1; }
+        printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING"; return 1; }
         read_tracing || { fail "cannot verify cleanup baseline restoration; ownership ledger retained"; return 1; }
         test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING"; return 1; }
         clear_mark tracing_owned || return 1
