@@ -53,7 +53,10 @@ event_filter() { FILTER_FILE=$TRACEFS/events/$1/filter; }
 
 global_idle() {
     read_tracing || return 1
-    test "$TRACING" = 0 || { fail "tracing_on=$TRACING; refusing global tracing takeover"; return 1; }
+    case "$TRACING" in 0|1) ;; *) fail "unexpected tracing_on=$TRACING"; return 1 ;; esac
+    test -r "$TRACEFS/current_tracer" || { fail "current_tracer unavailable"; return 1; }
+    CURRENT_TRACER=$(cat "$TRACEFS/current_tracer") || return 1
+    test "$CURRENT_TRACER" = nop || { fail "current_tracer=$CURRENT_TRACER; refusing to overlap another tracer"; return 1; }
     for f in "$TRACEFS"/events/*/*/enable; do
         test -f "$f" || continue
         v=$(cat "$f") || { fail "cannot read $f"; return 1; }
@@ -226,7 +229,7 @@ do_register() {
     add_probe probe_wb_status 'r:g6b/wb_status dwmac4_wrback_get_tx_status desc=$arg2:u64 des3=+12($arg2):x32 ret=$retval:s32' wb_status || { rollback_register; return 1; }
 
     say "registration=PASS; seven static events prepared and four probes registered"
-    say "All events remain disabled; tracing remains off; no sender was invoked."
+    say "All events remain disabled; tracing_on is preserved at its pre-existing value; no sender was invoked."
 }
 enable_event() {
     e=$1; m=$2
@@ -321,73 +324,70 @@ do_start() {
     enable_event dma/dma_unmap_phys enabled_dma_unmap_phys || { disable_our_events; return 1; }
     enable_event skb/consume_skb enabled_consume_skb || { disable_our_events; return 1; }
     enable_event skb/kfree_skb enabled_kfree_skb || { disable_our_events; return 1; }
+    read_tracing || { disable_our_events; fail "cannot read baseline tracing_on"; return 1; }
+    case "$TRACING" in 0|1) ;; *) disable_our_events; fail "unexpected baseline tracing_on=$TRACING"; return 1 ;; esac
+    BASELINE_TRACING=$TRACING
+    printf '%s\n' "$BASELINE_TRACING" > "$STATE/tracing_baseline" || { disable_our_events; fail "cannot record tracing baseline"; return 1; }
     set_mark tracing_owned || { disable_our_events; fail "cannot record tracing ownership"; return 1; }
     set_mark trace_session_started || { clear_mark tracing_owned; disable_our_events; fail "cannot record trace-session ownership"; return 1; }
-    if ! printf '1\n' > "$TRACEFS/tracing_on"; then
-        if read_tracing && test "$TRACING" = 0; then
-            clear_mark trace_session_started
-            clear_mark tracing_owned
-            disable_our_events
-            fail "global tracing enable failed; readback confirms tracing stayed off"
-        else
-            fail "global tracing enable returned failure and readback is not safely OFF; ownership ledger retained"
+    if test "$BASELINE_TRACING" = 0; then
+        if ! printf '1\n' > "$TRACEFS/tracing_on"; then
+            if read_tracing && test "$TRACING" = 0; then
+                clear_mark trace_session_started
+                clear_mark tracing_owned
+                disable_our_events
+                fail "global tracing enable failed; baseline OFF was preserved"
+            else
+                fail "global tracing enable failed and baseline restoration is uncertain; ownership ledger retained"
+            fi
+            return 1
         fi
-        return 1
     fi
-    if ! read_tracing; then
-        fail "tracing enable write returned success but readback failed; ownership ledger retained"
-        return 1
-    fi
-    if test "$TRACING" != 1; then
-        if test "$TRACING" = 0; then
-            clear_mark trace_session_started
-            clear_mark tracing_owned
-            disable_our_events
-            fail "tracing_on readback remained 0; session rolled back"
-        else
-            fail "unexpected tracing_on=$TRACING; ownership ledger retained"
-        fi
+    if ! read_tracing || test "$TRACING" != 1; then
+        fail "tracing_on is not 1 during capture setup; ownership ledger retained"
         return 1
     fi
     if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
-        if printf '0\n' > "$TRACEFS/tracing_on"; then
-            if disable_our_events; then
-                clear_mark tracing_owned
-                clear_mark trace_session_started
-            else
-                fail "BEGIN marker failed and event disable was incomplete; ownership ledger retained"
-                return 1
-            fi
+        if test "$BASELINE_TRACING" = 0; then
+            printf '0\n' > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and baseline OFF restoration failed; ledger retained"; return 1; }
+        fi
+        if disable_our_events; then
+            clear_mark tracing_owned
+            clear_mark trace_session_started
         else
-            fail "BEGIN marker failed and tracing could not be stopped; ownership ledger retained"
+            fail "BEGIN marker failed and event disable was incomplete; ownership ledger retained"
             return 1
         fi
-        fail "BEGIN marker failed; tracing stopped; no sender invoked"
+        fail "BEGIN marker failed; baseline tracing_on restored; no sender invoked"
         return 1
     fi
-    say "tracing=ON; BEGIN marker written; sender was not invoked"
+    say "tracing=ON during capture; original tracing_on=$BASELINE_TRACING will be preserved; sender was not invoked"
     say "N7 sender remains a separate manually authorized action."
 }
 do_stop() {
     is_set tracing_owned || { fail "no script-owned tracing session recorded"; return 1; }
     read_tracing || return 1
     marker_rc=0
+    BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
+    case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
     if test "$TRACING" = 1; then
         printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
-        printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing; ledger retained"; return 1; }
     elif test "$TRACING" != 0; then
         fail "unexpected tracing_on=$TRACING; ledger retained"
         return 1
     fi
-    read_tracing || { fail "cannot verify tracing stop; ledger retained"; return 1; }
-    test "$TRACING" = 0 || { fail "tracing_on readback is $TRACING; ledger retained"; return 1; }
+    if test "$TRACING" != "$BASELINE_TRACING"; then
+        printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING; ledger retained"; return 1; }
+    fi
+    read_tracing || { fail "cannot verify tracing baseline restoration; ledger retained"; return 1; }
+    test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING; ledger retained"; return 1; }
     disable_our_events || { fail "event disable incomplete; ledger retained"; return 1; }
     clear_mark tracing_owned || return 1
     if test "$marker_rc" -ne 0; then
         say "STOP PARTIAL: tracing is OFF and events are disabled, but END marker is missing; capture is still available"
         return 1
     fi
-    say "tracing=OFF; script-owned events disabled"
+    printf 'tracing_on_restored=%s; script-owned events disabled\n' "$BASELINE_TRACING"
     return 0
 }
 stat_value() {
@@ -463,13 +463,17 @@ do_cleanup() {
     test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs || { fail "owned tracefs mount absent/replaced; preserve ledger"; return 1; }
     if is_set tracing_owned; then
         read_tracing || return 1
+        BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
+        case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
         if test "$TRACING" = 1; then
             printf 'G6B_CLEANUP_STOP\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
-            printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing"; return 1; }
         elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
         fi
-        read_tracing || { fail "cannot verify cleanup stop; ownership ledger retained"; return 1; }
-        test "$TRACING" = 0 || { fail "tracing_on remains $TRACING; ownership ledger retained"; return 1; }
+        if test "$TRACING" != "$BASELINE_TRACING"; then
+            printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING"; return 1; }
+        fi
+        read_tracing || { fail "cannot verify cleanup baseline restoration; ownership ledger retained"; return 1; }
+        test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING"; return 1; }
         clear_mark tracing_owned || return 1
     else
         read_tracing || return 1
