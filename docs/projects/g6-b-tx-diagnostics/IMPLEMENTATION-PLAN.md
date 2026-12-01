@@ -271,7 +271,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。其后续工具化已完成第一步：新增 `g6b-trace.sh` 和 G6-B 专用 BusyBox overlay（仅增加 umount/rmdir），并更新 G6-B PREPARE-ONLY 构建与 Etcher 打包 workflow。Host BusyBox ash 语法及 help/status/invalid-command smoke test PASS（Actions run 46578947979）。实现与验证边界见 [trace controller implementation report](./reports/2026-12-01-trace-controller-implementation.md)。ARM64 BusyBox/CPIO/QEMU sender 构建尚未运行，现有 G6-B artifact 仍是旧版本。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。其后续工具化已完成第一步：新增 `g6b-trace.sh` 和 G6-B 专用 BusyBox overlay（仅增加 umount/rmdir），并更新 G6-B PREPARE-ONLY 构建与 Etcher 打包 workflow。Host BusyBox ash 语法及 help/status/invalid-command smoke test PASS（Actions run 46579515389）。实现与验证边界见 [trace controller implementation report](./reports/2026-12-01-trace-controller-implementation.md)。ARM64 BusyBox/CPIO/QEMU sender 构建尚未运行，现有 G6-B artifact 仍是旧版本。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
