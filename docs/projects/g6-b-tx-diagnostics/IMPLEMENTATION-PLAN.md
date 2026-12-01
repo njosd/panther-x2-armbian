@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：N2 — Trace 观测设计（下一节点）
+- 当前执行位置：N2 — Trace 观测设计（IN PROGRESS）
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -98,7 +98,13 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 ### N2 — Trace 观测设计（IN PROGRESS）
 
-目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。\n\n**统一方法（本项目正式原则）：以 TX 数据流为主线，在每个边界同步核对该层必要硬件配置/运行条件。** 不先对所有硬件做无差别大扫荡，也不只追踪软件而延后检查硬件。每个边界记录三列：数据流证据、对应硬件条件、可观察证据/缺口。\n\n硬件条件分层：H0 基础前提（供电/IO-domain、clock、reset、pinctrl、PHY/RGMII 连线）；H1 模块运行条件（netdev/queue、DMA channel/ring、MAC TX enable、IRQ/NAPI、PHY link）；H2 性能优化（burst、coalescing、EEE、缓存/时延）。H0/H1 只在数据流到达相关边界时核对必要项，复用已有证据；H2 在基础 TX 通过前不作为首轮变量。\n\n本轮第一轮源码核验已归档于 [N2 初审报告](./reports/2026-12-01-N2-trace-design-preliminary.md)。双黄金基线和社区案例交叉核查见 [N2 黄金基线与社区案例报告](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)。
+目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。
+
+**统一方法（本项目正式原则）：以 TX 数据流为主线，在每个边界同步核对该层必要硬件配置/运行条件。** 不先对所有硬件做无差别大扫荡，也不只追踪软件而延后检查硬件。每个边界记录三列：数据流证据、对应硬件条件、可观察证据/缺口。
+
+硬件条件分层：H0 基础前提（供电/IO-domain、clock、reset、pinctrl、PHY/RGMII 连线）；H1 模块运行条件（netdev/queue、DMA channel/ring、MAC TX enable、IRQ/NAPI、PHY link）；H2 性能优化（burst、coalescing、EEE、缓存/时延）。H0/H1 只在数据流到达相关边界时核对必要项，复用已有证据；H2 在基础 TX 通过前不作为首轮变量。
+
+本轮第一轮源码核验已归档于 [N2 初审报告](./reports/2026-12-01-N2-trace-design-preliminary.md)。双黄金基线和社区案例交叉核查见 [N2 黄金基线与社区案例报告](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)。
 
 设计 A–G：
 - A 用户态 AF_PACKET：接口、源/目的 MAC、EtherType、完整 payload、长度、sequence/run_id/hash、sendto 返回值和 errno。
@@ -113,7 +119,9 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 本节点禁止：mount tracefs/debugfs、注册 event/kprobe、接口状态转换、发帧、修改 sender 或内核。
 
-交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。\n\n第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 两份真实 full-build artifact，确认候选符号均存在，并完成 ARM64 $argN / $retval ABI 静态核验；但当前 G6-B 实际启动 Image 尚未与这两份 Image SHA256 完成逐字节身份绑定，故 N2 保持 IN PROGRESS。
+交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
+
+第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 两份真实 full-build artifact，确认候选符号均存在，并完成 ARM64 $argN / $retval ABI 静态核验；但当前 G6-B 实际启动 Image 尚未与这两份 Image SHA256 完成逐字节身份绑定，故 N2 保持 IN PROGRESS。
 
 出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
 
@@ -257,7 +265,8 @@ N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确�
 2. 读取 runtime observability status 报告。
 3. 查看分支最新 commit 和 PR 状态，确认是否有新归档。
 4. 只执行当前节点所需最小工作；不得要求用户重跑已完成测试。
-5. 用户只说“继续”时，默认继续当前唯一节点，不扩大范围、不跳节点。\n8. 每个技术节点必须回看 6.1.65、6.1.116 两条黄金基线的已验证状态，并主动检索 Linux netdev、Rockchip、STMMAC/DWMAC4 社区中的相似案例；明确记录案例适用条件和不适用边界，避免重复造轮子或移植不相关补丁。
+5. 用户只说“继续”时，默认继续当前唯一节点，不扩大范围、不跳节点。
+6. 每个技术节点必须回看 6.1.65、6.1.116 两条黄金基线的已验证状态，并主动检索 Linux netdev、Rockchip、STMMAC/DWMAC4 社区中的相似案例；明确记录案例适用条件和不适用边界，避免重复造轮子或移植不相关补丁。
 6. 若缺原始输出，先检查仓库和当前对话附件；确实缺失后才提出一次针对性补证。
 7. 节点完成后更新本计划状态、添加节点报告，并明确下一节点。
 8. 硬件状态变化、存储写入、发送帧、tracefs/debugfs 挂载或探针注册均须单独授权。
