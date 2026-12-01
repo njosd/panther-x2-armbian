@@ -477,7 +477,13 @@ do_cleanup() {
         clear_mark tracing_owned || return 1
     else
         read_tracing || return 1
-        test "$TRACING" = 0 || { fail "global tracing is active but not owned by this script; refusing cleanup"; return 1; }
+        if is_set trace_session_started; then
+            BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "completed session baseline missing; refusing cleanup"; return 1; }
+            case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
+            test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected restored baseline $BASELINE_TRACING"; return 1; }
+        else
+            test "$TRACING" = 0 || { fail "global tracing is active but not owned by this script; refusing cleanup"; return 1; }
+        fi
     fi
     disable_our_events || { fail "owned event disable incomplete; refusing unmount"; return 1; }
     if is_set trace_session_started && ! is_set capture_done; then
