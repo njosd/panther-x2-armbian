@@ -104,10 +104,11 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c b/drivers/ne
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
-@@ -7,5 +7,11 @@
+@@ -7,5 +7,12 @@
   */
  
 +#include <linux/debugfs.h>
++#include <linux/mutex.h>
 +#include <linux/pm_runtime.h>
 +#include <linux/rtnetlink.h>
 +#include <linux/uaccess.h>
