@@ -13,7 +13,7 @@
 
 1. DWMAC4 `GMAC_CONFIG` 的直接读写集中在 `dwmac4_core.c` 与 `dwmac4_lib.c`；另有 STMMAC 公共 link-up 路径通过别名 `MAC_CTRL_REG`（偏移 0）更新 speed/duplex 字段。
 2. 三个固定版本中，TX DMA channel start 都会对 `GMAC_CONFIG` 做 read-modify-write 并置位 `GMAC_CONFIG_TE`；TX DMA stop 只清 `DMA_CONTROL_ST`，不清 TE。此行为并非 6.18 新增。
-3. 三个版本的 DWMAC4 MAC enable/disable 都是 read-modify-write：enable 置 RE|TE，disable 清 RE|TE。只有明确调用 disable 路径才会清 TE；该语义在三版本一致。
+3. 三个版本的 DWMAC4 4.00+（`dwmac410_ops`）MAC enable/disable 都是 read-modify-write：enable 置 RE|TE，disable 清 RE|TE。另有硬件版本低于 4.00 时的 `dwmac4_ops` fallback，使用公共 `stmmac_set_mac()`；实际 Panther 选择哪个 callback 需有 MAC HW version ID 证据。N7 归档未记录该 ID，因此不把 callback 分支选择写成已验证事实。两条分支映射在三个源码版本中一致。
 4. `dwmac4_core.c` 的 IPC、PMT、loopback、SARC 等配置写入均先读 `GMAC_CONFIG` 再修改各自字段，保留 TE；没有发现整寄存器常量覆盖 TE 的新路径。
 5. 6.18.63 与黄金基线存在一处初始化组织差异：6.1.65/6.1.116 的 `dwmac4_core_init()` 在 `hw->ps` 非零时尝试设置 TE 并处理初始 speed 字段；6.18.63 的 `dwmac4_core_init()` 只写 `GMAC_CORE_INIT`。但 6.18 的正常 open/link-up 仍经 MAC enable 与 TX DMA start 设置 TE；未发现该差异导致 TE 被持续清零的证据。
 6. 未发现 Rockchip `dwmac-rk.c` 直接访问 STMMAC MAC 寄存器 `GMAC_CONFIG`；其适配写入目标是 GRF/clock GRF/syscon，不能与 MAC 基址寄存器混为一谈。
@@ -28,7 +28,7 @@
 - `GMAC_CONFIG_RE = BIT(0)`
 - `GMAC_CORE_INIT` 不包含 TE/RE。
 
-`stmmac_mac_set(priv, ...)` 是 `hwif.h` 中的 callback wrapper，最终调用当前 MAC hwif 选定的 `.set_mac`。DWMAC4 hwif 按硬件 version ID 选择 `dwmac4_ops` 或 `dwmac410_ops`；6.18.63 与黄金基线的映射结构一致。DWMAC4 4.00+ 路径使用 `stmmac_dwmac4_set_mac()`；较早 fallback 项使用公共 `stmmac_set_mac()`。实际 Panther 当前选中的 hwif 项需要硬件 version ID 运行时证据，本轮不从“DWMAC4”泛称推断具体 revision。
+`stmmac_mac_set(priv, ...)` 是 `hwif.h` 中的 callback wrapper，最终调用当前 MAC hwif 选定的 `.set_mac`。DWMAC4 hwif 按硬件 version ID 选择 `dwmac4_ops` 或 `dwmac410_ops`；6.18.63 与黄金基线的映射结构一致。DWMAC4 4.00+ 路径使用 `stmmac_dwmac4_set_mac()`；较早 fallback 项使用公共 `stmmac_set_mac()`，后者读取 `MAC_CTRL_REG` 并使用公共 `MAC_ENABLE_TX/RX` 掩码。实际 Panther 当前选中的 hwif 项需要 MAC HW version ID 运行时证据；N7 归档未包含该 ID，本轮不从“DWMAC4”泛称推断具体 revision。三版本 hwif 的分支映射相同。
 
 ## 3. TE 的直接写入与清零点
 
@@ -47,16 +47,18 @@
 
 三版本的 `dwmac4_dma_stop_tx()` 都只对 TX channel control 清除 `DMA_CONTROL_ST`，不写 `GMAC_CONFIG`，也不主动清 TE。不能把“停止 DMA channel”解释为“清除 MAC transmitter enable”。
 
-### 3.3 MAC enable/disable：唯一明确的 TE 清零语义
+### 3.3 MAC enable/disable：DWMAC4 4.00+ 分支的 TE 清零语义
 
-三版本的 `stmmac_dwmac4_set_mac()` 均：
+三版本 `dwmac410_ops` 对应的 `stmmac_dwmac4_set_mac()` 均：
 
 - 读取 `GMAC_CONFIG`；
 - enable 时置 `GMAC_CONFIG_RE | GMAC_CONFIG_TE`；
 - disable 时清 `GMAC_CONFIG_TE | GMAC_CONFIG_RE`；
 - 仅在值变化时写回。
 
-因此 disable 会清 TE，但它是明确的 MAC 关闭动作，不是隐式的 speed/clock 更新副作用。该逻辑在 6.18.63 与两个黄金版本一致。
+因此在 DWMAC4 4.00+ 分支，disable 会清 TE，但它是明确的 MAC 关闭动作，不是隐式的 speed/clock 更新副作用。该逻辑在 6.18.63 与两个黄金版本一致。
+
+较早 `dwmac4_ops` fallback 使用 `stmmac_set_mac()`，其公共掩码定义位于 `common.h`，并非这里的 `GMAC_CONFIG_TE/RE` 专用 helper。当前 N7 归档未提供 Panther MAC HW version ID，故 callback 选择仍属未确认项；这不是 6.18 与黄金版本之间的差异。无论 callback 分支如何，三个版本的 `dwmac4_dma_start_tx()` 都会独立 RMW 设置 TE。
 
 ### 3.4 其他 DWMAC4 配置写入：read-modify-write 保留 TE
 
@@ -93,7 +95,7 @@ writel(value | GMAC_CORE_INIT, ioaddr + GMAC_CONFIG);
 
 在常规 open 路径中，STMMAC 完成 MAC core/MTL 初始化后会调用 MAC enable；随后配置 DMA operation mode 并启动 RX/TX DMA channel。TX DMA start 再次以 RMW 方式置 TE。link-up 回调同样会在 speed/clock 设置后调用 MAC enable。
 
-link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错误回滚等路径会显式调用 MAC disable；这些调用清除 TE 是设计上的关闭动作。随后若重新启动 TX DMA，DMA start 路径会重新置 TE。三版本的核心行为一致。
+link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错误回滚等路径会调用 MAC disable；在 DWMAC4 4.00+ callback 分支中，这些调用清除 TE，是设计上的关闭动作。实际 Panther callback 分支尚未由现有归档中的 HW version ID 确认。随后若重新启动 TX DMA，DMA start 路径会重新置 TE。三版本的核心行为与分支映射一致。
 
 本轮只核对上述 DWMAC4/STMMAC 源码路径；不将静态调用链当作 Panther 当前运行时寄存器值，也不把源码调用顺序当作总线写入完成/物理发送证据。
 
@@ -106,7 +108,7 @@ link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错
 ## 7. 结论与状态更新
 
 - **源码静态结论：** 未发现 6.18.63 独有的 TE 清零或整寄存器覆盖路径。
-- **黄金基线结论：** TX DMA start 置 TE、MAC disable 清 TE、其他配置 RMW 保留 TE 的关键语义一致。
+- **黄金基线结论：** TX DMA start 置 TE、DWMAC4 4.00+ MAC disable 清 TE、其他配置 RMW 保留 TE 的关键语义与分支映射一致；实际 Panther `.set_mac` callback 分支尚缺 HW version ID 证据。
 - **6.18 差异：** core-init 对 `hw->ps` 的初始 TE/speed 处理被移除/重组；后续 MAC enable 与 TX DMA start 仍会置 TE，未形成已证实的持续 TE-off 缺陷。
 - **补丁决定：** 不提交补丁；当前源码证据不足以支持修复。
 - **运行时状态：** TE 仍未在 Panther 实机安全读回，保持橙色未验证。
