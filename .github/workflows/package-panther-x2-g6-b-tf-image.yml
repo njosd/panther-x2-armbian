@@ -158,7 +158,7 @@ jobs:
           sgdisk -v "$IMAGE"
           UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count=1464832 status=none | sha256sum | awk '{print $1}')"
           test "$UBOOT_READBACK" = "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
-          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "52cb891051717eacadcfbee27e75ee141ce3514afc88c47dc5c12f4469865890"
+          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "4faadf545188ce5765cdf6175b4a51e679b18f4af9caa7b7d3b660874b571ed9"
       - name: Create G6-B Etcher image and provenance manifests
         run: |
           set -euo pipefail
