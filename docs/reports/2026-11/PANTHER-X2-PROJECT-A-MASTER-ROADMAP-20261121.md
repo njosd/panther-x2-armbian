@@ -940,6 +940,6 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 
 ## 2026-12-02 GMAC_CONFIG.TE 写入点与生命周期审计
 
-新增只读报告：[GMAC_CONFIG.TE 写入点与生命周期审计](../2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)。固定 6.18.63 与黄金 6.1.65/6.1.116 对照 DWMAC4 core/lib、STMMAC link-up 与 Rockchip glue：TX DMA start 三版本均 RMW 置 TE；MAC disable 三版本均显式清 TE；IPC、PMT、loopback、SARC、speed/duplex 更新均以 RMW 保留 TE；TX DMA stop 不清 TE。6.18 core-init 对旧版 `hw->ps` 初始 speed/TE 处理有组织差异，但后续 MAC enable 与 TX DMA start 仍设置 TE，未形成已证实的 TE 持续关闭缺陷。未发现 6.18 独有的 TE 清零/整寄存器覆盖路径，不提交补丁。TE 实机 readback 仍未验证，橙色状态不变。
+新增只读报告：[GMAC_CONFIG.TE 写入点与生命周期审计](../2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)。固定 6.18.63 与黄金 6.1.65/6.1.116 对照 DWMAC4 core/lib、STMMAC link-up 与 Rockchip glue：TX DMA start 三版本均 RMW 置 TE；DWMAC4 4.00+ 的 MAC disable callback 显式清 TE；IPC、PMT、loopback、SARC、speed/duplex 更新均以 RMW 保留 TE；TX DMA stop 不清 TE。hwif 的 `.set_mac` callback 按 MAC HW version ID 分支，现有 N7 归档未记录该 ID，因此 Panther 实际 callback 分支仍未确认。6.18 core-init 对旧版 `hw->ps` 初始 speed/TE 处理有组织差异，但后续 MAC enable 与 TX DMA start 仍设置 TE，未形成已证实的 TE 持续关闭缺陷。未发现 6.18 独有的 TE 清零/整寄存器覆盖路径，不提交补丁。TE 实机 readback 仍未验证，橙色状态不变。
 
 **下一步方向**：停止重复 TE 源码审计，转为 RGMII TXC/TXD/TX_CTL 直接观测方案的资料与板级可行性评估。先核实已知引脚/测试点资料、可用测量设备和安全接入方式；不臆造测试点。此阶段只做设计研究，接线、测量、设备命令、构建或写卡均需另行明确授权。
