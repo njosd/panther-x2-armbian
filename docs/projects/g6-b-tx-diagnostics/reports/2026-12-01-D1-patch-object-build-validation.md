@@ -83,20 +83,20 @@ G5-A1/G5-A2 补丁文件没有修改。D1 补丁 SHA256：
 
 数据面隔离仍是实机测试前置条件：G6-B RAM-only 环境必须无后台网络服务、无地址/路由等额外流量，并在获准的 trace 窗口确认测试期间只有预期 TX。管理锁本身不等于数据面静默。
 
-## 6. 严格未验证 / 未执行项
+## 6. 验证边界（按阶段区分）
 
-本轮仅是云端源码补丁与对象编译：
+对象编译门通过后，D1 完整 ARM64 Image 构建已另行完成（见第 7 节）。当前已验证范围仅限云端源码应用、配置、交叉编译和完整 Image 产物检查。
 
-- 未构建完整 kernel Image、System.map、vmlinux；
-- 未验证 Image 启动；
-- 未生成或封装 Etcher 镜像；
+仍未验证 / 未执行：
+- D1 Image 尚未在 Panther X2 上启动；
+- 未为 D1 Image 构建或替换 DTB，未封装 D1 Etcher 镜像；
 - 未写 SU08G、SN64G 或 eMMC；
 - 未访问 Panther X2；
-- 未挂载 tracefs/debugfs，未注册探针；
+- 未挂载 tracefs/debugfs，未注册运行时探针；
 - 未打开/关闭 eth0，未执行 MAC/PHY 环回；
 - 未发送任何帧。
 
-因此当前可标记为 **PATCH APPLY PASS / CONFIG PASS / OBJECT BUILD PASS**，不能标记为 D1 完整内核构建通过或实机环回通过。
+因此可标记为 **PATCH APPLY PASS / CONFIG PASS / OBJECT BUILD PASS / FULL IMAGE BUILD PASS**，但不能标记为 Image 实机启动或环回通过。
 
 ## 7. 完整 ARM64 Image 构建（PASS）
 
@@ -134,4 +134,4 @@ G5-A1/G5-A2 补丁文件没有修改。D1 补丁 SHA256：
 
 当前可标记为 **D1 PATCH APPLY PASS / CONFIG PASS / OBJECT BUILD PASS / FULL IMAGE BUILD PASS**。这不等于内核已在 Panther 上启动，也不等于 MAC loopback 或物理 TX 通过。
 
-下一步：先审查并归档 full-kernel artifact 的 manifest、SHA256 与符号证据；之后准备 N3 单独操作单，明确临时 tracefs/debugfs 挂载、仅读范围、卸载与异常回滚。N3 继续 HOLD，必须取得当次明确授权。
+下一步：D1 full-kernel artifact 已归档；N3 专用 G6-B PREPARE-ONLY Etcher 工件也已在 [run 46630546461](https://github.com/njosd/panther-x2-armbian/actions/runs/46630546461) 构建成功。等待用户明确授权写入 SU08G；启动后，tracefs 仅读临时挂载/检查/卸载仍须单独取得当次授权。N3 继续 HOLD。
