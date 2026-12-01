@@ -87,7 +87,7 @@ legacy `dev_ethtool()` 的调用顺序是 `rtnl_lock()` → `__dev_ethtool()`；
 
 进一步核对 `net/core/dev.c` 的 `__dev_direct_xmit()` 发现：它在拿到 TX queue 锁后，只有当 queue 未处于 frozen/driver-stopped 状态时才调用 `netdev_start_xmit()`。`netif_tx_disable()` 会逐队列加锁并设置 driver-stopped；因此若为了隔离外部流量而先 stop all queues，复用的上游 `dev_direct_xmit()` 自己也会被拒绝。若持有 TX queue lock 跨越测试，同样会与 `dev_direct_xmit()` 的 `HARD_TX_LOCK` 冲突。**结论：不能用“停队列”或“持有 TX lock”作为这项单帧测试的隔离办法。**
 
-首轮应采用环境隔离，而非改变 TX queue 语义：仅在 G6-B RAM-only initramfs 运行；无 DHCP client、网络管理 daemon、IPv4 地址/路由；测试前关闭 eth0 IPv6 自动地址生成/IPv6（防止 link-local/DAD 产生额外 TX）；无后台网络工具，只由本地 UART shell 显式触发一次测试。测试入口仍需拒绝并发触发。若同一窗口已获授权启用 `net:net_dev_start_xmit`，按设备过滤并核对该窗口只有预期的一次 start_xmit；多于一次则将本轮标记为 contaminated/invalid，不解释为 loopback PASS/FAIL。这个计数只能检测额外 TX，不能阻止额外帧被内部回环，因此 G6-B 环境隔离仍是必要条件。该方案尚未实机执行。
+首轮应采用环境隔离，而非改变 TX queue 语义。已检查当前 G6-B `/init`：启动脚本明确不打开任何接口、不发送数据包，只挂载 procfs/sysfs、打印状态并进入交互式 shell；没有启动 DHCP client 或网络管理 daemon。这使 RAM-only initramfs 成为合适的隔离环境，但用户手动操作仍可能引入额外 TX。执行前仍需检查无 DHCP/网络 daemon、无 IPv4 地址和路由；在接口 UP 前检查并临时禁用 eth0/all IPv6（防止 link-local/DAD 产生额外 TX）；无后台网络工具，只由本地 UART shell 显式触发一次测试。测试入口仍需拒绝并发触发。若同一窗口已获授权启用 `net:net_dev_start_xmit`，按设备过滤并核对该窗口只有预期的一次 start_xmit；多于一次则将本轮标记为 contaminated/invalid，不解释为 loopback PASS/FAIL。这个计数只能检测额外 TX，不能阻止额外帧被内部回环，因此 G6-B 环境隔离仍是必要条件。该方案尚未实机执行。
 
 ## 4. DWMAC4/5 loopback callback（已验证）
 
@@ -150,6 +150,7 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 - 上游单项测试的 skb、直接发送、packet_type 接收、timeout 与清理调用链已核对。
 - 标准 ethtool runner 会运行完整测试数组；不能用 `ethtool -t` 触发单项测试。
 - `CONFIG_STMMAC_SELFTESTS` 默认 n 且依赖 INET；Makefile 仅在启用时编入 `stmmac_selftests.o`，D1 诊断内核需显式启用。
+- 当前 G6-B `/init` 只挂载 procfs/sysfs、打印只读状态并进入 UART shell；明确不自动打开接口、不发包、不启动 DHCP 或网络服务。
 - DWMAC4/5 callback 只切换 MAC loopback LM 位。
 - DWMAC4 GMAC_CONFIG offset 0x0、LM bit 12；增加只读 getter callback 可检查并恢复 LM 原状态（设计候选，未实现）。
 - `netif_tx_disable()` 会 stop TX queues，导致 `__dev_direct_xmit()` 跳过 `netdev_start_xmit()`；不能用停队列/持有 TX lock 隔离普通流量后再复用上游 selftest。
