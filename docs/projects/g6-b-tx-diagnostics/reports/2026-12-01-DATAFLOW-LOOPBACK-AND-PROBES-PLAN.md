@@ -53,6 +53,35 @@
 
 **结论：**当前 G6-B 6.18 内核不能假定存在 Rockchip `mac_lb/phy_lb` sysfs 工具。不能直接运行 `ethtool -t` 来代替单项 MAC loopback。下一步必须先完成 6.12 工具到 6.18 的 API/结构兼容审计，再决定移植最小子集还是实现更小的诊断入口。
 
+## 2.5 本轮深入兼容性审计：两种 MAC 环回路径的风险差异
+
+固定 6.18 源码进一步核对结果：
+
+- `stmmac_test_mac_loopback()`（`stmmac_selftests.c`，函数位于约 402 行）构造带 STMMAC magic/id 的 IPv4/UDP skb；注册本设备的 `packet_type` 回调；调用 `dev_direct_xmit(skb, queue_mapping)`；等待回环帧返回后检查 MAC 地址、UDP 协议/端口、magic 和 id。
+- `dev_direct_xmit()` 会走设备的直接发送路径，不经过普通 qdisc 排队，但仍调用设备 `ndo_start_xmit`；因此其价值是验证 STMMAC 正常驱动 TX callback，而不是复制 Rockchip 私有 descriptor ring。
+- 该验证器不逐字节比较整个 UDP payload；主要以 STMMAC magic/id 和头字段作为回环身份/完整性标记。未来若需要更强验证，可在独立诊断测试中扩展 payload pattern/hash，不应误称现有测试已逐字节校验。
+- `stmmac_selftest_run()` 在所有测试前等待队列排空 200ms、打开 MAC loopback，之后遍历完整测试数组，最后关闭 loopback。数组第一项是 MAC Loopback，但公开 runner 并无单项选择参数。
+- `stmmac_set_mac_loopback()` 通过 MAC ops 的 `set_mac_loopback` callback 操作硬件；DWMAC4 实现读取 GMAC_CONFIG、设置/清除 LM 位。调用包装会返回 callback 是否存在的状态，但实际 callback 本身是 void。
+- 当前 G6-B 的运行配置尚未实测确认 `CONFIG_STMMAC_SELFTESTS`；即使启用，也不应通过标准 offline runner 触发全套测试。
+
+### 单项入口的设计约束
+
+提取/复用单项函数时，必须保留以下安全语义：
+1. 先检查设备已注册、运行、carrier 和 MAC ops callback 存在；拒绝并发/重复运行。
+2. 取得适当的 RTNL/驱动同步保护，确认 TX 队列已停止新业务并排空；不得让家庭网络正常流量在 MAC loopback 状态下被吞掉。
+3. 仅执行 `stmmac_test_mac_loopback()` 一项；超时后仍必须注销 packet_type、释放 skb/tpriv。
+4. 以单一清理出口保证 loopback bit 无论 PASS/FAIL/超时都恢复为关闭；保留原始 link speed/PHY 状态，不主动 reset PHY、DMA 或 GMAC。
+5. 记录测试前后 netdev/queue/link 状态和 MAC/DMA 错误计数；测试不修改 RGMII delayline。
+6. 诊断入口默认关闭，只能通过明确的一次性命令触发；启动过程、`/init` 和普通网络服务绝不自动执行。
+
+**当前最优选择：**在专用诊断内核中增加一个受控、一次性的 STMMAC 单项 MAC-loopback 入口；优先复用上游测试构造与接收验证逻辑。此实现比移植旧 Rockchip 私有 ring 更贴近真实 TX 路径，也避免旧工具的整机重初始化副作用。
+
+### 旧 Rockchip 工具为何不应整体移植
+
+6.12 工具 `dwmac_rk_loopback_run()` 的流程不是轻量测试：当接口原本 UP 时，它会调用 `ndo_stop`；可选 assert/deassert `stmmac_rst`；通过 MDIO 对 PHY 执行 reset；设置 loopback/强制速率；调用私有 DMA ring 初始化（其中包含 DMA reset、DMA/AXI/channel 初始化）；独立启动 TX/RX；结束后释放 ring、关闭 loopback 并重新 `ndo_open`。这会同时改变太多状态，且与正在运行的 6.18 stmmac ring 生命周期交错，存在较大风险。
+
+此外，旧工具的 PHY loopback helper 会直接读改写 BMCR，关闭 autoneg、设置 full duplex/速率/loopback，再由清理逻辑重新打开 autoneg；它没有完整保存并恢复 BMCR 原始值。**不能直接照搬其 PHY 状态恢复逻辑。**若以后需要 PHY loopback，应单独设计保存/恢复寄存器状态、确认 RTL8211F 支持行为、同步 phylink 状态的最小测试；不将旧工具 `dwmac_rk_loopback_run()` 当作安全封装。
+
 ## 2.4 更适合验证正常 TX 路径的 6.18 STMMAC MAC loopback 单项实现
 
 在同一固定 6.18.63 源码的 `stmmac_selftests.c` 中，`stmmac_test_mac_loopback()` 调用 `__stmmac_test_loopback()`，后者通过 `dev_direct_xmit(skb, attr->queue_mapping)` 提交测试 skb，并注册 packet_type 接收回调验证返回帧。该路径会进入 netdev 的正常发送回调（目标为 STMMAC `ndo_start_xmit/stmmac_xmit`），与 Rockchip `dwmac_rk_xmit()` 自建 descriptor 路径不同。
