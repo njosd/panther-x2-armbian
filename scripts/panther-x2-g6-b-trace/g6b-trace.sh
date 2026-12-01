@@ -78,7 +78,7 @@ do_status() {
     mount_state || return 1
     if test "$MOUNTED" -eq 1; then printf 'tracefs_mount=YES type=%s\n' "$MOUNT_TYPE"; else say "tracefs_mount=NO"; fi
     if test "$MOUNTED" -eq 1 && test -r "$TRACEFS/tracing_on"; then read_tracing && printf 'tracing_on=%s\n' "$TRACING"; else say "tracing_on=UNAVAILABLE"; fi
-    for m in mount_owned mountpoint_owned tracing_owned \
+    for m in mount_owned mountpoint_owned tracing_owned trace_session_started \
         probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
         filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
         enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb capture_done
@@ -141,7 +141,7 @@ do_inspect() {
 }
 
 no_resources() {
-    for m in tracing_owned probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
+    for m in tracing_owned trace_session_started probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
         filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
         enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb
     do is_set "$m" && { fail "ledger already contains $m"; return 1; }; done
@@ -285,7 +285,9 @@ do_start() {
     test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "start requires this script's tracefs mount"; return 1; }
     for m in probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status; do is_set "$m" || { fail "missing probe $m"; return 1; }; done
     is_set tracing_owned && { fail "tracing session already recorded"; return 1; }
+    is_set trace_session_started && { fail "previous trace session has not been captured/cleaned"; return 1; }
     global_idle || return 1
+    clear_mark capture_done || return 1
     filters_expected || return 1
     for cpu in cpu0 cpu1 cpu2 cpu3; do
         : > "$STATE/before_$cpu.stats"
@@ -301,11 +303,27 @@ do_start() {
     enable_event skb/consume_skb enabled_consume_skb || { disable_our_events; return 1; }
     enable_event skb/kfree_skb enabled_kfree_skb || { disable_our_events; return 1; }
     set_mark tracing_owned || { disable_our_events; fail "cannot record tracing ownership"; return 1; }
-    if ! printf '1\n' > "$TRACEFS/tracing_on"; then clear_mark tracing_owned; disable_our_events; fail "global tracing enable failed"; return 1; fi
-    if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
-        printf '0\n' > "$TRACEFS/tracing_on"
-        disable_our_events
+    set_mark trace_session_started || { clear_mark tracing_owned; disable_our_events; fail "cannot record trace-session ownership"; return 1; }
+    if ! printf '1\n' > "$TRACEFS/tracing_on"; then
+        clear_mark trace_session_started
         clear_mark tracing_owned
+        disable_our_events
+        fail "global tracing enable failed"
+        return 1
+    fi
+    if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
+        if printf '0\n' > "$TRACEFS/tracing_on"; then
+            if disable_our_events; then
+                clear_mark tracing_owned
+                clear_mark trace_session_started
+            else
+                fail "BEGIN marker failed and event disable was incomplete; ownership ledger retained"
+                return 1
+            fi
+        else
+            fail "BEGIN marker failed and tracing could not be stopped; ownership ledger retained"
+            return 1
+        fi
         fail "BEGIN marker failed; tracing stopped; no sender invoked"
         return 1
     fi
@@ -366,6 +384,7 @@ compare_stats() {
 }
 do_capture() {
     is_set tracing_owned && { fail "stop tracing before capture"; return 1; }
+    is_set trace_session_started || { fail "no completed trace session is recorded"; return 1; }
     mount_state || return 1
     test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "capture requires this script's tracefs mount"; return 1; }
     read_tracing || return 1
@@ -406,6 +425,10 @@ do_cleanup() {
         clear_mark tracing_owned || return 1
     fi
     disable_our_events || { fail "owned event disable incomplete; refusing unmount"; return 1; }
+    if is_set trace_session_started && ! is_set capture_done; then
+        fail "trace session has not been captured; run capture before cleanup/unmount"
+        return 1
+    fi
     delete_probe probe_wb_status wb_status || return 1
     delete_probe probe_tail_ptr tail_ptr || return 1
     delete_probe probe_tx_owner tx_owner || return 1
@@ -427,6 +450,7 @@ do_cleanup() {
     mount_state || return 1
     test "$MOUNTED" -eq 0 || { fail "tracefs still mounted after umount"; return 1; }
     clear_mark mount_owned || return 1
+    clear_mark trace_session_started || return 1
     if is_set mountpoint_owned; then rmdir "$TRACEFS" || { fail "created mountpoint not empty"; return 1; }; clear_mark mountpoint_owned || return 1; fi
     say "cleanup=COMPLETE; only script-owned resources removed"
     say "Captured /tmp evidence retained for UART export"
