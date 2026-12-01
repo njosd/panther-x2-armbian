@@ -116,7 +116,7 @@ index 000000000000..111111111111 100644
  #include <linux/bitrev.h>
  #include <linux/completion.h>
  #include <linux/crc32.h>
-@@ -402,5 +408,102 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+@@ -402,5 +408,104 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
  	return __stmmac_test_loopback(priv, &attr);
  }
  
