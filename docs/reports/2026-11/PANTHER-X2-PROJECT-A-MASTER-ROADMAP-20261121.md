@@ -38,6 +38,16 @@ G4-P1 的工作顺序：
 4. 用户已确认 DC 为唯一外部供电来源，USB-UART 无反向供电，板上各路电源最终来自 DC；不再重复追问供电源，也不把逐路识别 DC-DC 输出列为默认前置条件。
 5. 仅在主机侧审计得出明确且可控的最小方案后，另行进行设计审查；未获单独授权，不构建新的 probe 候选、不访问设备、不写介质、不触发 selector/PMIC 操作。
 
+### 2026-12-01 G6-B N7 ABCD-TX 发送路径实测归档
+
+N7（Run ID `C4E91A72`）单次 64-byte ABCD 测试帧已完成。用户态 `sendto()` 返回 64；trace 观察到目标帧内容、`stmmac_xmit`、DMA mapping、TX descriptor ownership、tail pointer、`net_dev_xmit rc=0`、writeback、DMA unmap 与 skb 回收；369/369 个事件完整，无 overrun 或 dropped events。iMac en0 对 `0x88b5` 抓包为 0 captured。该结果证明帧通过本轮观测到的 Linux 软件发送路径，但**不证明 MAC→RGMII→PHY 的物理发送**。当前未闭合区段仍为驱动交接之后至外部抓包之前；不得据此断言 PHY 故障或硬件损坏。
+
+完整脱敏报告：[G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](../2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)。原始 trace（79,482 bytes，SHA-256 `4c46d6e638bfce37381c7990757d174e24989daf2bdfc39e4aacdc939f061982`）及 pcap（24 bytes，SHA-256 `84d574a2ce7d10abbbd59cd7c94ccb9e96ac3f5cada39fc68d15f396801ebb6a`）保留在用户本机；按 `evidence/README.md` 隐私规则不将含 MAC/内核指针/本机路径的原始文件直接公开提交。
+
+控制器另有 stop/capture 状态衔接问题：`stop` 恢复原始 `tracing_on=1`，而 `capture` 要求 0；手动置 0 后导出成功。该问题归类为 trace 控制脚本问题。控制器管理资源已清理、原始状态已恢复；自定义 `frame_bytes` kprobe 已禁用但仍注册，无需额外重启。
+
+后续不重复 skb/DMA/descriptor/tail-pointer 检查，不重发同帧。下一步先做主机侧只读 MAC→PHY 静态研究，对照 6.1.65、6.1.116 黄金基线并复用 Project B 已有成果；只有明确静态证据缺口后，才提出单项最小只读实机验证并另行取得授权。
+
 ## 0. 统一项目定义
 
 从 2026-11-21 起，关于 Panther X2 的“最小系统”“最小验证系统”“最小 RAM Linux”“最小网络系统”“JP U-Boot 测试基线”及其架构、组件选择、实施步骤，统一称为**项目 A**。后续对话和仓库维护均以本总路线图及配套实施计划为工作基线。旧文档如有冲突，以本文件为准。
