@@ -162,14 +162,19 @@ delete_probe() {
     is_set "$m" || return 0
     if test -d "$TRACEFS/events/g6b/$n"; then
         printf '%s\n' "-:g6b/$n" >> "$TRACEFS/kprobe_events" || { fail "probe removal failed: g6b/$n"; return 1; }
+        if test -d "$TRACEFS/events/g6b/$n"; then fail "probe directory remains after delete: g6b/$n"; return 1; fi
     fi
     clear_mark "$m" || { fail "probe removed but ledger clear failed: $m"; return 1; }
 }
 clear_filter() {
-    e=$1; m=$2
+    e=$1; m=$2; expected=$3
     is_set "$m" || return 0
     event_filter "$e"
+    actual=$(cat "$FILTER_FILE") || return 1
+    test "$actual" = "$expected" || { fail "filter changed outside this script ($e=$actual); refusing to overwrite"; return 1; }
     printf '0\n' > "$FILTER_FILE" || { fail "filter clear failed: $e"; return 1; }
+    actual=$(cat "$FILTER_FILE") || return 1
+    test "$actual" = none || { fail "filter did not return to none ($e=$actual); ledger retained"; return 1; }
     clear_mark "$m"
 }
 rollback_register() {
@@ -178,11 +183,11 @@ rollback_register() {
     delete_probe probe_tail_ptr tail_ptr || rr=1
     delete_probe probe_tx_owner tx_owner || rr=1
     delete_probe probe_stmmac_xmit stmmac_xmit || rr=1
-    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys || rr=1
-    clear_filter dma/dma_map_phys filter_dma_map_phys || rr=1
-    clear_filter net/net_dev_xmit filter_net_dev_xmit || rr=1
-    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit || rr=1
-    clear_filter net/net_dev_queue filter_net_dev_queue || rr=1
+    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys 'device == "fe010000.ethernet"' || rr=1
+    clear_filter dma/dma_map_phys filter_dma_map_phys 'device == "fe010000.ethernet"' || rr=1
+    clear_filter net/net_dev_xmit filter_net_dev_xmit 'name == "eth0"' || rr=1
+    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit 'name == "eth0"' || rr=1
+    clear_filter net/net_dev_queue filter_net_dev_queue 'name == "eth0"' || rr=1
     if test "$rr" -eq 0; then say "registration_rollback=COMPLETE"; else say "registration_rollback=CLEANUP_INCOMPLETE; preserve ledger"; fi
     return "$rr"
 }
@@ -232,12 +237,16 @@ enable_event() {
         fail "event enable failed: $e"
         return 1
     fi
+    enabled_check=$(cat "$ENABLE_FILE") || return 1
+    test "$enabled_check" = 1 || { fail "event did not remain enabled: $e"; return 1; }
 }
 disable_event() {
     e=$1; m=$2
     is_set "$m" || return 0
     event_enable "$e"
     printf '0\n' > "$ENABLE_FILE" || { fail "event disable failed: $e"; return 1; }
+    disabled_check=$(cat "$ENABLE_FILE") || return 1
+    test "$disabled_check" = 0 || { fail "event remains enabled: $e"; return 1; }
     clear_mark "$m"
 }
 disable_our_events() {
@@ -433,11 +442,11 @@ do_cleanup() {
     delete_probe probe_tail_ptr tail_ptr || return 1
     delete_probe probe_tx_owner tx_owner || return 1
     delete_probe probe_stmmac_xmit stmmac_xmit || return 1
-    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys || return 1
-    clear_filter dma/dma_map_phys filter_dma_map_phys || return 1
-    clear_filter net/net_dev_xmit filter_net_dev_xmit || return 1
-    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit || return 1
-    clear_filter net/net_dev_queue filter_net_dev_queue || return 1
+    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys 'device == "fe010000.ethernet"' || return 1
+    clear_filter dma/dma_map_phys filter_dma_map_phys 'device == "fe010000.ethernet"' || return 1
+    clear_filter net/net_dev_xmit filter_net_dev_xmit 'name == "eth0"' || return 1
+    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit 'name == "eth0"' || return 1
+    clear_filter net/net_dev_queue filter_net_dev_queue 'name == "eth0"' || return 1
     for n in stmmac_xmit tx_owner tail_ptr wb_status; do
         test ! -d "$TRACEFS/events/g6b/$n" || { fail "probe g6b/$n remains; refusing unmount"; return 1; }
     done
