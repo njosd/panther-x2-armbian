@@ -121,9 +121,33 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
 
-第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 两份真实 full-build artifact，确认候选符号均存在，并完成 ARM64 $argN / $retval ABI 静态核验；并已沿 G5-A2 full build → G6-A Etcher package → G6-B Etcher package 的 Actions manifest/TF file hash 完成 G6-B PREPARE-ONLY kernel Image SHA256 闭环（add5acfe...f7d7），因此 G5-A2 vmlinux/System.map/DWARF 已可用于候选探针设计。目标机当前运行实例 build-id 尚未现场读回，但这不是 N2 离线设计的阻塞项。N2 仍保持 IN PROGRESS，待完成最终 event command/filter 静态审查和采集/清理设计。
+第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status、tail pointer 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 真实 full-build artifact，完成 G6-B Image SHA256 → G5-A2 vmlinux/System.map/DWARF 身份闭环，完成 ARM64 kprobe 参数 ABI 和四个候选探针的静态设计。Project B P1–P4、B2-0、G0.5 已逐项复核并建立明确跳过清单；net/DMA 事件 filter 字段、trace buffer stats/丢事件判据已从同 commit 文档核实。另核实当前 G6-B BusyBox applet 极简集合不含 umount/rmdir；G0.5 已有完整 panther-abcd-tx sender 与 pcap verifier 规格/构建流程可复用，不需要重新设计。N2 仍保持 IN PROGRESS，最后待完成一次性 RAM trace capture/cleanup 脚本设计、BusyBox 最小补充 applet 决策，以及最终工具包清单审查。
 
 出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
+
+
+
+### N2 追加执行约束：Project B 复用优先
+
+- [Project B 复用清单与明确跳过项](./reports/2026-12-01-N2-golden-and-community-crosscheck.md#17-project-b-既有成果复用清单明确跳过项与仅条件复核项) 是 G6-B 的强制检查表。
+- DHCP/client、MAC、offload、EEE、100M、RX/NAPI、MAC 地址来源、U-Boot 基础枚举、PHYCR2 workaround、clock tree、RGMII delay、PHY reset、普通 descriptor/OWN/barrier/tail pointer、queue0/channel0、DMA coherency/IOMMU、IRQ/NAPI/watchdog 静态审计均不得重复展开。
+- P4 pinctrl 首 pin 缺陷已降为极低/理论候选；没有新的 pinctrl/regmap errno 证据，不再调查。
+- G6-B 当前优先级是同一帧运行时数据流的第一个异常点，以及该点对应的当前 6.18 组件配置/软件处理。硬件本体不是默认嫌疑；外部 E6 只用于最终验证数据是否实际到达对端。
+- 新近 FBE 社区案例只保留条件性计数检查；除非 fatal_bus_error_irq 增量非零，否则不启用 FBE/IRQ 专项追踪，不复制上游 patch。
+
+### N2 一次性工具包初步清单（待 N2 最终审查）
+
+当前 G6-B initramfs 的 BusyBox 由 allnoconfig + 精简 fragment 构建，只包含 shell、cat、dmesg、echo、ls、mkdir、mount、printf、tail、test、uname、ip 等极简 applets；没有 umount/rmdir，也没有 grep/awk/tee/sha256sum。trace capture/cleanup 不能假设这些命令存在。
+
+G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap verifier，可直接复用，不再新设计 sender。G6-B 保留旧 g6b-tx-once 的 --check-only 用途；实际唯一单帧发送优先由 panther-abcd-tx 负责，输出 run_id、sequence、完整 frame hex、digest、sendto rc/errno。
+
+若 N2 审查确认可行，唯一一次性 PREPARE-ONLY initramfs 更新最多包含：
+1. BusyBox 增加 umount、rmdir 两个 applets，满足 tracefs 挂载/卸载与空挂载点清理；
+2. 复用 panther-abcd-tx 静态 AArch64 binary（在 G6-B workflow 同步编译/自测），旧 g6b-tx-once 保留作 check-only；
+3. 一个只使用 ash 内建语法、cat/echo/printf/test/mkdir/mount/umount/rmdir 的 RAM-only trace 控制/采集/清理脚本；
+4. trace 原始输出和 per-CPU stats 暂存 /tmp，之后经 UART 控制台输出到 iMac 保存；不在 Panther 侧增加 ssh/scp/nc/python/trace-cmd/perf/bpftrace/awk/grep/sha256sum。
+
+脚本默认只显示 help/status，不自动 mount、不注册 probe、不 enable tracing、不发包；各动作由用户明确运行对应子命令。kernel Image、DTB、boot.scr、boot.cmd、U-Boot、GPT 均保持不变。若任何一项证明不需要，就从清单删除，不为了“完整工具箱”增加 applet。
 
 ### N3 — Tracefs/Debugfs 准入与临时挂载（HOLD，需授权）
 
