@@ -119,4 +119,4 @@ Project B 的证据仍严格保留其适用版本和条件，不将旧版本结�
 
 ## 2026-12-02 TE 生命周期源码审计补充
 
-固定 6.18.63 与黄金 6.1.65/6.1.116 对照后，未发现 6.18 独有的 `GMAC_CONFIG.TE` 清零或整寄存器覆盖路径。TX DMA start 三版本均通过 read-modify-write 设置 TE；MAC disable 显式清 TE；其他已审查的 core 配置及 link-up speed/duplex 更新均保留 TE。该结论属于源码静态审计，不是 Panther 实机 TE readback；TE、RGMII TXC/TXD/TX_CTL、PHY/MDI 仍保持橙色未验证。详见 [TE 生命周期审计](PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)。
+固定 6.18.63 与黄金 6.1.65/6.1.116 对照后，未发现 6.18 独有的 `GMAC_CONFIG.TE` 清零或整寄存器覆盖路径。TX DMA start 三版本均通过 read-modify-write 设置 TE；DWMAC4 4.00+ MAC disable callback 显式清 TE；其他已审查的 core 配置及 link-up speed/duplex 更新均保留 TE。hwif callback 依 MAC HW version ID 选择，现有 N7 归档未记录该 ID，Panther 实际 callback 分支仍未确认。该结论属于源码静态审计，不是 Panther 实机 TE readback；TE、RGMII TXC/TXD/TX_CTL、PHY/MDI 仍保持橙色未验证。详见 [TE 生命周期审计](PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)。
