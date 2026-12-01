@@ -508,3 +508,45 @@ Project B 的核心价值是：已经把旧故障的候选范围从 DHCP、RX、
 - 对该函数使用 kretprobe 时，记录到的是 helper 执行完 writel 后的参数值/返回时刻；它证明软件执行了 tail-pointer MMIO 写入路径，不证明 DMA 已 fetch descriptor，也不等于寄存器 readback。
 
 因此 §15 的四参数 ABI 候选定义是与精确源码原型一致的；最终是否能在运行时注册仍留给 N4。
+
+
+## 21. 当前 G6-B initramfs 工具盘点：复用现有 ABCD，不重造 sender
+
+读取 G6-B initramfs build workflow 和 BusyBox config fragment，确认当前工具实际是 allnoconfig + 显式 applet allowlist，而不是完整 BusyBox：
+
+- 已包含：ash/sh、cat、dmesg、echo、ls、mkdir、mount、printf、tail、test、uname、ip。
+- 明确不包含常用网络配置 applets：ifconfig、route、arp、ping、nc、netstat、telnet、wget、udhcpc、udhcpd、nslookup。
+- 当前 fragment 没有启用 umount/rmdir；因此当前 G6-B PREPARE-ONLY initramfs 不能独立完成 tracefs mount/unmount 的闭环清理。
+- 当前没有 grep/awk/tee/sha256sum/date 等工具；trace capture 设计不能依赖这些命令。
+
+### 21.1 最小 BusyBox 补充
+
+只增加：
+- CONFIG_UMOUNT=y，并在 initramfs 中提供 /bin/umount；
+- CONFIG_RMDIR=y，并提供 /bin/rmdir。
+
+shell 本身可完成循环、参数展开、read、test、重定向；cat/echo/printf 足以完成 trace marker、event filter、trace 文件和 per-CPU stats 保存。无需增加 grep/awk/tee/sha256sum。
+
+### 21.2 复用已存在的 ABCD sender
+
+主分支已有 scripts/panther-abcd-tx/panther-abcd-tx.c 和独立构建 workflow：
+- 静态 AArch64 ELF；有 QEMU SHA-256/frame self-test。
+- 明确指定 interface、run_id（8 hex chars）和 sequence。
+- 拒绝 loopback、接口管理状态 DOWN；只读读取 ifindex/MAC/flags。
+- 只发送一帧 64-byte Ethernet-II broadcast，EtherType 0x88B5。
+- 输出 source/destination MAC、run_id、sequence、digest、完整 frame hex、sendto return/errno。
+- 只有显式执行发送命令才会调用唯一的 sendto；--self-test 不发送。
+- 配套 verify-pcap.py 在 iMac/桌面侧验证 pcap，不需要把 Python 带进 Panther。
+
+因此不需要设计 sender v2。建议保留当前 g6b-tx-once --check-only 作为无发送 AF_PACKET/interface preflight；实际唯一单帧发送改由已有 panther-abcd-tx 完成。旧 sender 保留不修改，新的 sender 作为独立二进制加入一次性 initramfs。
+
+### 21.3 一次性工具包的候选边界
+
+在 N2 最终审查通过后，唯一一次 PREPARE-ONLY initramfs 更新只考虑：
+1. BusyBox 增加 umount/rmdir；
+2. 加入已有 panther-abcd-tx 静态 AArch64 binary（可在 G6-B build workflow 内从已审源码重编并跑 QEMU self-test）；
+3. 加入只用现有 ash/cat/echo/printf/test/mkdir/mount/umount/rmdir 的 RAM-only trace control/capture/cleanup shell script。
+
+不加入 trace-cmd、perf、bpftrace、Python、ethtool、ssh/scp/nc、awk/grep/tee/sha256sum。FBE 社区案例不具备当前 Panther 触发条件，且现有最小 initramfs 无 ethtool；不为一个 resume 专属低适用性案例单独加入 ethtool。
+
+脚本通过 UART 控制台输出短 trace 和 per-CPU stats，iMac 终端保存原始文本并计算哈希。N2/N3/N4/N7 各自仍受授权边界约束；镜像构建/烧录也需单独授权，且仅 SU08G。
