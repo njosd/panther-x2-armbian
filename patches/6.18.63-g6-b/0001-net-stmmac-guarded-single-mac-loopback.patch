@@ -22,14 +22,14 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/hwif.h b/drivers/net/ethernet/s
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/hwif.h
 +++ b/drivers/net/ethernet/stmicro/stmmac/hwif.h
-@@ -260,5 +260,6 @@ struct stmmac_ops {
+@@ -394,5 +394,6 @@ struct stmmac_ops {
  	/* Loopback for selftests */
  	void (*set_mac_loopback)(void __iomem *ioaddr, bool enable);
 +	int (*get_mac_loopback)(void __iomem *ioaddr, bool *enabled);
  	/* RSS */
  	int (*rss_configure)(struct mac_device_info *hw,
  			     struct stmmac_rss *cfg, u32 num_rxq);
-@@ -430,4 +431,6 @@
+@@ -481,4 +482,6 @@
  #define stmmac_set_mac_loopback(__priv, __args...) \
  	stmmac_do_void_callback(__priv, mac, set_mac_loopback, __args)
 +#define stmmac_get_mac_loopback(__priv, __args...) \
@@ -40,7 +40,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c b/drivers/net/eth
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
-@@ -1900,6 +1900,12 @@ static void dwmac4_set_mac_loopback(void __iomem *ioaddr, bool enable)
+@@ -815,6 +815,12 @@ static void dwmac4_set_mac_loopback(void __iomem *ioaddr, bool enable)
  	writel(value, ioaddr + GMAC_CONFIG);
  }
  
@@ -53,19 +53,19 @@ index 000000000000..111111111111 100644
  static void dwmac4_sarc_configure(void __iomem *ioaddr, int val)
  {
  	u32 value = readl(ioaddr + GMAC_CONFIG);
-@@ -2890,4 +2896,5 @@ const struct stmmac_ops dwmac4_ops = {
+@@ -961,4 +967,5 @@ const struct stmmac_ops dwmac4_ops = {
  	.set_filter = dwmac4_set_filter,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
  	.sarc_configure = dwmac4_sarc_configure,
  	.config_l3_filter = dwmac4_config_l3_filter,
-@@ -2925,4 +2932,5 @@ const struct stmmac_ops dwmac410_ops = {
+@@ -998,4 +1005,5 @@ const struct stmmac_ops dwmac410_ops = {
  	.flex_pps_config = dwmac5_flex_pps_config,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
  	.sarc_configure = dwmac4_sarc_configure,
  	.config_l3_filter = dwmac4_config_l3_filter,
-@@ -2960,4 +2968,5 @@ const struct stmmac_ops dwmac510_ops = {
+@@ -1035,4 +1043,5 @@ const struct stmmac_ops dwmac510_ops = {
  	.flex_pps_config = dwmac5_flex_pps_config,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
@@ -75,12 +75,12 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac.h
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
-@@ -900,3 +900,4 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv);
+@@ -459,3 +459,4 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv);
 +void stmmac_selftest_debugfs_init(struct stmmac_priv *priv);
  #else
  static inline void stmmac_selftest_run(struct net_device *dev,
  				       struct ethtool_test *etest, u64 *buf)
-@@ -920,4 +924,5 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
+@@ -472,4 +473,5 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
  {
  	return -EOPNOTSUPP;
  }
@@ -90,7 +90,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -745,5 +745,9 @@ static void stmmac_init_fs(struct net_device *dev)
+@@ -6972,5 +6972,9 @@ static void stmmac_init_fs(struct net_device *dev)
  	debugfs_create_file("dma_cap", 0444, priv->dbgfs_dir, dev,
  			    &stmmac_dma_cap_fops);
  
@@ -104,7 +104,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c b/drivers/ne
 index 000000000000..111111111111 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
-@@ -6,5 +6,11 @@
+@@ -7,5 +7,11 @@
   */
  
 +#include <linux/debugfs.h>
@@ -116,7 +116,7 @@ index 000000000000..111111111111 100644
  #include <linux/bitrev.h>
  #include <linux/completion.h>
  #include <linux/crc32.h>
-@@ -365,5 +371,102 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+@@ -408,5 +414,102 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
  	return __stmmac_test_loopback(priv, &attr);
  }
  
