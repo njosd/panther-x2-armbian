@@ -108,7 +108,14 @@ jobs:
           sudo umount work/mnt
           sudo losetup -d "$LOOP"
           trap - EXIT
-          sudo e2fsck -fn "${IMAGE}" 2>&1 | tee work/output/e2fsck-readonly-check.txt
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup_fsck(){ sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup_fsck EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1" 2>&1 | tee work/output/e2fsck-readonly-check.txt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
       - name: Verify unchanged payload, new G6-B uInitrd, GPT and U-Boot
         run: |
           set -euo pipefail
@@ -139,7 +146,9 @@ jobs:
       - name: Create G6-B Etcher image and provenance manifests
         run: |
           set -euo pipefail
+          cp work/output/TF-FILES-SHA256.txt work/TF-FILES-SHA256-G6B.txt
           cp -a work/g6a/. work/output/
+          cp work/TF-FILES-SHA256-G6B.txt work/output/TF-FILES-SHA256.txt
           rm -f work/output/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
           mv work/output/G6-A-TF-IMAGE-MANIFEST.txt work/output/G6-A-TF-IMAGE-MANIFEST-BASELINE.txt
           mv work/output/G6-A-INITRAMFS-MANIFEST.txt work/output/G6-A-INITRAMFS-MANIFEST-BASELINE.txt
@@ -150,8 +159,6 @@ jobs:
           cp work/g6b/g6b-tx-once-self-test.txt work/output/
           cp work/g6b/g6b-tx-once-cpio-self-test.txt work/output/
           cp work/g6b/ip-link-smoke.txt work/output/
-          cp work/output/TF-FILES-SHA256.txt work/output/TF-FILES-SHA256.txt.tmp
-          mv work/output/TF-FILES-SHA256.txt.tmp work/output/TF-FILES-SHA256.txt
           {
             echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
             echo "dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
