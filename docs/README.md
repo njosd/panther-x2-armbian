@@ -5,7 +5,7 @@
 ## 当前唯一执行主线：项目 A
 - [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过；2026-12-02 TE 接口审查未找到安全窄读取入口，TE 继续橙色未验证。
 
-- [DWMAC4 TE 只读接口审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：确认现有 ethtool register dump 范围过宽、STMMAC debugfs 没有 TE 单项状态文件；6.1.65/6.1.116 同样没有窄接口，TE 维持橙色，不做实机读取。
+- [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 直接写入、清零、RMW 与启动/停止调用链；未发现 6.18 独有 TE 清零/覆盖路径，不打补丁，下一步评估 RGMII TXC/TXD/TX_CTL 直接观测。\n\n- [DWMAC4 TE 只读接口审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：确认现有 ethtool register dump 范围过宽、STMMAC debugfs 没有 TE 单项状态文件；6.1.65/6.1.116 同样没有窄接口，TE 维持橙色，不做实机读取。
 
 - [G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：对照 6.1.65、6.1.116 与 6.18.63 的 DWMAC4 writeback、link-up、TX clock 和 MAC enable 顺序；确认 descriptor 状态语义一致，下一项最小缺口为 MAC_CONFIG.TE 运行态只读证据，G6-A reset 证据仍不完整。
 
