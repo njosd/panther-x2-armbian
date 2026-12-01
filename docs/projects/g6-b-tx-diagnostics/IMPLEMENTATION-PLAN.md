@@ -265,11 +265,11 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 IN PROGRESS。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；N3 HOLD（等待单独授权）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-当前只做 N2 最后一部分：完成 RAM-only trace control/capture/cleanup 脚本的静态设计，核定 BusyBox 只需增加 umount/rmdir，并固定一次性工具包清单。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计，明确 BusyBox 仅需增加 umount/rmdir，并固定一次性工具包清单；脚本尚未实现或测试。最终报告见 [N2 trace control/capture/cleanup](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
@@ -296,9 +296,9 @@ N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前节点：N2 — Trace 观测设计（IN PROGRESS）
-最近完成：N0、N1；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查已归档
-下一项：完成 RAM-only trace capture/cleanup 脚本静态审查和一次性 PREPARE-ONLY initramfs 工具清单；G6-B package Image 已绑定 G5-A2 vmlinux/System.map
+当前节点：N3 — Tracefs/Debugfs 准入与临时挂载（HOLD，需单独授权）
+最近完成：N0、N1、N2；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查、RAM-only trace 控制/采集/清理事务设计均已归档
+下一项：先解决现有 initramfs 缺少 umount/rmdir 的安全清理前置条件；脚本实现和一次性 PREPARE-ONLY 工具包构建/测试需单独规划与授权，然后提交 N3 独立操作单。G6-B package Image 已绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
