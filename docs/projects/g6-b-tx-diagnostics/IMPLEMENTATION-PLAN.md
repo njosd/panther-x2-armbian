@@ -1,6 +1,6 @@
 # G6-B 实施节点计划与跨对话续接指南
 
-- 计划版本：v1.3
+- 计划版本：v1.4
 - 日期：2026-12-01
 - 项目：Panther X2 G6-B TX Diagnostics
 - 目标内核：Linux 6.18.63+
@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：D1 — 补丁、配置、对象编译与完整 ARM64 Image 构建均 PASS；N3 tracefs 操作单已准备；新 Etcher 工件、SU08G 写卡和 tracefs 挂载分别等待授权，N3 仍 HOLD
+- 当前执行位置：N3 — 最新 G6-B PREPARE-ONLY Etcher 工件已构建并验证；SU08G 写卡与 tracefs 临时挂载仍分别等待授权，N3 仍 HOLD
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -37,7 +37,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 | N0 | 项目边界与基线冻结 | COMPLETE |
 | N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
 | N2 | Trace 观测设计 | COMPLETE（静态设计完成；运行时未验证） |
-| N3 | Tracefs/Debugfs 准入与临时挂载 | HOLD，需授权 |
+| N3 | Tracefs/Debugfs 准入与临时挂载 | Etcher 工件 READY；SU08G 写卡及 tracefs 临时挂载仍 HOLD，需分别授权 |
 | N4 | 无发送条件下的探针配置验证 | NOT STARTED，需授权 |
 | N5 | 单帧发送器与关联标识准备 | NOT STARTED |
 | N6 | iMac 对端抓包夹具准备 | NOT STARTED |
@@ -102,14 +102,14 @@ flowchart TB
 
 | 标记 | 位置 / 目的 | 当前状态 |
 |---|---|---|
-| P1–P2 | 网络核心与 netdev tracepoints | N2 静态设计完成；N3/N4 运行时验证未授权 |
+| P1–P2 | 网络核心与 netdev tracepoints | N2 静态设计完成；N3 Etcher 工件 READY，尚未写卡/挂载/启用事件 |
 | P3 | `stmmac_xmit()` entry/return | 候选探针已完成静态设计；未注册、未运行 |
 | P4–P5 | DMA、descriptor、OWN、completion/reclaim | 字段与候选入口已静态审计；未注册、未运行 |
 | L1 | DWMAC MAC 内部环回，走普通 STMMAC TX 路径 | D1 patch/config/object/full Image 构建 PASS（run 46625339808、46626221696）；MAC 环回尚未执行 |
 | L2 | PHY 环回 | 暂不执行；等待前序边界证据 |
 | E6 | iMac 对端同帧验收 | 既有两次未收到；下一轮必须重新准备抓包并单独授权发送 |
 
-**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；Image 尚未在 Panther 上启动。N3 tracefs 仅读操作单已准备，但旧 G6-B 镜像缺少新 trace controller 与卸载 applets；必须先准备新的 PREPARE-ONLY Etcher 工件，并分别取得 SU08G 写卡和 tracefs 临时挂载授权。N3/N4 继续 HOLD；CI 构建通过不代表实机环回或物理 TX 通过。
+**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；D1 Image 尚未在 Panther 上启动。N3 专用 PREPARE-ONLY Etcher 工件已构建成功（run 46630546461，artifact ID 15478507555），其基础内核/DTB沿用 G6-A 基线，仅替换为已验证的 G6-B trace-ready RAM initramfs；该工件用于 N3 tracefs 准入，不含 D1 新增 MAC-loopback 内核补丁。旧 G6-B Etcher 镜像不得用于 N3。新工件尚未写入 SU08G；写卡与 tracefs 临时挂载仍须分别取得当次明确授权。N3/N4 继续 HOLD；CI 构建通过不代表实机环回或物理 TX 通过。
 
 ---
 
@@ -211,7 +211,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 进入条件：N2 完成；提交单独操作单，列明挂载点、文件系统类型、仅读取内容、卸载顺序和异常清理；用户对当次临时挂载明确授权。
 
-**前置工具包构建门：COMPLETE（CI only）。**Actions run [46612114431](https://github.com/njosd/panther-x2-armbian/actions/runs/46612114431) 已成功构建 ARM64 静态 BusyBox、trace controller、ABCD sender、RAM initramfs/uInitrd，并通过 QEMU self-test、CPIO 内容核验和 SHA256 manifest。Artifact：`panther-x2-g6-b-initramfs-ip-PREPARE-ONLY`（ID `15468551902`，SHA256 `ecae4c2cf54d96046db22ff12f973da79bfec562924a13e381bdfeb1f6cf2838`）。构建提交 `8662d62` 与当前分支 HEAD `5af120d` 的差异仅为文档，工具源码未变化，因此 artifact 输入仍与当前分支一致。该 artifact 不是 Etcher TF 镜像；没有写 SU08G，也没有访问 Panther。当前 G6-B 已烧录镜像仍不包含这些组件，**不得用旧镜像进入 N3**。Etcher image packaging、SU08G 实际写卡分别独立评估/授权。N3 本身仍 HOLD，需当次明确授权临时挂载 tracefs/debugfs。
+**前置工具包构建门：COMPLETE（CI only）。**Actions run [46612114431](https://github.com/njosd/panther-x2-armbian/actions/runs/46612114431) 已成功构建 ARM64 静态 BusyBox、trace controller、ABCD sender、RAM initramfs/uInitrd，并通过 QEMU self-test、CPIO 内容核验和 SHA256 manifest。Artifact：`panther-x2-g6-b-initramfs-ip-PREPARE-ONLY`（ID `15468551902`，SHA256 `ecae4c2cf54d96046db22ff12f973da79bfec562924a13e381bdfeb1f6cf2838`）。随后 Etcher 封装 [run 46630546461](https://github.com/njosd/panther-x2-armbian/actions/runs/46630546461) 成功，Artifact：`panther-x2-g6-b-SU08G-Etcher-image-PREPARE-ONLY`（ID `15478507555`，ZIP SHA256 `a715fdd60e3ddecd5fdef03f468aad2f56eb604c209ed3e908b366ce7d7dd5c1`，16,238,985 bytes，保留至 2026-12-31）。封装校验确认 GPT、U-Boot、G6-A 基线 Image/DTB/boot.scr/boot.cmd 均保持不变；仅更新 uInitrd 与测试说明。该镜像沿用 G6-A 基线内核，不含 D1 新增 MAC-loopback 补丁，适用范围仅为 N3 tracefs 准入。该 artifact 是 Etcher-ready 压缩镜像，但**没有写 SU08G，也没有访问 Panther**。当前已烧录的旧 G6-B 镜像仍不得用于 N3。SU08G 实际写卡与 N3 tracefs 临时挂载分别独立授权；N3 本身继续 HOLD。
 
 拟议边界：
 - tracefs 挂载到 /sys/kernel/tracing。
@@ -323,7 +323,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；G6-B PREPARE-ONLY 工具包 CI 构建 COMPLETE；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）；N3 tracefs 仅读操作单 PREPARED；尚未进行 Panther 实机启动、环回或发包；N3 HOLD（等待新工具镜像、SU08G 写卡及挂载动作的分别授权）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；G6-B PREPARE-ONLY initramfs 与 Etcher image 构建 COMPLETE（run 46612114431、46630546461）；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）；N3 操作单 PREPARED；新 Etcher 工件尚未写卡，Panther 实机 N3/N4、MAC/PHY 环回及新的发包测试均未执行；N3 HOLD（等待 SU08G 写卡和 tracefs 临时挂载的分别授权）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
@@ -354,9 +354,9 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前工作：N3 新 PREPARE-ONLY Etcher 工件准备与授权边界确认；N3 仍保持 HOLD
-最近完成：N0、N1、N2；trace controller 与 ABCD sender 已进入 PREPARE-ONLY initramfs，Actions run 46612114431 构建成功，artifact ID 15468551902；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 tracefs 仅读操作单已准备，见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
-下一项：先取得用户对构建新的 PREPARE-ONLY Etcher 工件的明确同意；该工件不写卡。随后 SU08G 写卡与 N3 tracefs 临时挂载仍须分别单独授权。DWMAC4 只读 getter 与安全单项 debugfs 入口已编译进完整 Image，但尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+当前工作：等待用户明确授权将已验证的 PREPARE-ONLY Etcher 镜像写入 SU08G；随后再单独授权 N3 tracefs 临时挂载。N3 仍保持 HOLD
+最近完成：N0、N1、N2；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+下一项：等待用户对 SU08G 写卡的明确授权。写卡并从该卡启动后，仍需单独授权 N3 tracefs 仅读挂载/检查/卸载；N3 不启用事件、不注册探针、不发包。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
@@ -379,6 +379,7 @@ kprobe/event 注册授权：无
 - [D1 补丁应用、配置、对象编译与完整 Image 构建验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)
 - [G6-B D1 full-kernel build workflow](../../../.github/workflows/g6-b-d1-full-kernel-build.yml)
 - [N3 Tracefs 仅读挂载操作单（未执行）](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+- [N3 PREPARE-ONLY Etcher image build run 46630546461](https://github.com/njosd/panther-x2-armbian/actions/runs/46630546461)
 
 ---
 
