@@ -1,11 +1,11 @@
-# G6-B D1：独立补丁应用、配置断言与 STMMAC 对象交叉编译验证
+# G6-B D1：补丁、配置、对象编译与完整内核 Image 验证
 
 - 日期：2026-12-01
 - 分支：`project-g6-b-tx-diagnostics`
 - CI commit：`b8da0918302baf90eb9a025d7dc37084be87b357`
 - 固定 Linux 源码：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`
-- 状态：**D1 PATCH APPLY + CONFIG + AFFECTED OBJECT BUILD PASS**
-- 下一步：独立完整 ARM64 Image 构建；不打包 Etcher，不访问设备
+- 状态：**D1 PATCH APPLY + CONFIG + AFFECTED OBJECT BUILD + FULL IMAGE BUILD PASS**
+- 下一步：审查工件并准备 N3；不打包 Etcher，不访问设备
 
 ## 1. CI 结果
 
