@@ -81,7 +81,8 @@ index 000000000000..111111111111 100644
  static inline void stmmac_selftest_run(struct net_device *dev,
  				       struct ethtool_test *etest, u64 *buf)
 @@ -920,6 +924,7 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
- 	return 0;
+ {
+ 	return -EOPNOTSUPP;
  }
 +static inline void stmmac_selftest_debugfs_init(struct stmmac_priv *priv) { }
  #endif
@@ -93,8 +94,9 @@ index 000000000000..111111111111 100644
  	debugfs_create_file("dma_cap", 0444, priv->dbgfs_dir, dev,
  			    &stmmac_dma_cap_fops);
  
-+	if (IS_ENABLED(CONFIG_STMMAC_SELFTESTS))
-+		stmmac_selftest_debugfs_init(priv);
++	#if IS_ENABLED(CONFIG_STMMAC_SELFTESTS)
++	stmmac_selftest_debugfs_init(priv);
++	#endif
 +
  	rtnl_unlock();
  }
