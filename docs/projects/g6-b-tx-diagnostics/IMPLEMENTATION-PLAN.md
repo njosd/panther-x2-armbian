@@ -155,7 +155,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 进入条件：N2 完成；提交单独操作单，列明挂载点、文件系统类型、仅读取内容、卸载顺序和异常清理；用户对当次临时挂载明确授权。
 
-**当前前置阻塞：**现有 G6-B initramfs BusyBox 未包含 umount/rmdir，无法保证 tracefs 临时挂载后按计划安全卸载并清理本脚本创建的空挂载点。因此不得直接用现有镜像进入 N3。须先完成 RAM-only 控制脚本实现与静态/QEMU 测试，并将 umount/rmdir 纳入一次性 PREPARE-ONLY 工具包；构建和 SU08G 烧录分别需要明确授权。
+**当前前置阻塞：**仓库已实现 RAM-only trace 控制脚本，新增 G6-B 专用 BusyBox overlay（umount/rmdir），并完成 PREPARE-ONLY initramfs/Etcher 打包 workflow 的代码集成；但尚未执行 ARM64 BusyBox 构建、QEMU CPIO/sender 测试或生成新 G6-B artifact。当前现有 G6-B 镜像仍不包含这些新组件，**不得用现有镜像进入 N3**。下一步须先取得授权并运行一次 G6-B PREPARE-ONLY initramfs build；Etcher image packaging 和 SU08G 实际写卡分别独立授权。
 
 拟议边界：
 - tracefs 挂载到 /sys/kernel/tracing。
@@ -271,7 +271,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计，明确 BusyBox 仅需增加 umount/rmdir，并固定一次性工具包清单；脚本尚未实现或测试。最终报告见 [N2 trace control/capture/cleanup](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。其后续工具化已完成第一步：新增 `g6b-trace.sh` 和 G6-B 专用 BusyBox overlay（仅增加 umount/rmdir），并更新 G6-B PREPARE-ONLY 构建与 Etcher 打包 workflow。Host BusyBox ash 语法及 help/status/invalid-command smoke test PASS（Actions run 46578947979）。实现与验证边界见 [trace controller implementation report](./reports/2026-12-01-trace-controller-implementation.md)。ARM64 BusyBox/CPIO/QEMU sender 构建尚未运行，现有 G6-B artifact 仍是旧版本。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
@@ -298,9 +298,9 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计，明�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前节点：N3 — Tracefs/Debugfs 准入与临时挂载（HOLD，需单独授权）
-最近完成：N0、N1、N2；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查、RAM-only trace 控制/采集/清理事务设计均已归档
-下一项：先解决现有 initramfs 缺少 umount/rmdir 的安全清理前置条件；脚本实现和一次性 PREPARE-ONLY 工具包构建/测试需单独规划与授权，然后提交 N3 独立操作单。G6-B package Image 已绑定 G5-A2 vmlinux/System.map
+当前节点：N3 前置工具包构建门（等待用户授权；N3 本身仍 HOLD）
+最近完成：N0、N1、N2；trace 控制脚本已实现，host BusyBox ash 验证 PASS；G6-B BusyBox overlay、initramfs 构建集成、ABCD sender 复用和手动 Etcher 打包入口已准备
+下一项：先取得授权并运行 G6-B PREPARE-ONLY initramfs build，检查 ARM64 BusyBox applets、脚本 ash 语法、ABCD sender QEMU self-test、CPIO 内容和 SHA256 manifest；该构建不烧录、不访问 Panther。生成新 artifact 后，再提交 N3 独立操作单并等待 N3 单独授权。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
