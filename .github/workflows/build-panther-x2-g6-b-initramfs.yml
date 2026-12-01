@@ -3,10 +3,10 @@ name: G6-B build RAM initramfs with minimal BusyBox ip (PREPARE ONLY)
 on:
   push:
     branches:
-      - project-a-g6-b-initramfs-ip-tool
+      - project-a-g6-a-initramfs-ip-tool
     paths:
       - '.github/workflows/build-panther-x2-g6-b-initramfs.yml'
-      - 'scripts/panther-x2-g6-b-initramfs/**'
+      - 'scripts/panther-x2-g6-a-initramfs/**'
   workflow_dispatch:
 
 permissions:
@@ -183,7 +183,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/verify
           gzip -dc work/output/initramfs.cpio.gz | (cd work/verify && sudo cpio -idm --quiet)
-          cmp scripts/panther-x2-g6-b-initramfs/init work/verify/init
+          cmp scripts/panther-x2-g6-a-initramfs/init work/verify/init
           cmp work/output/busybox work/verify/bin/busybox
           cmp work/output/g6b-tx-once work/verify/bin/g6b-tx-once
           qemu-aarch64-static work/verify/bin/g6b-tx-once --self-test > work/output/g6b-tx-once-cpio-self-test.txt
@@ -226,7 +226,7 @@ jobs:
             echo "eth0_state_change=not_performed"
             echo "packet_tx_rx=not_performed"
             echo "dhcp_ip_configuration=not_performed"
-            echo "G6-B=not_authorized_or_started"
+            echo "G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-B-INITRAMFS-MANIFEST.txt
           (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
