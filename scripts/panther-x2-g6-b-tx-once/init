@@ -1,0 +1,54 @@
+#!/bin/sh
+# Panther X2 Project-A G6-B RAM-only shell with one-shot TX probe.
+# The probe is never invoked automatically.
+PATH=/bin:/sbin
+HOME=/
+PS1='(panther-x2-project-a-g6-b) # '
+export PATH HOME PS1
+
+echo
+echo "=== Panther X2 Project-A G6-B RAM-only TX test environment ==="
+echo "G6-A boot chain and G5-A2 kernel/DTB are reused unchanged."
+echo "The one-shot AF_PACKET probe is /bin/g6b-tx-once."
+echo "No interface is opened and no packet is sent by /init."
+echo "First confirm the iMac tcpdump capture is running; invoke the probe only once."
+echo "No persistent filesystem is mounted and no block device is written."
+
+mkdir -p /proc /sys /dev /run
+if ! mount -t proc proc /proc; then
+    echo "WARNING: could not mount procfs"
+fi
+if ! mount -t sysfs sysfs /sys; then
+    echo "WARNING: could not mount sysfs"
+fi
+
+echo
+echo "--- Kernel and command line ---"
+uname -a
+cat /proc/cmdline
+
+echo
+echo "--- Device model ---"
+if test -r /proc/device-tree/model; then
+    cat /proc/device-tree/model
+    echo
+else
+    echo "Device-tree model unavailable"
+fi
+
+echo
+echo "--- Network interfaces (read-only) ---"
+/bin/busybox ip link
+
+echo
+echo "--- G6-B probe build identity (non-transmitting) ---"
+/bin/g6b-tx-once --self-test
+
+echo
+echo "--- Last kernel messages ---"
+dmesg | tail -n 100
+
+echo
+echo "G6-B shell ready. No interface has been opened and no packet has been sent by /init."
+echo "Do not invoke /bin/g6b-tx-once until separately instructed."
+exec /bin/sh -i
