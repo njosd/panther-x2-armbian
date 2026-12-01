@@ -211,11 +211,13 @@ index 000000000000..111111111111 100644
 +	.write = stmmac_mac_loopback_write,
 +};
 +
++#ifdef CONFIG_DEBUG_FS
 +void stmmac_selftest_debugfs_init(struct stmmac_priv *priv)
 +{
 +	debugfs_create_file("mac_loopback_once", 0200, priv->dbgfs_dir,
 +			    priv->dev, &stmmac_mac_loopback_fops);
 +}
++#endif
 +
  static int stmmac_test_mmc(struct stmmac_priv *priv)
  {
