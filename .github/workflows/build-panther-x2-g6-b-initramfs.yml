@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/build-panther-x2-g6-b-initramfs.yml'
       - 'scripts/panther-x2-g6-a-initramfs/**'
+      - 'scripts/panther-x2-g6-b-tx-once/**'
   workflow_dispatch:
 
 permissions:
@@ -183,7 +184,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/verify
           gzip -dc work/output/initramfs.cpio.gz | (cd work/verify && sudo cpio -idm --quiet)
-          cmp scripts/panther-x2-g6-a-initramfs/init work/verify/init
+          cmp scripts/panther-x2-g6-b-tx-once/init work/verify/init
           cmp work/output/busybox work/verify/bin/busybox
           cmp work/output/g6b-tx-once work/verify/bin/g6b-tx-once
           qemu-aarch64-static work/verify/bin/g6b-tx-once --self-test > work/output/g6b-tx-once-cpio-self-test.txt
