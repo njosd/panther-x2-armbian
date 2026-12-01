@@ -204,3 +204,8 @@ trace 中与目标帧对应的事件顺序：
 | Trace 状态账本 | 原始 trace 文件尾部 `__G6B_STATE_BEGIN__` | 见本报告 §4.1、§5 |
 
 原始 trace/pcap 不在本提交中作为未脱敏文件公开；此报告是仓库内的脱敏记录与证据索引。
+
+
+## 9. 后续 MAC→PHY 源码审计
+
+已完成后续只读源码对照，精确解码 N7 的 DWMAC4 writeback，并核对 6.1.65、6.1.116 与 6.18.63 的 link-up / TX clock / MAC enable 顺序。结论及下一项最小只读观察见 [N7 MAC→PHY 边界源码审计](./PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)。
