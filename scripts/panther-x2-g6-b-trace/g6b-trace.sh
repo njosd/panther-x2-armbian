@@ -255,9 +255,9 @@ save_stats() {
     for f in "$TRACEFS"/per_cpu/cpu*/stats; do
         test -r "$f" || continue
         sfound=1
-        cdir=\${f%/stats}
-        cpu=\${cdir##*/}
-        cat "$f" > "$STATE/\${phase}_\${cpu}.stats" || { fail "cannot save stats for $cpu"; return 1; }
+        cdir=${f%/stats}
+        cpu=${cdir##*/}
+        cat "$f" > "$STATE/${phase}_${cpu}.stats" || { fail "cannot save stats for $cpu"; return 1; }
     done
     test "$sfound" -eq 1 || { fail "no per-CPU stats found"; return 1; }
 }
@@ -328,7 +328,7 @@ do_stop() {
 stat_value() {
     STAT_VALUE=
     while IFS=: read -r key value; do
-        if test "$key" = "$2"; then set -- $value; STAT_VALUE=\${1:-}; return 0; fi
+        if test "$key" = "$2"; then set -- $value; STAT_VALUE=${1:-}; return 0; fi
     done < "$1"
     return 1
 }
@@ -337,10 +337,10 @@ compare_stats() {
     for af in "$STATE"/after_cpu*.stats; do
         test -s "$af" || continue
         found_after=1
-        ab=\${af##*/}
-        cpu=\${ab#after_}
-        cpu=\${cpu%.stats}
-        bf=$STATE/before_\${cpu}.stats
+        ab=${af##*/}
+        cpu=${ab#after_}
+        cpu=${cpu%.stats}
+        bf=$STATE/before_${cpu}.stats
         if ! test -r "$bf"; then printf 'TRACE INCOMPLETE: before stats missing for %s\n' "$cpu"; incomplete=1; continue; fi
         for key in overrun 'commit overrun' 'dropped events'; do
             if ! stat_value "$bf" "$key"; then printf 'TRACE INCOMPLETE: before %s missing %s\n' "$cpu" "$key"; incomplete=1; continue; fi
@@ -431,7 +431,7 @@ do_cleanup() {
     say "Captured /tmp evidence retained for UART export"
 }
 
-case "\${1:-help}" in
+case "${1:-help}" in
     help|-h|--help) usage; exit 0 ;;
     status) do_status; exit $? ;;
     mount) do_mount; exit $? ;;
