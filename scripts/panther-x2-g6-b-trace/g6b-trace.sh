@@ -148,8 +148,13 @@ no_resources() {
 set_filter() {
     e=$1; m=$2; expr=$3
     event_filter "$e"
-    printf '%s\n' "$expr" > "$FILTER_FILE" || { fail "filter write failed: $e"; return 1; }
-    if ! set_mark "$m"; then printf '0\n' > "$FILTER_FILE"; fail "filter set but ledger update failed: $e"; return 1; fi
+    set_mark "$m" || { fail "cannot record filter ownership: $e"; return 1; }
+    if ! printf '%s\n' "$expr" > "$FILTER_FILE"; then
+        if ! printf '0\n' > "$FILTER_FILE"; then fail "filter write/rollback failed: $e; ledger retained"; return 1; fi
+        clear_mark "$m"
+        fail "filter write failed: $e"
+        return 1
+    fi
 }
 delete_probe() {
     m=$1; n=$2
@@ -256,12 +261,31 @@ save_stats() {
     done
     test "$sfound" -eq 1 || { fail "no per-CPU stats found"; return 1; }
 }
+filters_expected() {
+    for spec in \
+        'net/net_dev_queue|name == "eth0"' \
+        'net/net_dev_start_xmit|name == "eth0"' \
+        'net/net_dev_xmit|name == "eth0"' \
+        'dma/dma_map_phys|device == "fe010000.ethernet"' \
+        'dma/dma_unmap_phys|device == "fe010000.ethernet"'
+    do
+        old_ifs=$IFS
+        IFS='|'
+        set -- $spec
+        IFS=$old_ifs
+        event_filter "$1"
+        actual=$(cat "$FILTER_FILE") || return 1
+        test "$actual" = "$2" || { fail "filter changed after registration: $1 ($actual)"; return 1; }
+    done
+}
+
 do_start() {
     mount_state || return 1
     test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "start requires this script's tracefs mount"; return 1; }
     for m in probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status; do is_set "$m" || { fail "missing probe $m"; return 1; }; done
     is_set tracing_owned && { fail "tracing session already recorded"; return 1; }
     global_idle || return 1
+    filters_expected || return 1
     for cpu in cpu0 cpu1 cpu2 cpu3; do
         : > "$STATE/before_$cpu.stats"
         : > "$STATE/after_$cpu.stats"
@@ -361,9 +385,9 @@ do_cleanup() {
     if ! is_set mount_owned; then
         if test "$MOUNTED" -eq 1; then fail "tracefs is externally owned; cleanup will not touch it"; return 1; fi
         if is_set mountpoint_owned; then
-            rmdir "$TRACEFS" || { fail "cannot remove script-created mountpoint"; return 1; }
+            if test -d "$TRACEFS"; then rmdir "$TRACEFS" || { fail "cannot remove script-created mountpoint"; return 1; }; fi
             clear_mark mountpoint_owned
-            say "removed script-created empty mountpoint"
+            say "removed/confirmed absent script-created mountpoint"
             return 0
         fi
         no_resources && { say "cleanup=NO_OP"; return 0; }
