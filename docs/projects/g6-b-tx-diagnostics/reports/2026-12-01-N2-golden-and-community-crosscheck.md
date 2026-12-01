@@ -231,3 +231,52 @@ Linux Rockchip 上游 patch 为 RK3566/RK3568 增加/使用 DELAY_ENABLE()，并
 - XDP、TSO、resume 专属案例不进入当前单帧首轮工具集。
 - RGMII delay 案例进入硬件条件交叉核对表，不直接触发任何 delay/GRF 补丁。
 - G6-A reset success 仍是 G6-B 真实发帧的前置 STOP/GO 条件。
+
+
+## 13. G5-A2 同构建 DWARF / 符号地址 / 反汇编核对
+
+已从 Artifact 15380120938 解包同构建 vmlinux，确认 .config 包含 CONFIG_DEBUG_INFO=y、CONFIG_DEBUG_INFO_DWARF5=y。使用该 vmlinux 的 DWARF 信息读取结构布局，并用 nm/objdump 检查实际目标函数。
+
+### 13.1 结构偏移（G5-A2 vmlinux）
+
+| 结构字段 | DWARF offset / size |
+|---|---:|
+| struct sk_buff.len | offset 104, size 4 |
+| struct sk_buff.data_len | offset 108, size 4 |
+| struct sk_buff.head | offset 184, size 8 |
+| struct sk_buff.data | offset 192, size 8 |
+| struct dma_desc.des0 | offset 0, size 4 |
+| struct dma_desc.des1 | offset 4, size 4 |
+| struct dma_desc.des2 | offset 8, size 4 |
+| struct dma_desc.des3 | offset 12, size 4 |
+| struct dma_desc | size 16 |
+
+这些偏移与既有运行时报告记录的 skb.len=104、skb.data=192 以及 dma_desc 16-byte layout 一致；本轮是从 G5-A2 实际 vmlinux 再次独立读取，不把 R1 或不同 build 的偏移套用到目标。
+
+### 13.2 G5-A2 符号实际地址和大小
+
+| 函数 | System.map/nm 地址 | 类型 | 大小 |
+|---|---:|:---:|---:|
+| stmmac_xmit | ffff800080c69b10 | local text t | 0x1818 |
+| stmmac_tx_clean.constprop.0 | ffff800080c66684 | local text t | 0x834 |
+| dwmac4_set_tx_owner | ffff800080c76470 | local text t | 0x10 |
+| dwmac4_wrback_get_tx_status | ffff800080c76a78 | local text t | 0xdc |
+| dwmac4_set_tx_tail_ptr | ffff800080c77f04 | global text T | 0x34 |
+| dwmac4_dma_start_tx | ffff800080c77f38 | global text T | 0x8c |
+| dma_map_page_attrs | ffff800080164830 | global text T | 0x58 |
+
+G5-A1 相同符号也存在，但 G5-A2 的额外 PHY patch 导致部分地址偏移。因此若实际 G6-B Image 属于 G5-A2 lineage，应使用 G5-A2 地址；若属于 G5-A1，则使用 G5-A1 地址。最终仍必须先绑定当前 G6-B Image SHA256。
+
+### 13.3 参数位置和优化情况
+
+- stmmac_xmit 反汇编入口将 x0 保存为 skb、x1 保存为 net_device，和源码原型 stmmac_xmit(struct sk_buff *skb, struct net_device *dev) 一致。
+- dwmac4_wrback_get_tx_status 反汇编入口直接从 x1 读取 descriptor 的 des3（offset 12），和原型第二参数 struct dma_desc *p 一致；返回状态通过 w0/x0 返回。
+- dwmac4_set_tx_owner 保留为独立 16-byte local text function，反汇编为对 descriptor des3 的 OWN 位读改写；kretprobe 在返回时读取 arg1 指向的 descriptor，可观察软件设置 OWN 后的内容。
+- stmmac_tx_clean.constprop.0 确实是 constprop 后的符号。精确源码原型为 stmmac_tx_clean(priv, budget, queue, pending_packets)；反汇编入口使用 x0=priv、w1=budget、w2=queue、x3=pending_packets。该函数仍有四个入口参数，但必须用实际符号名而不是未优化的源码名注册候选探针。
+- dma_map_page_attrs 在 vmlinux 中有独立 global text symbol，函数参数 ABI 可按 ARM64 x0–x5 对照其精确原型；但是否在当前 G6-B 实际 Image 中使用相同符号地址仍取决于 Image 身份绑定。
+
+### 13.4 探针注册结论边界
+
+G5-A1/G5-A2 System.map 与 vmlinux 证明这些符号在候选构建中存在，且关键参数寄存器映射和 descriptor 字段布局可由静态证据支持。它们仍然是 kprobe_events 注册前的静态准入材料，不证明运行时符号解析、blacklist 检查、kprobe parser 接受最终 event command 或探针实际命中。
+
+不在 N2 写入任何 kprobe event，不访问运行时 /proc/kallsyms，这些属于 N3/N4 及授权边界。
