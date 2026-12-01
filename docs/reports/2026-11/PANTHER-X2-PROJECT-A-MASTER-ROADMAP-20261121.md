@@ -50,6 +50,12 @@ N7（Run ID `C4E91A72`）单次 64-byte ABCD 测试帧已完成。用户态 `sen
 
 后续不重复 skb/DMA/descriptor/tail-pointer 检查，不重发同帧。先从现有记录核查 G6-A reset 结果；若原始证据缺失则保留 INCOMPLETE，不重复开接口。MAC→PHY 方向只继续做主机侧只读静态研究，对照 6.1.65、6.1.116 黄金基线并复用 Project B 已有成果；只有明确静态证据缺口后，才提出单项最小只读实机验证并另行取得授权。
 
+### 2026-12-01 N7 后续 MAC→PHY 边界源码审计
+
+新增只读对照：[N7 MAC→PHY 边界源码审计](../2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)。固定 6.18.63 与 6.1.65/6.1.116 比较 DWMAC4 writeback：`des3=0x30000000` / `ret=0` 表示单描述符完成、OWN 清零且无 TX error summary；关键状态判定在三版本一致。比较 `stmmac_mac_link_up()` 顺序：三版本均在 speed/clock 配置后调用 `stmmac_mac_set(..., true)`；6.18 新增 `set_clk_tx_rate` 返回/日志路径，但错误仍不阻止 MAC enable，黄金版本同样不因 `clk_set_rate` 错误 fail-stop。DWMAC4 `GMAC_CONFIG_TE` 为 bit1，N7 未记录该位的运行时 readback。
+
+当前最小未闭合的软件观察点是 MAC transmitter enable（TE）；先审查安全的单寄存器只读接口，不执行全寄存器 dump，不使用 devmem。即使 TE=1，也不等于 RGMII 物理波形已验证。G6-A DWMAC4 software reset 结果及 ring/IRQ/NAPI 证据仍缺，状态继续 **EVIDENCE INCOMPLETE**；从现有日志核查，不能补记 PASS，不重做 N7 或重复开接口。
+
 ## 0. 统一项目定义
 
 从 2026-11-21 起，关于 Panther X2 的“最小系统”“最小验证系统”“最小 RAM Linux”“最小网络系统”“JP U-Boot 测试基线”及其架构、组件选择、实施步骤，统一称为**项目 A**。后续对话和仓库维护均以本总路线图及配套实施计划为工作基线。旧文档如有冲突，以本文件为准。
