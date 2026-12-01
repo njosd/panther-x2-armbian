@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：N3 — 最新 G6-B PREPARE-ONLY Etcher 工件已构建并验证；SU08G 写卡与 tracefs 临时挂载仍分别等待授权，N3 仍 HOLD
+- 当前执行位置：N3 COMPLETE（SU08G 新镜像启动、tracefs 临时挂载、7 个事件 format 读取、候选符号读取、卸载均完成）；N4 HOLD，等待单独授权无发送探针注册验证
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -37,8 +37,8 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 | N0 | 项目边界与基线冻结 | COMPLETE |
 | N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
 | N2 | Trace 观测设计 | COMPLETE（静态设计完成；运行时未验证） |
-| N3 | Tracefs/Debugfs 准入与临时挂载 | Etcher 工件 READY；SU08G 写卡及 tracefs 临时挂载仍 HOLD，需分别授权 |
-| N4 | 无发送条件下的探针配置验证 | NOT STARTED，需授权 |
+| N3 | Tracefs/Debugfs 准入与临时挂载 | COMPLETE（tracefs mount、7 个事件 format、符号可见性、卸载已验证；debugfs 未挂载且非本轮所需） |
+| N4 | 无发送条件下的探针配置验证 | HOLD，需单独授权注册/注销最小探针；无发送、无接口状态变化 |
 | N5 | 单帧发送器与关联标识准备 | NOT STARTED |
 | N6 | iMac 对端抓包夹具准备 | NOT STARTED |
 | N7 | ABCD + DMA 同帧跟踪 | NOT STARTED，单帧需授权 |
@@ -103,14 +103,14 @@ flowchart TB
 
 | 标记 | 位置 / 目的 | 当前状态 |
 |---|---|---|
-| P1–P2 | 网络核心与 netdev tracepoints | N2 静态设计完成；N3 Etcher 工件 READY，尚未写卡/挂载/启用事件 |
+| P1–P2 | 网络核心与 netdev tracepoints | N3 实机已读取 7 个事件 format；事件尚未启用 |
 | P3 | `stmmac_xmit()` entry/return | 候选探针已完成静态设计；未注册、未运行 |
 | P4–P5 | DMA、descriptor、OWN、completion/reclaim | 字段与候选入口已静态审计；未注册、未运行 |
 | L1 | DWMAC MAC 内部环回，走普通 STMMAC TX 路径 | D1 patch/config/object/full Image 构建 PASS（run 46625339808、46626221696）；MAC 环回尚未执行 |
 | L2 | PHY 环回 | 暂不执行；等待前序边界证据 |
 | E6 | iMac 对端同帧验收 | 既有两次未收到；下一轮必须重新准备抓包并单独授权发送 |
 
-**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；D1 Image 尚未在 Panther 上启动。N3 专用 PREPARE-ONLY Etcher 工件已构建成功（run 46630546461，artifact ID 15478507555），其基础内核/DTB沿用 G6-A 基线，仅替换为已验证的 G6-B trace-ready RAM initramfs；该工件用于 N3 tracefs 准入，不含 D1 新增 MAC-loopback 内核补丁。旧 G6-B Etcher 镜像不得用于 N3。新工件尚未写入 SU08G；写卡与 tracefs 临时挂载仍须分别取得当次明确授权。N3/N4 继续 HOLD；CI 构建通过不代表实机环回或物理 TX 通过。
+**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。D1 补丁、最终配置、三个对象编译和完整 ARM64 Image 构建均已通过；D1 Image 尚未在 Panther 上启动。N3 专用 PREPARE-ONLY Etcher 工件已构建成功（run 46630546461，artifact ID 15478507555），用户已确认写入 SU08G 并从卡启动。实机已完成 tracefs 临时挂载、7 个事件 format 读取、kallsyms 候选符号读取、kprobe_events 文件检查及成功卸载；报告见 N3 runtime audit。运行时未提供 available_filter_functions，/sys/kernel/btf/vmlinux 不存在；这不等于 kprobe 不可用。N3 COMPLETE；N4 仍需单独授权。CI 构建/trace 准入通过不代表实机探针命中、环回或物理 TX 通过。
 
 ---
 
@@ -324,7 +324,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成，运行时未验证）；G6-B PREPARE-ONLY initramfs 与 Etcher image 构建 COMPLETE（run 46612114431、46630546461）；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）；N3 操作单 PREPARED；新 Etcher 工件尚未写卡，Panther 实机 N3/N4、MAC/PHY 环回及新的发包测试均未执行；N3 HOLD（等待 SU08G 写卡和 tracefs 临时挂载的分别授权）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）；N3 COMPLETE（SU08G 启动、tracefs 临时挂载、7 个事件 format、候选符号及 kprobe_events 只读检查、卸载均已实机验证）；N4 HOLD（等待无发送条件下注册/读取/注销最小探针的单独授权）；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
