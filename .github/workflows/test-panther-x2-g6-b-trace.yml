@@ -42,6 +42,13 @@ jobs:
           grep -Fq 'global tracing is active but not owned' "$SCRIPT"
           grep -Fq 'global tracing/event state is not idle' "$SCRIPT"
           grep -Fq 'ownership ledger retained' "$SCRIPT"
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("scripts/panther-x2-g6-b-trace/g6b-trace.sh").read_text()
+          ledger = source.split("no_resources() {", 1)[1].split("\\n}", 1)[0]
+          assert "return 0" in ledger, "clean ledger must return success"
+          assert "trace_session_started" in ledger, "active trace session must block re-registration"
+          PY
           busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
           grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-default-help.txt
           busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
