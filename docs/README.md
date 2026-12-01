@@ -4,6 +4,8 @@
 
 ## 当前唯一执行主线：项目 A
 
+- [G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：对照 6.1.65、6.1.116 与 6.18.63 的 DWMAC4 writeback、link-up、TX clock 和 MAC enable 顺序；确认 descriptor 状态语义一致，下一项最小缺口为 MAC_CONFIG.TE 运行态只读证据，G6-A reset 证据仍不完整。
+
 - [G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)：归档 Run ID C4E91A72 的 sender、iMac pcap、369-event trace 完整性、trace 控制器清理和阶段性结论；明确 Linux 软件发送路径已观察到，但 MAC→PHY 物理发送未验证。
 
 - [6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)：补充 DMA/GRF/RGMII/PHY/IRQ/NAPI 静态结论与未决观察项；不替代 R5/R6 精确黄金基线报告，不改变硬件准入状态。
