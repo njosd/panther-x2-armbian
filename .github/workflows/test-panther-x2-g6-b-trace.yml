@@ -36,6 +36,9 @@ jobs:
           set -euo pipefail
           SCRIPT=scripts/panther-x2-g6-b-trace/g6b-trace.sh
           busybox ash -n "$SCRIPT"
+          grep -Fq 'trace_session_started' "$SCRIPT"
+          grep -Fq 'run capture before cleanup/unmount' "$SCRIPT"
+          grep -Fq 'refusing to adopt/unmount' "$SCRIPT"
           busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
           grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-default-help.txt
           busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
