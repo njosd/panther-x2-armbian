@@ -219,7 +219,9 @@ Linux Rockchip 上游 patch 为 RK3566/RK3568 增加/使用 DELAY_ENABLE()，并
 - G5-A2 在相同 baseline 上额外应用一项 RTL8211F PHYCR2 readback logging patch，DTB unchanged；
 - 两份 artifact 都包含同构建 vmlinux、System.map、Image、config 和 SHA256 清单。
 
-**重要限制（现已部分闭合）：** G6-B PREPARE-ONLY 镜像的构建 provenance 已经可以逐级绑定到 G5-A2 Image：G5-A2 full-build artifact 15380120938 输出 Image SHA256 `add5acfe...05158`；G6-A packaging Run 46534055875 / Artifact 15434125053 明确从该 G5-A2 PHYCR2 diagnostic artifact 取 Image，并在 G6-A boot manifest 记录同一 SHA256；G6-B packaging Run 46561175643 / Artifact 15444659672 又从该 G6-A Etcher image 解包，只替换 uInitrd 和 TEST-INFO，最终 G6-B manifest 与 TF file hash 再次记录 Image SHA256 `add5acfe...05158`。G6-B raw Etcher image SHA256 为 `99aed7bd...e7883`，gzip SHA256 为 `ac4e1d53...d8330`。因此，**G6-B PREPARE-ONLY 镜像内的 kernel Image 已精确绑定到 G5-A2 full-build vmlinux/System.map**，可以使用本报告 §13 的 G5-A2 符号地址和 DWARF 偏移设计探针。\n\n仍需区分：仓库/Actions 能证明 PREPARE-ONLY 包内的 Image 身份；它本身不等于目标机当前运行内核的现场 build-id 读回。若未来需要证明当前运行实例与该包一致，可在获准的运行时只读检查中比对 kernel build-id；这不是 N2 当前继续阻塞项。
+**重要限制（现已部分闭合）：** G6-B PREPARE-ONLY 镜像的构建 provenance 已经可以逐级绑定到 G5-A2 Image：G5-A2 full-build artifact 15380120938 输出 Image SHA256 `add5acfe...05158`；G6-A packaging Run 46534055875 / Artifact 15434125053 明确从该 G5-A2 PHYCR2 diagnostic artifact 取 Image，并在 G6-A boot manifest 记录同一 SHA256；G6-B packaging Run 46561175643 / Artifact 15444659672 又从该 G6-A Etcher image 解包，只替换 uInitrd 和 TEST-INFO，最终 G6-B manifest 与 TF file hash 再次记录 Image SHA256 `add5acfe...05158`。G6-B raw Etcher image SHA256 为 `99aed7bd...e7883`，gzip SHA256 为 `ac4e1d53...d8330`。因此，**G6-B PREPARE-ONLY 镜像内的 kernel Image 已精确绑定到 G5-A2 full-build vmlinux/System.map**，可以使用本报告 §13 的 G5-A2 符号地址和 DWARF 偏移设计探针。
+
+仍需区分：仓库/Actions 能证明 PREPARE-ONLY 包内的 Image 身份；它本身不等于目标机当前运行内核的现场 build-id 读回。若未来需要证明当前运行实例与该包一致，可在获准的运行时只读检查中比对 kernel build-id；这不是 N2 当前继续阻塞项。
 
 ## 12. 对当前诊断集合的影响
 
@@ -299,3 +301,44 @@ G5-A1/G5-A2 System.map 与 vmlinux 证明这些符号在候选构建中存在，
 结论：当前 G6-B PREPARE-ONLY 候选包的 kernel Image 与 G5-A2 vmlinux/System.map 属于同一次 full build，故 §13 G5-A2 符号地址/函数大小/结构偏移适用于该候选镜像。G6-B package workflow 没有重建或替换内核。
 
 现场运行实例 build-id 尚未单独读回；这不影响候选包静态探针设计，但未来如需核实实机当前运行实例，可将 /sys/kernel/notes 的 GNU build-id 与 G5-A2 vmlinux 的 ELF build-id 比对。该检查属于只读运行时核验，不在本轮执行。
+
+
+## 15. G6-B 专用候选 kprobe event 定义（静态设计，不执行）
+
+依据目标内核 kprobetrace 文档，入口参数使用 $argN（N 从 1 开始），kretprobe 可读取原始函数参数并使用 $retval；内存字段通过 +OFFSET(FETCHARG):TYPE 读取。ARM64 参数映射已在 §4 核验，G6-B Image 与 G5-A2 build 已在 §14 绑定。
+
+以下是拟提交 N4 的候选定义文本，**不是当前执行命令，不得复制到设备执行**。最终仍须在 N4 获得单独授权后验证 parser、symbol resolution 和输出 format。
+
+### 15.1 首轮必需候选（4 个探针点）
+
+1. STMMAC xmit 入口：记录 skb/device 和线性帧长度/数据指针。
+   - p:g6b/stmmac_xmit stmmac_xmit skb=$arg1:u64 dev=$arg2:u64 len=+104($arg1):u32 data_len=+108($arg1):u32 data=+192($arg1):u64
+2. OWN 发布完成：在 dwmac4_set_tx_owner 返回时读取 descriptor 四个 word。
+   - r:g6b/tx_owner dwmac4_set_tx_owner desc=$arg1:u64 des0=+0($arg1):x32 des1=+4($arg1):x32 des2=+8($arg1):x32 des3=+12($arg1):x32
+3. TX tail pointer 提交：在 dwmac4_set_tx_tail_ptr 返回时记录四个真实函数参数。
+   - r:g6b/tail_ptr dwmac4_set_tx_tail_ptr priv=$arg1:u64 ioaddr=$arg2:u64 tail_ptr=$arg3:x32 chan=$arg4:u32
+4. descriptor write-back 状态：在 dwmac4_wrback_get_tx_status 返回时读取 descriptor DES3 和驱动状态码。
+   - r:g6b/wb_status dwmac4_wrback_get_tx_status desc=$arg2:u64 des3=+12($arg2):x32 ret=$retval:s32
+
+### 15.2 条件候选（首轮不默认启用）
+
+- stmmac_tx_clean.constprop.0：只有当 wb_status 与 skb consume/free 不能解释完成/回收时才增加。已核实实际参数为 x0=priv、x1=budget、x2=queue、x3=pending_packets，返回值为 int。
+  - r:g6b/tx_clean stmmac_tx_clean.constprop.0 priv=$arg1:u64 budget=$arg2:s32 queue=$arg3:u32 pending=$arg4:u64 ret=$retval:s32
+- dma_map_page_attrs：仅当 dma_map_phys 静态事件无法在同帧窗口内与 xmit 关联时增加。该函数的参数是 dev/page/offset/size/dir/attrs，DMA map event 本身已记录 phys/DMA address、size、direction、device；故先不重复启用。
+  - r:g6b/dma_map_page_ret dma_map_page_attrs dev=$arg1:u64 page=$arg2:u64 offset=$arg3:u64 size=$arg4:u64 dir=$arg5:u32 attrs=$arg6:u64 dma=$retval:u64
+
+### 15.3 关联和风险边界
+
+- net_dev_* 静态事件提供 skbaddr、device、queue、protocol、len 和 ndo_start_xmit rc；stmmac_xmit kprobe 用 skb 指针和 dev 指针将网络核心与驱动入口关联。
+- dma_map_phys / dma_unmap_phys 静态事件提供 phys_addr、dma_addr、size、dir、attrs；事件具有 common_pid。普通 AF_PACKET 小帧单次测试期间，先用同一发送进程 PID + eth0 + 短时间窗口关联，不为此默认增加 map_page_attrs 探针。
+- descriptor OWN 和 tail pointer 都只是软件侧 handoff 证据；OWN=1、tail-pointer 函数返回不证明 DMA 已 fetch descriptor 或线上发出。
+- wrback status、skb consume/free 是驱动观察到的完成/回收证据；仍不证明 PHY TXD/TXC 电气信号或对端收帧。
+- 不读完整 payload；sender marker、EtherType 0x88B5、长度、唯一单帧窗口与 iMac pcap 共同关联。当前 sender 固定 marker 足以做单次窗口区分；是否替换为 G0.5 run_id/sequence sender 留待工具缺口评审，不预先修改。
+- 首轮静态事件仅过滤 eth0 的 net_dev_*；kprobe 以单帧短窗口启用。completion 事件不按发送 PID 强行过滤，避免遗漏 softirq/ksoftirqd 上下文。
+- 不启用 function_graph/function tracer，不加入全局函数跟踪。
+
+### 15.4 首轮 trace 采集规模建议
+
+单帧窗口只启用 7 个静态 trace events + 4 个 kretprobe/kprobe 点。先检查 trace buffer overrun/drop 计数；容量以运行时 CPU 数和 event format 复核后再定，暂不写死。trace 输出存放 RAM-only /tmp，停止 tracing 后导出一次，保留原始 trace 与解析摘要，再按清理清单注销探针/事件并恢复原状态。
+
+N2 仍须完成：trace event format 文件的运行时字段验证设计、静态 filter 语法核验、trace buffer/drop 检查方法、采集/清理脚本的 PREPARE-ONLY 审查。实际 mount/注册/启用全部留给 N3/N4 的独立授权。
