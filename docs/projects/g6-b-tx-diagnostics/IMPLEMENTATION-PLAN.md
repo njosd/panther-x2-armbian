@@ -324,3 +324,18 @@ kprobe/event 注册授权：无
 ---
 
 执行纪律：先设计，后授权；先追踪，后发送；先定位，后修复。
+
+
+### D1 追加：内核补丁与构建集成边界（2026-12-01）
+
+已完成只读仓库集成审计，见 [D1 kernel build integration audit](./reports/2026-12-01-D1-kernel-build-integration-audit.md)。
+
+关键结论：
+- `patches/6.18.63/0001..0004` 是 G5-A1 固定基线补丁序列；G5-A2 在其后额外应用 `patches/6.18.63-g5-a2/0001-...phycr2-readback.patch`。
+- G5-A1/G5-A2 full-kernel workflow 固定 Linux source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`，使用冻结 G4-P1 config + G5-A1 网络 fragment。
+- G6-B 当前 initramfs workflow 不 checkout/patch/build Linux kernel；G5-A1/G5-A2 kernel workflow 的 push trigger 绑定各自历史分支，不会因 G6-B 分支更新而触发。
+- G5-A1/G5-A2 配置流程没有显式启用 `CONFIG_STMMAC_SELFTESTS`。D1 专用 kernel config 必须显式要求 `CONFIG_INET=y` 和 `CONFIG_STMMAC_SELFTESTS=y`，并核对 olddefconfig 后的最终结果。
+
+D1 后续实现应隔离新增 `patches/6.18.63-g6-b/` 与 G6-B 专用 kernel diagnostic workflow；按固定顺序应用 G5-A1 四补丁、G5-A2 PHYCR2 patch、D1 patch；复用与当前 G6-B Image 对应的冻结配置，仅增加明确的 D1 配置选项。首轮 CI 只做 patch apply、目标对象编译和 config/diff 审计；完整 Image 构建另设独立步骤。不得改写 G5-A1/G5-A2 基线，不自动封装 Etcher 镜像，不操作 SU08G 或 Panther。
+
+当前状态仍是 D1 离线源码/构建集成设计；尚无 D1 kernel patch、D1 kernel workflow 或 D1 kernel build artifact。N3 继续 HOLD，不能因 D1 研究而视为获得实机挂载/探针授权。
