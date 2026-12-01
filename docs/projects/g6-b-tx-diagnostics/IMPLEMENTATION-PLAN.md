@@ -121,7 +121,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
 
-第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 两份真实 full-build artifact，确认候选符号均存在，并完成 ARM64 $argN / $retval ABI 静态核验；但当前 G6-B 实际启动 Image 尚未与这两份 Image SHA256 完成逐字节身份绑定，故 N2 保持 IN PROGRESS。
+第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 两份真实 full-build artifact，确认候选符号均存在，并完成 ARM64 $argN / $retval ABI 静态核验；并已沿 G5-A2 full build → G6-A Etcher package → G6-B Etcher package 的 Actions manifest/TF file hash 完成 G6-B PREPARE-ONLY kernel Image SHA256 闭环（add5acfe...f7d7），因此 G5-A2 vmlinux/System.map/DWARF 已可用于候选探针设计。目标机当前运行实例 build-id 尚未现场读回，但这不是 N2 离线设计的阻塞项。N2 仍保持 IN PROGRESS，待完成最终 event command/filter 静态审查和采集/清理设计。
 
 出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
 
@@ -248,7 +248,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-当前只做 N2：完成 G6-B 实际启动 Image 的构建身份绑定、候选符号/反汇编和 kprobe command syntax 的离线核验，定稿 A–G 字段级观测设计。每个关键判断必须同时对照 6.1.65、6.1.116 两条黄金基线和公开社区相似案例；只引用适用的经验，不照搬其他平台补丁。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+当前只做 N2：完成 G6-B PREPARE-ONLY Image 身份已闭环后的 kprobe event command、trace filter、buffer/drop 检查、RAM trace 采集和清理脚本的离线审查，定稿 A–G 字段级观测设计。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。每个关键判断必须同时对照 6.1.65、6.1.116 两条黄金基线和公开社区相似案例；只引用适用的经验，不照搬其他平台补丁。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
@@ -277,7 +277,7 @@ N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确�
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
 当前节点：N2 — Trace 观测设计（IN PROGRESS）
 最近完成：N0、N1；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查已归档
-下一项：绑定当前 G6-B 实际启动 Image SHA256，完成对应 vmlinux/System.map 与 probe command syntax 最终核验
+下一项：完成候选 kprobe event command/filter 语法审查、trace buffer/drop 检查与 RAM 采集/清理方案；G6-B package Image 已绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
