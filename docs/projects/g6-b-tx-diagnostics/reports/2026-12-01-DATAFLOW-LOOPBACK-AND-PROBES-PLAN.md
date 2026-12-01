@@ -53,6 +53,22 @@
 
 **结论：**当前 G6-B 6.18 内核不能假定存在 Rockchip `mac_lb/phy_lb` sysfs 工具。不能直接运行 `ethtool -t` 来代替单项 MAC loopback。下一步必须先完成 6.12 工具到 6.18 的 API/结构兼容审计，再决定移植最小子集还是实现更小的诊断入口。
 
+## 2.4 更适合验证正常 TX 路径的 6.18 STMMAC MAC loopback 单项实现
+
+在同一固定 6.18.63 源码的 `stmmac_selftests.c` 中，`stmmac_test_mac_loopback()` 调用 `__stmmac_test_loopback()`，后者通过 `dev_direct_xmit(skb, attr->queue_mapping)` 提交测试 skb，并注册 packet_type 接收回调验证返回帧。该路径会进入 netdev 的正常发送回调（目标为 STMMAC `ndo_start_xmit/stmmac_xmit`），与 Rockchip `dwmac_rk_xmit()` 自建 descriptor 路径不同。
+
+该测试使用 IPv4/UDP + STMMAC magic/id 做接收关联和校验；不是 ABCD EtherType 0x88b5，但它能提供一个更有价值的内部边界实验：**在 MAC 内部 loopback 打开时，验证正常 netdev/STMMAC TX → DMA/MAC → MAC 内部回环 → RX 的路径**。
+
+限制和实施要求：
+- 不能直接执行 `ethtool -t`：`stmmac_selftest_run()` 会遍历整个 `stmmac_selftests[]` 列表，并在测试期间打开/关闭 MAC loopback；这会额外运行 MMC、EEE、过滤器、流控、VLAN、Jumbo、RSS、队列/调度等测试。
+- `CONFIG_STMMAC_SELFTESTS` 在 Kconfig 默认 n；当前 G6-B 不能假设该功能已经编译启用。
+- 下一版专用诊断内核可考虑仅为这一单项测试提供显式入口，复用 `stmmac_test_mac_loopback()`，但不得暴露整套测试的触发路径。入口需先完成并发/队列 drain、carrier/运行状态前置检查、超时、loopback 位恢复和失败清理审计。
+- 该测试 PASS 证明普通 netdev TX 路径在 MAC 内部回环条件下能到达 MAC RX；不证明 RGMII、PHY MDI、网线、交换机或 iMac 线侧接收。
+- 该测试 FAIL 仍需保留返回帧校验、DMA 状态和错误日志；不能单独区分正常 TX 软件路径、DMA、MAC 内部 loopback 配置或 RX 路径。
+
+**更新后的 MAC 环回优先方案：**优先评估从 6.18 上游 STMMAC 单项测试提取最小入口；不要首先移植旧 Rockchip `mac_lb`（其自建 TX ring 会绕过正常 `stmmac_xmit`）。PHY loopback 再单独评估是否移植 Rockchip 工具或实现 BMCR loopback + 正常 netdev TX 的更小路径。
+
+
 ## 2.5 本轮深入兼容性审计：两种 MAC 环回路径的风险差异
 
 固定 6.18 源码进一步核对结果：
@@ -81,21 +97,6 @@
 6.12 工具 `dwmac_rk_loopback_run()` 的流程不是轻量测试：当接口原本 UP 时，它会调用 `ndo_stop`；可选 assert/deassert `stmmac_rst`；通过 MDIO 对 PHY 执行 reset；设置 loopback/强制速率；调用私有 DMA ring 初始化（其中包含 DMA reset、DMA/AXI/channel 初始化）；独立启动 TX/RX；结束后释放 ring、关闭 loopback 并重新 `ndo_open`。这会同时改变太多状态，且与正在运行的 6.18 stmmac ring 生命周期交错，存在较大风险。
 
 此外，旧工具的 PHY loopback helper 会直接读改写 BMCR，关闭 autoneg、设置 full duplex/速率/loopback，再由清理逻辑重新打开 autoneg；它没有完整保存并恢复 BMCR 原始值。**不能直接照搬其 PHY 状态恢复逻辑。**若以后需要 PHY loopback，应单独设计保存/恢复寄存器状态、确认 RTL8211F 支持行为、同步 phylink 状态的最小测试；不将旧工具 `dwmac_rk_loopback_run()` 当作安全封装。
-
-## 2.4 更适合验证正常 TX 路径的 6.18 STMMAC MAC loopback 单项实现
-
-在同一固定 6.18.63 源码的 `stmmac_selftests.c` 中，`stmmac_test_mac_loopback()` 调用 `__stmmac_test_loopback()`，后者通过 `dev_direct_xmit(skb, attr->queue_mapping)` 提交测试 skb，并注册 packet_type 接收回调验证返回帧。该路径会进入 netdev 的正常发送回调（目标为 STMMAC `ndo_start_xmit/stmmac_xmit`），与 Rockchip `dwmac_rk_xmit()` 自建 descriptor 路径不同。
-
-该测试使用 IPv4/UDP + STMMAC magic/id 做接收关联和校验；不是 ABCD EtherType 0x88b5，但它能提供一个更有价值的内部边界实验：**在 MAC 内部 loopback 打开时，验证正常 netdev/STMMAC TX → DMA/MAC → MAC 内部回环 → RX 的路径**。
-
-限制和实施要求：
-- 不能直接执行 `ethtool -t`：`stmmac_selftest_run()` 会遍历整个 `stmmac_selftests[]` 列表，并在测试期间打开/关闭 MAC loopback；这会额外运行 MMC、EEE、过滤器、流控、VLAN、Jumbo、RSS、队列/调度等测试。
-- `CONFIG_STMMAC_SELFTESTS` 在 Kconfig 默认 n；当前 G6-B 不能假设该功能已经编译启用。
-- 下一版专用诊断内核可考虑仅为这一单项测试提供显式入口，复用 `stmmac_test_mac_loopback()`，但不得暴露整套测试的触发路径。入口需先完成并发/队列 drain、carrier/运行状态前置检查、超时、loopback 位恢复和失败清理审计。
-- 该测试 PASS 证明普通 netdev TX 路径在 MAC 内部回环条件下能到达 MAC RX；不证明 RGMII、PHY MDI、网线、交换机或 iMac 线侧接收。
-- 该测试 FAIL 仍需保留返回帧校验、DMA 状态和错误日志；不能单独区分正常 TX 软件路径、DMA、MAC 内部 loopback 配置或 RX 路径。
-
-**更新后的 MAC 环回优先方案：**优先评估从 6.18 上游 STMMAC 单项测试提取最小入口；不要首先移植旧 Rockchip `mac_lb`（其自建 TX ring 会绕过正常 `stmmac_xmit`）。PHY loopback 再单独评估是否移植 Rockchip 工具或实现 BMCR loopback + 正常 netdev TX 的更小路径。
 
 ## 3. 历史实机结果：复用，不重跑
 
