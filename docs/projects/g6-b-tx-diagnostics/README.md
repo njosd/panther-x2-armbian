@@ -113,6 +113,6 @@ N2 已完成离线设计并关闭（COMPLETE：静态设计完成，运行时未
 
 G6-B 专用 BusyBox overlay 只增加 `umount`、`rmdir`，不修改共享 G6-A fragment。构建 workflow 已集成该 overlay、现有 G0.5 `panther-abcd-tx`、trace 控制脚本及 CPIO/QEMU 验证步骤；Etcher 打包 workflow 改为手动指定 G6-B initramfs run ID。当前尚未执行这两个构建 workflow。
 
-Host BusyBox ash 语法与只读 smoke test 已通过：[Actions run 46578947979](https://github.com/njosd/panther-x2-armbian/actions/runs/46578947979)。这不等于 ARM64 BusyBox/QEMU、tracefs 生命周期或实机运行时验证。
+Host BusyBox ash 语法与只读 smoke test 已通过：[Actions run 46579515389](https://github.com/njosd/panther-x2-armbian/actions/runs/46579515389)。这不等于 ARM64 BusyBox/QEMU、tracefs 生命周期或实机运行时验证。
 
 **下一步仅申请运行一次 G6-B PREPARE-ONLY initramfs build。** 该步骤只在 GitHub Actions 构建 artifact，不烧录 SU08G、不访问 Panther；Etcher image packaging、SU08G 写卡和 N3 tracefs 临时挂载仍各自需要单独授权。
