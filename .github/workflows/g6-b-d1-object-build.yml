@@ -1,0 +1,207 @@
+name: G6-B D1 guarded STMMAC MAC loopback object build
+
+on:
+  push:
+    branches:
+      - project-g6-b-tx-diagnostics
+    paths:
+      - 'patches/6.18.63-g6-b/**'
+      - 'scripts/panther-x2-g6-b/**'
+      - '.github/workflows/g6-b-d1-object-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-g6-b-d1-object-build
+  cancel-in-progress: false
+
+env:
+  KERNEL_SOURCE_REPO: ophub/linux-6.18.y
+  KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9f
+  G4_P1_RUNTIME_RUN_ID: "46274025751"
+  G4_P1_RUNTIME_ARTIFACT: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+  G5_A1_FULL_BUILD_RUN_ID: "46358998489"
+  G5_A1_FULL_BUILD_ARTIFACT: panther-x2-g5-a1-full-kernel-build-evidence
+
+jobs:
+  d1-object-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout G6-B diagnostic branch
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 kernel build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex gcc-aarch64-linux-gnu git libelf-dev libssl-dev make perl python3
+
+      - name: Download frozen G4-P1 config and verified G5-A1 build evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G4_P1_RUNTIME_ARTIFACT }}
+          path: work/g4-p1
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G4_P1_RUNTIME_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download G5-A1 full-kernel baseline
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5_A1_FULL_BUILD_ARTIFACT }}
+          path: work/g5-a1
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G5_A1_FULL_BUILD_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen inputs
+        run: |
+          set -euo pipefail
+          test -s work/g4-p1/output/kernel.config
+          test -s work/g4-p1/output/RUNTIME-MANIFEST.txt
+          test -s work/g4-p1/output/SHA256SUMS
+          test -s work/g5-a1/output/Image
+          test -s work/g5-a1/output/kernel.config
+          test -s work/g5-a1/output/SHA256SUMS
+          (cd work/g4-p1/output && sha256sum --check SHA256SUMS)
+          (cd work/g5-a1/output && sha256sum --check SHA256SUMS)
+          grep -Fqx "kernel_commit=${KERNEL_SOURCE_COMMIT}" work/g4-p1/output/RUNTIME-MANIFEST.txt
+          test "$(sha256sum work/g4-p1/output/kernel.config | awk '{print $1}')" = "c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2"
+          test "$(sha256sum work/g5-a1/output/Image | awk '{print $1}')" = "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
+          test "$(sha256sum work/g5-a1/output/kernel.config | awk '{print $1}')" = "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+          mkdir -p work/kernel-out work/output work/logs
+
+      - name: Fetch exact kernel source and apply frozen A1/A2 series plus D1
+        run: |
+          set -euo pipefail
+          git init work/linux
+          git -C work/linux remote add origin "https://github.com/${KERNEL_SOURCE_REPO}.git"
+          git -C work/linux fetch --depth=1 origin "${KERNEL_SOURCE_COMMIT}"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "${KERNEL_SOURCE_COMMIT}"
+          for patch in patches/6.18.63/000*.patch; do
+            echo "APPLY G5-A1 BASELINE: $patch"
+            git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
+          done
+          PHY_PATCH=patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/$PHY_PATCH"
+          git -C work/linux apply "$GITHUB_WORKSPACE/$PHY_PATCH"
+          git -C work/linux diff --binary > work/logs/pre-d1-baseline.patch
+          D1_PATCH=patches/6.18.63-g6-b/0001-net-stmmac-guarded-single-mac-loopback.patch
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/$D1_PATCH"
+          git -C work/linux apply "$GITHUB_WORKSPACE/$D1_PATCH"
+          git -C work/linux diff --check
+          git -C work/linux diff --stat | tee work/logs/source-diff-stat.txt
+          git -C work/linux diff --name-only | sort > work/output/changed-source-files.txt
+          cat > work/expected-source-files.txt <<'EOF'
+          drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+          drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
+          drivers/net/ethernet/stmicro/stmmac/hwif.h
+          drivers/net/ethernet/stmicro/stmmac/stmmac.h
+          drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
+          drivers/net/phy/realtek/realtek_main.c
+          EOF
+          diff -u <(sort work/expected-source-files.txt) work/output/changed-source-files.txt
+          git -C work/linux diff -- drivers/net/ethernet/stmicro/stmmac > work/logs/stmmac-combined-source-diff.patch
+          git -C work/linux diff -- drivers/net/phy/realtek/realtek_main.c > work/logs/realtek-source-diff.patch
+          {
+            echo "kernel_source_commit=$(git -C work/linux rev-parse HEAD)"
+            echo "G5-A1 patches:"
+            sha256sum patches/6.18.63/000*.patch
+            echo "G5-A2 patch:"
+            sha256sum "$PHY_PATCH"
+            echo "D1 patch:"
+            sha256sum "$D1_PATCH"
+          } | tee work/output/SOURCE-LOCK.txt
+
+      - name: Merge only D1 diagnostic config and assert final .config
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          BASE="$GITHUB_WORKSPACE/work/g4-p1/output/kernel.config"
+          FRAGMENT="$GITHUB_WORKSPACE/scripts/panther-x2-g6-b/g6-b-d1-selftests.fragment"
+          test -s "$FRAGMENT"
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$SRC/scripts/kconfig/merge_config.sh" -m -r -O "$OUT" "$BASE" "$GITHUB_WORKSPACE/scripts/panther-x2-g5-a1/g5-a1-stmmac-network.fragment" "$FRAGMENT" 2>&1 | tee work/logs/kconfig-merge.log
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp "$OUT/.config" work/output/kernel.config
+          require_y() { grep -qx "$1=y" work/output/kernel.config || { echo "::error::Expected $1=y"; exit 1; }; }
+          for key in CONFIG_ARM64 CONFIG_ARCH_ROCKCHIP CONFIG_NET CONFIG_INET CONFIG_NETDEVICES CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_DEBUG_FS CONFIG_STMMAC_SELFTESTS; do
+            require_y "$key"
+          done
+          for key in CONFIG_BT CONFIG_WIRELESS CONFIG_WLAN CONFIG_CFG80211 CONFIG_MAC80211 CONFIG_RFKILL; do
+            if grep -Eq "^$key=[ym]$" work/output/kernel.config; then
+              echo "::error::Unexpected unrelated radio option enabled: $key"
+              exit 1
+            fi
+          done
+          grep -qx 'CONFIG_MODULES=y' work/output/kernel.config
+          diff -u "$BASE" work/output/kernel.config > work/logs/frozen-to-d1-config.diff || test "$?" -eq 1
+          cp "$FRAGMENT" work/output/g6-b-d1-selftests.fragment
+          {
+            echo "base_g4_p1_config_sha256=$(sha256sum "$BASE" | awk '{print $1}')"
+            echo "d1_final_config_sha256=$(sha256sum work/output/kernel.config | awk '{print $1}')"
+            echo "required_CONFIG_INET=y"
+            echo "required_CONFIG_DEBUG_FS=y"
+            echo "required_CONFIG_STMMAC_SELFTESTS=y"
+          } | tee work/output/KCONFIG-MANIFEST.txt
+
+      - name: Prepare kernel build tree
+        run: |
+          set -euo pipefail
+          make -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+
+      - name: Cross-compile only D1 affected STMMAC objects
+        run: |
+          set -euo pipefail
+          make -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 \
+            drivers/net/ethernet/stmicro/stmmac/stmmac_main.o \
+            drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.o \
+            drivers/net/ethernet/stmicro/stmmac/dwmac4_core.o 2>&1 | tee work/logs/d1-object-build.log
+          for obj in stmmac_main.o stmmac_selftests.o dwmac4_core.o; do
+            find work/kernel-out/drivers/net/ethernet/stmicro/stmmac -name "$obj" -type f -size +0c -print -quit | grep -q .
+          done
+          cp work/kernel-out/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o work/output/
+          cp work/kernel-out/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.o work/output/
+          cp work/kernel-out/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.o work/output/
+          file work/output/*.o | tee work/output/object-file-report.txt
+          sha256sum work/output/*.o | tee work/output/object-sha256.txt
+
+      - name: Verify D1 symbols and write build-only verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "purpose=G6-B D1 patch applicability and affected-object compile only"
+            echo "kernel_source_commit=${KERNEL_SOURCE_COMMIT}"
+            echo "patch_apply=$(test -s work/output/changed-source-files.txt && echo PASS || echo INCOMPLETE)"
+            echo "hardware_access=none"
+            echo "full_kernel_Image_build=not_run"
+            echo "Etcher_packaging=not_run"
+            echo "SU08G_write=none"
+            echo "Panther_access=none"
+            echo "tracefs_debugfs_runtime_mount=none"
+            echo "probe_registration=none"
+            echo "packet_transmission=none"
+          } | tee work/output/BUILD-VERDICT.txt
+          if test -d work/output; then
+            (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          fi
+
+      - name: Upload D1 object-build evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g6-b-d1-object-build-evidence
+          path: |
+            work/output/
+            work/logs/
+            work/expected-source-files.txt
+          if-no-files-found: warn
+          retention-days: 30
