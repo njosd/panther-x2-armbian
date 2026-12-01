@@ -84,7 +84,7 @@ do_status() {
     for m in mount_owned mountpoint_owned tracing_owned trace_session_started \
         probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
         filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
-        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb capture_done
+        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb enabled_probe_stmmac_xmit enabled_probe_tx_owner enabled_probe_tail_ptr enabled_probe_wb_status capture_done
     do status_marker "$m"; done
 }
 
@@ -146,7 +146,8 @@ do_inspect() {
 no_resources() {
     for m in tracing_owned trace_session_started probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
         filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
-        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb
+        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb \
+        enabled_probe_stmmac_xmit enabled_probe_tx_owner enabled_probe_tail_ptr enabled_probe_wb_status
     do is_set "$m" && { fail "ledger already contains $m"; return 1; }; done
     return 0
 }
@@ -253,6 +254,37 @@ disable_event() {
     test "$disabled_check" = 0 || { fail "event remains enabled: $e"; return 1; }
     clear_mark "$m"
 }
+enable_probe() {
+    n=$1; m=$2
+    ENABLE_FILE=$TRACEFS/events/g6b/$n/enable
+    test -r "$ENABLE_FILE" && test -w "$ENABLE_FILE" || { fail "probe enable unavailable: g6b/$n"; return 1; }
+    set_mark "$m" || { fail "cannot record probe enable ownership: $n"; return 1; }
+    if ! printf '1\\n' > "$ENABLE_FILE"; then
+        if ! printf '0\\n' > "$ENABLE_FILE"; then fail "probe enable/rollback failed: $n; ledger retained"; return 1; fi
+        clear_mark "$m"
+        fail "probe enable failed: $n"
+        return 1
+    fi
+    enabled_check=$(cat "$ENABLE_FILE") || return 1
+    test "$enabled_check" = 1 || { fail "probe did not remain enabled: $n"; return 1; }
+}
+disable_probe() {
+    n=$1; m=$2
+    is_set "$m" || return 0
+    ENABLE_FILE=$TRACEFS/events/g6b/$n/enable
+    printf '0\\n' > "$ENABLE_FILE" || { fail "probe disable failed: $n"; return 1; }
+    disabled_check=$(cat "$ENABLE_FILE") || return 1
+    test "$disabled_check" = 0 || { fail "probe remains enabled: $n"; return 1; }
+    clear_mark "$m"
+}
+disable_our_probes() {
+    pr=0
+    disable_probe wb_status enabled_probe_wb_status || pr=1
+    disable_probe tail_ptr enabled_probe_tail_ptr || pr=1
+    disable_probe tx_owner enabled_probe_tx_owner || pr=1
+    disable_probe stmmac_xmit enabled_probe_stmmac_xmit || pr=1
+    return "$pr"
+}
 disable_our_events() {
     dr=0
     disable_event skb/kfree_skb enabled_kfree_skb || dr=1
@@ -262,6 +294,7 @@ disable_our_events() {
     disable_event net/net_dev_xmit enabled_net_dev_xmit || dr=1
     disable_event net/net_dev_start_xmit enabled_net_dev_start_xmit || dr=1
     disable_event net/net_dev_queue enabled_net_dev_queue || dr=1
+    disable_our_probes || dr=1
     return "$dr"
 }
 save_stats() {
@@ -310,13 +343,29 @@ do_start() {
     done
     for n in stmmac_xmit tx_owner tail_ptr wb_status; do
         test -d "$TRACEFS/events/g6b/$n" || { fail "registered probe disappeared: g6b/$n"; return 1; }
+        pv=$(cat "$TRACEFS/events/g6b/$n/enable") || return 1
+        test "$pv" = 0 || { fail "probe already enabled: g6b/$n"; return 1; }
     done
+    read_tracing || return 1
+    BASELINE_TRACING=$TRACING
+    case "$BASELINE_TRACING" in 0|1) ;; *) fail "unexpected baseline tracing_on=$BASELINE_TRACING"; return 1 ;; esac
+    printf '%s\\n' "$BASELINE_TRACING" > "$STATE/tracing_baseline" || { fail "cannot record tracing baseline"; return 1; }
+    set_mark tracing_owned || { fail "cannot record tracing ownership"; return 1; }
+    set_mark trace_session_started || { clear_mark tracing_owned; fail "cannot record trace-session ownership"; return 1; }
+
+    # Quiesce global tracing before enabling any event, including on the N4 baseline=1.
+    if ! printf '0\\n' > "$TRACEFS/tracing_on"; then
+        fail "cannot quiesce tracing before event setup; ownership ledger retained"
+        return 1
+    fi
+    read_tracing || { fail "cannot verify tracing quiescence; ledger retained"; return 1; }
+    test "$TRACING" = 0 || { fail "tracing_on did not become 0 before event setup; ledger retained"; return 1; }
+
     for cpu in cpu0 cpu1 cpu2 cpu3; do
         : > "$STATE/before_$cpu.stats"
         : > "$STATE/after_$cpu.stats"
     done
-    printf '\n' > "$TRACEFS/trace" || { fail "trace buffer reset failed"; return 1; }
-    save_stats before || return 1
+    save_stats before || { fail "cannot save pre-capture stats; ledger retained"; return 1; }
     enable_event net/net_dev_queue enabled_net_dev_queue || { disable_our_events; return 1; }
     enable_event net/net_dev_start_xmit enabled_net_dev_start_xmit || { disable_our_events; return 1; }
     enable_event net/net_dev_xmit enabled_net_dev_xmit || { disable_our_events; return 1; }
@@ -324,44 +373,29 @@ do_start() {
     enable_event dma/dma_unmap_phys enabled_dma_unmap_phys || { disable_our_events; return 1; }
     enable_event skb/consume_skb enabled_consume_skb || { disable_our_events; return 1; }
     enable_event skb/kfree_skb enabled_kfree_skb || { disable_our_events; return 1; }
-    read_tracing || { disable_our_events; fail "cannot read baseline tracing_on"; return 1; }
-    case "$TRACING" in 0|1) ;; *) disable_our_events; fail "unexpected baseline tracing_on=$TRACING"; return 1 ;; esac
-    BASELINE_TRACING=$TRACING
-    printf '%s\n' "$BASELINE_TRACING" > "$STATE/tracing_baseline" || { disable_our_events; fail "cannot record tracing baseline"; return 1; }
-    set_mark tracing_owned || { disable_our_events; fail "cannot record tracing ownership"; return 1; }
-    set_mark trace_session_started || { clear_mark tracing_owned; disable_our_events; fail "cannot record trace-session ownership"; return 1; }
-    if test "$BASELINE_TRACING" = 0; then
-        if ! printf '1\n' > "$TRACEFS/tracing_on"; then
-            if read_tracing && test "$TRACING" = 0; then
-                clear_mark trace_session_started
-                clear_mark tracing_owned
-                disable_our_events
-                fail "global tracing enable failed; baseline OFF was preserved"
-            else
-                fail "global tracing enable failed and baseline restoration is uncertain; ownership ledger retained"
-            fi
-            return 1
-        fi
-    fi
-    if ! read_tracing || test "$TRACING" != 1; then
-        fail "tracing_on is not 1 during capture setup; ownership ledger retained"
+    enable_probe stmmac_xmit enabled_probe_stmmac_xmit || { disable_our_events; return 1; }
+    enable_probe tx_owner enabled_probe_tx_owner || { disable_our_events; return 1; }
+    enable_probe tail_ptr enabled_probe_tail_ptr || { disable_our_events; return 1; }
+    enable_probe wb_status enabled_probe_wb_status || { disable_our_events; return 1; }
+
+    printf '\\n' > "$TRACEFS/trace" || { disable_our_events; fail "trace buffer reset failed; ledger retained"; return 1; }
+    if ! printf '1\\n' > "$TRACEFS/tracing_on"; then
+        disable_our_events
+        fail "cannot enable tracing capture window; ownership ledger retained"
         return 1
     fi
-    if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
-        if test "$BASELINE_TRACING" = 0; then
-            printf '0\n' > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and baseline OFF restoration failed; ledger retained"; return 1; }
-        fi
-        if disable_our_events; then
-            clear_mark tracing_owned
-            clear_mark trace_session_started
-        else
-            fail "BEGIN marker failed and event disable was incomplete; ownership ledger retained"
-            return 1
-        fi
-        fail "BEGIN marker failed; baseline tracing_on restored; no sender invoked"
+    read_tracing || { fail "cannot verify capture tracing state; ledger retained"; return 1; }
+    test "$TRACING" = 1 || { fail "tracing_on is not 1 during capture; ledger retained"; return 1; }
+    if ! printf 'G6B_BEGIN\\n' > "$TRACEFS/trace_marker"; then
+        printf '0\\n' > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and tracing quiesce failed; ledger retained"; return 1; }
+        disable_our_events || { fail "BEGIN marker failed and event disable incomplete; ledger retained"; return 1; }
+        printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "BEGIN marker failed and baseline restore failed; ledger retained"; return 1; }
+        clear_mark tracing_owned
+        clear_mark trace_session_started
+        fail "BEGIN marker failed; baseline restored; no sender invoked"
         return 1
     fi
-    say "tracing=ON during capture; original tracing_on=$BASELINE_TRACING will be preserved; sender was not invoked"
+    say "capture_window=ON; all seven tracepoints and four kprobes enabled; original tracing_on=$BASELINE_TRACING will be restored"
     say "N7 sender remains a separate manually authorized action."
 }
 do_stop() {
@@ -371,23 +405,24 @@ do_stop() {
     BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
     case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
     if test "$TRACING" = 1; then
-        printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
+        printf 'G6B_END\\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
+        printf '0\\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing before disabling events; ledger retained"; return 1; }
     elif test "$TRACING" != 0; then
         fail "unexpected tracing_on=$TRACING; ledger retained"
         return 1
     fi
-    if test "$TRACING" != "$BASELINE_TRACING"; then
-        printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING; ledger retained"; return 1; }
-    fi
+    read_tracing || { fail "cannot verify tracing quiescence; ledger retained"; return 1; }
+    test "$TRACING" = 0 || { fail "tracing_on is not 0 before event disable; ledger retained"; return 1; }
+    disable_our_events || { fail "event/probe disable incomplete; ledger retained"; return 1; }
+    printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING; ledger retained"; return 1; }
     read_tracing || { fail "cannot verify tracing baseline restoration; ledger retained"; return 1; }
     test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING; ledger retained"; return 1; }
-    disable_our_events || { fail "event disable incomplete; ledger retained"; return 1; }
     clear_mark tracing_owned || return 1
     if test "$marker_rc" -ne 0; then
-        say "STOP PARTIAL: tracing is OFF and events are disabled, but END marker is missing; capture is still available"
+        say "STOP PARTIAL: baseline restored and events disabled, but END marker is missing; capture is still available"
         return 1
     fi
-    printf 'tracing_on_restored=%s; script-owned events disabled\n' "$BASELINE_TRACING"
+    printf 'tracing_on_restored=%s; all script-owned tracepoints and kprobes disabled\\n' "$BASELINE_TRACING"
     return 0
 }
 stat_value() {
