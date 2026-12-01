@@ -117,7 +117,7 @@ trace 中与目标帧对应的事件顺序：
 
 ## 5. Trace 控制器状态与清理
 
-控制器：`/bin/g6b-trace.sh`，来源脚本：`scripts/panther-x2-g6b-trace/g6b-trace.sh`。
+控制器：`/bin/g6b-trace.sh`，来源脚本：`scripts/panther-x2-g6-b-trace/g6b-trace.sh`。
 
 本轮发现一个控制器状态衔接问题：
 
