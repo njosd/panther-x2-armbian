@@ -104,4 +104,15 @@ G6-B 必须先复用 Project B 已归档的 P1–P4、B2-0 和 G0.5 结论。DHC
 
 N2 已完成离线设计并关闭（COMPLETE：静态设计完成，运行时未验证）。RAM-only trace 控制/采集/清理脚本的分阶段命令、mount ownership、tracing 全局状态前置检查、探针逐项登记与逆序回滚、幂等清理、/tmp 证据保存和 UART 导出策略，见 [N2 最终设计报告](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。
 
-**当前唯一下一节点为 N3（HOLD，需单独授权）**。尚未实现或测试脚本，尚未构建/烧录新镜像，也未在目标机挂载 tracefs、注册事件/探针或发送数据帧。N2 完成不构成任何后续设备操作授权。
+**N3 仍为 HOLD，需单独授权。** trace 控制脚本已实现，host BusyBox ash 语法和只读 smoke test PASS；G6-B 专用 BusyBox overlay、initramfs 构建集成和手动 Etcher 打包入口已准备，但 ARM64/QEMU 构建尚未运行。当前已有 G6-B artifact 仍是旧版本，不包含新工具，不能用于 N3。实现状态见 [trace controller implementation report](./reports/2026-12-01-trace-controller-implementation.md)。
+
+
+## 12. Trace 控制脚本实现状态与下一道授权门
+
+新增 `scripts/panther-x2-g6-b-trace/g6b-trace.sh`，默认只显示帮助；status/inspect 为只读；mount、register、start、stop、capture、cleanup 均为独立显式阶段。脚本通过 RAM ledger 管理挂载、过滤器、探针、事件 enable 和 trace session；失败时只回滚本脚本拥有的资源，并在状态不确定时保留 ledger、拒绝卸载。Trace/stats 仅写入 `/tmp`，不访问持久存储；脚本不调用 sender，也不由 `/init` 自动执行。
+
+G6-B 专用 BusyBox overlay 只增加 `umount`、`rmdir`，不修改共享 G6-A fragment。构建 workflow 已集成该 overlay、现有 G0.5 `panther-abcd-tx`、trace 控制脚本及 CPIO/QEMU 验证步骤；Etcher 打包 workflow 改为手动指定 G6-B initramfs run ID。当前尚未执行这两个构建 workflow。
+
+Host BusyBox ash 语法与只读 smoke test 已通过：[Actions run 46578947979](https://github.com/njosd/panther-x2-armbian/actions/runs/46578947979)。这不等于 ARM64 BusyBox/QEMU、tracefs 生命周期或实机运行时验证。
+
+**下一步仅申请运行一次 G6-B PREPARE-ONLY initramfs build。** 该步骤只在 GitHub Actions 构建 artifact，不烧录 SU08G、不访问 Panther；Etcher image packaging、SU08G 写卡和 N3 tracefs 临时挂载仍各自需要单独授权。
