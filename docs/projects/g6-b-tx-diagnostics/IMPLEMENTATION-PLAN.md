@@ -318,6 +318,7 @@ kprobe/event 注册授权：无
 - [Project A 黄金 6.1.116 与 6.18.63 DWMAC4 reset/queue/channel 对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md)
 - [Project A 普通 STMMAC TX 路径对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-STMMAC-ORDINARY-TX-DIFF-20261130.md)
 - [N2 双黄金基线、社区案例与构建符号交叉核查](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)
+- [Trace 控制脚本实现与 PREPARE-ONLY workflow 集成状态](./reports/2026-12-01-trace-controller-implementation.md)
 
 ---
 
