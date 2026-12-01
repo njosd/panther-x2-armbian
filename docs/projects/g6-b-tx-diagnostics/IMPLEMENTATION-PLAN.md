@@ -36,7 +36,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 |---|---|---|
 | N0 | 项目边界与基线冻结 | COMPLETE |
 | N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
-| N2 | Trace 观测设计 | NEXT |
+| N2 | Trace 观测设计 | IN PROGRESS |
 | N3 | Tracefs/Debugfs 准入与临时挂载 | HOLD，需授权 |
 | N4 | 无发送条件下的探针配置验证 | NOT STARTED，需授权 |
 | N5 | 单帧发送器与关联标识准备 | NOT STARTED |
@@ -98,7 +98,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 ### N2 — Trace 观测设计（NEXT）
 
-目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。
+目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。\n\n**统一方法（本项目正式原则）：以 TX 数据流为主线，在每个边界同步核对该层必要硬件配置/运行条件。** 不先对所有硬件做无差别大扫荡，也不只追踪软件而延后检查硬件。每个边界记录三列：数据流证据、对应硬件条件、可观察证据/缺口。\n\n硬件条件分层：H0 基础前提（供电/IO-domain、clock、reset、pinctrl、PHY/RGMII 连线）；H1 模块运行条件（netdev/queue、DMA channel/ring、MAC TX enable、IRQ/NAPI、PHY link）；H2 性能优化（burst、coalescing、EEE、缓存/时延）。H0/H1 只在数据流到达相关边界时核对必要项，复用已有证据；H2 在基础 TX 通过前不作为首轮变量。\n\n本轮第一轮源码核验已归档于 [N2 初审报告](./reports/2026-12-01-N2-trace-design-preliminary.md)。
 
 设计 A–G：
 - A 用户态 AF_PACKET：接口、源/目的 MAC、EtherType、完整 payload、长度、sequence/run_id/hash、sendto 返回值和 errno。
@@ -113,7 +113,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 本节点禁止：mount tracefs/debugfs、注册 event/kprobe、接口状态转换、发帧、修改 sender 或内核。
 
-交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
+交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。\n\n第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status 和 reclaim 的关键源码入口。尚未完成最终 vmlinux/System.map/DWARF 与探针 ABI 对齐，故 N2 保持 IN PROGRESS。
 
 出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
 
@@ -236,11 +236,11 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 NEXT。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 IN PROGRESS。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-下一步只做 N2：基于精确内核的 trace event format、符号表和 DWARF，完成 A–G 字段级观测设计。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+当前只做 N2：完成精确内核源码、vmlinux/System.map/DWARF 与 arm64 probe ABI 的离线对齐，定稿 A–G 字段级观测设计。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
