@@ -1,7 +1,7 @@
 # G6-B N3：Tracefs 准入与临时挂载操作单（未执行 / HOLD）
 
 - 日期：2026-12-01
-- 状态：**PREPARED ONLY — WAITING FOR IMAGE/DEVICE/ACTION AUTHORIZATION**
+- 状态：**Etcher PREPARE-ONLY ARTIFACT READY — WAITING FOR SU08G WRITE AND N3 MOUNT AUTHORIZATION**
 - 目标：只验证运行时 tracefs 可挂载、可读取、可正常卸载
 - 物理介质边界：仅 SU08G；SN64G/eMMC 禁止触碰
 
@@ -11,7 +11,10 @@
 - G6-B 精确内核配置包含 `CONFIG_TRACEPOINTS`、`CONFIG_KPROBES`、`CONFIG_KRETPROBES`、`CONFIG_KPROBE_EVENTS`、`CONFIG_EVENT_TRACING`、`CONFIG_TRACING`。
 - PREPARE-ONLY initramfs 工具包已在 Actions run 46612114431 构建成功，包含 trace controller 与 BusyBox `umount`/`rmdir` applets；但该 artifact 不是 Etcher 镜像，未烧录 SU08G。
 - 当前已烧录的旧 G6-B 镜像不包含新增 trace controller 和 `umount`/`rmdir` applets。**不得使用旧镜像进入 N3**。
-- D1 完整 ARM64 Image 已在 Actions run 46626221696 构建成功，但尚未与 G6-B boot assets 打包、未烧录、未在 Panther 启动。N3 的 tracefs 基础挂载验证不依赖 D1 MAC loopback 入口；D1 loopback 实机测试则必须使用包含 D1 Image 的独立启动工件。
+- 新 N3 专用 Etcher PREPARE-ONLY 工件已成功生成：Actions [run 46630546461](https://github.com/njosd/panther-x2-armbian/actions/runs/46630546461)，artifact `panther-x2-g6-b-SU08G-Etcher-image-PREPARE-ONLY`，ID `15478507555`，ZIP SHA256 `a715fdd60e3ddecd5fdef03f468aad2f56eb604c209ed3e908b366ce7d7dd5c1`，大小 16,238,985 bytes，过期日 2026-12-31。
+- 封装验证确认：GPT、U-Boot、G6-A 基线 `Image`/DTB/`boot.scr`/`boot.cmd` 保持不变；只替换 `uInitrd` 并更新 `TEST-INFO.txt`。新 `uInitrd` SHA256 `52cb891051717eacadcfbee27e75ee141ce3514afc88c47dc5c12f4469865890`。
+- 该 Etcher 工件沿用 G6-A 基线内核，不包含 D1 新增 MAC-loopback 内核补丁；**只用于 N3 tracefs 准入，不用于 L1 MAC loopback**。D1 Image 仍须另行制作独立启动工件。
+- 工件已生成但未写入任何物理介质；SU08G 尚未写入，Panther 尚未启动新工件。
 
 ## 2. 本节点严格范围
 
@@ -86,4 +89,4 @@ ls -la /sys/kernel/tracing
 
 ## 6. 当前结论
 
-本操作单已准备，但**没有执行任何 Panther 操作**。Etcher 镜像尚未生成，SU08G 尚未写入新工具包，tracefs/debugfs 均未挂载，事件与 kprobe 均未注册，N3 继续 HOLD。需要先完成镜像工件准备和用户对 SU08G 写卡、实机 tracefs 临时挂载的分别授权。
+本操作单已准备，N3 专用 Etcher PREPARE-ONLY 工件也已构建并完成云端校验，但**没有执行任何 Panther 操作**。SU08G 尚未写入新工件，tracefs/debugfs 均未挂载，事件与 kprobe 均未注册。N3 继续 HOLD：下一步需要用户明确授权写入 SU08G；启动后，tracefs 临时挂载/读取/卸载仍须另行当次授权。
