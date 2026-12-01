@@ -323,10 +323,14 @@ do_start() {
     set_mark tracing_owned || { disable_our_events; fail "cannot record tracing ownership"; return 1; }
     set_mark trace_session_started || { clear_mark tracing_owned; disable_our_events; fail "cannot record trace-session ownership"; return 1; }
     if ! printf '1\n' > "$TRACEFS/tracing_on"; then
-        clear_mark trace_session_started
-        clear_mark tracing_owned
-        disable_our_events
-        fail "global tracing enable failed"
+        if read_tracing && test "$TRACING" = 0; then
+            clear_mark trace_session_started
+            clear_mark tracing_owned
+            disable_our_events
+            fail "global tracing enable failed; readback confirms tracing stayed off"
+        else
+            fail "global tracing enable returned failure and readback is not safely OFF; ownership ledger retained"
+        fi
         return 1
     fi
     if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
