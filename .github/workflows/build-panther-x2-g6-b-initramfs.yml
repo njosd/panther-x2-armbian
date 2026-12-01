@@ -1,13 +1,16 @@
-name: G6-B build RAM initramfs with minimal BusyBox ip (PREPARE ONLY)
+name: G6-B build RAM initramfs with trace controller and ABCD sender (PREPARE ONLY)
 
 on:
   push:
     branches:
       - project-a-g6-a-initramfs-ip-tool
+      - project-g6-b-tx-diagnostics
     paths:
       - '.github/workflows/build-panther-x2-g6-b-initramfs.yml'
       - 'scripts/panther-x2-g6-a-initramfs/**'
       - 'scripts/panther-x2-g6-b-tx-once/**'
+      - 'scripts/panther-x2-g6-b-trace/**'
+      - 'scripts/panther-abcd-tx/panther-abcd-tx.c'
   workflow_dispatch:
 
 permissions:
@@ -77,17 +80,21 @@ jobs:
           import re
 
           config = Path(".config")
-          fragment = Path("../../scripts/panther-x2-g6-a-initramfs/busybox.config.fragment")
+          fragments = [
+              Path("../../scripts/panther-x2-g6-a-initramfs/busybox.config.fragment"),
+              Path("../../scripts/panther-x2-g6-b-trace/busybox.config.fragment"),
+          ]
           current = config.read_text().splitlines()
           updates = {}
-          for line in fragment.read_text().splitlines():
-              match = re.match(r"^(CONFIG_[A-Z0-9_]+)=(.*)$", line)
-              if match:
-                  updates[match.group(1)] = line
-                  continue
-              match = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
-              if match:
-                  updates[match.group(1)] = line
+          for fragment in fragments:
+              for line in fragment.read_text().splitlines():
+                  match = re.match(r"^(CONFIG_[A-Z0-9_]+)=(.*)$", line)
+                  if match:
+                      updates[match.group(1)] = line
+                      continue
+                  match = re.match(r"^# (CONFIG_[A-Z0-9_]+) is not set$", line)
+                  if match:
+                      updates[match.group(1)] = line
 
           seen = set()
           merged = []
@@ -109,11 +116,15 @@ jobs:
           PY
           grep -qx 'CONFIG_STATIC=y' .config
           grep -qx 'CONFIG_IP=y' .config
+          grep -qx 'CONFIG_UMOUNT=y' .config
+          grep -qx 'CONFIG_RMDIR=y' .config
           set +o pipefail
           yes "" | make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- oldconfig >/dev/null
           set -o pipefail
           grep -qx 'CONFIG_STATIC=y' .config
           grep -qx 'CONFIG_IP=y' .config
+          grep -qx 'CONFIG_UMOUNT=y' .config
+          grep -qx 'CONFIG_RMDIR=y' .config
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 2>&1 | tee "$GITHUB_WORKSPACE/work/logs/busybox-build.log"
           install -m 0755 busybox "$GITHUB_WORKSPACE/work/output/busybox"
           cp .config "$GITHUB_WORKSPACE/work/output/busybox.config"
@@ -140,13 +151,28 @@ jobs:
           fi
           test "$(grep -Ec '^[[:space:]]*sent = sendto\(' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c)" -eq 1
 
+          # Reuse the already-audited G0.5 one-frame sender; --self-test never transmits.
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
+            -o work/output/panther-abcd-tx scripts/panther-abcd-tx/panther-abcd-tx.c
+          cp scripts/panther-abcd-tx/panther-abcd-tx.c work/output/
+          aarch64-linux-gnu-readelf -h work/output/panther-abcd-tx > work/output/panther-abcd-tx-elf-header.txt
+          aarch64-linux-gnu-readelf -l work/output/panther-abcd-tx > work/output/panther-abcd-tx-program-headers.txt
+          grep -q 'AArch64' work/output/panther-abcd-tx-elf-header.txt
+          if grep -q 'INTERP' work/output/panther-abcd-tx-program-headers.txt; then
+            echo "::error::ABCD sender must be statically linked"
+            exit 1
+          fi
+          qemu-aarch64-static work/output/panther-abcd-tx --self-test | tee work/output/panther-abcd-tx-self-test.txt
+          grep -Fxq 'self_test=PASS' work/output/panther-abcd-tx-self-test.txt
+          qemu-aarch64-static work/output/busybox ash -n scripts/panther-x2-g6-b-trace/g6b-trace.sh
+
           readelf -h work/output/busybox | grep -q 'AArch64'
           if readelf -l work/output/busybox | grep -q 'INTERP'; then
             echo "::error::BusyBox must be statically linked"
             exit 1
           fi
           qemu-aarch64-static work/output/busybox --list | sort | tee work/output/busybox-applets.txt
-          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+          for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             grep -qx "$applet" work/output/busybox-applets.txt || {
               echo "::error::Required BusyBox applet missing: $applet"
               exit 1
@@ -175,12 +201,17 @@ jobs:
           test -c "$ROOT/dev/null"
           install -m 0755 work/output/busybox "$ROOT/bin/busybox"
           install -m 0755 work/output/g6b-tx-once "$ROOT/bin/g6b-tx-once"
-          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+          install -m 0755 work/output/panther-abcd-tx "$ROOT/bin/panther-abcd-tx"
+          install -m 0755 scripts/panther-x2-g6-b-trace/g6b-trace.sh "$ROOT/bin/g6b-trace.sh"
+          cp scripts/panther-x2-g6-b-trace/g6b-trace.sh work/output/g6b-trace.sh
+          for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             grep -qx "$applet" work/output/busybox-applets.txt
             ln -s busybox "$ROOT/bin/$applet"
           done
           install -m 0755 scripts/panther-x2-g6-b-tx-once/init "$ROOT/init"
           qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/init"
+          qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/bin/g6b-trace.sh"
+          if grep -Fq 'g6b-trace.sh' "$ROOT/init"; then echo '::error::trace controller must never run from /init'; exit 1; fi
           (
             cd "$ROOT"
             find . -print0 | sort -z | cpio --null -o --format=newc
@@ -198,15 +229,20 @@ jobs:
           cmp scripts/panther-x2-g6-b-tx-once/init work/verify/init
           cmp work/output/busybox work/verify/bin/busybox
           cmp work/output/g6b-tx-once work/verify/bin/g6b-tx-once
+          cmp work/output/panther-abcd-tx work/verify/bin/panther-abcd-tx
+          cmp work/output/g6b-trace.sh work/verify/bin/g6b-trace.sh
           qemu-aarch64-static work/verify/bin/g6b-tx-once --self-test > work/output/g6b-tx-once-cpio-self-test.txt
+          qemu-aarch64-static work/verify/bin/busybox ash -n work/verify/bin/g6b-trace.sh
+          qemu-aarch64-static work/verify/bin/panther-abcd-tx --self-test > work/output/panther-abcd-tx-cpio-self-test.txt
+          grep -Fxq 'self_test=PASS' work/output/panther-abcd-tx-cpio-self-test.txt
           test -c work/verify/dev/console
           test -c work/verify/dev/null
-          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+          for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             test -L "work/verify/bin/$applet"
             test "$(readlink "work/verify/bin/$applet")" = busybox
           done
           qemu-aarch64-static work/verify/bin/busybox --list | grep -qx ip
-          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once | tee work/output/SHA256SUMS
+          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once work/output/panther-abcd-tx work/output/panther-abcd-tx.c work/output/panther-abcd-tx-elf-header.txt work/output/panther-abcd-tx-program-headers.txt work/output/g6b-trace.sh | tee work/output/SHA256SUMS
 
       - name: Write PREPARE-ONLY manifest
         run: |
@@ -221,13 +257,18 @@ jobs:
             echo "busybox_ip_applet= enabled"
             echo "busybox_ip_link= built_and_read_only_smoke_tested"
             echo "busybox_other_network_applets= excluded"
-            echo "g6b_probe=static_AArch64_AF_PACKET_single_sendto"
+            echo "busybox_trace_cleanup_applets=umount,rmdir"
+            echo "g6b_trace_controller=manual_subcommands_only; default_help; never_invoked_by_init"
+            echo "g6b_trace_storage=RAM_only_/tmp; UART_export; no_persistent_mounts"
+            echo "g6b_probe=panther-abcd-tx_static_AArch64_AF_PACKET_single_sendto"
+            echo "g6b_check_only_tool=g6b-tx-once --check-only"
             echo "g6b_interface_ioctl=AF_PACKET_socket_SIOCGIFINDEX_SIOCGIFFLAGS_SIOCGIFHWADDR"
-            echo "g6b_frame=60_bytes_broadcast_ethertype_0x88b5"
-            echo "g6b_payload_marker=PANTHER-X2-G6B-TX-ONCE"
-            echo "g6b_send_calls=exactly_one; retries=zero"
+            echo "g6b_frame=64_bytes_broadcast_ethertype_0x88b5"
+            echo "g6b_payload=ABCD_run_id_sequence_sha256"
+            echo "g6b_send_calls=panther-abcd-tx_exactly_one; retries=zero"
             echo "g6b_ci_self_test=QEMU_only_no_transmit"
             echo "g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls"
+            echo "g6b_abcd_sender_self_test=QEMU_only_no_transmit"
             echo "g6b_runtime_probe=manual_only_never_invoked_by_init"
             echo "kernel=not_rebuilt_or_modified"
             echo "dtb=not_rebuilt_or_modified"
@@ -243,7 +284,7 @@ jobs:
             echo "G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-B-INITRAMFS-MANIFEST.txt
-          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
+          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt g6b-trace.sh panther-abcd-tx panther-abcd-tx.c panther-abcd-tx-elf-header.txt panther-abcd-tx-program-headers.txt panther-abcd-tx-self-test.txt panther-abcd-tx-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
 
       - name: Upload G6-B PREPARE-ONLY initramfs artifact
         uses: actions/upload-artifact@v6

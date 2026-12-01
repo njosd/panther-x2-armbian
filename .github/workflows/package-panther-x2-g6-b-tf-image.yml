@@ -1,11 +1,16 @@
 name: G6-B PREPARE-ONLY Etcher-ready SU08G TF image
 on:
-  workflow_dispatch:
   push:
     branches:
-      - project-a-g6-a-initramfs-ip-tool
+      - project-g6-b-tx-diagnostics
     paths:
       - '.github/workflows/package-panther-x2-g6-b-tf-image.yml'
+  workflow_dispatch:
+    inputs:
+      g6b_initramfs_run_id:
+        description: "Successful G6-B PREPARE-ONLY initramfs workflow run ID"
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -38,7 +43,7 @@ jobs:
           name: panther-x2-g6-b-initramfs-ip-PREPARE-ONLY
           path: work/g6b
           repository: njosd/panther-x2-armbian
-          run-id: "46560810426"
+          run-id: "${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
           github-token: ${{ github.token }}
       - name: Verify source artifacts and unpack baseline image
         run: |
@@ -49,13 +54,19 @@ jobs:
           grep -Fxq 'stage=G6-A' work/g6a/G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'status=PASS_PREPARE_ONLY' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'stage=G6-B' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'g6b_send_calls=exactly_one; retries=zero' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_send_calls=panther-abcd-tx_exactly_one; retries=zero' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_trace_controller=manual_subcommands_only; default_help; never_invoked_by_init' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_trace_cleanup_applets=umount,rmdir' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_frame=64_bytes_broadcast_ethertype_0x88b5' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           G6A_GZIP=work/g6a/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
           G6B_UINITRD=work/g6b/uInitrd
+          test -s work/g6b/panther-abcd-tx
+          test -s work/g6b/g6b-trace.sh
+          test -s work/g6b/panther-abcd-tx-self-test.txt
+          test -s work/g6b/panther-abcd-tx-cpio-self-test.txt
           test "$(sha256sum "$G6A_GZIP" | awk '{print $1}')" = "05493ba03c2d2b790eda55fe53f9e96080a03833a2d7d9f02f768004794a5335"
-          test "$(sha256sum "$G6B_UINITRD" | awk '{print $1}')" = "edb6cdd1c29061b91380d08d395f34b38c02fb2882faf3d1a3b268e39e98e0b7"
           gzip -t "$G6A_GZIP"
           mkdir -p work/image work/baseline-files work/output
           gzip -dc "$G6A_GZIP" > work/image/g6b-SU08G.img
@@ -98,9 +109,11 @@ jobs:
           Target: SU08G 7,948,206,080 bytes; GPT PANTHER_BOOT ext4; partition start LBA 32768; end LBA 15523806.
           U-Boot proper remains at raw LBA 16384. G6-A baseline Image, DTB, boot.scr, boot.cmd and partition layout are preserved byte-for-byte.
           Only runtime payload change from G6-A: uInitrd replaced by audited G6-B RAM initramfs; this notice is updated for the G6-B test scope.
-          G6-B program uses AF_PACKET and makes exactly one 60-byte broadcast Ethernet sendto() with EtherType 0x88b5 and marker PANTHER-X2-G6B-TX-ONCE.
-          G6-B init never transmits automatically. It only performs a no-transmit self-test at startup.
-          Runtime single-frame send requires a separate explicit user confirmation after the iMac tcpdump capture is running.
+          G6-B includes /bin/g6b-trace.sh as a manual phase controller. It is not invoked by /init and performs no action automatically.
+          The runtime sender is /bin/panther-abcd-tx: exactly one 64-byte Ethernet-II broadcast frame, EtherType 0x88b5, with ABCD marker, run_id, sequence and SHA-256 digest.
+          /bin/g6b-tx-once is retained only for --check-only preflight; it is not the runtime sender.
+          Trace control phases (mount, inspect, register, start, stop, capture, cleanup) each require their own explicit authorization. Trace and stats remain in RAM under /tmp and are exported over UART.
+          Runtime single-frame send requires separate explicit authorization after the iMac tcpdump capture is running.
           No DHCP, IP address configuration, ping, ARP, repeated sends, throughput test, persistent filesystem mount or block-device write by init.
           PREPARE-ONLY: physical TF flashing and runtime packet transmission are not performed by this workflow.
           EOF
@@ -134,7 +147,9 @@ jobs:
           sudo sh -c 'cd work/mnt && find . -path ./lost+found -prune -o -type f -print | sort' > work/output/final-file-list.txt
           cmp work/baseline-files/file-list.txt work/output/final-file-list.txt
           grep -Fq 'G6-B' work/mnt/TEST-INFO.txt
-          grep -Fq 'exactly one 60-byte broadcast Ethernet sendto()' work/mnt/TEST-INFO.txt
+          grep -Fq 'exactly one 64-byte Ethernet-II broadcast frame' work/mnt/TEST-INFO.txt
+          grep -Fq '/bin/g6b-trace.sh' work/mnt/TEST-INFO.txt
+          grep -Fq 'not invoked by /init' work/mnt/TEST-INFO.txt
           grep -Fq 'No DHCP, IP address configuration' work/mnt/TEST-INFO.txt
           (cd work/mnt && find . -path './lost+found' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) > work/output/TF-FILES-SHA256.txt
           sudo umount work/mnt
@@ -143,7 +158,7 @@ jobs:
           sgdisk -v "$IMAGE"
           UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count=1464832 status=none | sha256sum | awk '{print $1}')"
           test "$UBOOT_READBACK" = "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
-          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "edb6cdd1c29061b91380d08d395f34b38c02fb2882faf3d1a3b268e39e98e0b7"
+          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "4faadf545188ce5765cdf6175b4a51e679b18f4af9caa7b7d3b660874b571ed9"
       - name: Create G6-B Etcher image and provenance manifests
         run: |
           set -euo pipefail
@@ -159,6 +174,13 @@ jobs:
           cp work/g6b/SHA256SUMS work/output/G6-B-INITRAMFS-SHA256SUMS.txt
           cp work/g6b/g6b-tx-once-self-test.txt work/output/
           cp work/g6b/g6b-tx-once-cpio-self-test.txt work/output/
+          cp work/g6b/panther-abcd-tx work/output/
+          cp work/g6b/panther-abcd-tx.c work/output/
+          cp work/g6b/panther-abcd-tx-elf-header.txt work/output/
+          cp work/g6b/panther-abcd-tx-program-headers.txt work/output/
+          cp work/g6b/panther-abcd-tx-self-test.txt work/output/
+          cp work/g6b/panther-abcd-tx-cpio-self-test.txt work/output/
+          cp work/g6b/g6b-trace.sh work/output/
           cp work/g6b/ip-link-smoke.txt work/output/
           {
             echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
@@ -183,10 +205,13 @@ jobs:
             echo "stage=G6-B"
             echo "g6_a_baseline_run_id=46534055875"
             echo "g6_a_baseline_artifact_id=15434125053"
-            echo "g6_b_initramfs_run_id=46560810426"
-            echo "g6_b_initramfs_commit=e34ce4dfb898d04a7e7c0162f15ea0c2a61155ba"
-            echo "g6_b_initramfs_artifact_id=15445956504"
+            echo "g6_b_initramfs_run_id=${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
             echo "g6_b_uinitrd_sha256=$(sha256sum work/g6b/uInitrd | awk '{print $1}')"
+            echo "g6_b_runtime_sender=panther-abcd-tx; 64-byte Ethernet-II; EtherType 0x88b5; one sendto"
+            echo "g6_b_check_only_tool=g6b-tx-once --check-only"
+            echo "g6_b_trace_controller=g6b-trace.sh; manual phase commands; not invoked by init"
+            echo "g6_b_trace_storage=RAM-only /tmp; UART export"
+            echo "g6_b_busybox_cleanup_applets=umount,rmdir"
             echo "kernel_version=6.18.63"
             echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
             echo "dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
@@ -195,8 +220,8 @@ jobs:
             echo "uboot_proper_location=raw LBA 16384; byte-identical to G6-A"
             echo "changed_partition_files=uInitrd; TEST-INFO.txt (scope notice only)"
             echo "unchanged_partition_files=Image; boot.scr; boot.cmd; dtb/rockchip/rk3566-panther-x2.dtb; all other pre-existing files"
-            echo "runtime_scope=G6-B initramfs manual one-frame AF_PACKET test; init performs no transmission"
-            echo "transmission=exactly one 60-byte broadcast frame; EtherType 0x88b5; marker PANTHER-X2-G6B-TX-ONCE"
+            echo "runtime_scope=G6-B RAM-only trace diagnostics and manually authorized one-frame AF_PACKET test; init performs no transmission or tracing"
+            echo "transmission=panther-abcd-tx; exactly one 64-byte Ethernet-II broadcast frame; EtherType 0x88b5; ABCD/run_id/sequence/SHA-256 payload"
             echo "dhcp_ip_ping_arp_retries=not_performed"
             echo "target_media=SU08G TF; capacity_bytes=7948206080"
             echo "physical_media_writes=none"
