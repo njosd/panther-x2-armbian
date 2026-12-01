@@ -103,3 +103,15 @@ Project B 的证据仍严格保留其适用版本和条件，不将旧版本结�
 ## 8. 记录性质
 
 本图是证据状态图，不是根因判决图。绿色仅表示对应的软件/描述符观察点已由现有记录验证；橙色表示缺少直接证据；红色表示端到端交付结果未达到验收要求。任何后续状态变更必须附带新的可核验记录。
+
+
+## 9. 2026-12-02 TE 只读接口审计后续
+
+主机侧只读审计已完成，详见 [DWMAC4 TE 只读接口审计（2026-12-02）](PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)。
+
+- 标准 STMMAC ethtool `get_regs` 会读取整个 DWMAC4 MAC register dump，并伴随 DMA register dump；它不是 TE 单项读取接口，本项目不使用该宽范围 dump。
+- STMMAC debugfs 仅暴露 `descriptors_status` 与 `dma_cap`，没有 `GMAC_CONFIG.TE` 状态文件。
+- 6.1.65、6.1.116 黄金基线的 ethtool/DWMAC4 dump 结构相同，也没有发现可继承的 TE 单项读取接口。
+- 因此本轮没有执行 Panther 实机读取；**TE 继续保持橙色未验证**。TX 状态图其余颜色与证据边界不变。
+
+当前 TE 接口子任务状态：**STATIC AUDIT COMPLETE / NO SUITABLE EXISTING NARROW INTERFACE**。如需继续取得 TE 运行态证据，必须先独立审查驱动自有、严格限定为单个 `GMAC_CONFIG` 读取的只读诊断设计；在设计审查和明确授权前不实现、不构建、不部署。
