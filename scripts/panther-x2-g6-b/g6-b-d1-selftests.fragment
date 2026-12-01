@@ -1,0 +1,5 @@
+# G6-B D1: build the guarded single-item STMMAC MAC loopback diagnostic.
+# This enables code only; the debugfs trigger is manual and never auto-run.
+CONFIG_INET=y
+CONFIG_DEBUG_FS=y
+CONFIG_STMMAC_SELFTESTS=y
