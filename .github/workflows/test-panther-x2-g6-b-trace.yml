@@ -36,6 +36,8 @@ jobs:
           set -euo pipefail
           SCRIPT=scripts/panther-x2-g6-b-trace/g6b-trace.sh
           busybox ash -n "$SCRIPT"
+          busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
+          grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-default-help.txt
           busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
           grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-help.txt
           busybox ash "$SCRIPT" status > /tmp/g6b-status.txt
@@ -47,5 +49,5 @@ jobs:
           test "$rc" -eq 2
           grep -Fq 'unknown command: invalid-command' /tmp/g6b-invalid.out
           echo 'G6-B trace controller ash validation: PASS'
-          echo 'Executed commands: help, status, invalid-command only'
+          echo 'Executed commands: default-help, help, status, invalid-command only'
           echo 'No tracefs mount, event/probe registration, tracing enable, interface change, or packet send was performed.'
