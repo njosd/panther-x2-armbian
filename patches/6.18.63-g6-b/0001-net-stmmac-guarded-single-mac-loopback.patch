@@ -80,11 +80,14 @@ index 000000000000..111111111111 100644
  #else
  static inline void stmmac_selftest_run(struct net_device *dev,
  				       struct ethtool_test *etest, u64 *buf)
-@@ -472,4 +473,5 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
+@@ -472,4 +473,8 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
  {
  	return -EOPNOTSUPP;
  }
-+static inline void stmmac_selftest_debugfs_init(struct stmmac_priv *priv) { }
++static inline void stmmac_selftest_debugfs_init(struct stmmac_priv *priv)
++{
++	/* Not enabled */
++}
  #endif
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..111111111111 100644
