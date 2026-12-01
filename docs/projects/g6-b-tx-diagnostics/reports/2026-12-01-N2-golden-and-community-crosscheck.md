@@ -450,18 +450,18 @@ Project B 的核心价值是：已经把旧故障的候选范围从 DHCP、RX、
 - A 端 sender 在发送前打印固定 marker、完整 frame hex、长度和 sendto 返回/errno；如果当前 sender 无唯一 run_id/hash，首轮仍可由单帧窗口 + 固定 marker + skbaddr 关联，但 A 端必须能打印足以复核的完整 frame hex。
 - 在 tracing ring buffer 中以 trace_marker 写入 BEGIN/END 标签，marker 写入发生在 N4/N7 获准的 tracing 控制阶段；不得在 N2 执行。
 - DMA events 无 skbaddr，使用 device + DMA_TO_DEVICE + 唯一短时间窗口 + size/address 与 descriptor 对照。若同窗口出现多条无法唯一归属的 DMA map，标记关联不确定，不得猜测。
-- 不因 G0.5 已有 run_id/sequence/hash 规格就默认重写 sender；先核对现有 g6b-tx-once 的 stdout 字段是否满足上述 A 点。缺少时优先补一个独立轻量 sender v2，不修改旧 sender。
+- sender 决策以 §21.2 的复核结论为准：G0.5 已有 panther-abcd-tx，具备 run_id/sequence/digest/frame hex/sendto rc/errno；不设计 sender v2、不修改旧 g6b-tx-once。g6b-tx-once 仅保留 --check-only。
 
 ### 18.4 一次性工具/镜像决策
 
 当前静态证据显示内核已内建所需 tracepoint、kprobe/kretprobe、event filter、ring buffer stats。不需要安装 trace-cmd、perf、bpftrace，不需要重编内核。
 
-在 N2 完成 sender 与 BusyBox applet 缺口审计前，不决定是否重新打包。可能需要集中准备的最多是：
-1. 一个独立 ABCD sender（仅当现有 g6b-tx-once 不具备 A 点完整输出时）；
-2. 一个短小 RAM-only trace capture/export/cleanup shell script（仅当 BusyBox 现有 applets 足以完成，且 N4 证实可行）；
-3. 一个校验 helper（仅当 iMac 侧无法用现有工具解析 pcap/trace 时再考虑；优先在 iMac 完成解析，不把解析工具塞进 Panther）。
+经 §21 工具盘点和 N2 最终设计审查，唯一一次 PREPARE-ONLY 诊断包的候选内容收敛为：
+1. BusyBox 仅增加 umount/rmdir；
+2. 复用 G0.5 已有 panther-abcd-tx 静态 AArch64 binary，不设计 sender v2；
+3. 一个 RAM-only trace 控制/采集/清理脚本，严格按显式子命令分阶段运行，并使用 ledger 只撤销本脚本创建/启用的资源。
 
-所有必要内容合并为单一 PREPARE-ONLY 诊断包，统一验收哈希后再申请一次 SU08G 烧录授权。N2/N3/N4 本身不执行烧录。
+不加入额外校验 helper；pcap 验证、trace 保存和哈希由 iMac 侧完成。以上仅为工具包设计决定，尚未实现或构建。若后续确需构建 PREPARE-ONLY 包，仍须单独审查构建改动并在烧录前取得 SU08G 烧录授权；N3/N4/N7 仍分别授权。
 
 
 ## 19. 新近 STMMAC FBE 案例与 G6-B 6.18.63 源码的定点交叉核验
@@ -550,3 +550,17 @@ shell 本身可完成循环、参数展开、read、test、重定向；cat/echo/
 不加入 trace-cmd、perf、bpftrace、Python、ethtool、ssh/scp/nc、awk/grep/tee/sha256sum。FBE 社区案例不具备当前 Panther 触发条件，且现有最小 initramfs 无 ethtool；不为一个 resume 专属低适用性案例单独加入 ethtool。
 
 脚本通过 UART 控制台输出短 trace 和 per-CPU stats，iMac 终端保存原始文本并计算哈希。N2/N3/N4/N7 各自仍受授权边界约束；镜像构建/烧录也需单独授权，且仅 SU08G。
+
+
+## 22. N2 RAM-only trace 控制/采集/清理设计收尾
+
+最终阶段设计见 [N2 trace control/capture/cleanup final report](./2026-12-01-N2-trace-control-capture-cleanup-final.md)。核心安全规则：
+
+- 默认 help/status；mount、inspect、register、start、stop、capture、cleanup 均为独立显式子命令，不提供一键全流程。
+- mount 前检查 /proc/mounts；只卸载本脚本成功挂载的 tracefs，只 rmdir 本脚本创建的空目录。
+- register 前要求 tracing_on=0、全局事件均未启用、目标 filter 为默认 none、动态 probe 名称无冲突；逐项登记成功资源，失败按 ledger 逆序回滚。
+- start/stop/capture 分离；trace 停止后以非消费方式保存 trace 和 per-CPU stats 到 /tmp；ring-buffer loss 增量则标记 TRACE INCOMPLETE。
+- cleanup 只关闭/清除/注销本脚本 ledger 中记录的资源；状态不确定或回滚失败时保留 ledger 并报告 CLEANUP INCOMPLETE，不触碰未知对象。
+- 脚本尚未实现或测试；本报告不构成 N3/N4/N7 或镜像构建/烧录授权。
+
+N2 状态：COMPLETE（仅静态设计完成）。N3 状态：HOLD，需单独操作单和明确授权。
