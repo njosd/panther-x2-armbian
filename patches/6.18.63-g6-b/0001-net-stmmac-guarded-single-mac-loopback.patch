@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 G6-B Diagnostics <noreply@example.invalid>
+Date: Tue, 1 Dec 2026 16:00:00 +0800
+Subject: [PATCH] net: stmmac: add guarded single MAC loopback debugfs test
+
+Keep the diagnostic entry opt-in at build time and manually triggered.
+Read back the DWMAC4 MAC loopback bit before and after the test so the
+entry never assumes that loopback was initially disabled.
+
+This is a diagnostic-only entry: it runs only the existing STMMAC MAC
+loopback test and does not invoke the complete ethtool selftest suite.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c     | 10 +++++++
+ drivers/net/ethernet/stmicro/stmmac/hwif.h            |  3 +++
+ drivers/net/ethernet/stmicro/stmmac/stmmac.h          |  4 +++
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c     |  3 +++
+ drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c | 77 +++++++++++++++++++++++
+ 5 files changed, 97 insertions(+)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/hwif.h b/drivers/net/ethernet/stmicro/stmmac/hwif.h
+index 000000000000..111111111111 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/hwif.h
++++ b/drivers/net/ethernet/stmicro/stmmac/hwif.h
+@@ -260,6 +260,7 @@ struct stmmac_ops {
+ 	/* Loopback for selftests */
+ 	void (*set_mac_loopback)(void __iomem *ioaddr, bool enable);
++	int (*get_mac_loopback)(void __iomem *ioaddr, bool *enabled);
+ 	/* RSS */
+ 	int (*rss_configure)(struct mac_device_info *hw,
+ 			     struct stmmac_rss *cfg, u32 num_rxq);
+@@ -430,6 +431,8 @@
+ #define stmmac_set_mac_loopback(__priv, __args...) \
+ 	stmmac_do_void_callback(__priv, mac, set_mac_loopback, __args)
++#define stmmac_get_mac_loopback(__priv, __args...) \
++	stmmac_do_callback(__priv, mac, get_mac_loopback, __args)
+ #define stmmac_rss_configure(__priv, __args...) \
+ 	stmmac_do_callback(__priv, mac, rss_configure, __args)
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c b/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
+index 000000000000..111111111111 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c
+@@ -1900,6 +1900,12 @@ static void dwmac4_set_mac_loopback(void __iomem *ioaddr, bool enable)
+ 	writel(value, ioaddr + GMAC_CONFIG);
+ }
+ 
++static int dwmac4_get_mac_loopback(void __iomem *ioaddr, bool *enabled)
++{
++	*enabled = !!(readl(ioaddr + GMAC_CONFIG) & GMAC_CONFIG_LM);
++	return 0;
++}
++
+ static void dwmac4_sarc_configure(void __iomem *ioaddr, int val)
+ {
+ 	u32 value = readl(ioaddr + GMAC_CONFIG);
+@@ -2890,6 +2896,7 @@ const struct stmmac_ops dwmac4_ops = {
+ 	.set_filter = dwmac4_set_filter,
+ 	.set_mac_loopback = dwmac4_set_mac_loopback,
++	.get_mac_loopback = dwmac4_get_mac_loopback,
+ 	.sarc_configure = dwmac4_sarc_configure,
+ 	.config_l3_filter = dwmac4_config_l3_filter,
+@@ -2925,6 +2932,7 @@ const struct stmmac_ops dwmac410_ops = {
+ 	.flex_pps_config = dwmac5_flex_pps_config,
+ 	.set_mac_loopback = dwmac4_set_mac_loopback,
++	.get_mac_loopback = dwmac4_get_mac_loopback,
+ 	.sarc_configure = dwmac4_sarc_configure,
+ 	.config_l3_filter = dwmac4_config_l3_filter,
+@@ -2960,6 +2968,7 @@ const struct stmmac_ops dwmac510_ops = {
+ 	.flex_pps_config = dwmac5_flex_pps_config,
+ 	.set_mac_loopback = dwmac4_set_mac_loopback,
++	.get_mac_loopback = dwmac4_get_mac_loopback,
+ 	.sarc_configure = dwmac4_sarc_configure,
+ 	.config_l3_filter = dwmac4_config_l3_filter,
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+index 000000000000..111111111111 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac.h
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+@@ -900,6 +900,10 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv);
++void stmmac_selftest_debugfs_init(struct stmmac_priv *priv);
+ #else
+ static inline void stmmac_selftest_run(struct net_device *dev,
+ 				       struct ethtool_test *etest, u64 *buf)
+@@ -920,6 +924,7 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
+ 	return 0;
+ }
++static inline void stmmac_selftest_debugfs_init(struct stmmac_priv *priv) { }
+ #endif
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index 000000000000..111111111111 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -745,6 +745,9 @@ static void stmmac_init_fs(struct net_device *dev)
+ 	debugfs_create_file("dma_cap", 0444, priv->dbgfs_dir, dev,
+ 			    &stmmac_dma_cap_fops);
+ 
++	if (IS_ENABLED(CONFIG_STMMAC_SELFTESTS))
++		stmmac_selftest_debugfs_init(priv);
++
+ 	rtnl_unlock();
+ }
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
+index 000000000000..111111111111 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
+@@ -6,6 +6,12 @@
+  */
+ 
++#include <linux/debugfs.h>
++#include <linux/pm_runtime.h>
++#include <linux/rtnetlink.h>
++#include <linux/uaccess.h>
++#include <net/netdev_lock.h>
++
+ #include <linux/bitrev.h>
+ #include <linux/completion.h>
+ #include <linux/crc32.h>
+@@ -365,6 +371,77 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+ 	return __stmmac_test_loopback(priv, &attr);
+ }
+ 
++static DEFINE_MUTEX(stmmac_mac_loopback_test_lock);
++
++static ssize_t stmmac_mac_loopback_write(struct file *file,
++					 const char __user *user_buf,
++					 size_t count, loff_t *ppos)
++{
++	struct net_device *dev = file->private_data;
++	struct stmmac_priv *priv = netdev_priv(dev);
++	bool loopback_enabled;
++	int ret, clear_ret, readback_ret;
++	char command[4];
++
++	if (count != sizeof(command) || *ppos)
++		return -EINVAL;
++	if (copy_from_user(command, user_buf, sizeof(command)))
++		return -EFAULT;
++	if (memcmp(command, "run\n", sizeof(command)))
++		return -EINVAL;
++
++	if (!mutex_trylock(&stmmac_mac_loopback_test_lock))
++		return -EBUSY;
++
++	rtnl_lock();
++	if (dev->reg_state != NETREG_REGISTERED ||
++	    !netif_device_present(dev) || !netif_running(dev) ||
++	    !netif_carrier_ok(dev)) {
++		ret = -ENETDOWN;
++		goto out_rtnl;
++	}
++
++	netdev_lock_ops(dev);
++	ret = pm_runtime_resume_and_get(priv->device);
++	if (ret < 0)
++		goto out_ops;
++
++	ret = stmmac_get_mac_loopback(priv, priv->ioaddr, &loopback_enabled);
++	if (ret)
++		goto out_pm;
++	if (loopback_enabled) {
++		ret = -EBUSY;
++		goto out_pm;
++	}
++
++	ret = stmmac_set_mac_loopback(priv, priv->ioaddr, true);
++	if (ret)
++		goto out_pm;
++
++	ret = stmmac_get_mac_loopback(priv, priv->ioaddr, &loopback_enabled);
++	if (ret || !loopback_enabled) {
++		if (!ret)
++			ret = -EIO;
++		goto restore_loopback;
++	}
++
++	ret = stmmac_test_mac_loopback(priv);
++
++restore_loopback:
++	clear_ret = stmmac_set_mac_loopback(priv, priv->ioaddr, false);
++	if (clear_ret) {
++		netdev_err(dev, "MAC loopback disable failed: %d\n", clear_ret);
++		ret = clear_ret;
++	} else {
++		readback_ret = stmmac_get_mac_loopback(priv, priv->ioaddr,
++						       &loopback_enabled);
++		if (readback_ret || loopback_enabled) {
++			netdev_err(dev, "MAC loopback state restore failed: %d\n",
++				   readback_ret ?: -EIO);
++			ret = readback_ret ?: -EIO;
++		} else if (!ret) {
++			netdev_info(dev, "single MAC loopback test: PASS\n");
++		} else {
++			netdev_warn(dev, "single MAC loopback test: FAIL (%d)\n",
++				    ret);
++		}
++	}
++
++out_pm:
++	pm_runtime_put(priv->device);
++out_ops:
++	netdev_unlock_ops(dev);
++out_rtnl:
++	rtnl_unlock();
++	mutex_unlock(&stmmac_mac_loopback_test_lock);
++	return ret ? ret : count;
++}
++
++static const struct file_operations stmmac_mac_loopback_fops = {
++	.owner = THIS_MODULE,
++	.write = stmmac_mac_loopback_write,
++};
++
++void stmmac_selftest_debugfs_init(struct stmmac_priv *priv)
++{
++	debugfs_create_file("mac_loopback_once", 0200, priv->dbgfs_dir,
++			    priv->dev, &stmmac_mac_loopback_fops);
++}
++
+ static int stmmac_test_mmc(struct stmmac_priv *priv)
+ {
