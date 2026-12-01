@@ -89,3 +89,12 @@ G. 独立 LAN 对端抓包；必要时再使用交换机镜像口或示波器验
 - [N2 双黄金基线与社区案例交叉核查](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)
 - [N2 第一轮 trace 观测设计](./reports/2026-12-01-N2-trace-design-preliminary.md)
 
+
+
+## 10. Project B 复用纪律与软件组件优先
+
+G6-B 必须先复用 Project B 已归档的 P1–P4、B2-0 和 G0.5 结论。DHCP/client、MAC、offload、EEE、100M、RX/NAPI、MAC 地址来源、U-Boot 基础枚举、PHYCR2 workaround、clock tree、RGMII delay、PHY reset、普通 descriptor/OWN/barrier/tail pointer、queue/channel、DMA coherency/IOMMU、IRQ/NAPI/watchdog 等已完成方向不得重复展开。只有新的同帧运行时证据改变既有结论时，才定点回看相关组件。
+
+工作假设优先放在当前 6.18 软件组件的配置、初始化、状态交接和驱动处理，不把硬件本体作为默认嫌疑对象。以同一帧 TX 数据流找到第一个异常边界，再检查该组件必要配置是否正确和生效。外部对端抓包仅用于最终确认帧是否真正到达，不预先扩大成硬件故障调查。
+
+诊断工具遵循“一次准备、一次打包、一次烧录”原则：优先复用 G0.5 ABCD sender 和 pcap verifier；仅补齐当前 G6-B BusyBox 缺少的 tracefs 清理 applets 和必要 RAM-only capture/cleanup 脚本。不加入通用 tracing 工具链，不为低适用性案例安装 ethtool 等额外工具。
