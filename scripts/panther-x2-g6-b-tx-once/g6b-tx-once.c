@@ -78,7 +78,7 @@ int main(int argc, char **argv)
     }
     ifindex = ifr.ifr_ifindex;
     if (ifindex <= 0) {
-        fprintf(stderr, "%s returned invalid interface index %d; refusing to transmit\\n",
+        fprintf(stderr, "%s returned invalid interface index %d; refusing to transmit\n",
                 IFNAME, ifindex);
         close(ctl);
         return 1;
