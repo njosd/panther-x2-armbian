@@ -38,6 +38,7 @@ static int self_test(void)
     printf("marker=%s\n", MARKER);
     printf("socket_family=AF_PACKET\n");
     printf("interface_lookup=SIOCGIFINDEX_on_same_AF_PACKET_socket\n");
+    printf("check_only=AF_PACKET_socket_and_interface_ioctls_without_sendto\n");
     printf("send_calls=1; retries=0; self_test_transmits=0\n");
     return 0;
 }
@@ -46,6 +47,7 @@ int main(int argc, char **argv)
 {
     int fd = -1;
     int ifindex;
+    int check_only = 0;
     struct ifreq ifr;
     struct sockaddr_ll target;
     unsigned char frame[FRAME_LEN];
@@ -53,8 +55,10 @@ int main(int argc, char **argv)
 
     if (argc == 2 && strcmp(argv[1], "--self-test") == 0)
         return self_test();
-    if (argc != 1) {
-        fprintf(stderr, "usage: %s [--self-test]\n", argv[0]);
+    if (argc == 2 && strcmp(argv[1], "--check-only") == 0)
+        check_only = 1;
+    else if (argc != 1) {
+        fprintf(stderr, "usage: %s [--self-test|--check-only]\n", argv[0]);
         return 2;
     }
 
@@ -99,6 +103,22 @@ int main(int argc, char **argv)
         perror("ioctl(SIOCGIFHWADDR)");
         close(fd);
         return 1;
+    }
+
+    if (check_only) {
+        printf("G6-B check-only PASS: AF_PACKET socket and interface ioctls succeeded\\n");
+        printf("interface=%s ifindex=%d flags=0x%04x\\n",
+               IFNAME, ifindex, (unsigned int)ifr.ifr_flags);
+        printf("mac=%02x:%02x:%02x:%02x:%02x:%02x\\n",
+               (unsigned char)ifr.ifr_hwaddr.sa_data[0],
+               (unsigned char)ifr.ifr_hwaddr.sa_data[1],
+               (unsigned char)ifr.ifr_hwaddr.sa_data[2],
+               (unsigned char)ifr.ifr_hwaddr.sa_data[3],
+               (unsigned char)ifr.ifr_hwaddr.sa_data[4],
+               (unsigned char)ifr.ifr_hwaddr.sa_data[5]);
+        printf("sendto_calls=0; packet_transmitted=0\\n");
+        close(fd);
+        return 0;
     }
     memset(frame, 0, sizeof(frame));
     memset(frame, 0xff, ETH_ALEN);
