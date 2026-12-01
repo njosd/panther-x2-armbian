@@ -104,7 +104,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 硬件条件分层：H0 基础前提（供电/IO-domain、clock、reset、pinctrl、PHY/RGMII 连线）；H1 模块运行条件（netdev/queue、DMA channel/ring、MAC TX enable、IRQ/NAPI、PHY link）；H2 性能优化（burst、coalescing、EEE、缓存/时延）。H0/H1 只在数据流到达相关边界时核对必要项，复用已有证据；H2 在基础 TX 通过前不作为首轮变量。
 
-本轮第一轮源码核验已归档于 [N2 初审报告](./reports/2026-12-01-N2-trace-design-preliminary.md)。双黄金基线和社区案例交叉核查见 [N2 黄金基线与社区案例报告](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)。
+本轮第一轮源码核验已归档于 [N2 初审报告](./reports/2026-12-01-N2-trace-design-preliminary.md)。双黄金基线和社区案例交叉核查见 [N2 黄金基线与社区案例报告](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)。 本轮进一步确定采用“普通 TX 数据流 + 定点 MAC/PHY 环回 + 最小探针”的混合诊断路线，6.12 工具到 6.18 的兼容性与环回结果解释见 [运行数据流、环回分界与探针收敛方案](./reports/2026-12-01-DATAFLOW-LOOPBACK-AND-PROBES-PLAN.md)。
 
 设计 A–G：
 - A 用户态 AF_PACKET：接口、源/目的 MAC、EtherType、完整 payload、长度、sequence/run_id/hash、sendto 返回值和 errno。
