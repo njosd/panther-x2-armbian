@@ -162,3 +162,72 @@
 - ARM64 kprobe 参数寄存器映射已由目标 6.18.63 源码核验；探针运行时注册仍未验证。
 - 诊断工具目前不需要扩张到完整 tracing 套件；优先复用已编入内核的静态事件和定点 kprobe。
 - N2 继续 IN PROGRESS；下一步仍是离线核对目标运行镜像的精确 build provenance、符号/反汇编及 probe command syntax。N3/N4 仍 HOLD/需独立授权。
+
+
+## 9. 额外社区案例：哪些适用、哪些明确不适用
+
+### C4 — TSO context descriptor 导致 TX ring stall（2026-09）
+
+Linux stmmac 上游讨论描述：TSO context descriptor 的 MSS 缓存状态在 DMA mapping 失败路径提前更新，后续 packet tail pointer 越过未 OWN 的 context descriptor，DMA 在该 descriptor suspend，TX ring 无法正常 wrap，最终 watchdog reset。讨论给出的修复是仅在 context descriptor 真正交给 DMA 后更新缓存 MSS。
+
+来源：[netdev patch discussion](https://lists.openwall.net/linux-kernel/2026/09/22/1861)。
+
+适用性：该问题专属 TSO/GSO context descriptor 和特定 mapping error 顺序。G6-B 首轮固定 64-byte、线性、非 GSO/TSO AF_PACKET frame，不触发该分支。该案例支持保留 stmmac_xmit 失败分支与 tail pointer 观察能力，但不支持把 TSO 修复移植到 Panther 普通 skb。
+
+### C5 — TSO resume 后 TX queue timeout（2026-01）
+
+上游报告描述 TSO descriptor 的 last_segment 状态在特定 resume 后未正确重置，造成 FIRST/LAST 标志组合不正确，DMA 停在 descriptor 并触发 TX timeout。
+
+来源：[netdev patch discussion](https://lists.openwall.net/linux-kernel/2026/01/16/722)。
+
+适用性：依赖 TSO 和 suspend/resume 生命周期，当前 Panther 没有此类运行时场景证据；G6-B 单帧非 TSO 测试不命中。作为未来扩展测试的案例，不进入当前首轮探针/工具集合。
+
+### C6 — RK3566/RK3568 RGMII delay enable 顺序修正（2025-03）
+
+Linux Rockchip 上游 patch 为 RK3566/RK3568 增加/使用 DELAY_ENABLE()，并将 GRF interface/delay-enable 配置写入顺序调整到 delay register 写入之前；patch 说明原支持路径未按 RGMII_ID/RXID/TXID 模式正确辅助使能/禁用 MAC delay。
+
+来源：[linux-rockchip patch](https://lists.infradead.org/pipermail/linux-rockchip/2025-March/056557.html)。
+
+适用性：这是 SoC glue/RGMII 模式配置的相关案例，和本项目硬件条件核对有关，但不能仅凭“RK3566”认定 Panther 受影响。必须把 Panther 的 phy-mode、TX/RX delay 值、delay-enable bits、GRF 写入顺序与两条黄金基线和当前 6.18 精确源码逐项对照；已有 GRF 审计已覆盖的项目不重做。G6-B 本轮不写 GRF、不改 delay；若发现差异，只先记录并评审是否已被既有 G4/G5 审计解释。
+
+### C7 — Link up but no traffic：Rockchip RGMII/PHY checklist（2026-09）
+
+公开技术指南将“link up but no traffic”列为需检查 RGMII TX/RX delay 的症状，并建议同时确认 PHY reset、PHY supply/crystal、MDIO/MDC、PHY address strap、125 MHz 时钟与 RGMII delay 由 MAC/PHY/PCB 中恰好一处提供。
+
+来源：[Rock-chip Ethernet PHY debugging guide](https://rock-chip.com/zh/guides/rockchip-ethernet-phy-debugging)。
+
+证据等级：该页面是第三方技术指南，不是 Panther X2 原理图或 Rockchip 官方规格，不作为板级事实。它只提供排查 checklist。Panther 侧应复用已完成的 PHY/RGMII/GRF/clock/power 证据，未验证的电气状态仍标为 NOT OBSERVED。
+
+## 10. 官方硬件设计资料的使用边界
+
+[Rockchip RK3566 Hardware Design Guide](https://lo01.g77k.com/aeb/docs/cn/RK3566_RK3568/Hardware/Rockchip_RK3566_Hardware_Design_Guide_V1.1_20220206_CN.pdf) 描述 RK3566 GMAC 的 RGMII/RMII 能力、RGMII M0/M1 对应 VCCIO5/VCCIO6 供电域，以及千兆 RGMII TX_CLK/RX_CLK 125 MHz 双边沿采样要求。
+
+这份 SoC 设计指南可用于核对芯片级电气约束；它不能代替 Panther X2 板级原理图、PHY 数据手册、实际供电电压/波形或 PCB 走线证据。现有 Panther 报告已经将 GMAC1 映射到对应 IO domain 并对照黄金 DTS；本轮不重复做电源域审计。
+
+## 11. 当前构建产物符号交叉核验（离线）
+
+本轮通过 GitHub Actions 读取并下载两份既有 full-kernel evidence artifact，没有启动新 workflow，也没有修改任何构建输入：
+
+| 构建 | Actions Run / Artifact | 内核 Image SHA256 | 关键符号 |
+|---|---|---|---|
+| G5-A1 基线 full build | Run 46358998489 / Artifact 15351046596 | 97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7 | stmmac_xmit、stmmac_tx_clean.constprop.0、dwmac4_set_tx_owner、dwmac4_wrback_get_tx_status、dwmac4_set_tx_tail_ptr、dwmac4_dma_start_tx、dma_map_page_attrs 均存在 |
+| G5-A2 PHYCR2 diagnostic full build | Run 46419429461 / Artifact 15380120938 | add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158 | 上述同一组符号均存在；地址因额外 PHY patch 有少量偏移 |
+
+两份构建共同确认：
+- kernel source commit 均为 aee4e352a15d636cbc484f56819c6e59474dfd9f；
+- G5-A1 patch series A1/B/A2/A3、kernel.config SHA256 aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045；
+- G5-A2 在相同 baseline 上额外应用一项 RTL8211F PHYCR2 readback logging patch，DTB unchanged；
+- 两份 artifact 都包含同构建 vmlinux、System.map、Image、config 和 SHA256 清单。
+
+**重要限制：** 这证明两个候选 build 都具备探针候选符号；但当前已归档 G6-B 运行时报告没有提供实际启动 Image 的 SHA256/manifest 逐字节绑定。因此暂不能断言 G6-B 当前正在运行的 Image 一定等于上述 G5-A1 或 G5-A2 中的哪一个。N2 必须先补齐这个 provenance 链，之后才能把精确符号地址/偏移用于探针定义。不可拿相同 kernel version/source commit 代替二进制身份。
+
+## 12. 对当前诊断集合的影响
+
+本轮新增公开案例没有改变首轮最小观测集合，也没有提供足以支持立即修改驱动的 Panther 专属证据：
+
+- 保留普通 skb 主线的 net events、DMA map/unmap、skb consume/free。
+- 保留 descriptor OWN、tail pointer、wrback status 观测。
+- DMA FBE/IRQ/NAPI 作为条件背景项；只有实际发现错误状态或 completion 缺失时才启用。
+- XDP、TSO、resume 专属案例不进入当前单帧首轮工具集。
+- RGMII delay 案例进入硬件条件交叉核对表，不直接触发任何 delay/GRF 补丁。
+- G6-A reset success 仍是 G6-B 真实发帧的前置 STOP/GO 条件。
