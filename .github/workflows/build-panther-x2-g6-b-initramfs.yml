@@ -153,6 +153,7 @@ jobs:
           # Reuse the already-audited G0.5 one-frame sender; --self-test never transmits.
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 \
             -o work/output/panther-abcd-tx scripts/panther-abcd-tx/panther-abcd-tx.c
+          cp scripts/panther-abcd-tx/panther-abcd-tx.c work/output/
           aarch64-linux-gnu-readelf -h work/output/panther-abcd-tx > work/output/panther-abcd-tx-elf-header.txt
           aarch64-linux-gnu-readelf -l work/output/panther-abcd-tx > work/output/panther-abcd-tx-program-headers.txt
           grep -q 'AArch64' work/output/panther-abcd-tx-elf-header.txt
@@ -240,7 +241,7 @@ jobs:
             test "$(readlink "work/verify/bin/$applet")" = busybox
           done
           qemu-aarch64-static work/verify/bin/busybox --list | grep -qx ip
-          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once work/output/panther-abcd-tx work/output/g6b-trace.sh | tee work/output/SHA256SUMS
+          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once work/output/panther-abcd-tx work/output/panther-abcd-tx.c work/output/panther-abcd-tx-elf-header.txt work/output/panther-abcd-tx-program-headers.txt work/output/g6b-trace.sh | tee work/output/SHA256SUMS
 
       - name: Write PREPARE-ONLY manifest
         run: |
@@ -282,7 +283,7 @@ jobs:
             echo "G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-B-INITRAMFS-MANIFEST.txt
-          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt g6b-trace.sh panther-abcd-tx panther-abcd-tx-self-test.txt panther-abcd-tx-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
+          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt g6b-trace.sh panther-abcd-tx panther-abcd-tx.c panther-abcd-tx-elf-header.txt panther-abcd-tx-program-headers.txt panther-abcd-tx-self-test.txt panther-abcd-tx-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
 
       - name: Upload G6-B PREPARE-ONLY initramfs artifact
         uses: actions/upload-artifact@v6
