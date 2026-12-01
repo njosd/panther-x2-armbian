@@ -78,14 +78,14 @@ Neither workflow was dispatched for a build. The build workflow is prepared, not
 Host-only GitHub Actions workflow:
 
 - Workflow: [G6-B trace controller shell validation](https://github.com/njosd/panther-x2-armbian/actions/workflows/test-panther-x2-g6-b-trace.yml)
-- Latest script revision checked: `363d12b3ba9a710e6914459eb091d2886d7a1df3`
-- Run: [46578947979](https://github.com/njosd/panther-x2-armbian/actions/runs/46578947979)
+- Latest script revision checked: `aca2b15a415d1fc80e309af94945e03e45760986`
+- Run: [46579515389](https://github.com/njosd/panther-x2-armbian/actions/runs/46579515389)
 - Result: PASS
 
 The job installed BusyBox only on the disposable GitHub runner and performed:
 - `busybox ash -n` syntax validation;
 - default invocation (help), explicit help, read-only status, and invalid-command exit-code smoke tests;
-- static guard-string assertions for ownership, capture-before-cleanup, external tracing and uncertain tracing-enable failure paths.
+- static assertions for clean-ledger return semantics, ownership, capture-before-cleanup, external tracing and uncertain tracing-enable failure paths.
 
 No tracefs mount, event/probe registration, tracing enable, interface change, sender execution or packet transmission occurred.
 
