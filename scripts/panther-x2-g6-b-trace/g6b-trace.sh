@@ -1,0 +1,398 @@
+#!/bin/sh
+# G6-B RAM-only trace controller. No arguments means help only.
+# Never sends packets, changes interfaces, or mounts persistent storage.
+PATH=/bin:/sbin
+export PATH
+TRACEFS=/sys/kernel/tracing
+STATE=/tmp/g6b-trace-state
+TRACE_OUT=/tmp/g6b-trace.txt
+EVENTS='net/net_dev_queue net/net_dev_start_xmit net/net_dev_xmit dma/dma_map_phys dma/dma_unmap_phys skb/consume_skb skb/kfree_skb'
+
+usage() {
+    cat <<'EOF'
+G6-B phased RAM-only trace controller
+
+Read-only:
+  g6b-trace.sh help
+  g6b-trace.sh status
+  g6b-trace.sh inspect       # N3: event formats and per-CPU stats
+
+Explicitly gated state-changing phases:
+  g6b-trace.sh mount         # N3: temporary tracefs mount
+  g6b-trace.sh register      # N4: filters + four G6-B probes; remains disabled
+  g6b-trace.sh start         # N7: clear trace, enable events, BEGIN marker
+  g6b-trace.sh stop          # N7: END marker, stop tracing, disable our events
+  g6b-trace.sh capture       # N7: save trace and stats under /tmp
+  g6b-trace.sh cleanup       # remove only resources recorded in this script's RAM ledger
+
+This script never invokes panther-abcd-tx or g6b-tx-once.
+Each phase requires its own authorization. No automatic action occurs at boot.
+EOF
+}
+say() { printf '%s\n' "$*"; }
+fail() { printf 'ERROR: %s\n' "$*" >&2; return 1; }
+mp() { MP=$STATE/$1; }
+is_set() { mp "$1"; test -s "$MP"; }
+set_mark() { mp "$1"; printf '1\n' > "$MP"; }
+clear_mark() { mp "$1"; : > "$MP"; }
+
+mount_state() {
+    MOUNTED=0
+    MOUNT_TYPE=
+    test -r /proc/mounts || { fail "/proc/mounts unavailable"; return 1; }
+    while read -r mdev mdir mtype mopts mrest; do
+        if test "$mdir" = "$TRACEFS"; then MOUNTED=1; MOUNT_TYPE=$mtype; fi
+    done < /proc/mounts
+}
+read_tracing() {
+    test -r "$TRACEFS/tracing_on" || { fail "tracing_on unavailable"; return 1; }
+    TRACING=$(cat "$TRACEFS/tracing_on") || return 1
+}
+event_enable() { ENABLE_FILE=$TRACEFS/events/$1/enable; }
+event_filter() { FILTER_FILE=$TRACEFS/events/$1/filter; }
+
+global_idle() {
+    read_tracing || return 1
+    test "$TRACING" = 0 || { fail "tracing_on=$TRACING; refusing global tracing takeover"; return 1; }
+    for f in "$TRACEFS"/events/*/*/enable; do
+        test -f "$f" || continue
+        v=$(cat "$f") || { fail "cannot read $f"; return 1; }
+        test "$v" = 0 || { fail "event already enabled: $f=$v"; return 1; }
+    done
+}
+target_events_clean() {
+    for e in $EVENTS; do
+        event_enable "$e"; event_filter "$e"
+        test -r "$ENABLE_FILE" && test -w "$ENABLE_FILE" || { fail "event enable unavailable: $e"; return 1; }
+        test -r "$FILTER_FILE" && test -w "$FILTER_FILE" || { fail "event filter unavailable: $e"; return 1; }
+        ev=$(cat "$ENABLE_FILE") || return 1
+        fv=$(cat "$FILTER_FILE") || return 1
+        test "$ev" = 0 || { fail "$e already enabled"; return 1; }
+        test "$fv" = none || { fail "$e has pre-existing filter '$fv'"; return 1; }
+    done
+}
+status_marker() { if is_set "$1"; then printf '%s=YES\n' "$1"; else printf '%s=NO\n' "$1"; fi; }
+
+do_status() {
+    say "=== G6-B trace status (read-only) ==="
+    mount_state || return 1
+    if test "$MOUNTED" -eq 1; then printf 'tracefs_mount=YES type=%s\n' "$MOUNT_TYPE"; else say "tracefs_mount=NO"; fi
+    if test "$MOUNTED" -eq 1 && test -r "$TRACEFS/tracing_on"; then read_tracing && printf 'tracing_on=%s\n' "$TRACING"; else say "tracing_on=UNAVAILABLE"; fi
+    for m in mount_owned mountpoint_owned tracing_owned \
+        probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
+        filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
+        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb capture_done
+    do status_marker "$m"; done
+}
+
+do_mount() {
+    mkdir -p "$STATE" || { fail "cannot create RAM ledger"; return 1; }
+    mount_state || return 1
+    if test "$MOUNTED" -eq 1; then
+        if is_set mount_owned && test "$MOUNT_TYPE" = tracefs; then say "tracefs already mounted and script-owned"; return 0; fi
+        fail "$TRACEFS already mounted (type=$MOUNT_TYPE); refusing to adopt/unmount"; return 1
+    fi
+    if is_set mount_owned; then fail "ledger claims mount ownership but mount is absent"; return 1; fi
+    if test -d "$TRACEFS"; then clear_mark mountpoint_owned || return 1
+    else
+        mkdir "$TRACEFS" || { fail "cannot create $TRACEFS"; return 1; }
+        set_mark mountpoint_owned || { rmdir "$TRACEFS"; fail "cannot record mountpoint ownership"; return 1; }
+    fi
+    if ! mount -t tracefs tracefs "$TRACEFS"; then
+        fail "tracefs mount failed"
+        if is_set mountpoint_owned && rmdir "$TRACEFS"; then clear_mark mountpoint_owned; fi
+        return 1
+    fi
+    mount_state || return 1
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs || { fail "mount not confirmed by /proc/mounts"; return 1; }
+    if ! set_mark mount_owned; then
+        umount "$TRACEFS"
+        if is_set mountpoint_owned; then rmdir "$TRACEFS"; clear_mark mountpoint_owned; fi
+        fail "tracefs mounted but ledger write failed; attempted immediate rollback"
+        return 1
+    fi
+    say "tracefs mounted; ownership recorded in RAM ledger"
+}
+
+inspect_format() {
+    ff=$TRACEFS/events/$1/format
+    printf '\n--- %s ---\n' "$1"
+    test -r "$ff" || { printf 'NOT AVAILABLE: %s\n' "$ff"; return 1; }
+    cat "$ff"
+}
+do_inspect() {
+    mount_state || return 1
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "inspect requires this script's tracefs mount"; return 1; }
+    say "=== N3 read-only tracefs inspection ==="
+    test -r "$TRACEFS/available_events" || { fail "available_events unavailable"; return 1; }
+    irc=0
+    for e in $EVENTS; do inspect_format "$e" || irc=1; done
+    say ""; say "--- buffer_size_kb ---"
+    if test -r "$TRACEFS/buffer_size_kb"; then cat "$TRACEFS/buffer_size_kb"; else say "NOT AVAILABLE"; fi
+    say ""; say "--- per-CPU stats ---"
+    found=0
+    for f in "$TRACEFS"/per_cpu/cpu*/stats; do
+        if test -r "$f"; then found=1; printf '\n[%s]\n' "$f"; cat "$f"; fi
+    done
+    test "$found" -eq 1 || { say "per-CPU stats unavailable"; irc=1; }
+    return "$irc"
+}
+
+no_resources() {
+    for m in tracing_owned probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status \
+        filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
+        enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb
+    do is_set "$m" && { fail "ledger already contains $m"; return 1; }; done
+}
+set_filter() {
+    e=$1; m=$2; expr=$3
+    event_filter "$e"
+    printf '%s\n' "$expr" > "$FILTER_FILE" || { fail "filter write failed: $e"; return 1; }
+    if ! set_mark "$m"; then printf '0\n' > "$FILTER_FILE"; fail "filter set but ledger update failed: $e"; return 1; fi
+}
+delete_probe() {
+    m=$1; n=$2
+    is_set "$m" || return 0
+    if test -d "$TRACEFS/events/g6b/$n"; then
+        printf '%s\n' "-:g6b/$n" >> "$TRACEFS/kprobe_events" || { fail "probe removal failed: g6b/$n"; return 1; }
+    fi
+    clear_mark "$m" || { fail "probe removed but ledger clear failed: $m"; return 1; }
+}
+clear_filter() {
+    e=$1; m=$2
+    is_set "$m" || return 0
+    event_filter "$e"
+    printf '0\n' > "$FILTER_FILE" || { fail "filter clear failed: $e"; return 1; }
+    clear_mark "$m"
+}
+rollback_register() {
+    rr=0
+    delete_probe probe_wb_status wb_status || rr=1
+    delete_probe probe_tail_ptr tail_ptr || rr=1
+    delete_probe probe_tx_owner tx_owner || rr=1
+    delete_probe probe_stmmac_xmit stmmac_xmit || rr=1
+    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys || rr=1
+    clear_filter dma/dma_map_phys filter_dma_map_phys || rr=1
+    clear_filter net/net_dev_xmit filter_net_dev_xmit || rr=1
+    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit || rr=1
+    clear_filter net/net_dev_queue filter_net_dev_queue || rr=1
+    if test "$rr" -eq 0; then say "registration_rollback=COMPLETE"; else say "registration_rollback=CLEANUP_INCOMPLETE; preserve ledger"; fi
+    return "$rr"
+}
+add_probe() {
+    m=$1; definition=$2; n=$3
+    printf '%s\n' "$definition" >> "$TRACEFS/kprobe_events" || { fail "probe registration failed: $n"; return 1; }
+    if ! set_mark "$m"; then
+        printf '%s\n' "-:g6b/$n" >> "$TRACEFS/kprobe_events"
+        fail "probe registered but ledger update failed: $n"
+        return 1
+    fi
+}
+do_register() {
+    mount_state || return 1
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "register requires this script's tracefs mount"; return 1; }
+    no_resources || return 1
+    global_idle || return 1
+    target_events_clean || return 1
+    test ! -d "$TRACEFS/events/g6b" || { fail "probe group g6b already exists; refusing to adopt"; return 1; }
+    test -w "$TRACEFS/kprobe_events" || { fail "kprobe_events not writable"; return 1; }
+
+    set_filter net/net_dev_queue filter_net_dev_queue 'name == "eth0"' || { rollback_register; return 1; }
+    set_filter net/net_dev_start_xmit filter_net_dev_start_xmit 'name == "eth0"' || { rollback_register; return 1; }
+    set_filter net/net_dev_xmit filter_net_dev_xmit 'name == "eth0"' || { rollback_register; return 1; }
+    set_filter dma/dma_map_phys filter_dma_map_phys 'device == "fe010000.ethernet"' || { rollback_register; return 1; }
+    set_filter dma/dma_unmap_phys filter_dma_unmap_phys 'device == "fe010000.ethernet"' || { rollback_register; return 1; }
+
+    add_probe probe_stmmac_xmit 'p:g6b/stmmac_xmit stmmac_xmit skb=$arg1:u64 dev=$arg2:u64 len=+104($arg1):u32 data_len=+108($arg1):u32 data=+192($arg1):u64' stmmac_xmit || { rollback_register; return 1; }
+    add_probe probe_tx_owner 'r:g6b/tx_owner dwmac4_set_tx_owner desc=$arg1:u64 des0=+0($arg1):x32 des1=+4($arg1):x32 des2=+8($arg1):x32 des3=+12($arg1):x32' tx_owner || { rollback_register; return 1; }
+    add_probe probe_tail_ptr 'r:g6b/tail_ptr dwmac4_set_tx_tail_ptr priv=$arg1:u64 ioaddr=$arg2:u64 tail_ptr=$arg3:x32 chan=$arg4:u32' tail_ptr || { rollback_register; return 1; }
+    add_probe probe_wb_status 'r:g6b/wb_status dwmac4_wrback_get_tx_status desc=$arg2:u64 des3=+12($arg2):x32 ret=$retval:s32' wb_status || { rollback_register; return 1; }
+
+    say "registration=PASS; seven static events prepared and four probes registered"
+    say "All events remain disabled; tracing remains off; no sender was invoked."
+}
+enable_event() {
+    e=$1; m=$2
+    event_enable "$e"
+    printf '1\n' > "$ENABLE_FILE" || { fail "event enable failed: $e"; return 1; }
+    if ! set_mark "$m"; then printf '0\n' > "$ENABLE_FILE"; fail "event enabled but ledger update failed: $e"; return 1; fi
+}
+disable_event() {
+    e=$1; m=$2
+    is_set "$m" || return 0
+    event_enable "$e"
+    printf '0\n' > "$ENABLE_FILE" || { fail "event disable failed: $e"; return 1; }
+    clear_mark "$m"
+}
+disable_our_events() {
+    dr=0
+    disable_event skb/kfree_skb enabled_kfree_skb || dr=1
+    disable_event skb/consume_skb enabled_consume_skb || dr=1
+    disable_event dma/dma_unmap_phys enabled_dma_unmap_phys || dr=1
+    disable_event dma/dma_map_phys enabled_dma_map_phys || dr=1
+    disable_event net/net_dev_xmit enabled_net_dev_xmit || dr=1
+    disable_event net/net_dev_start_xmit enabled_net_dev_start_xmit || dr=1
+    disable_event net/net_dev_queue enabled_net_dev_queue || dr=1
+    return "$dr"
+}
+save_stats() {
+    phase=$1; sfound=0
+    for f in "$TRACEFS"/per_cpu/cpu*/stats; do
+        test -r "$f" || continue
+        sfound=1
+        cdir=\${f%/stats}
+        cpu=\${cdir##*/}
+        cat "$f" > "$STATE/\${phase}_\${cpu}.stats" || { fail "cannot save stats for $cpu"; return 1; }
+    done
+    test "$sfound" -eq 1 || { fail "no per-CPU stats found"; return 1; }
+}
+do_start() {
+    mount_state || return 1
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "start requires this script's tracefs mount"; return 1; }
+    for m in probe_stmmac_xmit probe_tx_owner probe_tail_ptr probe_wb_status; do is_set "$m" || { fail "missing probe $m"; return 1; }; done
+    is_set tracing_owned && { fail "tracing session already recorded"; return 1; }
+    global_idle || return 1
+    printf '\n' > "$TRACEFS/trace" || { fail "trace buffer reset failed"; return 1; }
+    save_stats before || return 1
+    enable_event net/net_dev_queue enabled_net_dev_queue || { disable_our_events; return 1; }
+    enable_event net/net_dev_start_xmit enabled_net_dev_start_xmit || { disable_our_events; return 1; }
+    enable_event net/net_dev_xmit enabled_net_dev_xmit || { disable_our_events; return 1; }
+    enable_event dma/dma_map_phys enabled_dma_map_phys || { disable_our_events; return 1; }
+    enable_event dma/dma_unmap_phys enabled_dma_unmap_phys || { disable_our_events; return 1; }
+    enable_event skb/consume_skb enabled_consume_skb || { disable_our_events; return 1; }
+    enable_event skb/kfree_skb enabled_kfree_skb || { disable_our_events; return 1; }
+    set_mark tracing_owned || { disable_our_events; fail "cannot record tracing ownership"; return 1; }
+    if ! printf '1\n' > "$TRACEFS/tracing_on"; then clear_mark tracing_owned; disable_our_events; fail "global tracing enable failed"; return 1; fi
+    if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
+        printf '0\n' > "$TRACEFS/tracing_on"
+        disable_our_events
+        clear_mark tracing_owned
+        fail "BEGIN marker failed; tracing stopped; no sender invoked"
+        return 1
+    fi
+    say "tracing=ON; BEGIN marker written; sender was not invoked"
+    say "N7 sender remains a separate manually authorized action."
+}
+do_stop() {
+    is_set tracing_owned || { fail "no script-owned tracing session recorded"; return 1; }
+    sr=0
+    read_tracing || sr=1
+    if test "$sr" -eq 0 && test "$TRACING" = 1; then
+        printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; sr=1; }
+        printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing; ledger retained"; return 1; }
+    elif test "$sr" -eq 0 && test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
+    fi
+    disable_our_events || sr=1
+    if test "$sr" -eq 0; then clear_mark tracing_owned; say "tracing=OFF; script-owned events disabled"; return 0; fi
+    say "STOP INCOMPLETE; inspect tracing_on and ledger"
+    return 1
+}
+stat_value() {
+    STAT_VALUE=
+    while IFS=: read -r key value; do
+        if test "$key" = "$2"; then set -- $value; STAT_VALUE=\${1:-}; return 0; fi
+    done < "$1"
+    return 1
+}
+compare_stats() {
+    incomplete=0; found_after=0
+    for af in "$STATE"/after_cpu*.stats; do
+        test -r "$af" || continue
+        found_after=1
+        ab=\${af##*/}
+        cpu=\${ab#after_}
+        cpu=\${cpu%.stats}
+        bf=$STATE/before_\${cpu}.stats
+        if ! test -r "$bf"; then printf 'TRACE INCOMPLETE: before stats missing for %s\n' "$cpu"; incomplete=1; continue; fi
+        for key in overrun 'commit overrun' 'dropped events'; do
+            if ! stat_value "$bf" "$key"; then printf 'TRACE INCOMPLETE: before %s missing %s\n' "$cpu" "$key"; incomplete=1; continue; fi
+            bv=$STAT_VALUE
+            if ! stat_value "$af" "$key"; then printf 'TRACE INCOMPLETE: after %s missing %s\n' "$cpu" "$key"; incomplete=1; continue; fi
+            av=$STAT_VALUE
+            case "$bv:$av" in
+                *[!0-9:]*|:*) printf 'TRACE INCOMPLETE: non-numeric %s %s (%s -> %s)\n' "$cpu" "$key" "$bv" "$av"; incomplete=1 ;;
+                *) if test "$av" -gt "$bv"; then printf 'TRACE INCOMPLETE: %s %s increased (%s -> %s)\n' "$cpu" "$key" "$bv" "$av"; incomplete=1; fi ;;
+            esac
+        done
+    done
+    if test "$found_after" -eq 0; then say "TRACE INCOMPLETE: no after-stats"; incomplete=1; fi
+    return "$incomplete"
+}
+do_capture() {
+    is_set tracing_owned && { fail "stop tracing before capture"; return 1; }
+    mount_state || return 1
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs && is_set mount_owned || { fail "capture requires this script's tracefs mount"; return 1; }
+    read_tracing || return 1
+    test "$TRACING" = 0 || { fail "tracing_on=$TRACING; refusing active trace read"; return 1; }
+    is_set capture_done && { fail "capture already completed; export files before cleanup"; return 1; }
+    for m in enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb; do
+        is_set "$m" && { fail "event ledger still enabled ($m); run stop first"; return 1; }
+    done
+    cat "$TRACEFS/trace" > "$TRACE_OUT" || { fail "cannot save trace"; return 1; }
+    save_stats after || { say "TRACE INCOMPLETE: after-stats save failed"; return 1; }
+    if compare_stats; then say "trace_integrity=PASS"; else say "trace_integrity=INCOMPLETE; missing events are not valid data-flow evidence"; fi
+    set_mark capture_done || { fail "capture saved but ledger update failed"; return 1; }
+    printf 'trace_file=%s\nstats_directory=%s\n' "$TRACE_OUT" "$STATE"
+    say "Export files over UART; calculate hashes on the iMac."
+}
+do_cleanup() {
+    mount_state || return 1
+    if ! is_set mount_owned; then
+        if test "$MOUNTED" -eq 1; then fail "tracefs is externally owned; cleanup will not touch it"; return 1; fi
+        if is_set mountpoint_owned; then
+            rmdir "$TRACEFS" || { fail "cannot remove script-created mountpoint"; return 1; }
+            clear_mark mountpoint_owned
+            say "removed script-created empty mountpoint"
+            return 0
+        fi
+        no_resources && { say "cleanup=NO_OP"; return 0; }
+        fail "resource ledger exists but owned tracefs mount is absent; preserve ledger"
+        return 1
+    fi
+    test "$MOUNTED" -eq 1 && test "$MOUNT_TYPE" = tracefs || { fail "owned tracefs mount absent/replaced; preserve ledger"; return 1; }
+    if is_set tracing_owned; then
+        read_tracing || return 1
+        if test "$TRACING" = 1; then
+            printf 'G6B_CLEANUP_STOP\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
+            printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing"; return 1; }
+        elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
+        fi
+        clear_mark tracing_owned || return 1
+    fi
+    disable_our_events || { fail "owned event disable incomplete; refusing unmount"; return 1; }
+    delete_probe probe_wb_status wb_status || return 1
+    delete_probe probe_tail_ptr tail_ptr || return 1
+    delete_probe probe_tx_owner tx_owner || return 1
+    delete_probe probe_stmmac_xmit stmmac_xmit || return 1
+    clear_filter dma/dma_unmap_phys filter_dma_unmap_phys || return 1
+    clear_filter dma/dma_map_phys filter_dma_map_phys || return 1
+    clear_filter net/net_dev_xmit filter_net_dev_xmit || return 1
+    clear_filter net/net_dev_start_xmit filter_net_dev_start_xmit || return 1
+    clear_filter net/net_dev_queue filter_net_dev_queue || return 1
+    test ! -d "$TRACEFS/events/g6b" || { fail "g6b probe group remains; refusing unmount"; return 1; }
+    for e in $EVENTS; do
+        event_enable "$e"
+        v=$(cat "$ENABLE_FILE") || return 1
+        test "$v" = 0 || { fail "$e still enabled; refusing unmount"; return 1; }
+    done
+    umount "$TRACEFS" || { fail "tracefs umount failed; ownership marker retained"; return 1; }
+    mount_state || return 1
+    test "$MOUNTED" -eq 0 || { fail "tracefs still mounted after umount"; return 1; }
+    clear_mark mount_owned || return 1
+    if is_set mountpoint_owned; then rmdir "$TRACEFS" || { fail "created mountpoint not empty"; return 1; }; clear_mark mountpoint_owned || return 1; fi
+    say "cleanup=COMPLETE; only script-owned resources removed"
+    say "Captured /tmp evidence retained for UART export"
+}
+
+case "\${1:-help}" in
+    help|-h|--help) usage; exit 0 ;;
+    status) do_status; exit $? ;;
+    mount) do_mount; exit $? ;;
+    inspect) do_inspect; exit $? ;;
+    register) do_register; exit $? ;;
+    start) do_start; exit $? ;;
+    stop) do_stop; exit $? ;;
+    capture) do_capture; exit $? ;;
+    cleanup) do_cleanup; exit $? ;;
+    *) usage >&2; fail "unknown command: $1"; exit 2 ;;
+esac
