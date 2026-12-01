@@ -118,11 +118,11 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 - `stmmac_exit_fs()` 在 `unregister_netdev()` 后调用 `debugfs_remove_recursive()`；
 - 目录和文件只在 `CONFIG_DEBUG_FS` 下建立；现有文件以 `dev` 作为 private data。
 
-这为诊断入口提供了最小、同生命周期的集成位置：在 Panther 专用诊断构建中，可考虑向同一目录增加一个默认不触发的单次写入文件，而不新增 sysfs ABI 或独立字符设备。写回调必须自行在进程上下文取得 RTNL，再按需取得 netdev ops lock；同时检查设备仍 registered/present/running。设备注销与 debugfs 删除的先后关系要求继续在具体补丁中核对 open/write 与 remove 的同步语义。
+这为诊断入口提供了最小、同生命周期的集成位置：在 Panther 专用诊断构建中，可考虑向同一目录增加一个默认不触发的单次写入文件，而不新增 sysfs ABI 或独立字符设备。写回调必须自行在进程上下文取得 RTNL，再按需取得 netdev ops lock；同时检查设备仍 registered/present/running。继续核对 `fs/debugfs/file.c` 后确认：使用常规 `debugfs_create_file()`（而非 `debugfs_create_file_unsafe()`）时，debugfs core 会保护文件操作；remove 路径等待 active operations 退出，因此可避免 write 回调仍使用 `dev` private data 时设备资源已释放。若改用 unsafe API，则必须手动配对 `debugfs_file_get()/debugfs_file_put()`，本项目没有理由使用 unsafe 版本。
 
 另一个必须补齐的条件是 runtime PM：legacy ethtool 路径在持有 RTNL/ops lock 时会对设备 parent 执行 runtime-PM get，完成后 put。debugfs 回调不能假设 GMAC MMIO 时钟始终开启；触碰 loopback callback 前必须取得 `priv->device` 的 runtime-PM 引用，并在统一清理出口释放。
 
-尚待审计：debugfs open/write 与 remove 的同步语义；如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
+尚待审计：如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
 
 ## 6. 状态划分
 
@@ -147,5 +147,5 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 ## 7. 下一步
 
-继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`；现有 STMMAC per-netdev debugfs 目录可作为诊断入口集成点，写回调还必须持有 runtime-PM 引用。剩余重点是 debugfs open/write 与 remove 的同步语义、DWMAC4 LM 位的只读状态获取/恢复和数据面静默准入。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
+继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`；现有 STMMAC per-netdev debugfs 目录可作为诊断入口集成点，写回调还必须持有 runtime-PM 引用。debugfs 常规安全 fops 的 remove 同步语义也已确认；剩余重点是 DWMAC4 LM 位的只读状态获取/恢复和数据面静默准入。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
 
