@@ -93,7 +93,8 @@ do_mount() {
         fail "$TRACEFS already mounted (type=$MOUNT_TYPE); refusing to adopt/unmount"; return 1
     fi
     if is_set mount_owned; then fail "ledger claims mount ownership but mount is absent"; return 1; fi
-    if test -d "$TRACEFS"; then clear_mark mountpoint_owned || return 1
+    if test -d "$TRACEFS"; then
+        if ! is_set mountpoint_owned; then clear_mark mountpoint_owned || return 1; fi
     else
         set_mark mountpoint_owned || { fail "cannot record mountpoint ownership"; return 1; }
         mkdir "$TRACEFS" || { clear_mark mountpoint_owned; fail "cannot create $TRACEFS"; return 1; }
