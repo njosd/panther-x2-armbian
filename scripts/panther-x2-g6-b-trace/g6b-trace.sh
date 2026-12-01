@@ -501,12 +501,14 @@ do_cleanup() {
         BASELINE_TRACING=$(cat "$STATE/tracing_baseline") || { fail "tracing baseline ledger missing"; return 1; }
         case "$BASELINE_TRACING" in 0|1) ;; *) fail "invalid tracing baseline '$BASELINE_TRACING'"; return 1 ;; esac
         if test "$TRACING" = 1; then
-            printf 'G6B_CLEANUP_STOP\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
+            printf 'G6B_CLEANUP_STOP\\n' > "$TRACEFS/trace_marker" || say "WARNING: cleanup marker failed"
+            printf '0\\n' > "$TRACEFS/tracing_on" || { fail "cannot quiesce tracing for cleanup"; return 1; }
         elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
         fi
-        if test "$TRACING" != "$BASELINE_TRACING"; then
-            printf '%s\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING"; return 1; }
-        fi
+        read_tracing || { fail "cannot verify cleanup quiescence; ownership ledger retained"; return 1; }
+        test "$TRACING" = 0 || { fail "tracing_on is not 0 during cleanup; ledger retained"; return 1; }
+        disable_our_events || { fail "cannot disable script-owned events/probes during cleanup"; return 1; }
+        printf '%s\\n' "$BASELINE_TRACING" > "$TRACEFS/tracing_on" || { fail "cannot restore original tracing_on=$BASELINE_TRACING"; return 1; }
         read_tracing || { fail "cannot verify cleanup baseline restoration; ownership ledger retained"; return 1; }
         test "$TRACING" = "$BASELINE_TRACING" || { fail "tracing_on=$TRACING; expected original $BASELINE_TRACING"; return 1; }
         clear_mark tracing_owned || return 1
