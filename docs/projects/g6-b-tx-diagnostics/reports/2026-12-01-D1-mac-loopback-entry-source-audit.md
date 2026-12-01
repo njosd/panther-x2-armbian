@@ -81,7 +81,7 @@ GitHub Actions workflow `build-panther-x2-g6-b-initramfs.yml` 已在 commit `866
 
 `ethtool_self_test()` 在调用 driver runner 前后执行 `netif_testing_on/off()`。内核定义显示这两个函数只是设置/清除 `__LINK_STATE_TESTING` 并触发 linkwatch，不会停止 TX queues，也不会阻止其他 skb 进入发送路径。
 
-legacy `dev_ethtool()` 的调用顺序是 `rtnl_lock()` → `__dev_ethtool()`；后者再执行 `netdev_lock_ops(dev)` 并调用 ethtool op。该锁顺序可作为自定义控制入口的审计参照，但不能仅凭 RTNL/ops lock 就认为数据面 TX 已静默。
+legacy `dev_ethtool()` 的调用顺序是 `rtnl_lock()` → `__dev_ethtool()`；后者再执行 `netdev_lock_ops(dev)` 并调用 ethtool op。该锁顺序可作为自定义控制入口的审计参照。进一步核对 `include/net/netdev_lock.h`：`netdev_lock_ops()` 仅在 `netdev_need_ops_lock(dev)` 为真时获取 `dev->lock`，否则依赖调用者已持有 RTNL；对应 unlock 具有相同条件。因此 debugfs 入口不能只调用 `netdev_lock_ops()`，而应按 `rtnl_lock()` → `netdev_lock_ops(dev)` → 测试 → `netdev_unlock_ops(dev)` → `rtnl_unlock()` 配对执行。不得在已经持有 RTNL/ops lock 的上下文重复加锁。该锁顺序可串行化设备管理操作，但不能仅凭 RTNL/ops lock 就认为数据面 TX 已静默。
 
 **风险：**MAC loopback 使 MAC TX 帧转入内部 RX 路径。在 loopback bit 打开的窗口内，若有无关的 eth0 TX 流量，它也可能被内部回环而不再从外部 PHY 发送。RTNL、netdev ops lock 和 `netif_testing` 均不等同于数据面静默。因此单项入口必须限制在 G6-B 隔离诊断环境，并在执行前确认没有 DHCP client、IP 服务或其他会产生 eth0 TX 的任务；不能把该入口用于承载家庭网络业务的常驻系统。
 
@@ -111,7 +111,7 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 7. 记录测试前后 carrier、队列状态、TX/RX counters 和错误结果；不要执行 PHY reset、DMA reset、GMAC reset 或 delayline 修改。
 8. 默认不自动执行，不在 `/init`、启动流程或常驻网络服务中触发。
 
-尚待审计：`netdev_lock_ops` 的驱动可用性/头文件定义及适合 debugfs/sysfs 的调用上下文；如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
+尚待审计：debugfs 入口的具体上下文及 RTNL/ops lock 配对实现；如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
 
 ## 6. 状态划分
 
@@ -136,5 +136,5 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 ## 7. 下一步
 
-继续只读源码审计：查清 `netdev_lock_ops` 的定义/可用上下文、ethtool 的锁与测试标志边界，以及 DWMAC4 loopback LM 位的状态获取/恢复策略。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
+继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`，debugfs 入口需显式采用 RTNL → ops lock 顺序。剩余重点是 DWMAC4 LM 位的只读状态获取/恢复、数据面静默准入，以及 debugfs 写入回调的锁上下文。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
 
