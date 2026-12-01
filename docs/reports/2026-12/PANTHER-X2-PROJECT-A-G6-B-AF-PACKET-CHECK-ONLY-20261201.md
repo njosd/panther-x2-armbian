@@ -90,3 +90,53 @@ CI 完成静态 AArch64 编译、ELF 检查、QEMU `--self-test`、initramfs 组
 - 未修改内核、DTB、驱动或系统网络配置。
 
 本轮目标是先消除可由非发送检查发现的运行时问题，不把 CI PASS 夸大为硬件 TX PASS。
+
+
+## 7. 最终 Etcher 镜像打包验收（2026-12-01 补充）
+
+Etcher 打包 workflow 已完成：
+- Run：`46561175643`
+- 结果：SUCCESS
+- Artifact ID：`15444659672`
+- Artifact 名称：`panther-x2-g6-b-SU08G-Etcher-image-PREPARE-ONLY`
+- ZIP 大小：15,565,787 bytes
+- ZIP SHA256：`09a4b41d327464ffb183e1d0df7909889b2e15ee5c124aa663b5c0ce64d8a67e`
+- Gzip 镜像 SHA256：`ac4e1d53fd08b0806515654e8d10e9e20dcdb095978ca0c5c708f7d5fd6d8330`
+- 解压 raw 镜像 SHA256：`99aed7bd6abc7a84e165acce10dc4d83f852451cea71126fea465a8ef2be7883`
+- 镜像大小：7,948,206,080 bytes（SU08G）
+
+打包日志与 artifact 清单已核对：
+- G6-A 原始镜像输入 SHA256 校验通过；
+- G6-B Initramfs artifact 内部 SHA256SUMS 校验通过；
+- 镜像只替换 uInitrd 并更新 TEST-INFO；
+- Image、boot.scr、boot.cmd、DTB 与原文件逐字节 cmp 通过；
+- 原有分区文件清单一致；
+- U-Boot proper raw LBA 16384 区域 SHA256 与 G6-A 基线一致；
+- GPT 校验通过；只读 e2fsck 无错误；
+- 压缩镜像 gzip -t、解压后 raw SHA256 对照通过；
+- 最终 artifact 内 30 个文件的 SHA256SUMS 全部通过。
+
+镜像分区布局：PANTHER_BOOT ext4，起始 LBA 32768，结束 LBA 15523806。目标是 SU08G；不应写入 SN64G 或 eMMC。
+
+## 8. 对上次 AF_INET 故障的内核配置交叉确认
+
+从最终 artifact 内的 `kernel.config` 直接核实：
+- `CONFIG_NET=y`
+- `CONFIG_PACKET=y`
+- `# CONFIG_INET is not set`
+- `CONFIG_NETDEVICES=y`
+- `CONFIG_STMMAC_ETH=y`
+- `CONFIG_STMMAC_PLATFORM=y`
+- `CONFIG_DWMAC_ROCKCHIP=y`
+
+这与实机错误完全吻合：旧程序请求 `AF_INET/SOCK_DGRAM`，但本镜像内核未启用 INET，因此返回 `Address family not supported by protocol`；AF_PACKET 则由 `CONFIG_PACKET=y` 提供内核配置支持。
+
+这显著降低了新版 AF_PACKET socket 创建失败的配置层风险，但仍不是实机系统调用成功的证明。程序还需要 root 权限（initramfs shell 默认以 root 运行）和接口处于 UP/RUNNING；运行时 ioctl 也必须在实机验证。
+
+另经完整源码审查，`--check-only` 分支在帧构造、`sockaddr_ll` 组装和唯一 `sendto()` 之前关闭 socket 并返回；该分支自身没有任何发送调用。唯一 `sendto()` 仅在普通无参数模式中执行一次。
+
+## 9. 最终交付边界
+
+镜像已完成 PREPARE-ONLY 构建与静态/结构校验，可以作为待烧录候选件；但这不代表用户已授权物理写卡。当前仍未烧录、未启动新版镜像、未打开 eth0、未运行 check-only、未发送测试帧。
+
+建议执行顺序不变：先在用户明确授权后仅烧录 SU08G；启动后确认链路，再执行 `/bin/g6b-tx-once --check-only`。任何失败立即停止，不执行普通无参数模式。只有 check-only 成功、iMac tcpdump 就绪，并取得新的明确单帧发送授权后，才进入实际 TX。
