@@ -43,7 +43,7 @@ jobs:
           name: panther-x2-g6-b-initramfs-ip-PREPARE-ONLY
           path: work/g6b
           repository: njosd/panther-x2-armbian
-          run-id: "${{ inputs.g6b_initramfs_run_id || '46612114431' }}"
+          run-id: "${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
           github-token: ${{ github.token }}
       - name: Verify source artifacts and unpack baseline image
         run: |
@@ -205,7 +205,7 @@ jobs:
             echo "stage=G6-B"
             echo "g6_a_baseline_run_id=46534055875"
             echo "g6_a_baseline_artifact_id=15434125053"
-            echo "g6_b_initramfs_run_id=${{ inputs.g6b_initramfs_run_id || '46612114431' }}"
+            echo "g6_b_initramfs_run_id=${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
             echo "g6_b_uinitrd_sha256=$(sha256sum work/g6b/uInitrd | awk '{print $1}')"
             echo "g6_b_runtime_sender=panther-abcd-tx; 64-byte Ethernet-II; EtherType 0x88b5; one sendto"
             echo "g6_b_check_only_tool=g6b-tx-once --check-only"
