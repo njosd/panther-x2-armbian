@@ -115,6 +115,30 @@ trace 中与目标帧对应的事件顺序：
 
 原始 trace 含设备 MAC、内核指针和本机路径等细节，按仓库 `evidence/README.md` 隐私规则不直接提交未脱敏原件。原件由用户本机保存；本报告保存原件文件名、大小、SHA-256 和脱敏后的技术结论。
 
+### 4.2 DWMAC4 TX writeback 状态的精确源码解码
+
+固定 6.18.63 源码端点：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`。
+
+- `dwmac4_descs.h` 定义：`TDES3_OWN=BIT(31)`、`TDES3_LAST_DESCRIPTOR=BIT(28)`、`TDES3_FIRST_DESCRIPTOR=BIT(29)`、`TDES3_ERROR_SUMMARY=BIT(15)`。
+- 本次 trace 的 `des3=0x30000000` 表示 FIRST_DESCRIPTOR 与 LAST_DESCRIPTOR 置位；OWN 清零；ERROR_SUMMARY 清零。
+- `dwmac4_wrback_get_tx_status()` 先检查 OWN，再检查 LAST_DESCRIPTOR，之后检查 ERROR_SUMMARY；若无错误摘要则返回 `tx_done`。同版本 `common.h` 定义 `tx_done=0x0`。
+- 因此本次 `wb_status ret=0` 与 `des3=0x30000000` 一致：DWMAC4 对该单描述符帧报告完成，且没有报告 descriptor TX error summary。
+
+这是比 `net_dev_xmit rc=0` 更强的硬件描述符完成证据；但它仍是 MAC/DMA 驱动可见的 writeback 状态，不是 RGMII 波形、PHY 电信号或外部对端收帧证明。
+
+### 4.3 G6-A 前置记录交叉核对：状态不完整
+
+此前 G6-B interface-open 记录包含：PAGE_POOL RxQ-0、RTL8211F PHY IRQ=POLL、DWMAC4 AXI burst、PTP 注册、RGMII 配置，以及 1Gbps Full Duplex / carrier=1。它们支持接口和 PHY link 已进入运行状态。
+
+但此前记录没有留下以下项目的明确结果：
+- DWMAC4 software reset 是完成、超时还是产生 warning；
+- TX/RX ring 数量及分配结果；
+- IRQ 和 NAPI 的完整初始化证据。
+
+既有 G6-A 规则明确要求证明 DWMAC4 software reset 完成；若没有完成证据、发生 timeout 或 warning，应 STOP，不得仅凭 netdev 注册或后续 packet TX 结果把 G6-A 标成 PASS。
+
+因此：**G6-A 前置记录目前为 EVIDENCE INCOMPLETE，不得补记为 PASS。** N7 已经执行的单帧 trace 及其真实观察结果仍然有效；其后观察到 descriptor writeback 完成，不足以反向证明当时的 software reset 结果。不得为了补齐记录而重发 N7 帧或重复已完成的发送路径测试。
+
 ## 5. Trace 控制器状态与清理
 
 控制器：`/bin/g6b-trace.sh`，来源脚本：`scripts/panther-x2-g6-b-trace/g6b-trace.sh`。
@@ -145,6 +169,7 @@ trace 中与目标帧对应的事件顺序：
 3. 目标帧经过 `stmmac`、DMA mapping、TX descriptor ownership、tail pointer 更新、writeback、DMA unmap 和 skb 回收等 trace 覆盖步骤。
 4. trace 共 369 个事件，完整性统计无 overrun、commit overrun 或 dropped events。
 5. iMac en0 本次未捕获目标帧。
+6. G6-B open 日志有 1Gbps Full Duplex / carrier=1 等运行状态，但 G6-A software reset 结果及 ring/IRQ/NAPI 证据未记录；G6-A 前置证据状态为 INCOMPLETE。
 6. trace 控制器资源已清理，原始 tracing 状态已恢复。
 
 ### 尚未验证
@@ -157,12 +182,13 @@ trace 中与目标帧对应的事件顺序：
 
 ### 阶段性判断
 
-本轮没有发现目标帧在已观测 Linux 软件发送路径中的失败证据；但 DMA/descriptor/writeback 记录不等同于 PHY 物理发送成功。当前未闭合区段为**驱动交接之后至外部抓包之前**。不得据此认定 PHY 故障或硬件损坏。
+本轮没有发现目标帧在已观测 Linux 软件发送路径中的失败证据；但 DMA/descriptor/writeback 记录不等同于 PHY 物理发送成功。当前未闭合区段为**驱动交接之后至外部抓包之前**。此外，G6-A software reset 的前置记录仍不完整，不能标记 PASS。不得据此认定 PHY 故障或硬件损坏。
 
 ## 7. 后续约束与下一步
 
 - 不重做本轮已完成的 skb、DMA mapping、descriptor ownership、tail pointer 检查。
 - 不重发同一目标帧以重复证明已有结果。
+- 不将 N7 descriptor writeback 结果倒推为 G6-A software reset PASS；优先从既有日志/证据补核，若原始结果不存在则如实保留 INCOMPLETE，不重复开接口或发包。
 - 不重启设备以清除已禁用的自定义 kprobe。
 - 下一步先做主机侧、只读的 MAC→PHY 路径研究：核对 6.18.63 与黄金基线 6.1.65/6.1.116 的 MAC/RGMII/clock/PHY 接口配置、相关驱动调用顺序和寄存器语义；并复用已归档的 Project B 证据，不恢复 Project B 专项排障。
 - 只有在静态研究指出明确证据缺口后，才提出一项最小化、只读实机验证；执行前另行说明目标、命令、影响和停止条件，并取得明确授权。
