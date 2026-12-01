@@ -363,3 +363,102 @@ N2 仍须完成：trace event format 文件的运行时字段验证设计、静�
 关键点：CONFIG_HAVE_FUNCTION_ARG_ACCESS_API=y 与 ARM64 regs_get_kernel_argument() 一起，支持 kprobe event 的 $argN 读取；不能只凭通用 ARM64 ABI 规则就假设内核 tracing parser 编入该能力。本次从候选 G6-B Image 的精确 config 中确认该选项已启用。
 
 CONFIG_KALLSYMS_ALL 未启用不妨碍当前这些位于 .text 的函数符号被 kprobe 按符号名查找；G5-A2 System.map/vmlinux 已列出这些 local/global text symbols。运行时是否被 blacklist 或 parser 注册拒绝，仍只可在单独授权的 N4 验证。
+
+
+## 17. Project B 既有成果复用清单：明确跳过项与仅条件复核项
+
+本节以主分支 Project B 的 P1–P4 总结、第三方 TX 证据报告、B2-0 方向三结项和 G0.5 sender 规格为准。目的不是把 Project B 重做一遍，而是把旧成果转换为 G6-B 的“已排除/低优先级/仍需新证据”清单。
+
+### 17.1 已完成、G6-B 不得重复展开的项目
+
+| Project B 已完成事项 | 既有结论 | G6-B 处理 |
+|---|---|---|
+| DHCP client、NetworkManager/dhcpcd、broadcast flag、MAC 更换/克隆 | 多轮测试无效，第三方收不到不是 DHCP 客户端本身造成 | 不再重测；G6-B 使用 EtherType 0x88B5 原始帧，不走 DHCP |
+| TX checksum offload、全部 offload、EEE、强制 100M、电源管理 | 已有运行时对照，未恢复 TX | 不再切换或重复测试 |
+| RX/NAPI、skb 分配、反向广播接收 | 有 RX 阳性证据；RX/NAPI allocation 分支已降级 | 不再做 RX-only 测试，不把精力转回 RX |
+| MAC 地址来源、U-Boot GMAC 基础枚举 | 已有专项闭环 | 不重查 MAC/基础枚举 |
+| PHYCR2 workaround / 四次 MDIO 写入（P1） | 来源与寄存器语义已审；Reserved bits 缺乏可靠厂商解释，停止猜测 | 不复制 workaround，不读写 PHY，不再追该假设 |
+| U-Boot→Linux GMAC/PHY clock handoff（P2） | JP proper 证据不足；未找到已证实回归根因 | P2 保持关闭，不用其他 U-Boot 源码替代 |
+| RK35xx GMAC glue、CCF clock、settle（P3 子项） | 已比较 clocks 获取/使能；忽略 clk_prepare_enable 返回值是代码质量问题，但 Panther 已知 provider 正常路径没有已证实 errno 触发源；100–200us settle 未有充分证据 | 不重新扫 clock tree；只有新日志明确出现 clock get/enable 错误才回查对应一处 |
+| RGMII delay、DTS pin group 静态差异、PHY reset GPIO | 三版本已对照，关键 delay 值与 enable 状态一致；PHY reset 路径未发现失败证据 | 不重做 delay/DT 静态比较，不触发 reset |
+| 普通 STMMAC TX、descriptor OWN/barrier/tail pointer、DWMAC4 queue/channel start | P3 与 B2-0 已完成静态审计；普通 skb 路径未发现有效共同无条件回归 | 不再做同范围源码 diff；G6-B 只观察运行时同帧交接结果 |
+| DMA coherency/IOMMU、DMA API、IRQ/NAPI/watchdog/recovery | 四版本静态审计结项；普通 TX DMA_TO_DEVICE 路径未发现无条件缺失 | 不再扩大静态审计；只在 trace 真的出现 mapping/status 异常时定点回看 |
+| TX queue 0 → DMA channel 0、默认 DWMAC4 register offsets、DMA PBL/AXI 配置 | 6.18 与黄金值对照已完成，Panther 默认单队列路径明确 | 直接复用 queue0/channel0，不重算 |
+| P4 pinctrl 首 pin 错误吞噬 | 通用源码缺陷真实存在，但 Panther 正常 MMIO regmap 路径没有找到现实 errno 触发来源，已降为极低/理论候选 | 不再调查、不制作补丁；除非 G6-B 运行日志出现对应 pinctrl/regmap error |
+| dummy-syscon debugfs / devmem MMIO 读取 | 既往曾触发 synchronous external abort 并导致设备失去响应 | 永久禁止重复该路径；不以危险寄存器读取补证 |
+
+原始证据入口：
+- [Project B P1–P4 汇总](../../reports/2026-11/PANTHER-X2-GMAC-TX-INVESTIGATION-STAGE-1-4-SUMMARY-20261120.md)
+- [Project B 第三方 TX 证据与测试排除清单](../../reports/2026-11/PANTHER-X2-DHCP-THIRD-PARTY-TX-EVIDENCE-AND-INVESTIGATION-PRIORITY-20261119.md)
+- [B2-0 STMMAC/DWMAC4/DMA 静态审计结项](../../reports/2026-11/PANTHER-X2-B2-0-DIRECTION-3-CLOSEOUT-20261125.md)
+- [G0.5 ABCD sender 与抓包夹具规格](../../reports/2026-11/PANTHER-X2-G0-5-ABCD-TX-SENDER-AND-OBSERVABILITY-FIXTURE-20261126.md)
+- [6.1.116 vs 6.18.63 普通 STMMAC TX 对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-STMMAC-ORDINARY-TX-DIFF-20261130.md)
+- [6.1.116 vs 6.18.63 DWMAC4 reset/queue/channel 对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md)
+
+### 17.2 只保留一次轻量确认，不重新调查
+
+- 当前 G6-B N1 已记录 eth0 open、carrier=1、1Gbps/Full；不再重复做 link/速率/EEE 对照。
+- 现有 dmesg tail 未见 DMA reset failure warning，但没有捕获 stmmac_reset() 实际返回值。把它作为 N7 之前的既有 STOP/GO 证据缺口，不在 N2 重做 reset 延时或寄存器审计。
+- G6-B PREPARE-ONLY Image 已与 G5-A2 完整 build provenance 闭环；运行实例 build-id 读回只作为可选只读身份确认，不阻塞 N2。
+- N3 只在获准挂载 tracefs 后读取实际 event format 文件；源码字段已核验，不重复读源码猜字段。
+
+### 17.3 G6-B 唯一新增价值
+
+Project B 的核心价值是：已经把旧故障的候选范围从 DHCP、RX、offload、常规 descriptor/queue 静态差异等方向收窄。G6-B 不再重复证明“第三方收不到”，也不再进行广泛的源代码审计。
+
+当前唯一新增价值是：在 6.18.63 目标构建上，以同一帧的 A/B/C/D/E 证据定位运行时第一个断点，并把当前 build 的组件配置/运行状态映射到该断点。若链路在软件 trace 中到达 E，才保留对 MAC/PHY 外部输出的必要验证；不预先把硬件本身列为根因。
+
+## 18. N2 静态核验：事件过滤、trace buffer 和一次性采集策略
+
+依据目标 commit Documentation/trace/events.rst、Documentation/trace/ftrace.rst 和 Documentation/trace/kprobetrace.rst。
+
+### 18.1 Event filter 语法和候选过滤器
+
+目标内核事件过滤器支持字符串字段 ==/!=/~，数值字段支持 ==/!=/比较运算/位与；字段名必须来自对应 event format 文件。目标源码中：
+
+- net events 使用 __string(name, dev->name)，故 name == "eth0" 是语法上适用的字符串过滤表达式。
+- DMA map/unmap 使用 __string(device, dev_name(dev))，故 DMA 事件应按平台设备名过滤，而不是错误地使用 eth0。
+- skb consume/free 事件没有 netdev name 字段，不能伪造 name filter；保持短时间窗口，按 skbaddr 与 C 点关联。
+
+候选过滤器（仅静态设计，非设备命令）：
+
+| 事件 | 候选 filter | 原因 |
+|---|---|---|
+| net_dev_queue | name == "eth0" | 只保留目标 netdev |
+| net_dev_start_xmit | name == "eth0" | 同时保留 queue_mapping、skbaddr、protocol、len |
+| net_dev_xmit | name == "eth0" | 同时保留 ndo_start_xmit rc |
+| dma_map_phys | device == "fe010000.ethernet" | DMA API 的 dev_name 是 platform device 名；保留 dir/size/DMA address |
+| dma_unmap_phys | device == "fe010000.ethernet" | 同上 |
+| skb:consume_skb | 不设置过滤器 | 没有 device/name 字段；通过 skbaddr 关联 |
+| skb:kfree_skb | 不设置过滤器 | 同上；短窗口保留全局释放事件以免漏掉异步释放 |
+
+注意：fe010000.ethernet 是根据当前 N1 驱动设备名推导的候选值；N3 若获准读取运行时 event format，只验证字段是否存在/类型，不重新调查驱动命名。若运行时 platform device 名不同，按只读事实更新 filter 字符串。
+
+### 18.2 Trace buffer 容量和丢事件判据
+
+- 目标为 4 CPU，首轮只记录 7 个静态事件 + 4 个定点 kprobe/kretprobe，发送窗口极短。
+- 不预先写死 buffer_size_kb，也不为“保险”先扩大 buffer。N3 读取当前 per-CPU buffer size；N4 先用无发送条件的探针注册/输出验证。
+- 采集前后读取每个 /sys/kernel/tracing/per_cpu/cpu*/stats，至少比较 overrun、commit overrun、dropped events、entries、read events。
+- 任何 CPU 的 overrun、commit overrun 或 dropped events 增量非零，均将该轮判为 TRACE INCOMPLETE；不能把缺失事件当成数据流断点。
+- commit overrun 按内核文档应保持 0；非 0 表示嵌套事件写入时 ring buffer 已溢出。
+- 首轮优先使用停止 tracing 后读取非消费型 trace 文件，避免 trace_pipe 的消费式读取造成二次遗漏。trace 文件写入 RAM-only /tmp；是否需传输到 iMac，在 N6 夹具阶段另定。
+- 仅当实际 stats 显示容量不足，才在后续获准操作中按需调整 buffer；不为此默认加 trace-cmd/perf/bpftrace 或重编内核。
+
+### 18.3 同帧窗口边界与 marker
+
+- 继续采用单帧串行、eth0、queue0/channel0、非 GSO/TSO/fragment 的既定约束。
+- A 端 sender 在发送前打印固定 marker、完整 frame hex、长度和 sendto 返回/errno；如果当前 sender 无唯一 run_id/hash，首轮仍可由单帧窗口 + 固定 marker + skbaddr 关联，但 A 端必须能打印足以复核的完整 frame hex。
+- 在 tracing ring buffer 中以 trace_marker 写入 BEGIN/END 标签，marker 写入发生在 N4/N7 获准的 tracing 控制阶段；不得在 N2 执行。
+- DMA events 无 skbaddr，使用 device + DMA_TO_DEVICE + 唯一短时间窗口 + size/address 与 descriptor 对照。若同窗口出现多条无法唯一归属的 DMA map，标记关联不确定，不得猜测。
+- 不因 G0.5 已有 run_id/sequence/hash 规格就默认重写 sender；先核对现有 g6b-tx-once 的 stdout 字段是否满足上述 A 点。缺少时优先补一个独立轻量 sender v2，不修改旧 sender。
+
+### 18.4 一次性工具/镜像决策
+
+当前静态证据显示内核已内建所需 tracepoint、kprobe/kretprobe、event filter、ring buffer stats。不需要安装 trace-cmd、perf、bpftrace，不需要重编内核。
+
+在 N2 完成 sender 与 BusyBox applet 缺口审计前，不决定是否重新打包。可能需要集中准备的最多是：
+1. 一个独立 ABCD sender（仅当现有 g6b-tx-once 不具备 A 点完整输出时）；
+2. 一个短小 RAM-only trace capture/export/cleanup shell script（仅当 BusyBox 现有 applets 足以完成，且 N4 证实可行）；
+3. 一个校验 helper（仅当 iMac 侧无法用现有工具解析 pcap/trace 时再考虑；优先在 iMac 完成解析，不把解析工具塞进 Panther）。
+
+所有必要内容合并为单一 PREPARE-ONLY 诊断包，统一验收哈希后再申请一次 SU08G 烧录授权。N2/N3/N4 本身不执行烧录。
