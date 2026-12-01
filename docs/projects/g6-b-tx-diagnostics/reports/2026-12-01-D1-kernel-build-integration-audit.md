@@ -82,3 +82,24 @@ G5-A1/G5-A2 full-kernel workflow 的配置来自冻结 G4-P1 kernel.config + G5-
 ## 6. 下一步
 
 先完成 D1 preflight 设计，再单独实现 `patches/6.18.63-g6-b/` 中的最小源码补丁与 G6-B kernel diagnostic workflow。实现前需要精确核对固定源码中的 `struct stmmac_ops`、DWMAC4 ops 表、debugfs 初始化/退出位置、runtime-PM 调用约定，以及 `CONFIG_STMMAC_SELFTESTS` 的跨文件 glue。第一轮 CI 仅做 patch applicability、目标对象编译和最终配置断言；完整 Image 构建单独触发。所有 CI 都是云端构建，不构成设备操作授权。
+
+
+## 7. D1 glue 的源码落点进一步收敛（已验证）
+
+固定源码逐段复核后，推荐将 debugfs 文件的创建和 write handler 都放在 `stmmac_selftests.c`，而不是把 loopback 测试逻辑拆到 `stmmac_main.c`：
+
+- `stmmac_test_mac_loopback()` 与底层 `__stmmac_test_loopback()` 当前均为该文件内的 static 函数；同文件增加受控 helper 可直接复用，不必扩大测试函数可见性。
+- `stmmac_init_fs()` 位于 `stmmac_main.c`，在创建 per-netdev 目录及两个只读文件后返回；函数内部自行取得/释放 RTNL。建议在此处调用一个仅在 `CONFIG_STMMAC_SELFTESTS` 下可见的 `stmmac_selftest_debugfs_init(priv)`，只负责在 `priv->dbgfs_dir` 下创建入口，不在 init 阶段读写 MAC 寄存器或触发测试。
+- write handler 留在 `stmmac_selftests.c`，只接受严格的单次触发 token；用静态 mutex 串行化所有 STMMAC MAC loopback 测试，避免增加 `stmmac_priv` 状态字段。通过普通 `debugfs_create_file()` 建立，不使用 unsafe API。
+- handler 执行期按 RTNL → `netdev_lock_ops(dev)` → `pm_runtime_resume_and_get(priv->device)` 顺序进入；所有成功获取的资源必须在统一出口按逆序释放。设备必须仍 present、running、carrier up；失败前置检查不能触碰 LM 位。
+- DWMAC4 getter 建议签名为 `int (*get_mac_loopback)(void __iomem *ioaddr, bool *enabled)`，回调只读取 `GMAC_CONFIG` 并返回状态；wrapper 使用普通 `stmmac_do_callback()` 语义，缺失回调返回 `-EINVAL`。DWMAC4/410/510 三张 ops 表注册同一只读 getter。
+- `stmmac_init_fs()` 只负责挂接入口；debugfs remove 仍由现有 `stmmac_exit_fs()` 的 `debugfs_remove_recursive()` 统一处理。write handler 不得缓存超出调用生命周期的设备指针或异步排队工作。
+
+**实现前仍需解决的代码级问题：**
+1. 对 `CONFIG_DEBUG_FS` 与 `CONFIG_STMMAC_SELFTESTS` 的双重条件编译，避免 selftests 关闭时产生未定义引用。
+2. 确认 runtime-PM 引用在所有错误路径严格平衡；若 resume 失败，不调用任何 MAC callback。
+3. 设计触发 token 与结果回报格式，避免短写、重复写或多字节输入触发多次执行。
+4. 自定义入口需自行声明/检查测试占用状态；不能仅假定 RTNL 或 netdev ops lock 能阻止数据面其他发送。
+5. 测试调用返回后确认 packet handler 已移除（现有 `dev_remove_pack()` 内含网络读侧同步），再清理 loopback 位并 readback。
+
+以上是源码落点和约束的收敛，不是已实现代码或编译结论。
