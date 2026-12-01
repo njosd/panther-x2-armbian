@@ -58,7 +58,7 @@ G. 独立 LAN 对端抓包；必要时再使用交换机镜像口或示波器验
 
 软件 trace 能确定软件执行到哪里；它不能直接证明 TXD/TXC 引脚上的电气波形。
 
-## 6. 下一步授权边界
+## 6. 统一排查方法：数据流主线 × 硬件条件并行核对\n\n以同一帧的 TX 数据流为主线，每到一个边界，同时核对该层必要的软件状态与硬件前提。H0 为供电/IO-domain、clock、reset、pinctrl、PHY/RGMII 等基础前提；H1 为 netdev/queue、DMA channel/ring、MAC TX enable、IRQ/NAPI、PHY link 等运行条件；H2 为 burst、coalescing、EEE 等性能优化，基础 TX 未通过前不作为首轮变量。只检查当前边界真正需要的条件，并复用已有证据，不做无差别全量硬件扫描。\n\n是否增加工具或重制镜像，必须先由 N2 的字段级观测设计证明必要性；优先复用内核已编译的 tracepoints/kprobes 和现有 BusyBox。若确有缺口，将 sender 标识、采集脚本和必要辅助工具集中到一次 PREPARE-ONLY 镜像准备中，避免多轮烧录。烧录和实机操作仍须单独授权。\n\n## 7. 下一步授权边界
 
 当前已确认 tracefs/debugfs 尚未挂载。若后续需要观察 tracing，先提交一份只包含临时挂载和只读观测的具体操作计划，列明挂载点、事件/kprobe、退出清理方式和风险，再取得用户明确授权。接口 down/up、kprobe/event 注册、写 tracefs 控制文件均不是只读操作，不得混入普通只读检查。
 
@@ -67,7 +67,7 @@ G. 独立 LAN 对端抓包；必要时再使用交换机镜像口或示波器验
 2. iMac tcpdump 已启动且过滤条件正确；
 3. 用户在当时明确授权一次发送。
 
-## 7. 当前阶段出口条件
+## 8. 当前阶段出口条件
 
 - 明确 A–G 每一边界的实际可观测字段。
 - 对 tracefs/debugfs 可用性和 kprobe 事件注册能力完成经授权的最小验证。
