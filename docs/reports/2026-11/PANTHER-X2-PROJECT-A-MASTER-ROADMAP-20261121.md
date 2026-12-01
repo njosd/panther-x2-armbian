@@ -40,13 +40,15 @@ G4-P1 的工作顺序：
 
 ### 2026-12-01 G6-B N7 ABCD-TX 发送路径实测归档
 
-N7（Run ID `C4E91A72`）单次 64-byte ABCD 测试帧已完成。用户态 `sendto()` 返回 64；trace 观察到目标帧内容、`stmmac_xmit`、DMA mapping、TX descriptor ownership、tail pointer、`net_dev_xmit rc=0`、writeback、DMA unmap 与 skb 回收；369/369 个事件完整，无 overrun 或 dropped events。iMac en0 对 `0x88b5` 抓包为 0 captured。该结果证明帧通过本轮观测到的 Linux 软件发送路径，但**不证明 MAC→RGMII→PHY 的物理发送**。当前未闭合区段仍为驱动交接之后至外部抓包之前；不得据此断言 PHY 故障或硬件损坏。
+N7（Run ID `C4E91A72`）单次 64-byte ABCD 测试帧已完成。用户态 `sendto()` 返回 64；trace 观察到目标帧内容、`stmmac_xmit`、DMA mapping、TX descriptor ownership、tail pointer、`net_dev_xmit rc=0`、writeback、DMA unmap 与 skb 回收；369/369 个事件完整，无 overrun 或 dropped events。固定 6.18.63 DWMAC4 源码解码表明 `des3=0x30000000` 为 FIRST/LAST descriptor 标志，OWN 与 ERROR_SUMMARY 均清零，`ret=0` 对应 `tx_done`；即硬件描述符报告完成且未报告 TX error summary。iMac en0 对 `0x88b5` 抓包为 0 captured。该结果证明帧通过本轮观测到的 Linux 软件及 DWMAC4 descriptor 完成路径，但**不证明 MAC→RGMII→PHY 的物理发送**。
+
+此前 G6-B open 日志记录了 RGMII 配置、1Gbps Full Duplex / carrier=1 等状态；但没有记录 DWMAC4 software reset 完成/timeout/warning，也缺少 ring 数量、IRQ/NAPI 完整证据。因此 G6-A 前置证据状态必须标为 **INCOMPLETE，不得补记 PASS**。N7 已执行的 trace 结果仍有效，但不能反向证明 G6-A software reset 完成。不得重发 N7 帧或重复已完成的发送路径测试。
 
 完整脱敏报告：[G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](../2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)。原始 trace（79,482 bytes，SHA-256 `4c46d6e638bfce37381c7990757d174e24989daf2bdfc39e4aacdc939f061982`）及 pcap（24 bytes，SHA-256 `84d574a2ce7d10abbbd59cd7c94ccb9e96ac3f5cada39fc68d15f396801ebb6a`）保留在用户本机；按 `evidence/README.md` 隐私规则不将含 MAC/内核指针/本机路径的原始文件直接公开提交。
 
 控制器另有 stop/capture 状态衔接问题：`stop` 恢复原始 `tracing_on=1`，而 `capture` 要求 0；手动置 0 后导出成功。该问题归类为 trace 控制脚本问题。控制器管理资源已清理、原始状态已恢复；自定义 `frame_bytes` kprobe 已禁用但仍注册，无需额外重启。
 
-后续不重复 skb/DMA/descriptor/tail-pointer 检查，不重发同帧。下一步先做主机侧只读 MAC→PHY 静态研究，对照 6.1.65、6.1.116 黄金基线并复用 Project B 已有成果；只有明确静态证据缺口后，才提出单项最小只读实机验证并另行取得授权。
+后续不重复 skb/DMA/descriptor/tail-pointer 检查，不重发同帧。先从现有记录核查 G6-A reset 结果；若原始证据缺失则保留 INCOMPLETE，不重复开接口。MAC→PHY 方向只继续做主机侧只读静态研究，对照 6.1.65、6.1.116 黄金基线并复用 Project B 已有成果；只有明确静态证据缺口后，才提出单项最小只读实机验证并另行取得授权。
 
 ## 0. 统一项目定义
 
