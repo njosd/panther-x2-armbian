@@ -98,6 +98,40 @@ G5-A1/G5-A2 补丁文件没有修改。D1 补丁 SHA256：
 
 因此当前可标记为 **PATCH APPLY PASS / CONFIG PASS / OBJECT BUILD PASS**，不能标记为 D1 完整内核构建通过或实机环回通过。
 
-## 7. 下一步
+## 7. 完整 ARM64 Image 构建（PASS）
 
-建立独立 G6-B D1 full-kernel workflow，复用相同固定源码、补丁顺序和配置，构建完整 ARM64 Image、System.map、vmlinux，并检查 D1 符号/字符串与 Image 差异。该 workflow 仍只上传云端构建证据，不封装 Etcher、不写 SU08G、不访问 Panther。完整 Image 构建成功后，再独立审查工件与 N3/N4 准入；N3 继续 HOLD，直到取得当次明确授权。
+首轮对象编译通过后，建立并执行独立完整内核构建 workflow：
+
+- Workflow：`.github/workflows/g6-b-d1-full-kernel-build.yml`
+- GitHub Actions：[run 46626221696](https://github.com/njosd/panther-x2-armbian/actions/runs/46626221696)
+- 结论：`success`
+- Artifact：`panther-x2-g6-b-d1-full-kernel-build-evidence`
+- Artifact ID：`15476813220`
+- Artifact size：234,287,765 bytes
+- Artifact ZIP SHA256：`b41f349766ee374217748f02da9ad6dcf6ad8b86e60f60111e1d80ab6911172a`
+- Artifact expires：2026-12-31
+
+构建产物：
+- 完整 ARM64 `Image`：SHA256 `459eb01b0552dff6d3cd434177d78ebbda93fcc91e7c825618280096b30cb2b7`
+- `System.map`：SHA256 `7c258da539d3377ebd2bb4634b4a08db42ee50098926f56f90e5bf1febb70eb1`
+- `vmlinux`：已生成并通过 D1 符号检查，随 artifact 保存。
+- Image 被识别为 Linux ARM64 boot executable Image，little-endian，4K pages。
+- vmlinux 符号检查通过：`stmmac_selftest_debugfs_init`、`stmmac_mac_loopback_write`、`stmmac_test_mac_loopback`、`dwmac4_get_mac_loopback`。
+- Image strings 检查通过：包含 `mac_loopback_once` 与 `single MAC loopback test: PASS`。
+- 与 G5-A1 baseline Image 比较非字节相同，符合 D1 诊断配置/代码预期。
+
+该 workflow 再次成功应用固定 G5-A1/G5-A2/D1 补丁并断言相同的 D1 最终配置。完整 Image 构建与 D1 符号/字符串验证全部通过。
+
+## 8. 严格未执行项与下一步
+
+本轮仍只在 GitHub Actions 云端构建：
+
+- 未构建或替换 DTB；未封装 Etcher 镜像；
+- 未写 SU08G、SN64G 或 eMMC；
+- 未访问 Panther X2；
+- 未挂载 tracefs/debugfs，未注册探针；
+- 未执行 MAC/PHY 环回，未打开/关闭 eth0，未发送任何帧。
+
+当前可标记为 **D1 PATCH APPLY PASS / CONFIG PASS / OBJECT BUILD PASS / FULL IMAGE BUILD PASS**。这不等于内核已在 Panther 上启动，也不等于 MAC loopback 或物理 TX 通过。
+
+下一步：先审查并归档 full-kernel artifact 的 manifest、SHA256 与符号证据；之后准备 N3 单独操作单，明确临时 tracefs/debugfs 挂载、仅读范围、卸载与异常回滚。N3 继续 HOLD，必须取得当次明确授权。
