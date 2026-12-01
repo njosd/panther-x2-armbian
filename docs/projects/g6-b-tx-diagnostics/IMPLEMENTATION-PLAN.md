@@ -300,7 +300,7 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
 当前工作：D1 单项 MAC loopback 离线源码审计；N3 仍为下一项实机节点并保持 HOLD
 最近完成：N0、N1、N2；trace controller 与 ABCD sender 已进入 PREPARE-ONLY initramfs，Actions run 46612114431 构建成功，artifact ID 15468551902；D1 已完成第一轮调用链/清理/锁边界审计，见 [D1 报告](./reports/2026-12-01-D1-mac-loopback-entry-source-audit.md)
-下一项：完成 D1 剩余只读源码审计（netdev ops lock 可用上下文、LM 原始状态确认/恢复、loopback 窗口数据面隔离）。此工作不访问 Panther。D1 设计完成后，再准备 N3 独立操作单并等待 N3 当次授权；不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+下一项：完成 D1 剩余只读源码审计（LM 原始状态确认/恢复、loopback 窗口数据面隔离、debugfs 回调锁上下文）。`netdev_lock_ops()` 已确认依赖 `netdev_need_ops_lock()`；入口需按 RTNL → ops lock 顺序配对。此工作不访问 Panther。D1 设计完成后，再准备 N3 独立操作单并等待 N3 当次授权；不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
