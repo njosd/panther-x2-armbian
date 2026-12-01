@@ -41,6 +41,7 @@ jobs:
           grep -Fq 'refusing to adopt/unmount' "$SCRIPT"
           grep -Fq 'global tracing is active but not owned' "$SCRIPT"
           grep -Fq 'global tracing/event state is not idle' "$SCRIPT"
+          grep -Fq 'ownership ledger retained' "$SCRIPT"
           busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
           grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-default-help.txt
           busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
