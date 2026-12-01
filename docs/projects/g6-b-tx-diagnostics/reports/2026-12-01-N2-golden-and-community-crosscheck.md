@@ -219,7 +219,7 @@ Linux Rockchip 上游 patch 为 RK3566/RK3568 增加/使用 DELAY_ENABLE()，并
 - G5-A2 在相同 baseline 上额外应用一项 RTL8211F PHYCR2 readback logging patch，DTB unchanged；
 - 两份 artifact 都包含同构建 vmlinux、System.map、Image、config 和 SHA256 清单。
 
-**重要限制：** 这证明两个候选 build 都具备探针候选符号；但当前已归档 G6-B 运行时报告没有提供实际启动 Image 的 SHA256/manifest 逐字节绑定。因此暂不能断言 G6-B 当前正在运行的 Image 一定等于上述 G5-A1 或 G5-A2 中的哪一个。N2 必须先补齐这个 provenance 链，之后才能把精确符号地址/偏移用于探针定义。不可拿相同 kernel version/source commit 代替二进制身份。
+**重要限制（现已部分闭合）：** G6-B PREPARE-ONLY 镜像的构建 provenance 已经可以逐级绑定到 G5-A2 Image：G5-A2 full-build artifact 15380120938 输出 Image SHA256 `add5acfe...05158`；G6-A packaging Run 46534055875 / Artifact 15434125053 明确从该 G5-A2 PHYCR2 diagnostic artifact 取 Image，并在 G6-A boot manifest 记录同一 SHA256；G6-B packaging Run 46561175643 / Artifact 15444659672 又从该 G6-A Etcher image 解包，只替换 uInitrd 和 TEST-INFO，最终 G6-B manifest 与 TF file hash 再次记录 Image SHA256 `add5acfe...05158`。G6-B raw Etcher image SHA256 为 `99aed7bd...e7883`，gzip SHA256 为 `ac4e1d53...d8330`。因此，**G6-B PREPARE-ONLY 镜像内的 kernel Image 已精确绑定到 G5-A2 full-build vmlinux/System.map**，可以使用本报告 §13 的 G5-A2 符号地址和 DWARF 偏移设计探针。\n\n仍需区分：仓库/Actions 能证明 PREPARE-ONLY 包内的 Image 身份；它本身不等于目标机当前运行内核的现场 build-id 读回。若未来需要证明当前运行实例与该包一致，可在获准的运行时只读检查中比对 kernel build-id；这不是 N2 当前继续阻塞项。
 
 ## 12. 对当前诊断集合的影响
 
@@ -280,3 +280,22 @@ G5-A1 相同符号也存在，但 G5-A2 的额外 PHY patch 导致部分地址�
 G5-A1/G5-A2 System.map 与 vmlinux 证明这些符号在候选构建中存在，且关键参数寄存器映射和 descriptor 字段布局可由静态证据支持。它们仍然是 kprobe_events 注册前的静态准入材料，不证明运行时符号解析、blacklist 检查、kprobe parser 接受最终 event command 或探针实际命中。
 
 不在 N2 写入任何 kprobe event，不访问运行时 /proc/kallsyms，这些属于 N3/N4 及授权边界。
+
+
+## 14. G6-B PREPARE-ONLY 镜像的 Image 身份闭环
+
+本轮已直接检查 G6-A 与 G6-B 两份 packaging workflow 和最终 G6-B artifact 15444659672：
+
+1. G5-A2 full-kernel build Run 46419429461 / Artifact 15380120938：diagnostic Image SHA256 = add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158。
+2. G6-A packaging Run 46534055875 / Artifact 15434125053：workflow 明确从 G5-A2 PHYCR2 diagnostic full-kernel artifact 复制 Image；G6-A manifest 的 kernel_image_sha256 与上值相同。
+3. G6-B packaging Run 46561175643 / Artifact 15444659672：workflow 从 G6-A Etcher image 解包，保留 Image/DTB/boot.scr/boot.cmd/GPT/U-Boot proper，只替换 uInitrd 和 TEST-INFO。最终 artifact 内：
+   - G6-B-TF-IMAGE-MANIFEST.txt 的 kernel_image_sha256 = add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158；
+   - TF-FILES-SHA256.txt 中 Image SHA256 同值；
+   - G6-B-BOOT-PAYLOAD-SHA256.txt 中 Image SHA256 同值；
+   - raw image SHA256 = 99aed7bd6abc7a84e165acce10dc4d83f852451cea71126fea465a8ef2be7883；
+   - gzip image SHA256 = ac4e1d53fd08b0806515654e8d10e9e20dcdb095978ca0c5c708f7d5fd6d8330；
+   - G6-B PREPARE-ONLY artifact ZIP digest = 09a4b41d327464ffb183e1d0df7909889b2e15ee5c124aa663b5c0ce64d8a67e。
+
+结论：当前 G6-B PREPARE-ONLY 候选包的 kernel Image 与 G5-A2 vmlinux/System.map 属于同一次 full build，故 §13 G5-A2 符号地址/函数大小/结构偏移适用于该候选镜像。G6-B package workflow 没有重建或替换内核。
+
+现场运行实例 build-id 尚未单独读回；这不影响候选包静态探针设计，但未来如需核实实机当前运行实例，可将 /sys/kernel/notes 的 GNU build-id 与 G5-A2 vmlinux 的 ELF build-id 比对。该检查属于只读运行时核验，不在本轮执行。
