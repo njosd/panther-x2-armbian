@@ -81,7 +81,7 @@ jobs:
           for item in Image boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb; do
             sudo install -D -m 0644 "work/mnt/$item" "work/baseline-files/$item"
           done
-          (cd work/mnt && find . -type f ! -path './lost+found/*' | sort) > work/baseline-files/file-list.txt
+          sudo sh -c 'cd work/mnt && find . -path ./lost+found -prune -o -type f -print | sort' > work/baseline-files/file-list.txt
           sudo umount work/mnt
           sudo losetup -d "$LOOP"
           trap - EXIT
@@ -130,7 +130,7 @@ jobs:
             cmp "work/mnt/$item" "work/baseline-files/$item"
           done
           cmp work/mnt/uInitrd work/g6b/uInitrd
-          (cd work/mnt && find . -type f ! -path './lost+found/*' | sort) > work/output/final-file-list.txt
+          sudo sh -c 'cd work/mnt && find . -path ./lost+found -prune -o -type f -print | sort' > work/output/final-file-list.txt
           cmp work/baseline-files/file-list.txt work/output/final-file-list.txt
           grep -Fq 'G6-B' work/mnt/TEST-INFO.txt
           grep -Fq 'exactly one 60-byte broadcast Ethernet sendto()' work/mnt/TEST-INFO.txt
