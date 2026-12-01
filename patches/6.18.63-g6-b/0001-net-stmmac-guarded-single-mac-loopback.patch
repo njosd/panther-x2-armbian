@@ -94,9 +94,9 @@ index 000000000000..111111111111 100644
  	debugfs_create_file("dma_cap", 0444, priv->dbgfs_dir, dev,
  			    &stmmac_dma_cap_fops);
  
-+	#if IS_ENABLED(CONFIG_STMMAC_SELFTESTS)
++#if IS_ENABLED(CONFIG_STMMAC_SELFTESTS)
 +	stmmac_selftest_debugfs_init(priv);
-+	#endif
++#endif
 +
  	rtnl_unlock();
  }
