@@ -104,14 +104,25 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 入口至少应满足：
 1. 只执行 MAC loopback 一项；不调用 `stmmac_selftest_run()`，不遍历 selftest 数组。
 2. 先验证设备 registered/running/carrier、callback 存在、当前未处于 testing 状态；对并发执行做明确串行化。
-3. 按 RTNL → netdev ops lock 的既有顺序同步设备管理操作；另行确认测试期间没有无关 TX 业务，不能把管理锁当作数据面隔离。
+3. 按 RTNL → netdev ops lock 的既有顺序同步设备管理操作；在访问 GMAC MMIO 前取得 runtime-PM 引用，结束时释放；另行确认测试期间没有无关 TX 业务，不能把管理锁当作数据面隔离。
 4. 开始前确认 MAC loopback 原状态为关闭；若状态无法确认则拒绝运行。
 5. 仅打开 MAC loopback bit，调用一次 `stmmac_test_mac_loopback()`，无论 PASS/FAIL/timeout 都走单一清理出口。
 6. 确保 packet_type 移除及 `synchronize_net()` 完成后再释放测试上下文；loopback 状态恢复后才允许入口返回。
 7. 记录测试前后 carrier、队列状态、TX/RX counters 和错误结果；不要执行 PHY reset、DMA reset、GMAC reset 或 delayline 修改。
 8. 默认不自动执行，不在 `/init`、启动流程或常驻网络服务中触发。
 
-尚待审计：debugfs 入口的具体上下文及 RTNL/ops lock 配对实现；如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
+### 4.1 debugfs 集成点与设备生命周期（已验证）
+
+固定版本的 `stmmac_main.c` 已有每网卡 debugfs 目录：
+- `stmmac_init_fs()` 在 `register_netdev()` 成功后创建 `priv->dbgfs_dir`，并建立 `descriptors_status`、`dma_cap` 两个只读文件；
+- `stmmac_exit_fs()` 在 `unregister_netdev()` 后调用 `debugfs_remove_recursive()`；
+- 目录和文件只在 `CONFIG_DEBUG_FS` 下建立；现有文件以 `dev` 作为 private data。
+
+这为诊断入口提供了最小、同生命周期的集成位置：在 Panther 专用诊断构建中，可考虑向同一目录增加一个默认不触发的单次写入文件，而不新增 sysfs ABI 或独立字符设备。写回调必须自行在进程上下文取得 RTNL，再按需取得 netdev ops lock；同时检查设备仍 registered/present/running。设备注销与 debugfs 删除的先后关系要求继续在具体补丁中核对 open/write 与 remove 的同步语义。
+
+另一个必须补齐的条件是 runtime PM：legacy ethtool 路径在持有 RTNL/ops lock 时会对设备 parent 执行 runtime-PM get，完成后 put。debugfs 回调不能假设 GMAC MMIO 时钟始终开启；触碰 loopback callback 前必须取得 `priv->device` 的 runtime-PM 引用，并在统一清理出口释放。
+
+尚待审计：debugfs open/write 与 remove 的同步语义；如何在不破坏正常 TX 的前提下确认测试窗口数据面静默；如何可靠保存/恢复 LM 原始状态；如何限制只在 Panther G6-B 诊断构建启用。
 
 ## 6. 状态划分
 
@@ -136,5 +147,5 @@ G6-B 启动日志显示 DWMAC4/5，但当前运行实例的具体 ops callback �
 
 ## 7. 下一步
 
-继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`，debugfs 入口需显式采用 RTNL → ops lock 顺序。剩余重点是 DWMAC4 LM 位的只读状态获取/恢复、数据面静默准入，以及 debugfs 写入回调的锁上下文。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
+继续只读源码审计：已确认 `netdev_lock_ops` 位于 `include/net/netdev_lock.h`，其行为依赖 `netdev_need_ops_lock()`；现有 STMMAC per-netdev debugfs 目录可作为诊断入口集成点，写回调还必须持有 runtime-PM 引用。剩余重点是 debugfs open/write 与 remove 的同步语义、DWMAC4 LM 位的只读状态获取/恢复和数据面静默准入。完成后再决定最小补丁应落在 `stmmac_selftests.c`、`hwif.h` 还是独立 Panther 诊断 glue；本报告不授权任何实机动作。
 
