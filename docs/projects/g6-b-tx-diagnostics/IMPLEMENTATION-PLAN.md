@@ -239,7 +239,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 出口满足：运行时解析/符号解析/注册和注销能力均已验证；探针参数值、实际 TX 数据流及物理发送仍未验证。详见 [N4 实机完成报告](./reports/2026-12-01-N4-no-send-kprobe-registration-runtime-completion.md)。
 
-### N5 — 单帧发送器与关联标识准备（NOT STARTED）
+### N5 — 单帧发送器与关联标识准备（COMPLETE：构建、CPIO 集成与离线验证通过；未实机发送）
 
 保留现有 g6b-tx-once 作为 AF_PACKET --check-only 前置检查，不修改旧工具。
 实际单帧发送复用 G0.5 已有的 panther-abcd-tx 静态 AArch64 sender：
@@ -250,7 +250,16 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 - 将 sender binary 集中加入下一份 PREPARE-ONLY initramfs；Image/DTB/boot.scr/boot.cmd/U-Boot/GPT 保持不变。
 - 实际运行仍需 N7 当次授权。
 
-出口：sender 输出格式、帧格式、pcap filter 和 trace 关联规则固定；避免无关重构。
+实机前准备结果（2026-12-01）：
+- 复用既有 G0.5 源码，不修改 sender；G6-B initramfs workflow 已静态交叉编译该源码，检查 AArch64 ELF 且无 PT_INTERP，并在 QEMU 执行 `--self-test`。
+- 构建日志证明 CPIO 解包后 `cmp` 校验 `/bin/panther-abcd-tx` 与构建输出完全一致，并再次在 CPIO 中执行 QEMU self-test；sender ELF SHA256 `e0f29848bd4bb8378e3925ac1214731dff987a0b3d5fc2d8fe1fe6fe657bc9f9`，源码 SHA256 `7aeea423d9eefcb7837f3323f65bd1273cb869815c746d2941d18729a901845d`。
+- G6-B initramfs artifact：run `46612114431`，artifact `15468551902`，SHA256 `ecae4c2cf54d96046db22ff12f973da79bfec562924a13e381bdfeb1f6cf2838`。Etcher PREPARE-ONLY package：run `46630546461`，artifact `15478507555`，ZIP SHA256 `a715fdd60e3ddecd5fdef03f468aad2f56eb604c209ed3e908b366ce7d7dd5c1`。打包 workflow 校验 sender、trace controller、自测输出存在，并验证 G6-B manifest 的帧格式和“runtime send requires separate explicit confirmation”约束。
+- 固定帧：Ethernet II 64 bytes（不含 FCS），broadcast destination，source MAC 读取接口实际地址，EtherType `0x88b5`；payload 为 `ABCD` + 4-byte run_id + 8-byte big-endian sequence + 2-byte payload_len(32) + SHA-256 digest。digest 输入为 payload 前 18 bytes（magic/run_id/sequence/length）。
+- sender 必须显式给出 interface/run_id/sequence；拒绝 loopback 和管理状态 DOWN；只读 ifindex/MAC/flags，不改接口、地址、路由或服务；只发送一次，不重试。`sendto` 64 bytes 仅为 boundary A PASS，不代表 wire delivery。
+- 对端 `capture-abcd-macos.sh` 使用 `tcpdump -i IFACE -nn -s 0 -U -w FILE 'ether proto 0x88b5'`，要求显式接口和新文件路径，拒绝覆盖；`verify-pcap.py` 仅离线解析 classic pcap，要求唯一匹配帧并校验长度、MAC、run_id、sequence、payload_len 和 digest；不支持 pcapng。
+- N7 每轮采用新 8 位十六进制 run_id、单帧 sequence=1；sender 输出与 pcap 文件作为同一轮证据保存。最终实际参数须在 N7 当次操作单中冻结，不在当前准备阶段提前执行。
+
+出口满足：sender、帧格式、run_id/sequence 关联、pcap filter 与 verifier 规则均已固定；未在 Panther 实机执行 sender、未发送数据包、未写入 SU08G。详见 [N5 实机前准备完成报告](./reports/2026-12-01-N5-sender-and-frame-correlation-preparation.md)。
 
 ### N6 — iMac 对端抓包夹具准备（NOT STARTED）
 
@@ -324,7 +333,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）→ N3 COMPLETE（7 个事件 format、候选符号和 tracefs 准入实机验证）→ N4 COMPLETE（四项指定 kprobe 注册、读回、逆序注销及 tracefs 卸载实机验证）。D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）→ N3 COMPLETE（7 个事件 format、候选符号和 tracefs 准入实机验证）→ N4 COMPLETE（四项指定 kprobe 注册、读回、逆序注销及 tracefs 卸载实机验证）→ N5 COMPLETE（sender 已集成 PREPARE-ONLY initramfs/Etcher 工件，CPIO/QEMU/hash 验证通过；未在 Panther 实机发送）。N6 iMac 对端抓包夹具准备待执行。D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
@@ -355,8 +364,8 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
 当前工作：N4 已完成并归档；后续先完成 N5 sender/关联标识准备与 N6 iMac 抓包夹具准备，再按节点要求申请新的单帧发送授权。N3、N4 均已完成
-最近完成：N0、N1、N2、N3、N4；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
-下一项：N5 — sender 与帧关联标识准备（复用既有 G0.5 sender，不重新设计）；并行后续准备 N6 iMac 抓包夹具。N4 不授权后续事件启用或发送；N7 单帧仍需独立当次授权。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+最近完成：N0、N1、N2、N3、N4、N5；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+下一项：N6 — iMac 对端抓包夹具准备。N5 已完成静态/CI 工件验证；需要用户提供 iMac 当前接口清单、接口 MAC/link 状态与 Panther 所在交换机/VLAN 拓扑，先做只读核对，再决定已知正常设备预检方式。N4 不授权后续事件启用或发送；N7 单帧仍需独立当次授权。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
