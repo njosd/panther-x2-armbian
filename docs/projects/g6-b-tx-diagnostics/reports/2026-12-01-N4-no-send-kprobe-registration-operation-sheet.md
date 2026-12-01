@@ -2,7 +2,7 @@
 
 - Date: 2026-12-01
 - Target: Panther X2 G6-B RAM-only initramfs, Linux 6.18.63+
-- Current state: PREPARED; **not authorized / not executed**
+- Current state: **COMPLETE — authorized runtime registration and cleanup executed on 2026-12-01**
 - Prerequisite: N3 runtime audit COMPLETE
 - Purpose: verify that the exact four already-designed kprobe events are accepted by the running kernel, appear in the tracefs registry, and can be removed cleanly, without enabling tracing or generating network traffic.
 
@@ -101,3 +101,8 @@ If a definition fails, record the exact kernel error and stop. Do not alter the 
 This operation sheet does not grant authorization. The user must explicitly authorize N4 registration/verification and cleanup. N4 does not include event enabling, packet transmission, interface state changes, or hardware loopback. `tracing_on=1` is not by itself a stop condition: the Panther historical baseline (2026-11-19) documented `tracing_on=1`, `current_tracer=nop`, no enabled events, empty probe registry and an empty trace buffer; an earlier authorized return-probe experiment preserved `tracing_on=1` throughout. N4 must preserve this global state and must never write `tracing_on`.
 
 After N4 succeeds, the next work is still not automatic packet transmission: review the N4 output, update the repository, then separately complete any remaining sender/peer-capture prerequisites and obtain a fresh single-frame authorization for N7.
+
+
+## 7. Runtime completion record
+
+See [N4 runtime completion report](./2026-12-01-N4-no-send-kprobe-registration-runtime-completion.md). All four definitions were observed in the runtime registry, then removed in reverse order. `tracing_on=1` and `current_tracer=nop` were preserved; `set_event` remained empty; trace buffer remained 0/0; tracefs was unmounted and final mounts returned to rootfs/proc/sysfs only. The `tx_owner` append emitted `File exists`, but the registry showed exactly one correctly defined `r10:g6b/tx_owner` entry; no retry was made, and normal cleanup removed it. No target function was triggered and no packet was sent.
