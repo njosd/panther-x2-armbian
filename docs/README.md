@@ -3,6 +3,8 @@
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据。
 
 ## 当前唯一执行主线：项目 A
+- [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过。
+
 
 - [G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：对照 6.1.65、6.1.116 与 6.18.63 的 DWMAC4 writeback、link-up、TX clock 和 MAC enable 顺序；确认 descriptor 状态语义一致，下一项最小缺口为 MAC_CONFIG.TE 运行态只读证据，G6-A reset 证据仍不完整。
 
