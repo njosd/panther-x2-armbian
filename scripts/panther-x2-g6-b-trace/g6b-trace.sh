@@ -298,6 +298,15 @@ do_start() {
     global_idle || return 1
     clear_mark capture_done || return 1
     filters_expected || return 1
+    for e in $EVENTS; do
+        event_enable "$e"
+        test -r "$ENABLE_FILE" || { fail "registered event disappeared: $e"; return 1; }
+        registered_enable=$(cat "$ENABLE_FILE") || return 1
+        test "$registered_enable" = 0 || { fail "registered event not disabled: $e"; return 1; }
+    done
+    for n in stmmac_xmit tx_owner tail_ptr wb_status; do
+        test -d "$TRACEFS/events/g6b/$n" || { fail "registered probe disappeared: g6b/$n"; return 1; }
+    done
     for cpu in cpu0 cpu1 cpu2 cpu3; do
         : > "$STATE/before_$cpu.stats"
         : > "$STATE/after_$cpu.stats"
