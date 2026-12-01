@@ -199,6 +199,7 @@ jobs:
           install -m 0755 work/output/g6b-tx-once "$ROOT/bin/g6b-tx-once"
           install -m 0755 work/output/panther-abcd-tx "$ROOT/bin/panther-abcd-tx"
           install -m 0755 scripts/panther-x2-g6-b-trace/g6b-trace.sh "$ROOT/bin/g6b-trace.sh"
+          cp scripts/panther-x2-g6-b-trace/g6b-trace.sh work/output/g6b-trace.sh
           for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             grep -qx "$applet" work/output/busybox-applets.txt
             ln -s busybox "$ROOT/bin/$applet"
@@ -228,7 +229,6 @@ jobs:
           cmp work/output/g6b-trace.sh work/verify/bin/g6b-trace.sh
           qemu-aarch64-static work/verify/bin/g6b-tx-once --self-test > work/output/g6b-tx-once-cpio-self-test.txt
           qemu-aarch64-static work/verify/bin/busybox ash -n work/verify/bin/g6b-trace.sh
-          qemu-aarch64-static work/verify/bin/panther-abcd-tx --self-test > work/output/panther-abcd-tx-cpio-self-test.txt
           qemu-aarch64-static work/verify/bin/panther-abcd-tx --self-test > work/output/panther-abcd-tx-cpio-self-test.txt
           grep -Fxq 'self_test=PASS' work/output/panther-abcd-tx-cpio-self-test.txt
           test -c work/verify/dev/console
@@ -280,7 +280,7 @@ jobs:
             echo "G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-B-INITRAMFS-MANIFEST.txt
-          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt panther-abcd-tx panther-abcd-tx-self-test.txt panther-abcd-tx-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
+          (cd work/output && sha256sum busybox busybox.config busybox-applets.txt ip-link-smoke.txt g6b-tx-once g6b-tx-once-self-test.txt g6b-tx-once-cpio-self-test.txt g6b-trace.sh panther-abcd-tx panther-abcd-tx-self-test.txt panther-abcd-tx-cpio-self-test.txt initramfs.cpio.gz uInitrd uinitrd-header.txt G6-B-INITRAMFS-MANIFEST.txt > SHA256SUMS.final && mv SHA256SUMS.final SHA256SUMS && sha256sum --check SHA256SUMS)
 
       - name: Upload G6-B PREPARE-ONLY initramfs artifact
         uses: actions/upload-artifact@v6
