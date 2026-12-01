@@ -77,7 +77,7 @@
 - `dev_direct_xmit()` 会走设备的直接发送路径，不经过普通 qdisc 排队，但仍调用设备 `ndo_start_xmit`；因此其价值是验证 STMMAC 正常驱动 TX callback，而不是复制 Rockchip 私有 descriptor ring。
 - 该验证器不逐字节比较整个 UDP payload；主要以 STMMAC magic/id 和头字段作为回环身份/完整性标记。未来若需要更强验证，可在独立诊断测试中扩展 payload pattern/hash，不应误称现有测试已逐字节校验。
 - `stmmac_selftest_run()` 在所有测试前等待队列排空 200ms、打开 MAC loopback，之后遍历完整测试数组，最后关闭 loopback。数组第一项是 MAC Loopback，但公开 runner 并无单项选择参数。
-- `stmmac_set_mac_loopback()` 通过 MAC ops 的 `set_mac_loopback` callback 操作硬件；DWMAC4 实现读取 GMAC_CONFIG、设置/清除 LM 位。调用包装会返回 callback 是否存在的状态，但实际 callback 本身是 void。
+- `stmmac_set_mac_loopback()` 通过 MAC ops 的 `set_mac_loopback` callback 操作硬件；DWMAC4 实现读取 GMAC_CONFIG、设置/清除 LM 位。调用包装会返回 callback 是否存在的状态，但实际 callback 本身是 void。 固定 6.18 源码的 `dwmac4_core.c` 中，DWMAC4/5 MAC ops 确实挂接了 `dwmac4_set_mac_loopback`；该函数只读改写 `GMAC_CONFIG_LM`（bit 12）。G6-B 实机启动日志报告 DWMAC4/5，因此硬件实现方向吻合；但当前运行实例的 callback 指针/配置仍需在专用内核中确认。
 - 当前 G6-B 的运行配置尚未实测确认 `CONFIG_STMMAC_SELFTESTS`；即使启用，也不应通过标准 offline runner 触发全套测试。
 
 ### 单项入口的设计约束
