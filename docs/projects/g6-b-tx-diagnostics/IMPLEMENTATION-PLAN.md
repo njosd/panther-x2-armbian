@@ -300,7 +300,7 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
 当前工作：D1 单项 MAC loopback 离线源码审计；N3 仍为下一项实机节点并保持 HOLD
 最近完成：N0、N1、N2；trace controller 与 ABCD sender 已进入 PREPARE-ONLY initramfs，Actions run 46612114431 构建成功，artifact ID 15468551902；D1 已完成第一轮调用链/清理/锁边界审计，见 [D1 报告](./reports/2026-12-01-D1-mac-loopback-entry-source-audit.md)
-下一项：完成 D1 诊断入口 preflight/最小实现设计。新增只读 DWMAC4 getter 可读取 GMAC_CONFIG.LM（offset 0x0, bit 12），只在原值为 0 时执行，清理后 readback 确认；这是源码设计候选，尚未补丁/编译/实机验证。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。此工作不访问 Panther。D1 设计完成后，再准备 N3 独立操作单并等待 N3 当次授权；不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+下一项：完成 D1 诊断入口 preflight/最小实现设计。新增只读 DWMAC4 getter 可读取 GMAC_CONFIG.LM（offset 0x0, bit 12），只在原值为 0 时执行，清理后 readback 确认；这是源码设计候选，尚未补丁/编译/实机验证。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 设计完成后，再准备 N3 独立操作单并等待 N3 当次授权；不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
