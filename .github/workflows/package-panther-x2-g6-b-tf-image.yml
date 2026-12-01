@@ -38,7 +38,7 @@ jobs:
           name: panther-x2-g6-b-initramfs-ip-PREPARE-ONLY
           path: work/g6b
           repository: njosd/panther-x2-armbian
-          run-id: "46559331533"
+          run-id: "46560810426"
           github-token: ${{ github.token }}
       - name: Verify source artifacts and unpack baseline image
         run: |
@@ -50,11 +50,12 @@ jobs:
           grep -Fxq 'status=PASS_PREPARE_ONLY' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'stage=G6-B' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'g6b_send_calls=exactly_one; retries=zero' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           grep -Fxq 'G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
           G6A_GZIP=work/g6a/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
           G6B_UINITRD=work/g6b/uInitrd
           test "$(sha256sum "$G6A_GZIP" | awk '{print $1}')" = "05493ba03c2d2b790eda55fe53f9e96080a03833a2d7d9f02f768004794a5335"
-          test "$(sha256sum "$G6B_UINITRD" | awk '{print $1}')" = "b3b50a92e22ade92c827cd58130b5f97ca308a471296295c82b0d6c3a7bc5655"
+          test "$(sha256sum "$G6B_UINITRD" | awk '{print $1}')" = "edb6cdd1c29061b91380d08d395f34b38c02fb2882faf3d1a3b268e39e98e0b7"
           gzip -t "$G6A_GZIP"
           mkdir -p work/image work/baseline-files work/output
           gzip -dc "$G6A_GZIP" > work/image/g6b-SU08G.img
@@ -142,7 +143,7 @@ jobs:
           sgdisk -v "$IMAGE"
           UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count=1464832 status=none | sha256sum | awk '{print $1}')"
           test "$UBOOT_READBACK" = "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
-          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "b3b50a92e22ade92c827cd58130b5f97ca308a471296295c82b0d6c3a7bc5655"
+          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "edb6cdd1c29061b91380d08d395f34b38c02fb2882faf3d1a3b268e39e98e0b7"
       - name: Create G6-B Etcher image and provenance manifests
         run: |
           set -euo pipefail
@@ -182,9 +183,9 @@ jobs:
             echo "stage=G6-B"
             echo "g6_a_baseline_run_id=46534055875"
             echo "g6_a_baseline_artifact_id=15434125053"
-            echo "g6_b_initramfs_run_id=46559331533"
-            echo "g6_b_initramfs_commit=8cd161aeed0e623703804c80227b1995ffe9a6fa"
-            echo "g6_b_initramfs_artifact_id=15445061059"
+            echo "g6_b_initramfs_run_id=46560810426"
+            echo "g6_b_initramfs_commit=e34ce4dfb898d04a7e7c0162f15ea0c2a61155ba"
+            echo "g6_b_initramfs_artifact_id=15445956504"
             echo "g6_b_uinitrd_sha256=$(sha256sum work/g6b/uInitrd | awk '{print $1}')"
             echo "kernel_version=6.18.63"
             echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
