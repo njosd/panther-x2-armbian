@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：N3 COMPLETE（SU08G 新镜像启动、tracefs 临时挂载、7 个事件 format 读取、候选符号读取、卸载均完成）；N4 HOLD，等待单独授权无发送探针注册验证
+- 当前执行位置：N4 COMPLETE（四个指定 kprobe 在 G6-B 运行内核上逐项注册、注册表核对、逆序注销及 tracefs 卸载均已实机完成；未启用事件、未触发探针、未发送数据包）
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -38,7 +38,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 | N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
 | N2 | Trace 观测设计 | COMPLETE（静态设计完成；运行时未验证） |
 | N3 | Tracefs/Debugfs 准入与临时挂载 | COMPLETE（tracefs mount、7 个事件 format、符号可见性、卸载已验证；debugfs 未挂载且非本轮所需） |
-| N4 | 无发送条件下的探针配置验证 | HOLD，需单独授权注册/注销最小探针；无发送、无接口状态变化 |
+| N4 | 无发送条件下的探针配置验证 | COMPLETE（四项注册/注销成功；无事件启用、无探针触发、无发送；清理完成） |
 | N5 | 单帧发送器与关联标识准备 | NOT STARTED |
 | N6 | iMac 对端抓包夹具准备 | NOT STARTED |
 | N7 | ABCD + DMA 同帧跟踪 | NOT STARTED，单帧需授权 |
@@ -223,21 +223,21 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 出口：记录挂载成功/失败、实际可见内容、STMMAC debugfs 是否创建；完成卸载并确认 mount table 恢复基线。失败即停，不安装工具或重编内核。
 
-### N4 — 无发送条件下的探针配置验证（HOLD，需授权）
+### N4 — 无发送条件下的探针配置验证（COMPLETE）
 
 目的：不发测试帧，验证最小 tracepoint/kprobe 注册、输出和清理能力。
 
 进入条件：N3 完成；探针配置已审阅；用户明确授权事件/kprobe 注册与清理。
 
-执行原则：
-- 先启用最小静态 trace events，再逐个注册必要 kprobe/kretprobe。
-- 优先选注册本身不会触发硬件动作的观测点。
-- 注册 stmmac_xmit 探针不等于执行该函数；不发送帧触发。
-- stmmac_reset 只有接口重新初始化时才触发；不得为触发它而擅自 down/up eth0。
-- 先验证 trace 输出机制，不一次启用全部探针。
-- 完成后按清单注销动态探针、关闭事件、清理本轮 buffer（如获准）、卸载文件系统。
+执行结果（2026-12-01，实机完成）：
+- 预检通过：`tracing_on=1`（保留原值）、`current_tracer=nop`、`set_event` 空、`kprobe_events` 空、trace snapshot 为 `entries-in-buffer/entries-written: 0/0`。
+- 四项探针按固定定义逐一注册并从 `kprobe_events` 读回：`g6b/stmmac_xmit`、`g6b/tx_owner`、`g6b/tail_ptr`、`g6b/wb_status`。三个返回探针由内核显示为 `r10`。
+- 第二项 `tx_owner` 写入时 shell 显示 `File exists`，但注册表随即明确显示唯一一条正确的 `r10:g6b/tx_owner ...` 定义；未重复写入，后续正常清理。
+- 按 `wb_status`、`tail_ptr`、`tx_owner`、`stmmac_xmit` 逆序注销；注销后 `kprobe_events` 空，`set_event` 空，trace buffer 仍为 `0/0`。
+- `tracing_on=1`、`current_tracer=nop` 始终未改变；tracefs 已卸载，最终 `/proc/mounts` 仅 rootfs、proc、sysfs。
+- 未启用任何 event、未触发目标函数、未发送数据包、未改变 eth0 状态、未挂载 debugfs、未访问持久存储。
 
-出口：最小探针成功注册/读取/注销；无发送、无接口状态转换、无硬件寄存器写入；清理后状态恢复。
+出口满足：运行时解析/符号解析/注册和注销能力均已验证；探针参数值、实际 TX 数据流及物理发送仍未验证。详见 [N4 实机完成报告](./reports/2026-12-01-N4-no-send-kprobe-registration-runtime-completion.md)。
 
 ### N5 — 单帧发送器与关联标识准备（NOT STARTED）
 
@@ -324,18 +324,17 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）；N3 COMPLETE（SU08G 启动、tracefs 临时挂载、7 个事件 format、候选符号及 kprobe_events 只读检查、卸载均已实机验证）；N4 HOLD（等待无发送条件下注册/读取/注销最小探针的单独授权）；D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）→ N3 COMPLETE（7 个事件 format、候选符号和 tracefs 准入实机验证）→ N4 COMPLETE（四项指定 kprobe 注册、读回、逆序注销及 tracefs 卸载实机验证）。D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
 N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工具化和 CI 构建现已完成：新增 `g6b-trace.sh`、G6-B 专用 BusyBox overlay（仅增加 umount/rmdir），复用静态 ABCD sender；Actions run 46612114431 成功生成 PREPARE-ONLY artifact，且通过 ARM64 BusyBox、QEMU sender self-test、ash 语法、CPIO 内容及 SHA256 核验。Artifact 不等于已写卡或已实机验证。Host BusyBox ash 语法及 help/status/invalid-command smoke test PASS（Actions run 46580140980）。实现与验证边界见 [trace controller implementation report](./reports/2026-12-01-trace-controller-implementation.md)。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
-再次确认当前无授权：
-- 不发送第四次或任何新测试帧。
+当前 N4 已清理完成；其授权窗口已结束。后续授权状态：
+- 不发送任何新测试帧；此前三次单帧授权已用完。
 - 不执行 ip link down/up。
 - 不挂载 tracefs/debugfs。
-- 不写 tracing 控制文件。
-- 不注册/注销 kprobe 或 trace event。
+- 不写 tracing 控制文件，不注册/注销 kprobe 或 trace event。
 - 不修改内核、驱动、DTB、sender 或系统配置。
 
 ## 5. 跨对话续接规则
@@ -355,9 +354,9 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前工作：等待用户明确授权将已验证的 PREPARE-ONLY Etcher 镜像写入 SU08G；随后再单独授权 N3 tracefs 临时挂载。N3 仍保持 HOLD
-最近完成：N0、N1、N2；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
-下一项：等待用户对 SU08G 写卡的明确授权。写卡并从该卡启动后，仍需单独授权 N3 tracefs 仅读挂载/检查/卸载；N3 不启用事件、不注册探针、不发包。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+当前工作：N4 已完成并归档；后续先完成 N5 sender/关联标识准备与 N6 iMac 抓包夹具准备，再按节点要求申请新的单帧发送授权。N3、N4 均已完成
+最近完成：N0、N1、N2、N3、N4；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+下一项：N5 — sender 与帧关联标识准备（复用既有 G0.5 sender，不重新设计）；并行后续准备 N6 iMac 抓包夹具。N4 不授权后续事件启用或发送；N7 单帧仍需独立当次授权。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
