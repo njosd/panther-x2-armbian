@@ -10,7 +10,7 @@
 
 Allowed only after separate explicit user authorization for this exact N4 operation:
 - temporarily mount tracefs at `/sys/kernel/tracing`;
-- read current tracing state and confirm no external tracing session/resources will be touched;
+- read current tracing state and verify the known-safe baseline: `current_tracer=nop`, `set_event` empty, `kprobe_events` empty, and trace snapshot contains no pre-existing records; preserve all pre-existing global tracing controls;
 - register the four exact G6-B kprobe events below, one at a time;
 - read back the registry to verify exact event names/definitions;
 - unregister only the four events successfully created by this N4 run;
@@ -57,7 +57,7 @@ No payload bytes are read. The stmmac skb offsets (len 104, data_len 108, data 1
 
 Before the first registration, stop if any of these are true:
 - tracefs is already mounted and was not mounted by this N4 run; do not take ownership or unmount it;
-- `tracing_on` is not `0`;
+- `current_tracer` is not `nop`;\n- `set_event` is non-empty;\n- `kprobe_events` contains any pre-existing entry;\n- the trace snapshot contains pre-existing records that have not been preserved;
 - any event enable file is nonzero, or the current trace session cannot be shown inactive;
 - any `g6b` probe group/name already exists;
 - one of the target symbols is missing from `/proc/kallsyms`;
@@ -98,6 +98,6 @@ If a definition fails, record the exact kernel error and stop. Do not alter the 
 
 ## 6. Authorization boundary and next node
 
-This operation sheet does not grant authorization. The user must explicitly authorize N4 registration/verification and cleanup. N4 does not include event enabling, packet transmission, interface state changes, or hardware loopback.
+This operation sheet does not grant authorization. The user must explicitly authorize N4 registration/verification and cleanup. N4 does not include event enabling, packet transmission, interface state changes, or hardware loopback. `tracing_on=1` is not by itself a stop condition: the Panther historical baseline (2026-11-19) documented `tracing_on=1`, `current_tracer=nop`, no enabled events, empty probe registry and an empty trace buffer; an earlier authorized return-probe experiment preserved `tracing_on=1` throughout. N4 must preserve this global state and must never write `tracing_on`.
 
 After N4 succeeds, the next work is still not automatic packet transmission: review the N4 output, update the repository, then separately complete any remaining sender/peer-capture prerequisites and obtain a fresh single-frame authorization for N7.
