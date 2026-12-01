@@ -1,0 +1,51 @@
+name: G6-B trace controller shell validation (no device)
+
+on:
+  push:
+    branches:
+      - project-g6-b-tx-diagnostics
+    paths:
+      - 'scripts/panther-x2-g6-b-trace/**'
+      - '.github/workflows/test-panther-x2-g6-b-trace.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-g6-b-trace-shell-test
+  cancel-in-progress: false
+
+jobs:
+  shell-validation:
+    name: BusyBox ash syntax and safe-command smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install host-only BusyBox
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y busybox-static
+
+      - name: Validate ash syntax and read-only command paths
+        run: |
+          set -euo pipefail
+          SCRIPT=scripts/panther-x2-g6-b-trace/g6b-trace.sh
+          busybox ash -n "$SCRIPT"
+          busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
+          grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-help.txt
+          busybox ash "$SCRIPT" status > /tmp/g6b-status.txt
+          grep -Fq 'G6-B trace status (read-only)' /tmp/g6b-status.txt
+          set +e
+          busybox ash "$SCRIPT" invalid-command > /tmp/g6b-invalid.out 2>&1
+          rc=$?
+          set -e
+          test "$rc" -eq 2
+          grep -Fq 'unknown command: invalid-command' /tmp/g6b-invalid.out
+          echo 'G6-B trace controller ash validation: PASS'
+          echo 'Executed commands: help, status, invalid-command only'
+          echo 'No tracefs mount, event/probe registration, tracing enable, interface change, or packet send was performed.'
