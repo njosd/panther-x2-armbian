@@ -334,6 +334,21 @@ do_start() {
         fi
         return 1
     fi
+    if ! read_tracing; then
+        fail "tracing enable write returned success but readback failed; ownership ledger retained"
+        return 1
+    fi
+    if test "$TRACING" != 1; then
+        if test "$TRACING" = 0; then
+            clear_mark trace_session_started
+            clear_mark tracing_owned
+            disable_our_events
+            fail "tracing_on readback remained 0; session rolled back"
+        else
+            fail "unexpected tracing_on=$TRACING; ownership ledger retained"
+        fi
+        return 1
+    fi
     if ! printf 'G6B_BEGIN\n' > "$TRACEFS/trace_marker"; then
         if printf '0\n' > "$TRACEFS/tracing_on"; then
             if disable_our_events; then
@@ -355,17 +370,25 @@ do_start() {
 }
 do_stop() {
     is_set tracing_owned || { fail "no script-owned tracing session recorded"; return 1; }
-    sr=0
-    read_tracing || sr=1
-    if test "$sr" -eq 0 && test "$TRACING" = 1; then
-        printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; sr=1; }
+    read_tracing || return 1
+    marker_rc=0
+    if test "$TRACING" = 1; then
+        printf 'G6B_END\n' > "$TRACEFS/trace_marker" || { say "WARNING: END marker write failed"; marker_rc=1; }
         printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing; ledger retained"; return 1; }
-    elif test "$sr" -eq 0 && test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
+    elif test "$TRACING" != 0; then
+        fail "unexpected tracing_on=$TRACING; ledger retained"
+        return 1
     fi
-    disable_our_events || sr=1
-    if test "$sr" -eq 0; then clear_mark tracing_owned; say "tracing=OFF; script-owned events disabled"; return 0; fi
-    say "STOP INCOMPLETE; inspect tracing_on and ledger"
-    return 1
+    read_tracing || { fail "cannot verify tracing stop; ledger retained"; return 1; }
+    test "$TRACING" = 0 || { fail "tracing_on readback is $TRACING; ledger retained"; return 1; }
+    disable_our_events || { fail "event disable incomplete; ledger retained"; return 1; }
+    clear_mark tracing_owned || return 1
+    if test "$marker_rc" -ne 0; then
+        say "STOP PARTIAL: tracing is OFF and events are disabled, but END marker is missing; capture is still available"
+        return 1
+    fi
+    say "tracing=OFF; script-owned events disabled"
+    return 0
 }
 stat_value() {
     STAT_VALUE=
@@ -445,6 +468,8 @@ do_cleanup() {
             printf '0\n' > "$TRACEFS/tracing_on" || { fail "cannot stop tracing"; return 1; }
         elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
         fi
+        read_tracing || { fail "cannot verify cleanup stop; ownership ledger retained"; return 1; }
+        test "$TRACING" = 0 || { fail "tracing_on remains $TRACING; ownership ledger retained"; return 1; }
         clear_mark tracing_owned || return 1
     else
         read_tracing || return 1
