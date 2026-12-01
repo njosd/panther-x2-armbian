@@ -6,6 +6,8 @@
 
 - [Project A G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)：记录单次 64-byte 测试帧、sender 返回值、iMac 未捕获目标帧、369/369 trace 完整性、控制器 stop/capture 状态问题、清理结果及 MAC→PHY 未验证边界。原始 trace/pcap 保留在用户本机，不公开提交未脱敏原件。
 
+- [Project A G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：比较 DWMAC4 writeback 与 link-up/MAC enable 顺序；descriptor 完成状态无新版本回归，MAC_CONFIG.TE 运行态未读回；G6-A reset 证据状态为 INCOMPLETE。
+
 ## 2026-11
 
 - [Panther X2 eMMC U-Boot 与 Vendor Storage 审计](2026-11/EMMC-UBOOT-VENDOR-STORAGE-AUDIT.md)：记录 eMMC BOOT/ROOTFS 只读检查、原始用户区 LBA 64/16384 与 Ophub U-Boot 二进制逐字节匹配、idbloader 内部 E25/RK3568 FDT 与旧 UART 的强指纹吻合、Vendor Storage LAN_MAC 条目结构及待验证的实际启动与 MAC 读取路径；MAC 和 UUID 已脱敏。
