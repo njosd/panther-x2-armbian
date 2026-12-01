@@ -44,7 +44,7 @@ int main(int argc, char **argv)
 {
     int fd = -1;
     int ctl = -1;
-    unsigned int ifindex;
+    int ifindex;
     struct ifreq ifr;
     struct sockaddr_ll target;
     unsigned char frame[FRAME_LEN];
@@ -57,12 +57,12 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    ifindex = if_nametoindex(IFNAME);
-    if (ifindex == 0) {
-        perror("if_nametoindex(eth0)");
-        return 1;
-    }
-
+    /*
+     * Resolve the interface index through SIOCGIFINDEX on the same
+     * ioctl control socket used for flags and hardware-address checks.
+     * This avoids depending on libc if_nametoindex() lookup behavior in
+     * the minimal RAM initramfs environment.
+     */
     ctl = socket(AF_INET, SOCK_DGRAM, 0);
     if (ctl < 0) {
         perror("socket(AF_INET, SOCK_DGRAM)");
@@ -71,6 +71,18 @@ int main(int argc, char **argv)
 
     memset(&ifr, 0, sizeof(ifr));
     (void)snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", IFNAME);
+    if (ioctl(ctl, SIOCGIFINDEX, &ifr) < 0) {
+        perror("ioctl(SIOCGIFINDEX)");
+        close(ctl);
+        return 1;
+    }
+    ifindex = ifr.ifr_ifindex;
+    if (ifindex <= 0) {
+        fprintf(stderr, "%s returned invalid interface index %d; refusing to transmit\\n",
+                IFNAME, ifindex);
+        close(ctl);
+        return 1;
+    }
     if (ioctl(ctl, SIOCGIFFLAGS, &ifr) < 0) {
         perror("ioctl(SIOCGIFFLAGS)");
         close(ctl);
