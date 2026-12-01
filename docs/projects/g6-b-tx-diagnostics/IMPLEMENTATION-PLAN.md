@@ -1,0 +1,291 @@
+# G6-B 实施节点计划与跨对话续接指南
+
+- 计划版本：v1.0
+- 日期：2026-12-01
+- 项目：Panther X2 G6-B TX Diagnostics
+- 目标内核：Linux 6.18.63+
+- 设备：Panther X2 RK3566，G6-B RAM-only initramfs
+- 唯一测试介质：SU08G
+- 分支：project-g6-b-tx-diagnostics
+- 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
+- 当前执行位置：N2 — Trace 观测设计（下一节点）
+
+> 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
+
+## 1. 项目目标与固定边界
+
+唯一核心目标：定位 Linux 6.18.63 上 Ethernet TX 路径中，同一测试帧从用户态提交到网络核心、STMMAC、DMA、MAC/PHY，直至独立 LAN 对端抓包的准确丢失边界。
+
+G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和硬件逐层启用路线。Project B 旧 GMAC 调查继续封存，不重复执行。
+
+安全边界：
+1. 只使用 Panther X2 G6-B RAM-only 环境；物理测试卡只允许 SU08G。
+2. 严禁写入 SN64G、eMMC、iMac 内置盘及其他存储介质。
+3. 不安装软件，不修改内核、驱动、DTB、boot 配置、网络服务或持久系统配置。
+4. 不挂载持久文件系统，不写块设备。
+5. 接口 down/up、重启、tracefs/debugfs 挂载、写 tracing 控制文件、注册/注销事件或 kprobe、发送帧，都必须单独评估并取得当次明确授权。
+6. 任何真实 TX 发送必须在 iMac 抓包已就绪后重新授权；过去三次单帧授权不延续。
+7. 每轮只推进一个变量；失败即停在当前节点，先归档，不越级修复。
+8. TX counter、sendto 成功、descriptor OWN 清除或 DMA completion，均不能单独证明物理 TX 成功。
+9. 不回退黄金内核、不增加 reset delay、不修改 DMA/descriptor 算法，除非证据已定位原因并完成独立评审。
+10. 结论必须区分：已验证、未验证、候选推测。
+
+## 2. 节点总览
+
+| 节点 | 名称 | 当前状态 |
+|---|---|---|
+| N0 | 项目边界与基线冻结 | COMPLETE |
+| N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
+| N2 | Trace 观测设计 | NEXT |
+| N3 | Tracefs/Debugfs 准入与临时挂载 | HOLD，需授权 |
+| N4 | 无发送条件下的探针配置验证 | NOT STARTED，需授权 |
+| N5 | 单帧发送器与关联标识准备 | NOT STARTED |
+| N6 | iMac 对端抓包夹具准备 | NOT STARTED |
+| N7 | ABCD + DMA 同帧跟踪 | NOT STARTED，单帧需授权 |
+| N8 | 对端 E6 物理 TX 验收 | NOT STARTED |
+| N9 | 丢失边界判定 | NOT STARTED |
+| N10 | 最小补证或单变量修复实验 | NOT STARTED，独立评审 |
+| N11 | 回归、归档与关闭 | NOT STARTED |
+
+状态含义：
+- COMPLETE：出口条件均有可复核证据且已归档。
+- IN PROGRESS：正在执行该节点允许范围内的工作。
+- NEXT：唯一允许开始的下一节点。
+- HOLD：等待前置条件或授权。
+- BLOCKED：存在明确阻塞，必须先处理。
+- NOT STARTED：尚未进入。
+
+任一时刻只允许一个节点处于 IN PROGRESS/NEXT。授权只对明确列出的动作和当次有效。
+
+## 3. 详细实施节点
+
+### N0 — 项目边界与基线冻结（COMPLETE）
+
+已冻结：
+- Panther X2 RK3566；G6-B RAM-only initramfs；Linux 6.18.63+。
+- SU08G 是唯一允许的测试卡；SN64G/eMMC 禁止触碰。
+- Project B 旧 GMAC 排障封存，不重测。
+- Project A G0–G10 仍为上位硬件启用路线。
+- G6-B 独立分支 project-g6-b-tx-diagnostics，PR #10 为文档基线。
+
+出口：上述边界已写入项目 README 和本计划。
+
+### N1 — 现有证据汇总与归档（首轮 COMPLETE）
+
+实机证据：
+- G6-B RAM-only 成功启动，Linux 6.18.63+，4 CPU、4 GiB RAM。
+- eth0 由 rk_gmac-dwmac fe010000.ethernet 驱动；RTL8211F attach。
+- interface open 后 RGMII、1Gbps/Full、flow control rx/tx；carrier=1、operstate=up。
+- AF_PACKET --check-only 成功；ifindex=2、flags=0x1043、MAC=b2:e3:de:b4:80:25；明确 sendto_calls=0。
+- iMac en0 与 Panther 位于同一 LAN switch；EtherType 0x88b5 和 Panther source-MAC 过滤抓包均未见目标帧。
+- 已授权并执行三次单帧发送；旧授权不得用于后续发送。
+- 前两帧之后统计：tx_packets=2、tx_bytes=120、tx_errors=0、tx_dropped=0。第三次发送后没有重新读取该组统计，不推断第三帧计数。
+- /proc/mounts 仅有 rootfs、proc、sysfs；tracefs/debugfs 当前未挂载或不可见；debugfs/tracing 与 STMMAC debugfs 路径不存在。
+
+精确内核构建证据：
+- Kernel 6.18.63，source commit aee4e352a15d636cbc484f56819c6e59474dfd9f，patch series A1,B,A2,A3。
+- CONFIG_TRACEPOINTS、CONFIG_KPROBES、CONFIG_KRETPROBES、CONFIG_DEBUG_FS、CONFIG_EVENT_TRACING、CONFIG_TRACING、CONFIG_KPROBE_EVENTS 均启用。
+- CONFIG_FUNCTION_TRACER 未启用；不得把 function_graph/function tracer 作为方案。
+- 符号表含 stmmac_xmit、stmmac_tx_clean.constprop.0、dwmac4_set_tx_owner、dwmac4_wrback_get_tx_status、dwmac4_dma_start_tx、dwmac4_set_tx_tail_ptr、stmmac_reset，以及网络/DMA tracepoint 符号。
+- 精确 vmlinux 有 DWARF5；已提取 skb 和 dma_desc 结构偏移，供后续探针设计参考。
+
+候选差异：
+- 6.1.116 reset 前等待 1500ms，并将 reset 失败作为致命错误；6.18.63 无该等待，reset 失败 warning 后继续。
+- 当前 dmesg tail 未见 reset failure warning，但没有捕获 stmmac_reset() 实际返回值。
+- reset 差异仅为候选，未证实；不得先改 delay 或回退。
+
+出口：事实有对应报告或实机记录；新证据以追加记录修订，不覆盖历史。
+
+### N2 — Trace 观测设计（NEXT）
+
+目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。
+
+设计 A–G：
+- A 用户态 AF_PACKET：接口、源/目的 MAC、EtherType、完整 payload、长度、sequence/run_id/hash、sendto 返回值和 errno。
+- B 网络核心：net_dev_queue、net_dev_start_xmit、net_dev_xmit 的设备名、skb 指针、长度、返回码等实际可用字段。
+- C 驱动：stmmac_xmit 入口/返回、skb、queue、长度、返回状态。
+- D DMA：DMA map/unmap tracepoint；必要时用 kprobe 读取 descriptor/DMA 结构，记录 DMA 地址、长度、方向、FS/LS/OWN。
+- E 完成回收：dwmac4_wrback_get_tx_status、stmmac_tx_clean、skb consume/free 等可观察字段。
+- F MAC/PHY：接口统计、carrier、link speed、STMMAC debugfs（若存在且可读）。
+- G 对端：iMac pcap 的源/目的 MAC、EtherType、payload/sequence/hash、抓包时间。
+
+必须先核实 tracepoint 实际事件名和 format 字段，不能只凭符号名假定字段布局。kprobe 参数读取须根据精确 vmlinux/DWARF/架构 ABI 核验。考虑内联和 constprop，不能假定源码函数名与可探测符号一一对应。
+
+本节点禁止：mount tracefs/debugfs、注册 event/kprobe、接口状态转换、发帧、修改 sender 或内核。
+
+交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
+
+出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
+
+### N3 — Tracefs/Debugfs 准入与临时挂载（HOLD，需授权）
+
+目的：验证目标机运行时 tracefs/debugfs 可用性，不改变持久配置。
+
+进入条件：N2 完成；提交单独操作单，列明挂载点、文件系统类型、仅读取内容、卸载顺序和异常清理；用户对当次临时挂载明确授权。
+
+拟议边界：
+- tracefs 挂载到 /sys/kernel/tracing。
+- 只有确需读取 STMMAC debugfs 时才挂载 debugfs 到 /sys/kernel/debug，不默认挂载。
+- 只读取 available_events、events 子目录、实际存在的 STMMAC debugfs 目录。
+- 挂载会改变运行时 mount 状态，不能称为纯只读。
+- 本节点不启用事件、不写 kprobe_events、不触发接口 down/up、不发帧。
+
+出口：记录挂载成功/失败、实际可见内容、STMMAC debugfs 是否创建；完成卸载并确认 mount table 恢复基线。失败即停，不安装工具或重编内核。
+
+### N4 — 无发送条件下的探针配置验证（HOLD，需授权）
+
+目的：不发测试帧，验证最小 tracepoint/kprobe 注册、输出和清理能力。
+
+进入条件：N3 完成；探针配置已审阅；用户明确授权事件/kprobe 注册与清理。
+
+执行原则：
+- 先启用最小静态 trace events，再逐个注册必要 kprobe/kretprobe。
+- 优先选注册本身不会触发硬件动作的观测点。
+- 注册 stmmac_xmit 探针不等于执行该函数；不发送帧触发。
+- stmmac_reset 只有接口重新初始化时才触发；不得为触发它而擅自 down/up eth0。
+- 先验证 trace 输出机制，不一次启用全部探针。
+- 完成后按清单注销动态探针、关闭事件、清理本轮 buffer（如获准）、卸载文件系统。
+
+出口：最小探针成功注册/读取/注销；无发送、无接口状态转换、无硬件寄存器写入；清理后状态恢复。
+
+### N5 — 单帧发送器与关联标识准备（NOT STARTED）
+
+现有 g6b-tx-once：
+- AF_PACKET/SOCK_RAW；EtherType 0x88b5；广播帧；60 bytes。
+- marker 为 PANTHER-X2-G6B-TX-ONCE。
+- 唯一 sendto，无重试；--check-only 不发送。
+- 现有版本不是完整 ABCD sender，没有完整 run_id/sequence/payload digest 报告。
+
+计划：
+- 先判断现有 marker 是否足以唯一关联；若 trace 无法可靠识别 payload，再设计 sender v2。
+- v2 至少输出 run_id、sequence、interface、src/dst MAC、EtherType、frame length、payload/hex、SHA-256、sendto 返回值/errno。
+- 不在此节点运行；如需修改 initramfs，独立构建并确认 Image/DTB/boot.scr 不变，镜像仅 PREPARE-ONLY，先审 artifact hashes。
+- 实际运行仍需 N7 当次授权。
+
+出口：sender 输出格式、帧格式、pcap filter 和 trace 关联规则固定；避免无关重构。
+
+### N6 — iMac 对端抓包夹具准备（NOT STARTED）
+
+目的：确认 iMac 端抓包不会因接口、过滤器或拓扑错误漏帧。
+
+要求：
+- 确认 iMac en0、接口 MAC 和链路状态；环境变化时重新核实。
+- Panther 与 iMac 必须处于可观察的同一广播域；VLAN/端口隔离不明时先澄清。
+- 先启动 tcpdump，再授权 Panther 发送。
+- 初始过滤 EtherType 0x88b5，同时保留完整 pcap，不只输出摘要。
+- 记录抓包接口、过滤器、启动时间、抓包计数和保存位置。
+- 若无帧，不能直接认定物理层故障；先排除抓包夹具和交换机可见性问题。
+
+出口：iMac 抓包已运行，接口和过滤器正确，抓包准备状态得到用户确认。
+
+### N7 — ABCD + DMA 同帧跟踪（NOT STARTED；每次仅单帧）
+
+进入条件：N4、N5、N6 全部完成；重新检查 eth0、carrier、link、sender check-only；iMac tcpdump 已运行；用户明确授权本次一次单帧发送。
+
+执行：
+1. 记录 trace 起始 marker/time。
+2. sender 运行一次，禁止循环、重试和批量发送。
+3. 记录 sendto 返回值/errno。
+4. 停止采集并保存 trace 与 pcap。
+5. 不在本轮中途修改探针、接口或驱动；缺字段则归档后返回 N2/N4 调整。
+
+出口：同一帧在 A/B/C/D/E/F/G 的可见证据归档；缺失边界标记 NOT OBSERVED，不用计数器补位。
+
+### N8 — 对端 E6 物理 TX 验收（NOT STARTED）
+
+判定：
+- TX PASS：对端 pcap 捕获同一 run_id/sequence，EtherType、MAC、长度、payload/hash 均匹配。
+- TX FAIL（抓包点未见）：pcap 无该帧；只说明该抓包点未观察到，不直接定位电气故障。
+- CONTENT MISMATCH：捕获到帧但字段/hash 不一致。
+- INCONCLUSIVE：抓包夹具、VLAN/交换机可见性或关联标识不足。
+
+出口：对端 pcap 与发送端 A 证据比对完成并明确分类。
+
+### N9 — 丢失边界判定（NOT STARTED）
+
+以同一帧最早缺失的边界为调查起点：
+- A 不成立：用户态 socket/interface/sendto。
+- A 成立、B 不成立：网络核心提交路径或观测点定义。
+- B 成立、C 不成立：qdisc/netdev 到 ndo_start_xmit。
+- C 成立、D 不成立：STMMAC xmit/DMA mapping/descriptor 准备。
+- D 成立、E 不成立：descriptor OWN、DMA doorbell/tail pointer、DMA status/completion。
+- E 成立、F 显示 TX 完成而 G 不成立：MAC/PHY/线路/交换机仍需区分，软件证据不能替代电气层证据。
+- G 正确：当前测试条件下 TX PASS，不代表所有负载/协议均通过。
+
+出口：只选择一个有证据支持的最早丢失边界作为后续调查对象，其余假设列为待验证。
+
+### N10 — 最小补证或单变量修复实验（NOT STARTED，独立评审）
+
+目的：针对 N9 定位的唯一边界提出最小风险验证或修复。
+
+可能方向仅作为候选，不预先选定：
+- 软件观测：调整探针字段/关联方式，补足缺失证据。
+- STMMAC/DMA：针对特定 descriptor/status/doorbell 行为提出单变量补丁。
+- reset：只有实际 reset 返回值/时序证据支持时，才评估 6.1.116 与 6.18.63 差异。
+- 物理链路：软件证据到达 DMA/MAC 但对端无帧时，评估交换机镜像口、独立接收端或示波器等最小外部补证。
+
+补丁要求：指出源文件、函数、具体差异、预期正向影响、潜在副作用和回退方法。先静态审计再构建；不把未验证补丁刷入设备。若需烧录，仅 SU08G，另行明确授权，不触碰 SN64G/eMMC。
+
+出口：单变量实验支持或否定假设；失败回退到原 G6-B 基线并归档。
+
+### N11 — 回归、归档与关闭（NOT STARTED）
+
+记录镜像/内核/DTB/initramfs/sender/探针配置版本与 SHA256；设备接口/MAC/link/拓扑；完整授权和实际动作；A–G 同帧证据、pcap、trace、统计和缺失字段；根因置信等级、修复、未验证假设、残余风险；回归结果和恢复原 G6-B RAM-only 基线步骤；对 Project A 路线图的影响。
+
+出口：报告、原始证据索引和路线图状态同步仓库；项目明确标记 PASS / PARTIAL / BLOCKED / CLOSED。
+
+## 4. 当前节点与下一步唯一任务
+
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 NEXT。
+
+N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
+
+下一步只做 N2：基于精确内核的 trace event format、符号表和 DWARF，完成 A–G 字段级观测设计。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+
+再次确认当前无授权：
+- 不发送第四次或任何新测试帧。
+- 不执行 ip link down/up。
+- 不挂载 tracefs/debugfs。
+- 不写 tracing 控制文件。
+- 不注册/注销 kprobe 或 trace event。
+- 不修改内核、驱动、DTB、sender 或系统配置。
+
+## 5. 跨对话续接规则
+
+新对话开始：
+1. 读取本文件的“当前节点与下一步唯一任务”。
+2. 读取 runtime observability status 报告。
+3. 查看分支最新 commit 和 PR 状态，确认是否有新归档。
+4. 只执行当前节点所需最小工作；不得要求用户重跑已完成测试。
+5. 用户只说“继续”时，默认继续当前唯一节点，不扩大范围、不跳节点。
+6. 若缺原始输出，先检查仓库和当前对话附件；确实缺失后才提出一次针对性补证。
+7. 节点完成后更新本计划状态、添加节点报告，并明确下一节点。
+8. 硬件状态变化、存储写入、发送帧、tracefs/debugfs 挂载或探针注册均须单独授权。
+
+### 新对话快速定位模板
+
+项目：Panther X2 G6-B TX Diagnostics
+计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
+当前节点：N2 — Trace 观测设计
+最近完成：N0、N1
+下一项：基于精确 6.18.63 vmlinux/config/System.map/DWARF 设计 A–G 字段级 tracepoint/kprobe 观测方案
+设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
+发送授权：无；此前三次单帧授权已用完
+接口 down/up 授权：无
+tracefs/debugfs mount 授权：无
+kprobe/event 注册授权：无
+存储约束：仅 SU08G；禁止 SN64G/eMMC
+原则：不重复旧测试；小步单变量；先证据后修复；不擅自修改
+
+## 6. 关联资料
+
+- [G6-B 项目入口](./README.md)
+- [2026-12-01 运行时可观测性状态报告](./reports/2026-12-01-runtime-observability-status.md)
+- [G6-B AF_PACKET / Etcher 构建报告](../../reports/2026-12/PANTHER-X2-PROJECT-A-G6-B-AF-PACKET-CHECK-ONLY-20261201.md)
+- [Project A G0–G10 / ABCD-TX 上位计划](../../reports/2026-11/PANTHER-X2-G0-G10-HARDWARE-ACTIVATION-AND-ABCD-TX-PLAN-20261126.md)
+- [Project A 黄金 6.1.116 与 6.18.63 DWMAC4 reset/queue/channel 对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md)
+- [Project A 普通 STMMAC TX 路径对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-STMMAC-ORDINARY-TX-DIFF-20261130.md)
+
+---
+
+执行纪律：先设计，后授权；先追踪，后发送；先定位，后修复。
