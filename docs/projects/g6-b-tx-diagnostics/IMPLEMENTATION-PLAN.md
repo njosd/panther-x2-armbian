@@ -133,7 +133,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 - DHCP/client、MAC、offload、EEE、100M、RX/NAPI、MAC 地址来源、U-Boot 基础枚举、PHYCR2 workaround、clock tree、RGMII delay、PHY reset、普通 descriptor/OWN/barrier/tail pointer、queue0/channel0、DMA coherency/IOMMU、IRQ/NAPI/watchdog 静态审计均不得重复展开。
 - P4 pinctrl 首 pin 缺陷已降为极低/理论候选；没有新的 pinctrl/regmap errno 证据，不再调查。
 - G6-B 当前优先级是同一帧运行时数据流的第一个异常点，以及该点对应的当前 6.18 组件配置/软件处理。硬件本体不是默认嫌疑；外部 E6 只用于最终验证数据是否实际到达对端。
-- 新近 FBE 社区案例只保留条件性计数检查；除非 fatal_bus_error_irq 增量非零，否则不启用 FBE/IRQ 专项追踪，不复制上游 patch。
+- 新近 FBE 社区案例仅作低适用性参考；当前没有 Panther suspend/resume 触发证据，不加入 ethtool、不启用 FBE/IRQ 专项追踪。只有既有日志/现有统计已显示 fatal_bus_error_irq 增量，才回看目标 commit 的 FBE → tx_hard_error → stmmac_tx_err 软件处理链，不复制上游 patch。
 
 ### N2 一次性工具包初步清单（待 N2 最终审查）
 
@@ -182,16 +182,13 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ### N5 — 单帧发送器与关联标识准备（NOT STARTED）
 
-现有 g6b-tx-once：
-- AF_PACKET/SOCK_RAW；EtherType 0x88b5；广播帧；60 bytes。
-- marker 为 PANTHER-X2-G6B-TX-ONCE。
-- 唯一 sendto，无重试；--check-only 不发送。
-- 现有版本不是完整 ABCD sender，没有完整 run_id/sequence/payload digest 报告。
-
-计划：
-- 先判断现有 marker 是否足以唯一关联；若 trace 无法可靠识别 payload，再设计 sender v2。
-- v2 至少输出 run_id、sequence、interface、src/dst MAC、EtherType、frame length、payload/hex、SHA-256、sendto 返回值/errno。
-- 不在此节点运行；如需修改 initramfs，独立构建并确认 Image/DTB/boot.scr 不变，镜像仅 PREPARE-ONLY，先审 artifact hashes。
+保留现有 g6b-tx-once 作为 AF_PACKET --check-only 前置检查，不修改旧工具。
+实际单帧发送复用 G0.5 已有的 panther-abcd-tx 静态 AArch64 sender：
+- 显式指定 interface、run_id 和 sequence；只发送一帧 64-byte Ethernet-II broadcast，EtherType 0x88b5。
+- 输出源/目的 MAC、run_id、sequence、payload digest、完整 frame hex、sendto rc/errno。
+- 拒绝 loopback 和管理状态 DOWN；不修改 interface、地址、路由或服务。
+- 已有独立 QEMU self-test 与 iMac 侧 verify-pcap.py；不重新设计 sender，不把 Python 放进 Panther。
+- 将 sender binary 集中加入下一份 PREPARE-ONLY initramfs；Image/DTB/boot.scr/boot.cmd/U-Boot/GPT 保持不变。
 - 实际运行仍需 N7 当次授权。
 
 出口：sender 输出格式、帧格式、pcap filter 和 trace 关联规则固定；避免无关重构。
@@ -272,7 +269,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
-当前只做 N2：完成 G6-B PREPARE-ONLY Image 身份已闭环后的 kprobe event command、trace filter、buffer/drop 检查、RAM trace 采集和清理脚本的离线审查，定稿 A–G 字段级观测设计。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。每个关键判断必须同时对照 6.1.65、6.1.116 两条黄金基线和公开社区相似案例；只引用适用的经验，不照搬其他平台补丁。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
+当前只做 N2 最后一部分：完成 RAM-only trace control/capture/cleanup 脚本的静态设计，核定 BusyBox 只需增加 umount/rmdir，并固定一次性工具包清单。Project B 已完成的 DHCP/RX/offload/PHY/clock/descriptor/queue/IRQ-NAPI 等方向复用并跳过；只在同帧 trace 显示某个组件边界异常时才回看该组件。软件组件配置/初始化/状态交接是首要研究对象，硬件本体不作为默认嫌疑。目标机运行实例 build-id 如需确认，留待获准的只读运行时核验。N2 不访问 Panther 实机、不发帧、不挂载、不注册探针、不改 sender。
 
 再次确认当前无授权：
 - 不发送第四次或任何新测试帧。
@@ -301,7 +298,7 @@ N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确�
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
 当前节点：N2 — Trace 观测设计（IN PROGRESS）
 最近完成：N0、N1；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查已归档
-下一项：完成候选 kprobe event command/filter 语法审查、trace buffer/drop 检查与 RAM 采集/清理方案；G6-B package Image 已绑定 G5-A2 vmlinux/System.map
+下一项：完成 RAM-only trace capture/cleanup 脚本静态审查和一次性 PREPARE-ONLY initramfs 工具清单；G6-B package Image 已绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
