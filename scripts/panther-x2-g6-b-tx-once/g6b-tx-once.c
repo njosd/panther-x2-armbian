@@ -48,6 +48,7 @@ int main(int argc, char **argv)
     int fd = -1;
     int ifindex;
     int check_only = 0;
+    short ifflags = 0;
     struct ifreq ifr;
     struct sockaddr_ll target;
     unsigned char frame[FRAME_LEN];
@@ -92,8 +93,9 @@ int main(int argc, char **argv)
         close(fd);
         return 1;
     }
-    if ((ifr.ifr_flags & IFF_UP) == 0 ||
-        (ifr.ifr_flags & IFF_RUNNING) == 0) {
+    ifflags = ifr.ifr_flags;
+    if ((ifflags & IFF_UP) == 0 ||
+        (ifflags & IFF_RUNNING) == 0) {
         fprintf(stderr, "%s is not UP and RUNNING; refusing to transmit\n", IFNAME);
         close(fd);
         return 1;
@@ -108,7 +110,7 @@ int main(int argc, char **argv)
     if (check_only) {
         printf("G6-B check-only PASS: AF_PACKET socket and interface ioctls succeeded\\n");
         printf("interface=%s ifindex=%d flags=0x%04x\\n",
-               IFNAME, ifindex, (unsigned int)ifr.ifr_flags);
+               IFNAME, ifindex, (unsigned int)ifflags);
         printf("mac=%02x:%02x:%02x:%02x:%02x:%02x\\n",
                (unsigned char)ifr.ifr_hwaddr.sa_data[0],
                (unsigned char)ifr.ifr_hwaddr.sa_data[1],
