@@ -36,6 +36,8 @@ static int self_test(void)
     printf("ethertype=0x%04x\n", EXPERIMENTAL_ETHERTYPE);
     printf("frame_length=%d\n", FRAME_LEN);
     printf("marker=%s\n", MARKER);
+    printf("socket_family=AF_PACKET\n");
+    printf("interface_lookup=SIOCGIFINDEX_on_same_AF_PACKET_socket\n");
     printf("send_calls=1; retries=0; self_test_transmits=0\n");
     return 0;
 }
@@ -43,7 +45,6 @@ static int self_test(void)
 int main(int argc, char **argv)
 {
     int fd = -1;
-    int ctl = -1;
     int ifindex;
     struct ifreq ifr;
     struct sockaddr_ll target;
@@ -58,63 +59,53 @@ int main(int argc, char **argv)
     }
 
     /*
-     * Resolve the interface index through SIOCGIFINDEX on the same
-     * ioctl control socket used for flags and hardware-address checks.
-     * This avoids depending on libc if_nametoindex() lookup behavior in
-     * the minimal RAM initramfs environment.
+     * Open the AF_PACKET socket first, then use this same socket for
+     * SIOCGIFINDEX, flags, hardware-address checks, and the one sendto().
+     * The minimal test kernel does not provide IPv4 datagram sockets.
      */
-    ctl = socket(AF_INET, SOCK_DGRAM, 0);
-    if (ctl < 0) {
-        perror("socket(AF_INET, SOCK_DGRAM)");
+    fd = socket(AF_PACKET, SOCK_RAW, htons(EXPERIMENTAL_ETHERTYPE));
+    if (fd < 0) {
+        perror("socket(AF_PACKET, SOCK_RAW)");
         return 1;
     }
 
     memset(&ifr, 0, sizeof(ifr));
     (void)snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", IFNAME);
-    if (ioctl(ctl, SIOCGIFINDEX, &ifr) < 0) {
+    if (ioctl(fd, SIOCGIFINDEX, &ifr) < 0) {
         perror("ioctl(SIOCGIFINDEX)");
-        close(ctl);
+        close(fd);
         return 1;
     }
     ifindex = ifr.ifr_ifindex;
     if (ifindex <= 0) {
         fprintf(stderr, "%s returned invalid interface index %d; refusing to transmit\n",
                 IFNAME, ifindex);
-        close(ctl);
+        close(fd);
         return 1;
     }
-    if (ioctl(ctl, SIOCGIFFLAGS, &ifr) < 0) {
+    if (ioctl(fd, SIOCGIFFLAGS, &ifr) < 0) {
         perror("ioctl(SIOCGIFFLAGS)");
-        close(ctl);
+        close(fd);
         return 1;
     }
     if ((ifr.ifr_flags & IFF_UP) == 0 ||
         (ifr.ifr_flags & IFF_RUNNING) == 0) {
         fprintf(stderr, "%s is not UP and RUNNING; refusing to transmit\n", IFNAME);
-        close(ctl);
+        close(fd);
         return 1;
     }
 
-    if (ioctl(ctl, SIOCGIFHWADDR, &ifr) < 0) {
+    if (ioctl(fd, SIOCGIFHWADDR, &ifr) < 0) {
         perror("ioctl(SIOCGIFHWADDR)");
-        close(ctl);
+        close(fd);
         return 1;
     }
-    close(ctl);
-    ctl = -1;
-
     memset(frame, 0, sizeof(frame));
     memset(frame, 0xff, ETH_ALEN);
     memcpy(frame + ETH_ALEN, ifr.ifr_hwaddr.sa_data, ETH_ALEN);
     frame[12] = (unsigned char)(EXPERIMENTAL_ETHERTYPE >> 8);
     frame[13] = (unsigned char)(EXPERIMENTAL_ETHERTYPE & 0xff);
     memcpy(frame + ETH_HLEN, MARKER, sizeof(MARKER) - 1);
-
-    fd = socket(AF_PACKET, SOCK_RAW, htons(EXPERIMENTAL_ETHERTYPE));
-    if (fd < 0) {
-        perror("socket(AF_PACKET, SOCK_RAW)");
-        return 1;
-    }
 
     memset(&target, 0, sizeof(target));
     target.sll_family = AF_PACKET;
