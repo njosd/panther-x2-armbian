@@ -108,17 +108,17 @@ int main(int argc, char **argv)
     }
 
     if (check_only) {
-        printf("G6-B check-only PASS: AF_PACKET socket and interface ioctls succeeded\\n");
-        printf("interface=%s ifindex=%d flags=0x%04x\\n",
+        printf("G6-B check-only PASS: AF_PACKET socket and interface ioctls succeeded\n");
+        printf("interface=%s ifindex=%d flags=0x%04x\n",
                IFNAME, ifindex, (unsigned int)ifflags);
-        printf("mac=%02x:%02x:%02x:%02x:%02x:%02x\\n",
+        printf("mac=%02x:%02x:%02x:%02x:%02x:%02x\n",
                (unsigned char)ifr.ifr_hwaddr.sa_data[0],
                (unsigned char)ifr.ifr_hwaddr.sa_data[1],
                (unsigned char)ifr.ifr_hwaddr.sa_data[2],
                (unsigned char)ifr.ifr_hwaddr.sa_data[3],
                (unsigned char)ifr.ifr_hwaddr.sa_data[4],
                (unsigned char)ifr.ifr_hwaddr.sa_data[5]);
-        printf("sendto_calls=0; packet_transmitted=0\\n");
+        printf("sendto_calls=0; packet_transmitted=0\n");
         close(fd);
         return 0;
     }
