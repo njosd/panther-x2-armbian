@@ -41,6 +41,7 @@ jobs:
           grep -Fq 'refusing to adopt/unmount' "$SCRIPT"
           grep -Fq 'global tracing is active but not owned' "$SCRIPT"
           grep -Fq 'global tracing/event state is not idle' "$SCRIPT"
+          grep -Fq 'tracing_on readback' "$SCRIPT"
           grep -Fq 'ownership ledger retained' "$SCRIPT"
           python3 - <<'PY'
           from pathlib import Path
