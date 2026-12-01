@@ -6,11 +6,6 @@ on:
         description: "Successful G6-B PREPARE-ONLY initramfs workflow run ID"
         required: true
         type: string
-  push:
-    branches:
-      - project-a-g6-a-initramfs-ip-tool
-    paths:
-      - '.github/workflows/package-panther-x2-g6-b-tf-image.yml'
 permissions:
   contents: read
   actions: read
