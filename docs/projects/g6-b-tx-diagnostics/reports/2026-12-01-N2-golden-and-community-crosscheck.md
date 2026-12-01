@@ -462,3 +462,49 @@ Project B 的核心价值是：已经把旧故障的候选范围从 DHCP、RX、
 3. 一个校验 helper（仅当 iMac 侧无法用现有工具解析 pcap/trace 时再考虑；优先在 iMac 完成解析，不把解析工具塞进 Panther）。
 
 所有必要内容合并为单一 PREPARE-ONLY 诊断包，统一验收哈希后再申请一次 SU08G 烧录授权。N2/N3/N4 本身不执行烧录。
+
+
+## 19. 新近 STMMAC FBE 案例与 G6-B 6.18.63 源码的定点交叉核验
+
+### 19.1 社区案例：RK3588 resume 后 fatal bus error（2026-11-20）
+
+2026-11-20 netdev patch 报告 RK3588/DWMAC4 在 suspend-to-RAM resume 后偶发 FBE。作者观察到 FBE 计数增加；DMA 中断路径将其当作 tx_hard_error，STMMAC 只重启 TX，RX DMA 仍停机。2026-11-24 review 又指出提议的 recovery worker 生命周期存在并发风险，说明不能把该 patch 直接视为成熟可移植修复。
+
+来源：
+- [netdev patch, 2026-11-20](https://lists.openwall.net/netdev/2026/11/20/529)
+- [review, 2026-11-24](https://lists.openwall.net/linux-kernel/2026/11/24/1925)
+
+### 19.2 对 G6-B 精确 6.18.63 commit 的源码核验
+
+直接读取 G6-B 固定源码 commit aee4e352a15d636cbc484f56819c6e59474dfd9f：
+
+- dwmac4_lib.c 的 dwmac4_dma_interrupt() 在 DMA_CHAN_STATUS_FBE 置位时增加 x->fatal_bus_error_irq，并返回 tx_hard_error。
+- common.h 的 dma_irq_status 仅有 tx_hard_error、tx_hard_error_bump_tc、handle_rx、handle_tx，没有独立 dma_fatal_error 状态。
+- stmmac_main.c 的 stmmac_dma_interrupt() 对 status == tx_hard_error 调用 stmmac_tx_err()；该函数停止 TX queue、停止 TX DMA、释放/清理 TX descriptor、重置 TX queue 并重新启动 TX DMA。
+- 该目标源码的上述处理与 2026-11 社区案例描述的“FBE 进入 TX hard-error recovery”机制一致。
+
+### 19.3 对 Panther 的适用边界与行动
+
+这不是当前首要嫌疑：
+- 社区复现平台是 RK3588，触发条件是 suspend-to-RAM resume；当前 Panther G6-B 场景没有已知 suspend/resume 事件。
+- 该案例的直接症状是 RX DMA 停止；Project B 已有 Panther 正常 RX 证据，当前 G6-B 要定位的是单帧 TX。
+- 当前 G6-B N1 摘要没有记录 FBE 增量，但没有独立的 FBE 计数快照，不能写成已证实为 0。
+
+只做一个条件性补充：若现有只读统计接口能够提供 fatal_bus_error_irq，则在 N7 单帧前后顺手记录该计数，不额外增加寄存器探针、不读取危险 MMIO。若计数不变，本案例降为不适用；若计数增加，再回到该 commit 的 FBE → tx_hard_error → stmmac_tx_err 处理链定点分析。**在没有 FBE 增量证据前，不加入 FBE recovery patch，不扩大 IRQ/NAPI 追踪。**
+
+### 19.4 另一类 resume 专属案例不纳入当前范围
+
+2026-06 上游讨论的 stale RX descriptor address / FBE 案例同样依赖 suspend/resume 后 RX descriptor 地址未重建，属于 RX ring 恢复问题，不命中当前冷启动、普通单帧 TX 场景。只归档为未来遇到 resume/FBE 证据时的参考，不纳入当前探针集合。
+
+来源：[stmmac RX descriptor reinitialization discussion](https://lists.openwall.net/linux-kernel/2026/06/27/376)。
+
+## 20. N2 精确函数实现补核：TX tail pointer helper
+
+进一步读取目标 commit 的 drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c，确认：
+
+- 函数原型：dwmac4_set_tx_tail_ptr(struct stmmac_priv *priv, void __iomem *ioaddr, u32 tail_ptr, u32 chan)。
+- 函数体取得 priv->plat->dwmac4_addrs，然后执行 writel(tail_ptr, ioaddr + DMA_CHAN_TX_END_ADDR(dwmac4_addrs, chan))。
+- 该函数为 void；不应记录或解释 $retval。
+- 对该函数使用 kretprobe 时，记录到的是 helper 执行完 writel 后的参数值/返回时刻；它证明软件执行了 tail-pointer MMIO 写入路径，不证明 DMA 已 fetch descriptor，也不等于寄存器 readback。
+
+因此 §15 的四参数 ABI 候选定义是与精确源码原型一致的；最终是否能在运行时注册仍留给 N4。
