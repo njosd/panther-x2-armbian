@@ -130,6 +130,10 @@ jobs:
           grep -Fxq 'send_calls=1; retries=0; self_test_transmits=0' work/output/g6b-tx-once-self-test.txt
           grep -Fxq 'socket_family=AF_PACKET' work/output/g6b-tx-once-self-test.txt
           grep -Fxq 'interface_lookup=SIOCGIFINDEX_on_same_AF_PACKET_socket' work/output/g6b-tx-once-self-test.txt
+          grep -Fxq 'check_only=AF_PACKET_socket_and_interface_ioctls_without_sendto' work/output/g6b-tx-once-self-test.txt
+          grep -Fq 'G6-B check-only PASS: AF_PACKET socket and interface ioctls succeeded' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c
+          grep -Fq 'sendto_calls=0; packet_transmitted=0' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c
+          grep -Fq 'if (check_only)' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c
           if grep -Fq 'socket(AF_INET' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c; then
             echo "::error::G6-B probe must not depend on AF_INET sockets"
             exit 1
@@ -223,6 +227,7 @@ jobs:
             echo "g6b_payload_marker=PANTHER-X2-G6B-TX-ONCE"
             echo "g6b_send_calls=exactly_one; retries=zero"
             echo "g6b_ci_self_test=QEMU_only_no_transmit"
+            echo "g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls"
             echo "g6b_runtime_probe=manual_only_never_invoked_by_init"
             echo "kernel=not_rebuilt_or_modified"
             echo "dtb=not_rebuilt_or_modified"
