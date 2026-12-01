@@ -4,6 +4,8 @@
 
 ## 当前唯一执行主线：项目 A
 
+- [G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)：归档 Run ID C4E91A72 的 sender、iMac pcap、369-event trace 完整性、trace 控制器清理和阶段性结论；明确 Linux 软件发送路径已观察到，但 MAC→PHY 物理发送未验证。
+
 - [6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)：补充 DMA/GRF/RGMII/PHY/IRQ/NAPI 静态结论与未决观察项；不替代 R5/R6 精确黄金基线报告，不改变硬件准入状态。
 
 - [Patch A/B 错误路径交叉审计（2026-11-29）](reports/2026-11/PANTHER-X2-PROJECT-A-GMAC-PATCH-AB-ERROR-PATH-CROSS-AUDIT-20261129.md)：归档资源 ownership、GRF prepare/commit/rollback、regulator 与 runtime-PM 错误路径矩阵；仅静态设计审计，硬件 probe 仍受 SWITCH_REG1 共享供电阻断。
