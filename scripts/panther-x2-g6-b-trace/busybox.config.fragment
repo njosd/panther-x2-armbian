@@ -1,0 +1,4 @@
+# G6-B-only BusyBox additions. Keep the shared G6-A base fragment unchanged.
+# Required to close the temporary tracefs mount/unmount lifecycle safely.
+CONFIG_UMOUNT=y
+CONFIG_RMDIR=y
