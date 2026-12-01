@@ -1,4 +1,5 @@
 name: G6-B D1 guarded STMMAC MAC loopback object build
+# Build-only gate: patch apply, final config assertions, and affected object compile.
 
 on:
   push:
