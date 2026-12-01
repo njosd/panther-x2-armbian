@@ -57,6 +57,62 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 任一时刻只允许一个节点处于 IN PROGRESS/NEXT。授权只对明确列出的动作和当次有效。
 
+## 2.1 TX 数据流状态图（持续维护）
+
+> 本图按 TX 帧从内向外的实际流向排列。颜色描述的是**现有证据状态**，不是对硬件好坏的主观判断。每当节点报告、探针结果或环回测试产生新证据时，必须同步更新本图及下方状态说明。
+
+```mermaid
+flowchart TB
+    A["① 用户态 AF_PACKET\nsocket / sendto()\nProject A：已有路径验证"]:::passed
+    B["② Linux 网络核心\nskb / 协议栈 / 路由与邻居层"]:::passed
+    C["③ netdev 发送入口\nnet_dev_queue → net_dev_start_xmit"]:::passed
+    D["④ STMMAC 驱动发送\nstmmac_xmit()\n当前 6.18.63 同帧内部证据待补"]:::unknown
+    E["⑤ TX descriptor 准备与交接\nOWN / FS / LS / ring"]:::passed
+    F["⑥ DMA 映射与发送引擎\nDMA_TO_DEVICE / channel / completion"]:::passed
+    G["⑦ DWMAC MAC 内部发送路径\nMAC TX enable / MAC loopback"]:::suspect
+    H["⑧ MAC ↔ PHY / RGMII 边界\n时钟、接口时序与数据交接"]:::passed
+    I["⑨ PHY TX 与外部链路\nPHY loopback（仅在证据需要时）"]:::suspect
+    J["⑩ 独立 LAN 对端抓包\niMac 未观察到此前两次单帧"]:::failed
+
+    A --> B --> C --> D --> E --> F --> G --> H --> I --> J
+
+    P1(("探针 P1\nnet:net_dev_queue")) -.-> B
+    P2(("探针 P2\nnet:net_dev_start_xmit\nnet:net_dev_xmit")) -.-> C
+    P3(("探针 P3\nstmmac_xmit entry/return")) -.-> D
+    P4(("探针 P4\nDMA map/unmap + descriptor/OWN")) -.-> E
+    P5(("探针 P5\nwrback status / tx_clean / skb free")) -.-> F
+    P6(("环回 L1\nDWMAC MAC 内部环回\n复用普通 STMMAC TX 路径")) -.-> G
+    P7(("环回 L2\nPHY 环回\n条件触发，不先做")) -.-> I
+    P8(("对端 E6\n同一 run_id / sequence / hash")) -.-> J
+
+    classDef passed fill:#d9f2df,stroke:#238443,color:#123b20,stroke-width:1.5px;
+    classDef unknown fill:#fff2bf,stroke:#c69a16,color:#503b00,stroke-width:2px;
+    classDef suspect fill:#ffe0c2,stroke:#d97706,color:#5b2d00,stroke-width:2px;
+    classDef failed fill:#f8d7da,stroke:#c62828,color:#641b1b,stroke-width:2px;
+```
+
+**颜色与证据口径**
+
+- 🟢 绿色：Project A/Project B 既有测试或源码审计曾覆盖并通过的节点。它只对当时的内核版本、测试方式和条件成立；不能替代 G6-B 6.18.63 同一帧的运行时证据。descriptor、DMA 等绿色尤其应按此口径理解。
+- 🟡 黄色：当前 G6-B 的关键发送路径尚未获得足够的同帧运行时证据，重点是 `stmmac_xmit()` 的进入、返回和实际处理结果。
+- 🟠 橙色：重点待区分的边界，计划用 DWMAC MAC 内部环回先验证 MAC 内部路径；PHY 环回仅在前序证据指向 MAC—PHY/PHY 边界时再考虑。
+- 🔴 红色：已观察到的端到端失败结果——此前两次单帧测试均未在 iMac 抓包端出现。**这不是对网线、交换机、PHY 或 Panther 硬件故障的定性。**
+
+**探针与环回推进状态**
+
+| 标记 | 位置 / 目的 | 当前状态 |
+|---|---|---|
+| P1–P2 | 网络核心与 netdev tracepoints | N2 静态设计完成；N3/N4 运行时验证未授权 |
+| P3 | `stmmac_xmit()` entry/return | 候选探针已完成静态设计；未注册、未运行 |
+| P4–P5 | DMA、descriptor、OWN、completion/reclaim | 字段与候选入口已静态审计；未注册、未运行 |
+| L1 | DWMAC MAC 内部环回，走普通 STMMAC TX 路径 | D1 设计/构建集成审计中；尚无补丁、编译或实机结果 |
+| L2 | PHY 环回 | 暂不执行；等待前序边界证据 |
+| E6 | iMac 对端同帧验收 | 既有两次未收到；下一轮必须重新准备抓包并单独授权发送 |
+
+**当前定位**：用户态提交、网络核心和 netdev 入口已有前序证据；目前尚不能把故障归因到某个具体组件。下一步先完成 D1 的离线内核补丁与 CI 集成审计，再按授权门槛推进 N3/N4；取得可用探针后，才安排同帧跟踪与 L1 环回。不得把静态源码审计或 CI 构建标成实机通过。
+
+---
+
 ## 3. 详细实施节点
 
 ### N0 — 项目边界与基线冻结（COMPLETE）
