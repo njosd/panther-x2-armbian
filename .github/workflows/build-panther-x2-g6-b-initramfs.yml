@@ -128,6 +128,13 @@ jobs:
           fi
           qemu-aarch64-static work/output/g6b-tx-once --self-test | tee work/output/g6b-tx-once-self-test.txt
           grep -Fxq 'send_calls=1; retries=0; self_test_transmits=0' work/output/g6b-tx-once-self-test.txt
+          grep -Fxq 'socket_family=AF_PACKET' work/output/g6b-tx-once-self-test.txt
+          grep -Fxq 'interface_lookup=SIOCGIFINDEX_on_same_AF_PACKET_socket' work/output/g6b-tx-once-self-test.txt
+          if grep -Fq 'socket(AF_INET' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c; then
+            echo "::error::G6-B probe must not depend on AF_INET sockets"
+            exit 1
+          fi
+          test "$(grep -Ec '^[[:space:]]*sent = sendto\(' scripts/panther-x2-g6-b-tx-once/g6b-tx-once.c)" -eq 1
 
           readelf -h work/output/busybox | grep -q 'AArch64'
           if readelf -l work/output/busybox | grep -q 'INTERP'; then
@@ -211,6 +218,7 @@ jobs:
             echo "busybox_ip_link= built_and_read_only_smoke_tested"
             echo "busybox_other_network_applets= excluded"
             echo "g6b_probe=static_AArch64_AF_PACKET_single_sendto"
+            echo "g6b_interface_ioctl=AF_PACKET_socket_SIOCGIFINDEX_SIOCGIFFLAGS_SIOCGIFHWADDR"
             echo "g6b_frame=60_bytes_broadcast_ethertype_0x88b5"
             echo "g6b_payload_marker=PANTHER-X2-G6B-TX-ONCE"
             echo "g6b_send_calls=exactly_one; retries=zero"
