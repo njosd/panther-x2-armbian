@@ -53,19 +53,19 @@ index 000000000000..111111111111 100644
  static void dwmac4_sarc_configure(void __iomem *ioaddr, int val)
  {
  	u32 value = readl(ioaddr + GMAC_CONFIG);
-@@ -961,4 +967,5 @@ const struct stmmac_ops dwmac4_ops = {
+@@ -955,4 +961,5 @@ const struct stmmac_ops dwmac4_ops = {
  	.set_filter = dwmac4_set_filter,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
  	.sarc_configure = dwmac4_sarc_configure,
  	.config_l3_filter = dwmac4_config_l3_filter,
-@@ -998,4 +1005,5 @@ const struct stmmac_ops dwmac410_ops = {
+@@ -991,4 +998,5 @@ const struct stmmac_ops dwmac410_ops = {
  	.flex_pps_config = dwmac5_flex_pps_config,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
  	.sarc_configure = dwmac4_sarc_configure,
  	.config_l3_filter = dwmac4_config_l3_filter,
-@@ -1035,4 +1043,5 @@ const struct stmmac_ops dwmac510_ops = {
+@@ -1027,4 +1035,5 @@ const struct stmmac_ops dwmac510_ops = {
  	.flex_pps_config = dwmac5_flex_pps_config,
  	.set_mac_loopback = dwmac4_set_mac_loopback,
 +	.get_mac_loopback = dwmac4_get_mac_loopback,
@@ -80,7 +80,7 @@ index 000000000000..111111111111 100644
  #else
  static inline void stmmac_selftest_run(struct net_device *dev,
  				       struct ethtool_test *etest, u64 *buf)
-@@ -472,4 +473,5 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
+@@ -471,4 +472,5 @@ static inline int stmmac_selftest_get_count(struct stmmac_priv *priv)
  {
  	return -EOPNOTSUPP;
  }
@@ -116,7 +116,7 @@ index 000000000000..111111111111 100644
  #include <linux/bitrev.h>
  #include <linux/completion.h>
  #include <linux/crc32.h>
-@@ -408,5 +414,102 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+@@ -402,5 +408,102 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
  	return __stmmac_test_loopback(priv, &attr);
  }
  
