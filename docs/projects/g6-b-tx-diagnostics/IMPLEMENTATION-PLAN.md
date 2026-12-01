@@ -155,6 +155,8 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 进入条件：N2 完成；提交单独操作单，列明挂载点、文件系统类型、仅读取内容、卸载顺序和异常清理；用户对当次临时挂载明确授权。
 
+**当前前置阻塞：**现有 G6-B initramfs BusyBox 未包含 umount/rmdir，无法保证 tracefs 临时挂载后按计划安全卸载并清理本脚本创建的空挂载点。因此不得直接用现有镜像进入 N3。须先完成 RAM-only 控制脚本实现与静态/QEMU 测试，并将 umount/rmdir 纳入一次性 PREPARE-ONLY 工具包；构建和 SU08G 烧录分别需要明确授权。
+
 拟议边界：
 - tracefs 挂载到 /sys/kernel/tracing。
 - 只有确需读取 STMMAC debugfs 时才挂载 debugfs 到 /sys/kernel/debug，不默认挂载。
