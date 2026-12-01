@@ -1,6 +1,6 @@
 # G6-B 实施节点计划与跨对话续接指南
 
-- 计划版本：v1.4
+- 计划版本：v1.5
 - 日期：2026-12-01
 - 项目：Panther X2 G6-B TX Diagnostics
 - 目标内核：Linux 6.18.63+
@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：N4 COMPLETE（四个指定 kprobe 在 G6-B 运行内核上逐项注册、注册表核对、逆序注销及 tracefs 卸载均已实机完成；未启用事件、未触发探针、未发送数据包）
+- 当前执行位置：N6 COMPLETE（iMac en0、tcpdump 与同一二层交换机/无 VLAN 拓扑已确认；尚未启动抓包或发送数据包）
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -39,9 +39,9 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 | N2 | Trace 观测设计 | COMPLETE（静态设计完成；运行时未验证） |
 | N3 | Tracefs/Debugfs 准入与临时挂载 | COMPLETE（tracefs mount、7 个事件 format、符号可见性、卸载已验证；debugfs 未挂载且非本轮所需） |
 | N4 | 无发送条件下的探针配置验证 | COMPLETE（四项注册/注销成功；无事件启用、无探针触发、无发送；清理完成） |
-| N5 | 单帧发送器与关联标识准备 | NOT STARTED |
-| N6 | iMac 对端抓包夹具准备 | NOT STARTED |
-| N7 | ABCD + DMA 同帧跟踪 | NOT STARTED，单帧需授权 |
+| N5 | 单帧发送器与关联标识准备 | COMPLETE（构建、CPIO 集成与离线验证通过；未实机发送） |
+| N6 | iMac 对端抓包夹具准备 | COMPLETE（en0/tcpdump/同一二层交换机且无 VLAN 已确认；未启动抓包） |
+| N7 | ABCD + DMA 同帧跟踪 | NEXT / HOLD，需独立授权（trace 收集与单帧发送） |
 | N8 | 对端 E6 物理 TX 验收 | NOT STARTED |
 | N9 | 丢失边界判定 | NOT STARTED |
 | N10 | 最小补证或单变量修复实验 | NOT STARTED，独立评审 |
@@ -261,7 +261,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 出口满足：sender、帧格式、run_id/sequence 关联、pcap filter 与 verifier 规则均已固定；未在 Panther 实机执行 sender、未发送数据包、未写入 SU08G。详见 [N5 实机前准备完成报告](./reports/2026-12-01-N5-sender-and-frame-correlation-preparation.md)。
 
-### N6 — iMac 对端抓包夹具准备（NOT STARTED）
+### N6 — iMac 对端抓包夹具准备（COMPLETE）
 
 目的：确认 iMac 端抓包不会因接口、过滤器或拓扑错误漏帧。
 
@@ -273,7 +273,16 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 - 记录抓包接口、过滤器、启动时间、抓包计数和保存位置。
 - 若无帧，不能直接认定物理层故障；先排除抓包夹具和交换机可见性问题。
 
-出口：iMac 抓包已运行，接口和过滤器正确，抓包准备状态得到用户确认。
+执行结果（2026-12-01）：
+- iMac `en0` 是活动 Ethernet 接口，MAC `9c:5c:8e:bb:bf:b9`，UP/RUNNING，1000baseT 全双工，IPv4 `192.168.9.50/24`。
+- `en1` inactive，不作为捕获接口。
+- `/usr/sbin/tcpdump` 可用，版本 4.99.1（Apple build 148），libpcap 1.10.1。
+- 用户确认 Panther X2 与 iMac 接在同一台无 VLAN 功能的二层交换机。
+- 结合 N5 广播帧设计，固定 iMac 捕获接口为 `en0`，过滤器为 `ether proto 0x88b5`。
+
+出口满足：接口、工具和二层拓扑前置条件已确认，N6 COMPLETE。此结论不等于已收到实际帧。
+
+明确未执行：未启动 tcpdump、未创建 pcap、未发送数据包、未挂载 tracefs、未启用事件或注册探针、未修改网络配置。N7 所需动作仍需独立授权。详见 [N6 iMac 对端抓包夹具准备完成报告](./reports/2026-12-01-N6-imac-peer-capture-fixture-completion.md)。
 
 ### N7 — ABCD + DMA 同帧跟踪（NOT STARTED；每次仅单帧）
 
@@ -333,7 +342,7 @@ G0.5 已有静态 AArch64 ABCD sender 源码、构建 workflow 和离线 pcap ve
 
 ## 4. 当前节点与下一步唯一任务
 
-当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）→ N3 COMPLETE（7 个事件 format、候选符号和 tracefs 准入实机验证）→ N4 COMPLETE（四项指定 kprobe 注册、读回、逆序注销及 tracefs 卸载实机验证）→ N5 COMPLETE（sender 已集成 PREPARE-ONLY initramfs/Etcher 工件，CPIO/QEMU/hash 验证通过；未在 Panther 实机发送）。N6 iMac 对端抓包夹具准备待执行。D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
+当前状态：N0 COMPLETE → N1 COMPLETE → N2 COMPLETE（静态设计完成）→ N3 COMPLETE（7 个事件 format、候选符号和 tracefs 准入实机验证）→ N4 COMPLETE（四项指定 kprobe 注册、读回、逆序注销及 tracefs 卸载实机验证）→ N5 COMPLETE（sender 已集成 PREPARE-ONLY initramfs/Etcher 工件，CPIO/QEMU/hash 验证通过；未在 Panther 实机发送）→ N6 COMPLETE（iMac en0、tcpdump 与同一二层交换机/无 VLAN 拓扑已确认；未启动抓包）。下一节点 N7，必须先完成独立操作单并取得当次明确授权。D1 patch/config/object/full Image build PASS（run 46625339808、46626221696）。
 
 N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确内核构建包含 tracepoints、kprobes/kretprobes 和 event tracing；function tracer 未启用；尚未在目标机挂载或注册探针。
 
@@ -363,9 +372,9 @@ N2 已完成 RAM-only trace control/capture/cleanup 的静态事务设计。工�
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前工作：N4 已完成并归档；后续先完成 N5 sender/关联标识准备与 N6 iMac 抓包夹具准备，再按节点要求申请新的单帧发送授权。N3、N4 均已完成
-最近完成：N0、N1、N2、N3、N4、N5；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
-下一项：N6 — iMac 对端抓包夹具准备。N5 已完成静态/CI 工件验证；需要用户提供 iMac 当前接口清单、接口 MAC/link 状态与 Panther 所在交换机/VLAN 拓扑，先做只读核对，再决定已知正常设备预检方式。N4 不授权后续事件启用或发送；N7 单帧仍需独立当次授权。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
+当前工作：N3–N6 均已完成并归档；下一节点为 N7，先准备操作单并取得当次明确授权，未授权前不启动抓包、不启用 trace、不发送帧。
+最近完成：N0、N1、N2、N3、N4、N5、N6；G6-B trace-ready initramfs 构建 PASS（run 46612114431）；N3 专用 Etcher image 构建与 GPT/boot payload/uInitrd 校验 PASS（run 46630546461，artifact ID 15478507555）；D1 补丁应用、最终配置、三个对象交叉编译及完整 ARM64 Image 构建 PASS，见 [D1 验证报告](./reports/2026-12-01-D1-patch-object-build-validation.md)；N3 操作单见 [N3 操作单](./reports/2026-12-01-N3-tracefs-preflight-operation-sheet.md)
+下一项：N7 — ABCD + DMA 同帧跟踪。N6 已确认 iMac en0（MAC 9c:5c:8e:bb:bf:b9，千兆活动链路）、tcpdump 4.99.1，以及 Panther 与 iMac 位于同一台无 VLAN 功能的二层交换机。固定捕获接口 en0、过滤器 ether proto 0x88b5。N7 操作单须明确全新 run_id、sequence=1、pcap 路径、trace 启停/清理顺序，并在执行前取得单独授权。N4 不授权后续事件启用或发送；N7 单帧仍需独立当次授权。D1 完整 Image 仍是独立工件，后续 L1 MAC 环回必须另行准备包含 D1 Image 的启动镜像；DWMAC4 getter 与单项 debugfs 入口尚未在 Panther 上启动或运行。`__dev_direct_xmit()` 会跳过 driver-stopped/frozen TX queue，因此不能 stop queues 后复用上游 selftest；隔离应依赖 G6-B RAM-only 无网络服务/无 IP 地址环境，并在获准 trace 窗口核对只有一笔预期 eth0 TX。`CONFIG_STMMAC_SELFTESTS` 默认 n，诊断内核需显式启用（依赖 INET），它不会自动执行测试。当前 G6-B `/init` 已核对：不自动打开接口、不发包、不启动 DHCP/网络 daemon，适合用作隔离测试环境；但接口 UP 前仍须显式检查/禁用 IPv6 自动地址生成并检查地址、路由与后台进程。此工作不访问 Panther。D1 full-kernel artifact 仅是云端构建证据，不能视为可直接刷写的 Etcher 镜像；N3 操作单准备后仍等待当次授权。不要用旧 G6-B 镜像，PREPARE-ONLY artifact 也尚未烧录。G6-B kernel Image 仍绑定 G5-A2 vmlinux/System.map
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
