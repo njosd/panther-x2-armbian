@@ -267,17 +267,17 @@ N1 的运行时观察已归档：tracefs/debugfs 未挂载或不可见；精确�
 4. 只执行当前节点所需最小工作；不得要求用户重跑已完成测试。
 5. 用户只说“继续”时，默认继续当前唯一节点，不扩大范围、不跳节点。
 6. 每个技术节点必须回看 6.1.65、6.1.116 两条黄金基线的已验证状态，并主动检索 Linux netdev、Rockchip、STMMAC/DWMAC4 社区中的相似案例；明确记录案例适用条件和不适用边界，避免重复造轮子或移植不相关补丁。
-6. 若缺原始输出，先检查仓库和当前对话附件；确实缺失后才提出一次针对性补证。
-7. 节点完成后更新本计划状态、添加节点报告，并明确下一节点。
-8. 硬件状态变化、存储写入、发送帧、tracefs/debugfs 挂载或探针注册均须单独授权。
+7. 若缺原始输出，先检查仓库和当前对话附件；确实缺失后才提出一次针对性补证。
+8. 节点完成后更新本计划状态、添加节点报告，并明确下一节点。
+9. 硬件状态变化、存储写入、发送帧、tracefs/debugfs 挂载或探针注册均须单独授权。
 
 ### 新对话快速定位模板
 
 项目：Panther X2 G6-B TX Diagnostics
 计划文件：docs/projects/g6-b-tx-diagnostics/IMPLEMENTATION-PLAN.md
-当前节点：N2 — Trace 观测设计
-最近完成：N0、N1
-下一项：基于精确 6.18.63 vmlinux/config/System.map/DWARF 设计 A–G 字段级 tracepoint/kprobe 观测方案
+当前节点：N2 — Trace 观测设计（IN PROGRESS）
+最近完成：N0、N1；N2 静态事件审查、双黄金基线/社区案例核查、G5-A1/G5-A2 候选构建符号与 DWARF 审查已归档
+下一项：绑定当前 G6-B 实际启动 Image SHA256，完成对应 vmlinux/System.map 与 probe command syntax 最终核验
 设备状态：G6-B RAM-only；eth0 曾 link-up；tracefs/debugfs 未挂载/不可见
 发送授权：无；此前三次单帧授权已用完
 接口 down/up 授权：无
@@ -294,6 +294,7 @@ kprobe/event 注册授权：无
 - [Project A G0–G10 / ABCD-TX 上位计划](../../reports/2026-11/PANTHER-X2-G0-G10-HARDWARE-ACTIVATION-AND-ABCD-TX-PLAN-20261126.md)
 - [Project A 黄金 6.1.116 与 6.18.63 DWMAC4 reset/queue/channel 对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md)
 - [Project A 普通 STMMAC TX 路径对照](../../reports/2026-11/PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-STMMAC-ORDINARY-TX-DIFF-20261130.md)
+- [N2 双黄金基线、社区案例与构建符号交叉核查](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)
 
 ---
 
