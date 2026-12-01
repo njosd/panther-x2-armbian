@@ -2,7 +2,7 @@
 
 - Date: 2026-12-01
 - Branch: `project-g6-b-tx-diagnostics`
-- Status: controller source implemented; host BusyBox ash validation PASS; PREPARE-ONLY build integration prepared but not executed
+- Status: controller source implemented; host BusyBox ash validation PASS; PREPARE-ONLY initramfs and Etcher package build PASS; N3/N4 runtime validation subsequently completed
 - Device access: none
 - Scope: repository code and CI configuration only
 
@@ -71,7 +71,9 @@ The old `g6b-tx-once` remains available for `--check-only`; it is not the runtim
 
 Updated `.github/workflows/package-panther-x2-g6-b-tf-image.yml` to require a manually supplied successful G6-B initramfs workflow run ID, verify the downloaded artifact's SHA256 manifest, and include the new sender/controller evidence in the PREPARE-ONLY image package. The packaging workflow is manual-only.
 
-Neither workflow was dispatched for a build. The build workflow is prepared, not executed.
+Both workflows were subsequently executed successfully. G6-B initramfs run `46612114431` (artifact `15468551902`, SHA256 `ecae4c2cf54d96046db22ff12f973da79bfec562924a13e381bdfeb1f6cf2838`) built the static sender and trace controller. The workflow unpacked the generated CPIO and used `cmp` to verify `/bin/panther-abcd-tx` exactly matched the build output, then ran the sender `--self-test` from the extracted CPIO under QEMU. Sender ELF SHA256: `e0f29848bd4bb8378e3925ac1214731dff987a0b3d5fc2d8fe1fe6fe657bc9f9`; source SHA256: `7aeea423d9eefcb7837f3323f65bd1273cb869815c746d2941d18729a901845d`.
+
+The manual Etcher packaging workflow also completed: run `46630546461`, artifact `15478507555`, ZIP SHA256 `a715fdd60e3ddecd5fdef03f468aad2f56eb604c209ed3e908b366ce7d7dd5c1`. Its logs verified the downloaded initramfs artifact SHA256 manifest, required `panther-abcd-tx` and trace-controller files/self-test outputs, and the G6-B manifest's explicit rule that runtime single-frame sending requires separate confirmation. The package changes only the G6-B uInitrd over the verified G6-A image baseline; it does not imply the image was written to SU08G.
 
 ## 5. Validation actually completed
 
@@ -94,20 +96,18 @@ No tracefs mount, event/probe registration, tracing enable, interface change, se
 The following remain explicitly unverified:
 
 - No stateful tracefs lifecycle test has been run; the actual `mount/register/start/stop/capture/cleanup` commands have not been executed against tracefs.
-- No ARM64 BusyBox rebuild, QEMU CPIO assembly test, or ABCD sender QEMU self-test has yet been run through the updated G6-B build workflow.
-- The updated G6-B initramfs artifact has not been built. The currently existing G6-B image/artifact therefore still lacks this controller, the two cleanup applets and the ABCD sender.
-- The Etcher-ready G6-B image has not been repackaged.
-- No SU08G media has been written.
-- No Panther runtime inspection or tracefs/debugfs mount has occurred.
-- The N3 runtime event format, platform device filter value and probe availability still require the separately authorized N3/N4 process.
+- Stateful tracefs controller lifecycle was not validated by the CI build; N3/N4 were instead manually executed and verified on the target as separately authorized operations.
+- The Etcher-ready image has been built but no SU08G write is implied by the artifact.
+- No claim is made that `panther-abcd-tx` has been executed on Panther or that any physical Ethernet frame has been transmitted.
+- N5 sender packaging and offline self-test are complete; N6 peer capture fixture and N7 runtime send remain separate.
 
 ## 7. Current gate and next action
 
 - N2 remains COMPLETE (offline design).
 - The trace controller is now implemented and its ash syntax/read-only smoke tests pass.
-- The G6-B PREPARE-ONLY build/package workflows are prepared but not executed.
-- N3 remains HOLD. Do not use the existing G6-B image for N3 because it does not contain the new cleanup applets/controller.
+- The G6-B PREPARE-ONLY initramfs and Etcher packaging workflows are COMPLETE.
+- N3 and N4 runtime operations have since completed under separate user authorization; see their runtime reports.
+- N5 sender/frame-correlation preparation is COMPLETE; N6 iMac capture-fixture preparation is the next task.
+- SU08G write and any Panther sender execution remain separately gated. N7 single-frame transmission requires explicit authorization after N6 readiness.
 
-**Next action requiring approval:** run the G6-B PREPARE-ONLY initramfs build workflow only. This is a GitHub Actions build of BusyBox/initramfs/sender/script; it does not flash a card or access Panther. The Etcher-image packaging workflow and any SU08G write remain separate actions and are not authorized by this report.
-
-No hardware operation, packet send, interface transition, tracefs/debugfs mount, probe registration, persistent storage write, image build or image flash was performed in this implementation step.
+No SU08G media write or Panther sender execution occurred in the build/package workflows.
