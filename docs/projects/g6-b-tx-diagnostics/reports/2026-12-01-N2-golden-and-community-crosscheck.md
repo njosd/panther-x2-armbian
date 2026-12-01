@@ -342,3 +342,24 @@ G5-A1/G5-A2 System.map 与 vmlinux 证明这些符号在候选构建中存在，
 单帧窗口只启用 7 个静态 trace events + 4 个 kretprobe/kprobe 点。先检查 trace buffer overrun/drop 计数；容量以运行时 CPU 数和 event format 复核后再定，暂不写死。trace 输出存放 RAM-only /tmp，停止 tracing 后导出一次，保留原始 trace 与解析摘要，再按清理清单注销探针/事件并恢复原状态。
 
 N2 仍须完成：trace event format 文件的运行时字段验证设计、静态 filter 语法核验、trace buffer/drop 检查方法、采集/清理脚本的 PREPARE-ONLY 审查。实际 mount/注册/启用全部留给 N3/N4 的独立授权。
+
+
+## 16. 候选 G6-B Image 的 Kconfig tracing / ABI 能力核验
+
+从 G5-A2 full-build artifact 的实际 kernel.config（SHA256 aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045）再次读取到：
+
+- CONFIG_TRACEPOINTS=y
+- CONFIG_EVENT_TRACING=y
+- CONFIG_KPROBES=y
+- CONFIG_KPROBE_EVENTS=y
+- CONFIG_HAVE_KPROBES=y
+- CONFIG_HAVE_FUNCTION_ARG_ACCESS_API=y
+- CONFIG_KALLSYMS=y
+- CONFIG_DEBUG_INFO=y
+- CONFIG_DEBUG_INFO_DWARF5=y
+- CONFIG_FUNCTION_TRACER 未启用
+- CONFIG_KALLSYMS_ALL 未启用
+
+关键点：CONFIG_HAVE_FUNCTION_ARG_ACCESS_API=y 与 ARM64 regs_get_kernel_argument() 一起，支持 kprobe event 的 $argN 读取；不能只凭通用 ARM64 ABI 规则就假设内核 tracing parser 编入该能力。本次从候选 G6-B Image 的精确 config 中确认该选项已启用。
+
+CONFIG_KALLSYMS_ALL 未启用不妨碍当前这些位于 .text 的函数符号被 kprobe 按符号名查找；G5-A2 System.map/vmlinux 已列出这些 local/global text symbols。运行时是否被 blacklist 或 parser 注册拒绝，仍只可在单独授权的 N4 验证。
