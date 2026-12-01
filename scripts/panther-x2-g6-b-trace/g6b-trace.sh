@@ -441,6 +441,9 @@ do_cleanup() {
         elif test "$TRACING" != 0; then fail "unexpected tracing_on=$TRACING"; return 1
         fi
         clear_mark tracing_owned || return 1
+    else
+        read_tracing || return 1
+        test "$TRACING" = 0 || { fail "global tracing is active but not owned by this script; refusing cleanup"; return 1; }
     fi
     disable_our_events || { fail "owned event disable incomplete; refusing unmount"; return 1; }
     if is_set trace_session_started && ! is_set capture_done; then
@@ -459,11 +462,7 @@ do_cleanup() {
     for n in stmmac_xmit tx_owner tail_ptr wb_status; do
         test ! -d "$TRACEFS/events/g6b/$n" || { fail "probe g6b/$n remains; refusing unmount"; return 1; }
     done
-    for e in $EVENTS; do
-        event_enable "$e"
-        v=$(cat "$ENABLE_FILE") || return 1
-        test "$v" = 0 || { fail "$e still enabled; refusing unmount"; return 1; }
-    done
+    global_idle || { fail "global tracing/event state is not idle; refusing unmount"; return 1; }
     umount "$TRACEFS" || { fail "tracefs umount failed; ownership marker retained"; return 1; }
     mount_state || return 1
     test "$MOUNTED" -eq 0 || { fail "tracefs still mounted after umount"; return 1; }
