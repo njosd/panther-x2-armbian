@@ -8,7 +8,7 @@
 - 唯一测试介质：SU08G
 - 分支：project-g6-b-tx-diagnostics
 - 当前 PR：[PR #10](https://github.com/njosd/panther-x2-armbian/pull/10)
-- 当前执行位置：N2 — Trace 观测设计（IN PROGRESS）
+- 当前执行位置：N3 — Tracefs/Debugfs 准入与临时挂载（HOLD，需单独授权）
 
 > 本文件是 G6-B 后续执行顺序及跨对话续接的权威入口。新对话先读本计划和最新运行报告，再从当前节点继续。计划本身不构成任何设备操作授权。
 
@@ -36,7 +36,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 |---|---|---|
 | N0 | 项目边界与基线冻结 | COMPLETE |
 | N1 | 现有证据汇总与归档 | COMPLETE（首轮） |
-| N2 | Trace 观测设计 | IN PROGRESS |
+| N2 | Trace 观测设计 | COMPLETE（静态设计完成；运行时未验证） |
 | N3 | Tracefs/Debugfs 准入与临时挂载 | HOLD，需授权 |
 | N4 | 无发送条件下的探针配置验证 | NOT STARTED，需授权 |
 | N5 | 单帧发送器与关联标识准备 | NOT STARTED |
@@ -96,7 +96,7 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 出口：事实有对应报告或实机记录；新证据以追加记录修订，不覆盖历史。
 
-### N2 — Trace 观测设计（IN PROGRESS）
+### N2 — Trace 观测设计（COMPLETE：静态设计完成，运行时未验证）
 
 目的：不接触设备，先确定每个 trace 点要抓什么、如何关联、什么结果代表什么。
 
@@ -121,9 +121,9 @@ G6-B 是 Project A 的 TX 诊断支线，不替代 Project A 的系统集成和�
 
 交付物：字段级 trace 设计表、候选探针清单、事件格式核验结果、每个探针的风险与预期输出、无法可靠读取字段的 NOT OBSERVED 列表。
 
-第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status、tail pointer 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 真实 full-build artifact，完成 G6-B Image SHA256 → G5-A2 vmlinux/System.map/DWARF 身份闭环，完成 ARM64 kprobe 参数 ABI 和四个候选探针的静态设计。Project B P1–P4、B2-0、G0.5 已逐项复核并建立明确跳过清单；net/DMA 事件 filter 字段、trace buffer stats/丢事件判据已从同 commit 文档核实。另核实当前 G6-B BusyBox applet 极简集合不含 umount/rmdir；G0.5 已有完整 panther-abcd-tx sender 与 pcap verifier 规格/构建流程可复用，不需要重新设计。N2 仍保持 IN PROGRESS，最后待完成一次性 RAM trace capture/cleanup 脚本设计、BusyBox 最小补充 applet 决策，以及最终工具包清单审查。
+第一轮结果：已从固定 6.18.63 源码核实 net、DMA、skb 静态事件字段；确认 stmmac 普通线性 skb 的 dma_map_single 路径最终发出 dma_map_phys 事件；确认 xmit、descriptor OWN、wrback status、tail pointer 和 reclaim 的关键源码入口。已读取 G5-A1/G5-A2 真实 full-build artifact，完成 G6-B Image SHA256 → G5-A2 vmlinux/System.map/DWARF 身份闭环，完成 ARM64 kprobe 参数 ABI 和四个候选探针的静态设计。Project B P1–P4、B2-0、G0.5 已逐项复核并建立明确跳过清单；net/DMA 事件 filter 字段、trace buffer stats/丢事件判据已从同 commit 文档核实。另核实当前 G6-B BusyBox applet 极简集合不含 umount/rmdir；G0.5 已有完整 panther-abcd-tx sender 与 pcap verifier 规格/构建流程可复用，不需要重新设计。最后完成 RAM-only trace 控制/采集/清理事务设计：默认 help/status、显式分阶段命令、mount ownership、全局 tracing 前置检查、逐项登记/逆序回滚、只清理本脚本资源、trace/stats 暂存 /tmp、UART 导出。新增最终设计报告 [N2 trace control/capture/cleanup](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。N2 静态设计出口条件满足，状态 COMPLETE；运行时 mount/filter/probe 仍未验证。
 
-出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。
+出口：每个 A–G 边界都有精确内核证据支持的观测设计；明确 function tracer 不可用；确定最小事件集合，避免过度追踪。最终控制/采集/清理设计及失败回滚策略见 [N2 最终设计报告](./reports/2026-12-01-N2-trace-control-capture-cleanup-final.md)。N2 COMPLETE 仅表示离线设计完成，不表示脚本已实现/测试，也不代表 N3/N4/N7 授权。
 
 
 
