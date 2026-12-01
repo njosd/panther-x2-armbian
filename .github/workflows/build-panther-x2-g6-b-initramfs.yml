@@ -199,7 +199,7 @@ jobs:
           install -m 0755 work/output/g6b-tx-once "$ROOT/bin/g6b-tx-once"
           install -m 0755 work/output/panther-abcd-tx "$ROOT/bin/panther-abcd-tx"
           install -m 0755 scripts/panther-x2-g6-b-trace/g6b-trace.sh "$ROOT/bin/g6b-trace.sh"
-          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+          for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             grep -qx "$applet" work/output/busybox-applets.txt
             ln -s busybox "$ROOT/bin/$applet"
           done
@@ -224,17 +224,21 @@ jobs:
           cmp scripts/panther-x2-g6-b-tx-once/init work/verify/init
           cmp work/output/busybox work/verify/bin/busybox
           cmp work/output/g6b-tx-once work/verify/bin/g6b-tx-once
+          cmp work/output/panther-abcd-tx work/verify/bin/panther-abcd-tx
+          cmp work/output/g6b-trace.sh work/verify/bin/g6b-trace.sh
           qemu-aarch64-static work/verify/bin/g6b-tx-once --self-test > work/output/g6b-tx-once-cpio-self-test.txt
+          qemu-aarch64-static work/verify/bin/busybox ash -n work/verify/bin/g6b-trace.sh
+          qemu-aarch64-static work/verify/bin/panther-abcd-tx --self-test > work/output/panther-abcd-tx-cpio-self-test.txt
           qemu-aarch64-static work/verify/bin/panther-abcd-tx --self-test > work/output/panther-abcd-tx-cpio-self-test.txt
           grep -Fxq 'self_test=PASS' work/output/panther-abcd-tx-cpio-self-test.txt
           test -c work/verify/dev/console
           test -c work/verify/dev/null
-          for applet in ash sh cat dmesg echo ls mkdir mount printf tail test uname ip; do
+          for applet in ash sh cat dmesg echo ls mkdir mount umount rmdir printf tail test uname ip; do
             test -L "work/verify/bin/$applet"
             test "$(readlink "work/verify/bin/$applet")" = busybox
           done
           qemu-aarch64-static work/verify/bin/busybox --list | grep -qx ip
-          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once work/output/panther-abcd-tx scripts/panther-x2-g6-b-trace/g6b-trace.sh | tee work/output/SHA256SUMS
+          sha256sum work/output/initramfs.cpio.gz work/output/uInitrd work/output/busybox work/output/g6b-tx-once work/output/panther-abcd-tx work/output/g6b-trace.sh | tee work/output/SHA256SUMS
 
       - name: Write PREPARE-ONLY manifest
         run: |
@@ -257,7 +261,7 @@ jobs:
             echo "g6b_interface_ioctl=AF_PACKET_socket_SIOCGIFINDEX_SIOCGIFFLAGS_SIOCGIFHWADDR"
             echo "g6b_frame=64_bytes_broadcast_ethertype_0x88b5"
             echo "g6b_payload=ABCD_run_id_sequence_sha256"
-            echo "g6b_send_calls=exactly_one; retries=zero"
+            echo "g6b_send_calls=panther-abcd-tx_exactly_one; retries=zero"
             echo "g6b_ci_self_test=QEMU_only_no_transmit"
             echo "g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls"
             echo "g6b_abcd_sender_self_test=QEMU_only_no_transmit"
