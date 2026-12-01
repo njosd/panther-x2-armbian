@@ -74,3 +74,12 @@ G. 独立 LAN 对端抓包；必要时再使用交换机镜像口或示波器验
 - 在同一帧上关联网络栈、STMMAC、DMA descriptor/completion/reclaim 证据。
 - 对端 pcap 与软件 trace 使用唯一标记关联。
 - 若软件完成而对端仍无帧，提出最小的下一步物理层补证，而不是直接修改驱动或回退黄金版本。
+
+
+## 7. 黄金基线与社区经验的强制交叉核查
+
+每个关键技术节点都必须同时对照 6.1.65、6.1.116 两条黄金基线的已验证状态，并主动检索 Linux netdev、Rockchip、STMMAC/DWMAC4 社区中的相似案例。社区案例必须记录芯片/驱动版本、触发条件、是否已合并/修复，以及与 Panther 的适用/不适用边界；不能仅凭症状相似就移植补丁。
+
+- [N2 双黄金基线与社区案例交叉核查](./reports/2026-12-01-N2-golden-and-community-crosscheck.md)
+- [N2 第一轮 trace 观测设计](./reports/2026-12-01-N2-trace-design-preliminary.md)
+
