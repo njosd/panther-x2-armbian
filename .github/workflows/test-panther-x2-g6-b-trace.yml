@@ -56,8 +56,14 @@ jobs:
           start = source.split("do_start() {", 1)[1].split("\ndo_stop() {", 1)[0]
           stop = source.split("do_stop() {", 1)[1].split("\nstat_value() {", 1)[0]
           cleanup = source.split("do_cleanup() {", 1)[1].split("\ncase ", 1)[0]
-          assert 'printf \'%s\\n\' "$BASELINE_TRACING" > "$TRACEFS/tracing_on"' in stop, "stop must restore baseline, not force tracing_on=0"
-          assert 'printf \'0\\n\' > "$TRACEFS/tracing_on"' not in stop, "stop must never unconditionally disable pre-existing tracing"
+          assert 'printf \'0\\n\' > "$TRACEFS/tracing_on"' in start, "start must quiesce tracing before enabling events"
+          assert start.index('printf \'0\\n\' > "$TRACEFS/tracing_on"') < start.index('enable_event net/net_dev_queue'), "tracepoints must be enabled only while tracing is quiesced"
+          assert 'enable_probe stmmac_xmit enabled_probe_stmmac_xmit' in start, "stmmac_xmit kprobe must be enabled"
+          assert 'enable_probe tx_owner enabled_probe_tx_owner' in start, "tx_owner kprobe must be enabled"
+          assert 'enable_probe tail_ptr enabled_probe_tail_ptr' in start, "tail_ptr kprobe must be enabled"
+          assert 'enable_probe wb_status enabled_probe_wb_status' in start, "wb_status kprobe must be enabled"
+          assert 'printf \'%s\\n\' "$BASELINE_TRACING" > "$TRACEFS/tracing_on"' in stop, "stop must restore the recorded baseline"
+          assert stop.index('printf \'0\\n\' > "$TRACEFS/tracing_on"') < stop.index('disable_our_events') < stop.index('printf \'%s\\n\' "$BASELINE_TRACING" > "$TRACEFS/tracing_on"'), "stop must quiesce, disable events/probes, then restore baseline"
           assert 'tracing_baseline' in start and 'tracing_baseline' in cleanup, "baseline must be persisted and honored through cleanup"
           PY
           busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
