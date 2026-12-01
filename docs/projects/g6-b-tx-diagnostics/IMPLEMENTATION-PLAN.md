@@ -84,6 +84,7 @@ flowchart TB
     P6(("环回 L1\nD1 完整 Image 构建 PASS\nMAC 环回仍未运行")) -.-> G
     P7(("环回 L2\nPHY 环回\n条件触发，不先做")) -.-> I
     P8(("对端 E6\n同一 run_id / sequence / hash")) -.-> J
+    N3(("N3 准入\nEtcher PREPARE-ONLY READY\nSU08G 写卡 / tracefs 挂载 HOLD")) -.-> P1
 
     classDef passed fill:#d9f2df,stroke:#238443,color:#123b20,stroke-width:1.5px;
     classDef unknown fill:#fff2bf,stroke:#c69a16,color:#503b00,stroke-width:2px;
