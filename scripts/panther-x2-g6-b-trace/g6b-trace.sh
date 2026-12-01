@@ -145,6 +145,7 @@ no_resources() {
         filter_net_dev_queue filter_net_dev_start_xmit filter_net_dev_xmit filter_dma_map_phys filter_dma_unmap_phys \
         enabled_net_dev_queue enabled_net_dev_start_xmit enabled_net_dev_xmit enabled_dma_map_phys enabled_dma_unmap_phys enabled_consume_skb enabled_kfree_skb
     do is_set "$m" && { fail "ledger already contains $m"; return 1; }; done
+    return 0
 }
 set_filter() {
     e=$1; m=$2; expr=$3
