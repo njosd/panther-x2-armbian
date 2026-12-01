@@ -170,6 +170,9 @@ jobs:
           cp work/g6b/g6b-tx-once-self-test.txt work/output/
           cp work/g6b/g6b-tx-once-cpio-self-test.txt work/output/
           cp work/g6b/panther-abcd-tx work/output/
+          cp work/g6b/panther-abcd-tx.c work/output/
+          cp work/g6b/panther-abcd-tx-elf-header.txt work/output/
+          cp work/g6b/panther-abcd-tx-program-headers.txt work/output/
           cp work/g6b/panther-abcd-tx-self-test.txt work/output/
           cp work/g6b/panther-abcd-tx-cpio-self-test.txt work/output/
           cp work/g6b/g6b-trace.sh work/output/
