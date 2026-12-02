@@ -35,7 +35,7 @@ jobs:
           name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
           path: work/base-artifact
           repository: njosd/panther-x2-armbian
-          run-id: 46791955429
+          run-id: 46822082317
           github-token: ${{ github.token }}
 
       - name: Download existing static ABCD sender artifact
@@ -59,13 +59,37 @@ jobs:
           cd work/base-artifact
           ls -lah
           test -f panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+          test -s 3E-TF-IMAGE-MANIFEST.txt
+          test -s tf-image-raw-sha256.txt
+          test -s tf-image-gzip-sha256.txt
+          test -s SHA256SUMS
+          sha256sum --check SHA256SUMS
+          grep -Fxq "startup_baseline=3E-BL-01 automatic" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "auto_eth0_up=enabled" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "3e_data_mount=rw for append-only timestamped baseline evidence" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration" 3E-TF-IMAGE-MANIFEST.txt
           gzip -t panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
-          echo "base_package_download=PASS"
+          echo "BL1_base_artifact_manifest_and_checksums=PASS"
           cd ../..
           mkdir -p work/base-unpacked work/output work/mnt
           cp work/base-artifact/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz work/output/
           gzip -dc work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz > work/output/panther-x2-project-a-3e-INCREMENTAL.img
-          echo "b5ffb32afa3afe9d6de52c36ea62cb4fda1ca592532500ad84e44f40e8a1054f  work/output/panther-x2-project-a-3e-INCREMENTAL.img" | sha256sum -c -
+          BASE_RAW_SHA=$(awk 'NR==1 {print $1}' work/base-artifact/tf-image-raw-sha256.txt)
+          test -n "$BASE_RAW_SHA"
+          printf '%s  %s\\n' "$BASE_RAW_SHA" work/output/panther-x2-project-a-3e-INCREMENTAL.img | sha256sum -c -
+          mkdir -p work/base-boot-mnt
+          BASE_LOOP=$(sudo losetup --find --show --partscan --read-only work/output/panther-x2-project-a-3e-INCREMENTAL.img)
+          sudo partprobe "$BASE_LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${BASE_LOOP}p1" work/base-boot-mnt
+          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+            test -s "work/base-boot-mnt/$item"
+          done
+          grep -Fq "3E-BL-01" work/base-boot-mnt/TEST-INFO.txt
+          find work/base-boot-mnt -type f -printf '%P %s\\n' | sort > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
+          (cd work/base-boot-mnt && find . -type f -print0 | sort -z | xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-BEFORE.txt
+          sudo umount work/base-boot-mnt
+          sudo losetup -d "$BASE_LOOP"
 
       - name: Verify sender artifact and source identities
         run: |
@@ -112,8 +136,11 @@ jobs:
           sudo partprobe "$LOOP"
           sudo e2fsck -fn "${LOOP}p1"
           sudo e2fsck -fn "${LOOP}p2"
-          sudo mount -o ro "${LOOP}p1" work/mnt
+          sudo mount -o ro,noload "${LOOP}p1" work/mnt
           sudo find work/mnt -type f -printf '%P %s\\n' | sort > work/output/BOOT-PAYLOAD-INVENTORY.txt
+          (cd work/mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-AFTER.txt
+          cmp work/output/BL1-BOOT-SHA256-BEFORE.txt work/output/BL1-BOOT-SHA256-AFTER.txt
+          cmp work/output/BL1-BOOT-PAYLOAD-BEFORE.txt work/output/BOOT-PAYLOAD-INVENTORY.txt
           sudo umount work/mnt
           # Temporarily install the QEMU helper into the CI working copy for chroot validation.
           # The helper is removed and the filesystem synced before the image is packaged.
@@ -122,6 +149,12 @@ jobs:
           test -x work/mnt/3e/tools/panther-abcd-tx
           test -x work/mnt/3e/tools/verify-pcap.py
           test -x work/mnt/3e/tools/3e-toolbox.sh
+          test -x work/mnt/3e/enter-3e.sh
+          test -x work/mnt/3e/boot-baseline.sh
+          test -x work/mnt/usr/bin/ethtool || test -x work/mnt/usr/sbin/ethtool
+          test -x work/mnt/usr/bin/tcpdump
+          grep -Fxq "auto_3e_startup=enabled" work/mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
+          grep -Fxq "auto_3e_data_mount=read_write_for_append_only_evidence" work/mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /usr/bin/python3 /3e/tools/verify-pcap.py --self-test
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /3e/tools/panther-abcd-tx --self-test
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/3e-toolbox.sh inventory > work/output/TOOL-PATHS-VALIDATED.txt
@@ -137,8 +170,9 @@ jobs:
           stat -c 'raw_image_bytes=%s' "$IMAGE" > work/output/IMAGE-SIZE.txt
           {
             echo "package=panther-x2-project-a-3e-SU08G-INCREMENTAL-TOOLS"
-            echo "base_run_id=46791955429"
-            echo "base_artifact_id=15562980122"
+            echo "base_run_id=46822082317"
+            echo "base_artifact_id=15575948214"
+            echo "base_package=BL-1 automatic 3E startup; original PREPARE-ONLY artifact reused"
             echo "sender_run_id=45941220581"
             echo "sender_artifact_id=15172507107"
             echo "kernel_dtb_uboot_initramfs=REUSED_UNMODIFIED"
