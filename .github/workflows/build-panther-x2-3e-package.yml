@@ -146,14 +146,14 @@ jobs:
               payload = data[pos:pos+size]
               off = (pos + size + 3) & ~3
               if name == "TRAILER!!!": break
-              entries[name] = payload
+              entries[name] = (fields[1], payload)
           required = {"init", "bin/busybox", "bin/test"}
           if not required.issubset(entries): raise SystemExit("missing initramfs entries: " + repr(sorted(required - entries.keys())))
           if "bin/[" in entries: raise SystemExit("unexpected '[' applet link reintroduced")
-          if entries["bin/test"] != b"busybox": raise SystemExit("bin/test is not a symlink to busybox")
+          if entries["bin/test"][1] != b"busybox" or (entries["bin/test"][0] & 0o170000) != 0o120000: raise SystemExit("bin/test is not a symlink to busybox")
           source = pathlib.Path("scripts/panther-x2-g6-a-initramfs/init").read_bytes()
-          if entries["init"] != source: raise SystemExit("initramfs /init differs from reviewed source")
-          if b"[" in entries["init"]: raise SystemExit("/init still contains '[' dependency")
+          if entries["init"][1] != source: raise SystemExit("initramfs /init differs from reviewed source")
+          if b"[" in entries["init"][1]: raise SystemExit("/init still contains '[' dependency")
           print("G6-A initramfs cpio: /init exact match; test symlink valid; '[' absent")
           PY
           sha256sum --check SHA256SUMS
@@ -298,7 +298,6 @@ jobs:
           source_run_id=${SOURCE_G6A_INITRAMFS_RUN_ID}
           source_commit=${SOURCE_G6A_INITRAMFS_COMMIT}
           artifact_id=${SOURCE_G6A_INITRAMFS_ARTIFACT_ID}
-          artifact_zip_sha256=c606b2bd767ff191c5b85dbe4365089d83a8fb2cb2e95eba39bdb356a3504bfc
           artifact_zip_sha256=${SOURCE_G6A_INITRAMFS_ZIP_SHA256}
           uinitrd_sha256=$(sha256sum work/g6a-initramfs/uInitrd | awk '{print $1}')
           auto_3e_startup=enabled
@@ -428,6 +427,8 @@ jobs:
             echo "source_g6a_auto_initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID"
             echo "source_g6a_auto_initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT"
             echo "source_g6a_auto_initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID"
+            echo "source_g6a_auto_initramfs_commit=$SOURCE_G6A_INITRAMFS_COMMIT"
+            echo "source_g6a_auto_initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ZIP_SHA256"
             echo "startup_baseline=3E-BL-01 automatic"
             echo "auto_eth0_up=enabled"
             echo "eee_policy=ensure enabled-active; set on only when disabled"
