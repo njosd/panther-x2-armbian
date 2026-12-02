@@ -48,6 +48,10 @@ mount -t ext4 /dev/mmcblk1p2 /mnt/3e
 
 The offline tool environment includes USB, MMC, DRM/KMS and device-tree
 inspection tools (including `lsusb`, `mmc`, `modetest`, `dtc` and `fdtget`).
+A manually invoked, read-only snapshot is available at
+`/3e/profiles/platform-readonly.sh`; it records boot warnings, live DTB,
+DRM connector inventory, USB topology and platform sysfs state. It does not
+open network interfaces, issue MMC commands, write registers or change display modes.
 See [BOOT-WARNINGS.md](BOOT-WARNINGS.md) for the evidence-based classification
 of boot warnings and the fixes/limitations. These tools do not run automatically.
 
