@@ -117,7 +117,7 @@ jobs:
           git -C work/linux diff --check
           git -C work/linux diff --stat | tee work/logs/full-source-diff-stat.txt
           git -C work/linux diff --name-only | tee work/output/changed-source-files.txt
-          printf '%s\n'             drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c             drivers/net/ethernet/stmicro/stmmac/stmmac_main.c             drivers/net/phy/realtek/realtek_main.c             | sort > work/expected-source-files.txt
+          printf '%s\n'             drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c             drivers/net/ethernet/stmicro/stmmac/stmmac_main.c             drivers/net/phy/realtek/realtek_main.c             drivers/phy/phy-core.c             | sort > work/expected-source-files.txt
           sort work/output/changed-source-files.txt > work/actual-source-files.txt
           diff -u work/expected-source-files.txt work/actual-source-files.txt
           test "$(git -C work/linux diff --numstat -- drivers/net/phy/realtek/realtek_main.c | cut -f1,2)" = "$(printf '11\t0')"
