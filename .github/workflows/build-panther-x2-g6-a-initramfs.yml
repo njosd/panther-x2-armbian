@@ -198,7 +198,8 @@ jobs:
             echo "busybox_archive_sha256=${BUSYBOX_SHA256}"
             echo "busybox_static=yes"
             echo "busybox_ip_applet=enabled"
-            echo "busybox_ip_link= built_and_read_only_smoke_tested"\n            echo "busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait"
+            echo "busybox_ip_link=built_and_read_only_smoke_tested"
+            echo "busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait"
             echo "busybox_test_applet=enabled_and_linked"
             echo "busybox_other_network_applets=excluded"
             echo "kernel=not_rebuilt_or_modified"
@@ -209,9 +210,11 @@ jobs:
             echo "physical_media_writes=none"
             echo "hardware_access=none"
             echo "hardware_boot=not_performed"
-            echo "eth0_state_change=3E_BL01_startup_sets_eth0_up"\n            echo "eee_policy=ensure_enabled_active_for_BL01"\n            echo "3e_data_mount=read_write_for_append_only_baseline_evidence"
+            echo "eth0_state_change=3E_BL01_startup_sets_eth0_up"
+            echo "eee_policy=ensure_enabled_active_for_BL01"
+            echo "3e_data_mount=read_write_for_append_only_baseline_evidence"
             echo "packet_tx_rx=not_performed"
-            echo "dhcp_ip_configuration=not_performed"\n            echo "packet_tx_rx=not_performed"
+            echo "dhcp_ip_configuration=not_performed"
             echo "G6-B=not_authorized_or_started"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-A-INITRAMFS-MANIFEST.txt
