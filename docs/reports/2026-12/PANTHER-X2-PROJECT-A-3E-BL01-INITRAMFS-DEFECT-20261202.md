@@ -88,3 +88,38 @@
 - Panther 实机 BL-01：NOT TESTED；不得声称自动启动、链路或 EEE 基线通过。
 - 没有烧录 TF、没有访问或写入 eMMC、没有硬件启动。
 - 没有发包、DHCP、ARP 或 IP 配置；旧失败 artifact `15571426348` 不得复用。
+
+
+## 2026-12-02 完整 3E SU08G PREPARE-ONLY 镜像构建与下载后审计
+
+### 最终构建
+
+- 最终 workflow run：[`46817584881`](https://github.com/njosd/panther-x2-armbian/actions/runs/46817584881)，run #41，commit `f8bc9c0860aaa55bf703b83b3ad00ba31c33387e`，结论 SUCCESS。
+- 过渡 run #40（`46817509914` / commit `2baf2c417f393a70cd1239744ced5f5c851e6e59`）因 Git blob 哈希分隔符错误失败，不作为产物来源。
+- 最终 artifact：`panther-x2-project-a-3e-SU08G-PREPARE-ONLY`，artifact ID `15573454578`，大小 77,831,030 bytes。
+- GitHub artifact ZIP SHA256：`75c8a726493e84c41005885f199047cf4aa4335680634064ebcaf2509adb0cb8`；下载后独立计算完全一致。
+
+### 下载后独立审计
+
+- ZIP 内全部 9 项文件通过 `SHA256SUMS`。
+- gzip stream 完整性检查通过；解压原始镜像大小 `7,948,206,080` bytes，独立 SHA256 为 `746978036ef186a501cd099de624a681bb636d62787626b9afb276f9f7d43041`，与工件内 raw hash 记录一致。
+- 压缩镜像 SHA256：`ce29d04b18be7aa48f7567bda978709db0d0bfabf7d8827138ff7437cd823b78`。
+- GPT 结构独立解析通过：总计 15,523,840 个 512-byte sectors；PANTHER_BOOT LBA 32768–1081343（512 MiB）；3E_DATA LBA 1114112–15523806。
+- 两个分区的 ext4 magic 与卷标正确；构建 workflow 对两个分区执行只读 `e2fsck -fn`，均通过。GPT 工具提示分区 2 末端未落在 2048-sector 边界，这是因分区延伸至 GPT 最后可用 LBA；GPT 校验无错误，尾部保留 32 MiB，提示仅涉及部分磁盘加密工具，不影响本测试镜像用途。
+- 构建 workflow 以只读方式挂载镜像分区，确认 `Image`、`kernel.config`、`uInitrd`、`boot.scr`、`boot.cmd`、`dtb/rockchip/rk3566-panther-x2.dtb` 和 `TEST-INFO.txt` 均存在，并对关键启动文件与构建来源执行逐字节比对；同时校验 3E_DATA 内容清单及工具库存。
+- 3E_DATA 可用空间：`6,560,702,464` bytes（约 6.11 GiB），超过 4 GiB 证据空间要求。
+
+### 关键构建来源与内容
+
+- Kernel：Linux `6.18.63`，源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`；Image SHA256 `1aaae7756db1c2ae821c2cfcdab524b03c31e5db3c9a6ab09100730f63351696`；kernel.config SHA256 `aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`。
+- G5-A2 Kernel artifact 来源 run `46799140824`；G5-A2 独立审核 Panther DTB 来源 run `46395415951`，DTB SHA256 `5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0`。
+- G6-A RAM initramfs 来源 run `46814038253` / artifact `15573325915`；uInitrd SHA256 `96407a4dd9dccf7683740a2538d30e0804e6d10bef0048155f70fdd3655bacde`。精确 /init Git blob SHA 校验已通过。
+- 内核构建包括 RTL8211F PHYCR2 readback diagnostic 与 generic PHY runtime-PM enabled guard；两项均为 compiled-only，尚未实机验证。
+- Green-path 网络组件及所需非网络组件按本次 3E 测试设计启用；Wi-Fi/蓝牙不在本测试范围。没有 DHCP、ARP、IP 配置或测试帧发送。
+
+### 当前最终状态与下一步
+
+- 3E 完整 SU08G 镜像：CI 构建 SUCCESS；下载后 ZIP、文件哈希、压缩流、raw 镜像、GPT、ext4 和启动文件静态审计 PASS。
+- 可进入下一步：用户将该 PREPARE-ONLY 镜像写入专用 SU08G TF 并在 Panther X2 实机启动；写卡和启动由用户执行，本次没有代为操作。
+- 实机 BL-01 尚未验证。只有用户完成启动并提供 UART/屏幕日志后，才能判断 SU08G 自动识别、3E_DATA 挂载、eth0/PHY/1000Mbps-Full/EEE 基线是否通过。
+- 本次未访问 Panther X2、未写入任何实体 TF、未访问或修改 eMMC；SN64G 不在操作范围。
