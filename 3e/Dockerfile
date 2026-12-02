@@ -16,4 +16,4 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
 
 RUN mkdir -p /3e
 RUN dpkg-query -W > /3e/TOOL-INVENTORY.tsv
-RUN command -v bash chroot ip ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc readelf objdump nm python3 > /3e/TOOL-PATHS.txt
+RUN for t in bash chroot ip ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc readelf objdump nm python3; do command -v "$t" || true; done > /3e/TOOL-PATHS.txt
