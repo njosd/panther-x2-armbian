@@ -111,7 +111,7 @@ jobs:
           test -x work/mnt/3e/tools/verify-pcap.py
           test -x work/mnt/3e/tools/3e-toolbox.sh
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /usr/bin/python3 /3e/tools/verify-pcap.py --self-test
-          sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/panther-abcd-tx --self-test
+          sudo chroot work/mnt /usr/bin/qemu-aarch64-static /3e/tools/panther-abcd-tx --self-test
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/3e-toolbox.sh inventory > work/output/TOOL-PATHS-VALIDATED.txt
           sudo rm -f work/mnt/usr/bin/qemu-aarch64-static
           sudo df -hT work/mnt > work/output/CAPACITY-REPORT.txt
