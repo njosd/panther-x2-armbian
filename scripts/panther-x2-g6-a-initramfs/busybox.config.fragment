@@ -1,5 +1,5 @@
-# Panther X2 Project-A G6-A: RAM-only control shell for interface-open testing.
-# Static ARM64 BusyBox 1.37.0; include the ip applet with link operations only.
+# Panther X2 Project-A G6-A: RAM-only bootstrap for automatic 3E startup.
+# Static ARM64 BusyBox 1.37.0; only the minimal shell, mount and wait utilities are included.
 CONFIG_STATIC=y
 CONFIG_BUSYBOX=y
 CONFIG_ASH=y
@@ -11,6 +11,7 @@ CONFIG_LS=y
 CONFIG_MKDIR=y
 CONFIG_MOUNT=y
 CONFIG_PRINTF=y
+CONFIG_SLEEP=y
 CONFIG_TAIL=y
 CONFIG_TEST=y
 CONFIG_UNAME=y
