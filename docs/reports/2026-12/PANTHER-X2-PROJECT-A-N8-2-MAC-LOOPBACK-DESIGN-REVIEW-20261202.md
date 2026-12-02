@@ -14,7 +14,7 @@
 3. **`dev_direct_xmit()` 有硬性前置条件：网卡必须 running、carrier 必须为 ON，目标 TX queue 不能 frozen 或 driver-stopped。** carrier OFF 时在进入驱动 TX callback 前就会 drop。若当前“网络不通”同时意味着 carrier OFF，原方案不能发出 Loopback 测试帧；不能把这一情况误报为 MAC Loopback FAIL。
 4. `ETH_P_ALL` packet handler 是 RX tap，不是独占接收器。它只持有并释放自己的 skb 引用，原始 skb 仍继续后续接收分发。测试帧不能描述为由 tap “消费并阻断协议栈”。采用实验 EtherType 的目的是让测试帧易于识别；运行时是否有其他 handler 注册同一 EtherType 仍未验证。
 5. RX 侧 `eth_type_trans()` 已将 14-byte Ethernet header 从 `skb->data` 对应长度中 pull 掉。对无 VLAN 的 60-byte 测试帧，接收端应按 `skb->mac_len + skb->len == 60` 验证总帧长；完成线性化后，从 `skb_mac_header(skb)` 起比较 60 bytes。不能用 `skb->len == 60`，也不能从 `skb->data` 起比较完整 Ethernet frame。
-6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer。此前将 Panther 的 `dwmac510_ops` 选择写为完全未知并不准确：仓库归档的 Panther 6.1.116 运行日志记录 `Synopsys ID: 0x51`；6.18.63 源码定义 `DWMAC_CORE_5_10 = 0x51`，且 GMAC4 hwif 查表会选择 `dwmac510_ops`。因此这是 Panther 当前最有证据支持的 MAC ops 分支。用户在 2026-12-02 的 6.18.63 实机 dmesg 也已记录 `User ID: 0x30, Synopsys ID: 0x51`，并报告 `DWMAC4/5`；因此当前内核的硬件版本证据与黄金系统一致，`dwmac510_ops` 分支已得到当前运行时 ID 支持。该 ops 含 `dwmac5_rxp_config()`，但它是否实际执行还取决于 `dma_cap.frpsel` / `tc_entries`，尚无当前 6.18.63 运行日志证明。
+6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer。此前将 Panther 的 `dwmac510_ops` 选择写为完全未知并不准确：仓库归档的 Panther 6.1.116 运行日志记录 `Synopsys ID: 0x51`；6.18.63 源码定义 `DWMAC_CORE_5_10 = 0x51`，且 GMAC4 hwif 查表会选择 `dwmac510_ops`。因此这是 Panther 当前最有证据支持的 MAC ops 分支。用户在 2026-12-02 的 6.18.63 实机 dmesg 也已记录 `User ID: 0x30, Synopsys ID: 0x51`，并报告 `DWMAC4/5`；因此当前内核的硬件版本证据与黄金系统一致，`dwmac510_ops` 分支已得到当前运行时 ID 支持。该 ops 含 `dwmac5_rxp_config()`，但它是否实际执行还取决于 `dma_cap.frpsel` / `tc_entries`。当前 dmesg 片段仅见 `Enabled RFS Flow TC (entries=10)`，未见 `Enabling HW TC` 或 RX Parser 证据；RFS 与 FRP 是不同路径，现有材料不支持 RXP 已执行。
 7. 因为 carrier 条件、测试框架选择、寄存器锁覆盖范围和 remove 取消顺序尚未闭合，当前不应开始编写驱动补丁。
 
 ## 2. 现有 STMMAC Loopback 自测试
@@ -90,7 +90,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 - 若增加统一寄存器锁，所有可能并发的运行期 RMW writer 必须共用同一把锁；只保护 LM 不够。
 - `dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`stmmac_dwmac4_set_mac()`、公共 fallback `stmmac_set_mac()` 等 callback 当前不都携带 `stmmac_priv *`；不能假设它们可直接访问放在 `priv` 的锁。
 - `stmmac_mac_link_up()` 当前从读取到写回跨越若干配置操作。若要用短 IRQ-safe spinlock，需先重构为“先计算字段 mask/value，最后在锁内读取当前寄存器并合并写回”，不能把整个 link-up callback 包进自旋锁。
-- Panther 6.1.116 日志的 Synopsys ID `0x51` 对应固定 6.18.63 `DWMAC_CORE_5_10`，GMAC4 hwif 查表选择 `dwmac510_ops`；Rockchip RK3568 glue 不覆盖 MAC hwif 操作表。因此应按 `dwmac510_ops` 路径审查，而不是继续把它视为低概率未知分支。`dwmac5_rxp_config()` 在 `tc_init()` 检测到 `dma_cap.frpsel` 后分配 `tc_entries`，`stmmac_hw_setup()` 在接口 open 时若 `tc_entries != NULL` 就调用 RXP 配置；TC u32 filter replace/delete 也会再次调用。当前归档尚未证明 Panther 6.18.63 的 `frpsel` 是否置位、`tc_entries` 是否分配，因此 RXP writer 的运行时调用条件仍待证实。若该路径执行，其末尾 `writel(old_val)` 存在覆盖函数执行期间其他 GMAC_CONFIG writer 更新的风险；后续应基于调用上下文与并发证据决定是否修正，不能把风险表述为已发生故障。
+- Panther 6.1.116 日志的 Synopsys ID `0x51` 对应固定 6.18.63 `DWMAC_CORE_5_10`，GMAC4 hwif 查表选择 `dwmac510_ops`；Rockchip RK3568 glue 不覆盖 MAC hwif 操作表。因此应按 `dwmac510_ops` 路径审查，而不是继续把它视为低概率未知分支。`dwmac5_rxp_config()` 在 `tc_init()` 检测到 `dma_cap.frpsel` 后分配 `tc_entries`，`stmmac_hw_setup()` 在接口 open 时若 `tc_entries != NULL` 就调用 RXP 配置；TC u32 filter replace/delete 也会再次调用。当前归档尚未证明 Panther 6.18.63 的 `frpsel` 是否置位、`tc_entries` 是否分配，因此 RXP writer 的运行时调用条件仍待证实；已提供日志只见 RFS Flow TC，没有 `Enabling HW TC`。若该路径执行，其末尾 `writel(old_val)` 存在覆盖函数执行期间其他 GMAC_CONFIG writer 更新的风险；后续应基于调用上下文与并发证据决定是否修正，不能把风险表述为已发生故障。
 - 目前未完成所有调用入口的锁顺序、上下文、生命周期和并发证明，因此锁方案 **HOLD**，不写补丁。
 
 ## 6. debugfs 与设备移除生命周期
@@ -112,7 +112,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 实现前必须先确认：
 1. 当前 6.18.63 实机已观察到接口从 down 打开后，链路先短暂 `carrier=0`，随后日志报 `Link is Up - 1Gbps/Full`，再观察到 `operstate=up`、`carrier=1`；因此 `netif_running` / carrier 前置条件已有通过证据。目标 TX queue 是否处于 stopped/frozen 状态仍未单独核实。
 2. 优先选择复用现有 STMMAC selftest 代码的方式；若其 carrier/整组离线测试限制不适合，再单独论证 one-shot 入口。
-3. 复核 6.18.63 当前运行日志中的 Synopsys ID 是否仍为 `0x51`；再确认 `dma_cap.frpsel` / `tc_entries` 是否使 `dwmac5_rxp_config()` 在 open 时实际执行。已有 6.1.116 硬件日志支持 `dwmac510_ops`，不再把 ops 分支视为完全未知。
+3. 已由当前 6.18.63 dmesg 确认 Synopsys ID `0x51` / `dwmac510_ops`。RXP 仅在 `frpsel` 置位时分配 `tc_entries`；现有日志只见 RFS Flow TC，未见 HW TC/RX Parser。若需结清，只核对完整启动日志有无 `Enabling HW TC`。
 4. 完成统一寄存器锁的所有 writer 与调用上下文审计。
 5. 完成 unregister 前取消测试的生命周期设计。
 
@@ -150,7 +150,7 @@ rk_gmac-dwmac fe010000.ethernet: DWMAC4/5
 
 所以，旧黄金系统读取到的 0x51 是 Synopsys MAC IP version 字段，不是 User ID 0x30，也不只是“DWMAC4/5”家族标识。该证据强烈支持 Panther 的硬件分支为 DWMAC 5.10 / `dwmac510_ops`。由于当前 6.18.63 运行日志尚未重新记录该寄存器，报告仍将“6.18.63 当前启动再次读到 0x51”列为跨版本复核，而不是伪称已在当前内核实测。
 
-`dwmac510_ops` 确实注册 `.rxp_config = dwmac5_rxp_config`。但函数实际执行有额外条件：`tc_init()` 只有在 `dma_cap.frpsel` 为真时才分配 `tc_entries`；`stmmac_hw_setup()` 在 `tc_entries != NULL` 时调用 `stmmac_rxp_config()`，TC u32 replace/delete 也会调用。当前 6.18.63 运行记录尚未证明该 capability 和调用发生与否。
+`dwmac510_ops` 确实注册 `.rxp_config = dwmac5_rxp_config`。但函数实际执行有额外条件：`tc_init()` 只有在 `dma_cap.frpsel` 为真时才分配 `tc_entries`；`stmmac_hw_setup()` 在 `tc_entries != NULL` 时调用 `stmmac_rxp_config()`，TC u32 replace/delete 也会调用。当前 6.18.63 运行记录只见 `Enabled RFS Flow TC (entries=10)`，未见 `Enabling HW TC (entries=...)` / `RX Parser`；不能将 RFS 记录当作 FRP parser 已启用的证据。
 
 因此，当前最准确的判断是：**Panther MAC ops 分支已有强证据指向 `dwmac510_ops`；RXP writer 是否在该次启动/接口 open 中实际执行，仍待 6.18.63 运行证据确认。** 不将“函数已注册”误写成“函数已执行”，也不把潜在并发覆盖写成已发生故障。
 
@@ -170,6 +170,13 @@ rk_gmac-dwmac fe010000.ethernet: DWMAC4/5
 对 `dev_direct_xmit()` 前置条件的更新判断：当前实机已证明网卡可进入 running 状态并最终 carrier ON，故此前最主要的 carrier 阻断风险已消除；但 TX queue stopped/frozen 状态尚未有证据。当前网络无 IP/端到端连通性，不等于 carrier OFF。
 
 当前最关键未闭合项缩减为：
-1. 6.18.63 下 `dma_cap.frpsel` 是否置位，是否分配 `tc_entries`，从而在 open 时调用 `dwmac5_rxp_config()`。
+1. 当前 dmesg 仅见 RFS Flow TC、未见 HW TC/RX Parser 日志；如需彻底结清 RXP 风险，只需核对完整启动日志是否确实没有 `Enabling HW TC`，不重复做寄存器测试。
 2. 目标 TX queue 在接口 carrier ON 后是否可用。
 3. 测试入口选择：当前 `CONFIG_STMMAC_SELFTESTS` 未启用；复用上游测试需调整配置/重建，而单次 debugfs 入口需要单独完成生命周期审计。暂不写补丁。
+
+
+## 9.3 补充：RFS 与 RX Parser 证据不可混淆
+
+用户此前提供的 6.18.63 dmesg 片段显示 `Enabled RFS Flow TC (entries=10)`，但未见 `Enabling HW TC (entries=...)`、`RX Parser` 或 `frpsel` 相关输出。固定源码中 `tc_init()` 先执行独立的 `tc_rfs_init()` 并打印 RFS 信息，随后才检查 `dma_cap.frpsel`；只有 FRP capability 存在才分配 `tc_entries` 并打印 `Enabling HW TC`。因此 RFS 日志不代表 RX Parser 已启用。
+
+现有 dmesg 片段没有证明 `tc_entries` 分配或 `dwmac5_rxp_config()` 调用。若后续要结清该项，只需确认完整启动日志中是否存在 `Enabling HW TC`；不需要进行 GMAC 寄存器读取或重复网络测试。
