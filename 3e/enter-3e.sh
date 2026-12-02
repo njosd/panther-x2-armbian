@@ -13,18 +13,12 @@ CHROOT="$ROOT/usr/sbin/chroot"
 [ -x "$ROOT/bin/bash" ] || { echo "Missing ARM64 bash in $ROOT" >&2; exit 1; }
 [ -x "$ROOT/3e/boot-baseline.sh" ] || { echo "Missing BL-01 baseline script" >&2; exit 1; }
 
-mounted=""
-cleanup() {
-  for target in "$ROOT/sys" "$ROOT/proc" "$ROOT/dev"; do
-    case " $mounted " in *" $target "*) umount "$target" 2>/dev/null || true ;; esac
-  done
-}
-trap cleanup EXIT HUP INT TERM
+# Bind mounts intentionally remain for the rest of this RAM-only boot session.
+# Reboot discards them; this avoids requiring an umount applet in the minimal initramfs.
 
 for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys"; do
   src=${pair%%:*}; dst=${pair#*:}
   mount --bind "$src" "$dst"
-  mounted="$dst $mounted"
 done
 
 if [ "$MODE" = "--baseline" ]; then
