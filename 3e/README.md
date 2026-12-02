@@ -52,6 +52,11 @@ A manually invoked, read-only snapshot is available at
 `/3e/profiles/platform-readonly.sh`; it records boot warnings, live DTB,
 DRM connector inventory, USB topology and platform sysfs state. It does not
 open network interfaces, issue MMC commands, write registers or change display modes.
+
+`mmc-utils` includes write-capable maintenance commands. In this stage, keep it
+for inspection capability only; do not use commands that change boot partitions,
+write-protection, partition layout, cache, sanitize state or other eMMC settings.
+The included platform snapshot deliberately does not invoke `mmc`.
 See [BOOT-WARNINGS.md](BOOT-WARNINGS.md) for the evidence-based classification
 of boot warnings and the fixes/limitations. These tools do not run automatically.
 
