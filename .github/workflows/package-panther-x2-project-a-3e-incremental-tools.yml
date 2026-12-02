@@ -119,7 +119,6 @@ jobs:
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /3e/tools/panther-abcd-tx --self-test
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/3e-toolbox.sh inventory > work/output/TOOL-PATHS-VALIDATED.txt
           sudo rm -f work/mnt/usr/bin/qemu-aarch64-static
-          sudo rm -f work/mnt/usr/bin/qemu-aarch64-static
           sudo df -hT work/mnt > work/output/CAPACITY-REPORT.txt
           sudo umount work/mnt
           sudo losetup -d "$LOOP"
