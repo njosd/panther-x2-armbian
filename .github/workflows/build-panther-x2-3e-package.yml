@@ -19,6 +19,8 @@ concurrency:
 
 env:
   SOURCE_G6A_RUN_ID: "46534055875"
+  SOURCE_G6A_INITRAMFS_RUN_ID: "46808174535"
+  SOURCE_G6A_INITRAMFS_ARTIFACT: "panther-x2-g6-a-initramfs-ip-PREPARE-ONLY"
   SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
   SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
   SOURCE_G5A2_DTB_RUN_ID: "46395415951"
@@ -59,6 +61,15 @@ jobs:
           path: work/g6a
           repository: njosd/panther-x2-armbian
           run-id: ${{ env.SOURCE_G6A_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download G6-A automatic 3E startup initramfs
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G6A_INITRAMFS_ARTIFACT }}
+          path: work/g6a-initramfs
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G6A_INITRAMFS_RUN_ID }}
           github-token: ${{ github.token }}
 
       - name: Download G5-A2 patched full-kernel build evidence
@@ -106,6 +117,15 @@ jobs:
           grep -Fxq "phy_address=0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
           grep -Fxq "fixed_link=not_added" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
           sha256sum --check SHA256SUMS
+          test -s ../g6a-initramfs/uInitrd
+          test -s ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          test -s ../g6a-initramfs/SHA256SUMS
+          (cd ../g6a-initramfs && sha256sum --check SHA256SUMS)
+          grep -Fxq 'status=PASS_PREPARE_ONLY' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'auto_3e_startup=enabled' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'auto_eth0_up=enabled' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'packet_tx_rx=not_performed' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" G6-A-TF-IMAGE-MANIFEST.txt
@@ -138,6 +158,7 @@ jobs:
           test "$(fdtget -t s "$DTB" /iommu@fe043e00 status)" = "disabled"
           sudo install -m 0644 ../g5a2-kernel/output/Image ../boot/Image
           sudo install -m 0644 ../g5a2-kernel/output/kernel.config ../boot/kernel.config
+          sudo install -m 0644 ../g6a-initramfs/uInitrd ../boot/uInitrd
           sudo install -m 0644 ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb ../boot/dtb/rockchip/rk3566-panther-x2.dtb
           install -m 0644 ../../3e/boot.cmd ../boot/boot.cmd
           ! grep -Fq "G4-P1" ../boot/boot.cmd
@@ -213,10 +234,10 @@ jobs:
             "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
             "G6-A contributes only the frozen RAM uInitrd and JP-TvBox U-Boot proper; its old Image and DTB are not used." \
             "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
-            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init still leaves eth0 down and sends no packets." \
+            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init automatically mounts SU08G 3E_DATA read-write, enters 3E, raises eth0 and checks BL-01; no IP/DHCP/ARP/test frames." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
             "The initramfs starts in RAM. Verify /proc/partitions: mmcblk0 is eMMC and mmcblk1 is the SU08G TF card. Mount /dev/mmcblk1p2 (label 3E_DATA) at /mnt/3e to access the offline ARM64 tool environment; do not mount mmcblk0p2." \
-            "No diagnostic profile runs automatically. No packet transmission, DHCP, IP configuration, EEE change, PHY/MMIO write or probe registration." \
+            "3E-BL-01 runs automatically: eth0 UP, carrier/PHY/1000Mbps-Full checks, EEE enabled/active check. EEE is enabled only if reported disabled. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
             "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
             | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
           sudo umount work/boot-mnt
@@ -227,6 +248,9 @@ jobs:
           sudo mkdir -p work/data-mnt/3e/profiles work/data-mnt/3e/reference
           sh -n 3e/profiles/platform-readonly.sh
           sudo install -m 0755 3e/profiles/platform-readonly.sh work/data-mnt/3e/profiles/platform-readonly.sh
+          sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
+          sudo install -m 0755 3e/boot-baseline.sh work/data-mnt/3e/boot-baseline.sh
+          bash -n 3e/boot-baseline.sh
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
           sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
@@ -235,18 +259,11 @@ jobs:
           sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
+          sudo install -m 0644 work/g6a-initramfs/SHA256SUMS work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-SHA256SUMS.txt
           sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/rootfs/3e/TOOL-INVENTORY.tsv work/data-mnt/3e/
           sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
-          sudo sh -c "cat > work/data-mnt/3e/profiles/README.txt <<'EOF'
-          Profiles are invoked manually; none runs at boot.
-          platform-readonly.sh: read-only boot-warning, DTB, DRM, USB and platform inventory.
-          orange-phy: read-only interface and PHY identity/link snapshot.
-          orange-eee: read-only ethtool EEE capability and active-state snapshot.
-          orange-mac-state: read-only ip/ethtool/sysfs and driver-statistics snapshot.
-          orange-timeline: manual, bounded trace-cmd/tracefs collection after capability checks.
-          All profile outputs belong in /evidence/<task>/<run-id>/.
-          EOF"
           sudo sh -c "cat > work/data-mnt/3e/3E-MANIFEST.txt <<EOF
           status=PASS_PREPARE_ONLY_PENDING_VALIDATION
           stage=Project-A-3E
@@ -315,6 +332,9 @@ jobs:
           grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'chroot' work/data-mnt/3e/TOOL-PATHS.txt
+          test -x work/data-mnt/3e/usr/sbin/chroot || test -x work/data-mnt/3e/usr/bin/chroot
+          test -x work/data-mnt/3e/boot-baseline.sh
+          test -s work/data-mnt/3e/profiles/README.txt
           grep -q 'modetest' work/data-mnt/3e/TOOL-PATHS.txt
           grep -q 'mmc' work/data-mnt/3e/TOOL-PATHS.txt
           grep -q 'lsusb' work/data-mnt/3e/TOOL-PATHS.txt
@@ -351,6 +371,13 @@ jobs:
             echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
             echo "deliverable=Etcher-ready compressed raw SU08G image"
             echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
+            echo "source_g6a_auto_initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID"
+            echo "source_g6a_auto_initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT"
+            echo "startup_baseline=3E-BL-01 automatic"
+            echo "auto_eth0_up=enabled"
+            echo "eee_policy=ensure enabled-active; set on only when disabled"
+            echo "3e_data_mount=rw for append-only timestamped baseline evidence"
+            echo "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration"
             echo "source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID"
             echo "source_g5a2_kernel_artifact=$SOURCE_G5A2_KERNEL_ARTIFACT"
             echo "source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID"
@@ -372,6 +399,7 @@ jobs:
             echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
             echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
             echo "boot_warning_audit=3e/BOOT-WARNINGS.md"
+            echo "automatic_baseline=3e/boot-baseline.sh"
             echo "manual_platform_profile=3e/profiles/platform-readonly.sh"
             echo "evidence_space_minimum_bytes=4294967296"
             echo "physical_media_writes=none"
