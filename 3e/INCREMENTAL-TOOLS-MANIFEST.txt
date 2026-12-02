@@ -1,5 +1,5 @@
-# Frozen 3E rootfs toolset — verified against base commit 679395fa76e1c3ed3b1fb53ebbf6c10f183a0241
-# Source: 3e/Dockerfile at the exact base commit plus Actions run 46791955429 build log.
+# Frozen 3E rootfs toolset — verified against BL-1 base artifact run 46822082317 / artifact 15575948214
+# Source: 3e/Dockerfile at the exact base commit plus BL-1 Actions run 46822082317 build log.
 # Status: installed into ARM64 Debian rootfs during CI build; Panther runtime not individually verified.
 bash
 coreutils
