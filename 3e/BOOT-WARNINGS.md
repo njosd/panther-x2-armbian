@@ -48,3 +48,11 @@ Disposition:
 - The U-Boot model string `Radxa ROCK3 Model C` belongs to the U-Boot proper's own board description; Linux separately reports `Machine model: Panther X2`. Do not treat the U-Boot string alone as proof that the Linux DTB is wrong.
 - U-Boot FDT/logo/framebuffer diagnostics are consistent with the headless display path and frozen vendor U-Boot. The Linux-side VOP node is disabled. No logo/display path is needed for this UART-driven test, so no display hardware is enabled just to remove these messages.
 - The vendor `sip_smc_get_dram_map: request share memory error` and SPI dimming-panel `spi_device_id` warning are retained as non-blocking firmware/vendor-driver observations. They are not changed without a demonstrated dependency on the 3E test.
+
+## Other non-network accelerators and media blocks
+
+The exact G6-A kernel config already has `CONFIG_VIDEO_ROCKCHIP_RGA=y` and `CONFIG_VIDEO_ROCKCHIP_VDEC=y`; the boot log confirms the RGA at `fdeb0000` probed. The G5-A2 DTB also contains the RK3568 VPU/VEPU/VDEC hardware nodes.
+
+However, the pinned Linux source's `drivers/media/platform/rockchip/Kconfig` and `Makefile` include only RGA, RKCIF, RKISP1 and RKVDEC subdrivers. There is no mainline VPU/VEPU driver entry to enable with an extra Kconfig symbol in this source endpoint. Do not invent a config option or import an unrelated vendor driver into the 3E package. NPU/RKNN support is a separate driver/runtime compatibility project and is not added to this orange-region test package.
+
+The package therefore keeps the available RGA/VDEC paths enabled, adds read-only DRM/USB/MMC inventory tools, and leaves unsupported display/VPU/NPU paths as explicitly recorded limitations rather than pretending they are enabled.
