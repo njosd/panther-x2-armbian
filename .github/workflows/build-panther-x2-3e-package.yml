@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y e2fsprogs file gdisk gzip qemu-user-static
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip qemu-user-static
 
       - name: Enable ARM64 image build
         uses: docker/setup-qemu-action@v3
@@ -65,6 +65,10 @@ jobs:
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" G6-A-TF-IMAGE-MANIFEST.txt
+          test -s kernel.config
+          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY; do
+            grep -Fxq "${symbol}=y" kernel.config || { echo "::error::Required green-path kernel component is not built in: ${symbol}"; exit 1; }
+          done
           IMAGE=panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
           test -s "$IMAGE"
           gzip -t "$IMAGE"
@@ -86,6 +90,12 @@ jobs:
           trap - EXIT
           dd if=../g6a-base.img of=../JP-TvBox-u-boot.itb bs=512 skip=16384 count=2861 status=none
           cmp ../JP-TvBox-u-boot.itb JP-TvBox-u-boot.itb
+          DTB=../boot/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
           cd ../..
 
       - name: Build complete offline ARM64 tool environment
@@ -133,7 +143,7 @@ jobs:
             "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
             "Linux 6.18.63 Image, G5-A2 Panther DTB, G6-A uInitrd, boot.scr and boot.cmd reused unchanged from G6-A." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
-            "The initramfs starts in RAM. Manually mount /dev/mmcblk0p2 at /mnt/3e to access the offline ARM64 tool environment." \
+            "The initramfs starts in RAM. Verify /proc/partitions: mmcblk0 is eMMC and mmcblk1 is the SU08G TF card. Mount /dev/mmcblk1p2 (label 3E_DATA) at /mnt/3e to access the offline ARM64 tool environment; do not mount mmcblk0p2." \
             "No diagnostic profile runs automatically. No packet transmission, DHCP, IP configuration, EEE change, PHY/MMIO write or probe registration." \
             "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
             | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
@@ -171,6 +181,7 @@ jobs:
           tools=offline Debian ARM64 userland; exact package versions in TOOL-INVENTORY.tsv
           boot_payload=G6-A frozen; copied byte-for-byte
           data_partition=3E_DATA ext4
+          data_partition_device=mmcblk1p2; verify /proc/partitions; mmcblk0 is eMMC on the target board
           evidence_policy=manual; no overwrite; no automatic deletion
           runtime_network_changes=none
           runtime_packet_transmission=none
@@ -202,6 +213,8 @@ jobs:
           for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
             test -s "work/boot-mnt/$item"
           done
+          grep -Fq "/dev/mmcblk1p2" work/boot-mnt/TEST-INFO.txt
+          ! grep -Fq "/dev/mmcblk0p2" work/boot-mnt/TEST-INFO.txt
           cmp work/boot-mnt/Image work/boot/Image
           cmp work/boot-mnt/uInitrd work/boot/uInitrd
           cmp work/boot-mnt/boot.scr work/boot/boot.scr
@@ -210,6 +223,7 @@ jobs:
           sudo umount work/boot-mnt
           sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
           grep -Fxq 'status=PASS_PREPARE_ONLY_PENDING_VALIDATION' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -Fq 'data_partition_device=mmcblk1p2' work/data-mnt/3e/3E-MANIFEST.txt
           grep -q 'ethtool' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
