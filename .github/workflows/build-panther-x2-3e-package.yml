@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip qemu-user-static
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip qemu-user-static u-boot-tools
 
       - name: Enable ARM64 image build
         uses: docker/setup-qemu-action@v3
@@ -81,10 +81,17 @@ jobs:
           sudo partprobe "$LOOP"
           sleep 2
           sudo mount -o ro,noload "${LOOP}p1" ../base-mount
-          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb; do
+          for item in Image uInitrd dtb/rockchip/rk3566-panther-x2.dtb; do
             test -s "../base-mount/$item"
             sudo install -D -m 0644 "../base-mount/$item" "../boot/$item"
           done
+          install -m 0644 3e/boot.cmd ../boot/boot.cmd
+          ! grep -Fq "G4-P1" ../boot/boot.cmd
+          ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
+          grep -Fq "G5-A2 DTB" ../boot/boot.cmd
+          mkimage -A arm64 -T script -C none -n "Panther X2 Project A 3E G6-A" -d ../boot/boot.cmd ../boot/boot.scr
+          mkimage -l ../boot/boot.scr | tee ../boot/boot-script-header.txt
+          test -s ../boot/boot-script-header.txt
           sudo umount ../base-mount
           sudo losetup -d "$LOOP"
           trap - EXIT
@@ -113,6 +120,11 @@ jobs:
           test -x work/rootfs/usr/bin/trace-cmd
           test -x work/rootfs/usr/bin/strace
           test -x work/rootfs/usr/bin/dtc
+          test -x work/rootfs/usr/bin/fdtget
+          test -x work/rootfs/usr/bin/modetest
+          test -x work/rootfs/usr/bin/mmc
+          test -x work/rootfs/usr/bin/lsusb
+          test -x work/rootfs/usr/bin/lspci
           test -x work/rootfs/usr/bin/readelf || test -x work/rootfs/usr/bin/llvm-readelf
           file work/rootfs/bin/bash | tee work/rootfs-file-type.txt
           grep -q 'ARM aarch64' work/rootfs-file-type.txt
@@ -141,7 +153,9 @@ jobs:
           printf '%s\n' \
             "Panther X2 Project A — 3E offline test package; PREPARE-ONLY." \
             "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
-            "Linux 6.18.63 Image, G5-A2 Panther DTB, G6-A uInitrd, boot.scr and boot.cmd reused unchanged from G6-A." \
+            "Linux 6.18.63 Image, G5-A2 Panther DTB, G6-A uInitrd and JP-TvBox U-Boot proper are reused from frozen G6-A." \
+            "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
+            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init still leaves eth0 down and sends no packets." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
             "The initramfs starts in RAM. Verify /proc/partitions: mmcblk0 is eMMC and mmcblk1 is the SU08G TF card. Mount /dev/mmcblk1p2 (label 3E_DATA) at /mnt/3e to access the offline ARM64 tool environment; do not mount mmcblk0p2." \
             "No diagnostic profile runs automatically. No packet transmission, DHCP, IP configuration, EEE change, PHY/MMIO write or probe registration." \
@@ -155,6 +169,7 @@ jobs:
           sudo mkdir -p work/data-mnt/3e/profiles work/data-mnt/3e/reference
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
+          sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
           sudo install -m 0644 work/g6a/kernel.config work/data-mnt/3e/reference/kernel.config
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
@@ -228,6 +243,11 @@ jobs:
           grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'chroot' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'modetest' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'mmc' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'lsusb' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'fdtget' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'BOOT-WARNINGS.md' <(find work/data-mnt/3e -maxdepth 1 -type f -printf '%f\n')
           (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
           DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
           echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
@@ -265,7 +285,11 @@ jobs:
             echo "debian_snapshot=$DEBIAN_SNAPSHOT"
             echo "partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768"
             echo "partition_2=3E_DATA; ext4; remaining_capacity"
-            echo "toolset=iproute2 ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc binutils kmod procps python3"
+            echo "toolset=iproute2 ethtool tcpdump trace-cmd strace iperf3 dtc fdtget fdtput modetest mmc lsusb lspci mmc-utils libdrm-tests binutils kmod procps python3"
+            echo "bootcmd_source_sha256=$(sha256sum 3e/boot.cmd | awk '{print $1}')"
+            echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
+            echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
+            echo "boot_warning_audit=3e/BOOT-WARNINGS.md"
             echo "evidence_space_minimum_bytes=4294967296"
             echo "physical_media_writes=none"
             echo "hardware_access=none"
