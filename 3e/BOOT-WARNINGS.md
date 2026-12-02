@@ -37,3 +37,14 @@ The old G4-P1 boot.cmd/boot.scr banner was stale and contradicted the actual G6-
 - Confirmed by source artifact inspection: the previous boot.cmd banner was stale.
 - Pending: kernel build CI for the USB PHY fix; subsequent G6-A/3E PREPARE-ONLY packaging CI.
 - Not claimed: that any warning is cleared on Panther hardware. That requires a separately authorized boot of the new image.
+
+## Additional U-Boot / vendor-firmware messages
+
+The G6-A serial log also contains U-Boot-side messages such as `Failed to load DTB, ret=-19`, `Failed to get kernel dtb, ret=-19`, `no mmc device at slot 1`, `FIT: No boot partition`, and `Failed to find reset-gpios property`. These appear before or outside the explicit 3E boot script. In the same boot, the script subsequently selects `mmc 1`, loads Image/uInitrd/G5-A2 DTB successfully, and Linux reaches the G6-A shell. Therefore these messages are not evidence that the final explicit TF load failed.
+
+Disposition:
+- Keep the explicit `mmc dev 1` and file-load checks in the boot script; they provide the operative success/failure gate.
+- Do not alter U-Boot environment, MMC reset GPIO handling, FIT search, or firmware merely to hide earlier generic probe messages. Their exact internal caller is not established from the available log.
+- The U-Boot model string `Radxa ROCK3 Model C` belongs to the U-Boot proper's own board description; Linux separately reports `Machine model: Panther X2`. Do not treat the U-Boot string alone as proof that the Linux DTB is wrong.
+- U-Boot FDT/logo/framebuffer diagnostics are consistent with the headless display path and frozen vendor U-Boot. The Linux-side VOP node is disabled. No logo/display path is needed for this UART-driven test, so no display hardware is enabled just to remove these messages.
+- The vendor `sip_smc_get_dram_map: request share memory error` and SPI dimming-panel `spi_device_id` warning are retained as non-blocking firmware/vendor-driver observations. They are not changed without a demonstrated dependency on the 3E test.
