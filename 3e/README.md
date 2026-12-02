@@ -27,11 +27,17 @@ in the build manifest; capacity is not inferred from the nominal card label.
 ## Runtime use
 
 After separately authorized TF flashing and boot, the G6-A initramfs remains
-the initial RAM environment. Mount the second TF partition manually:
+the initial RAM environment. First verify the device mapping with `cat /proc/partitions`. On the Panther X2
+board used for this project, `mmcblk0` is the eMMC and `mmcblk1` is the SU08G
+TF card; therefore the 3E_DATA partition is `/dev/mmcblk1p2`. **Do not use
+`/dev/mmcblk0p2`**, which points to the eMMC on this board.
+
+Mount the second TF partition manually:
 
 ```sh
+cat /proc/partitions
 mkdir -p /mnt/3e
-mount -t ext4 /dev/mmcblk0p2 /mnt/3e
+mount -t ext4 /dev/mmcblk1p2 /mnt/3e
 /mnt/3e/3e/enter-3e.sh /mnt/3e
 ```
 
