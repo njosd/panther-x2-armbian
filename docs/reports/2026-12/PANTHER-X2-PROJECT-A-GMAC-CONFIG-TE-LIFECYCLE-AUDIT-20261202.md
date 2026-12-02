@@ -143,6 +143,7 @@ link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错
 
 - `dwmac4_core.c`：`dwmac4_core_init()`（只 OR `GMAC_CORE_INIT`）、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`。
 - `dwmac4_lib.c`：`dwmac4_dma_start_tx()`、`dwmac4_dma_start_rx()`、`stmmac_dwmac4_set_mac()`。
+- `dwmac_lib.c`：公共 `stmmac_set_mac()` 通过别名 `MAC_CTRL_REG`（偏移 0）更新 MAC_ENABLE_RX/TX；`dwmac4_ops` 的较早硬件 fallback 使用该 callback。
 - `stmmac_main.c`：`stmmac_mac_link_up()` 通过别名 `MAC_CTRL_REG`（偏移同为 0）更新 speed/duplex。
 - `dwmac5.c`：`dwmac5_rxp_config()` 暂时清 RE，并在结束时写回保存的整个 `old_val`。但固定 commit 中该 callback 只注册在 `dwmac510_ops`；`dwmac4_ops` 与 `dwmac410_ops` 没有该 `.rxp_config` 项。Panther 实际 MAC HW version/ops 分支尚未确认，因此这是条件性风险，不是已证实的 Panther 运行时竞态。
 
