@@ -110,6 +110,10 @@ jobs:
           echo "=== APPLY ONE AUTHORIZED G5-A2 DIAGNOSTIC $DIAG ==="
           git -C work/linux apply --check "$GITHUB_WORKSPACE/$DIAG"
           git -C work/linux apply "$GITHUB_WORKSPACE/$DIAG"
+          PHY_CORE=patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch
+          echo "=== APPLY 3E NON-NETWORK GENERIC PHY RUNTIME-PM FIX $PHY_CORE ==="
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/$PHY_CORE"
+          git -C work/linux apply "$GITHUB_WORKSPACE/$PHY_CORE"
           git -C work/linux diff --check
           git -C work/linux diff --stat | tee work/logs/full-source-diff-stat.txt
           git -C work/linux diff --name-only | tee work/output/changed-source-files.txt
@@ -117,6 +121,9 @@ jobs:
           sort work/output/changed-source-files.txt > work/actual-source-files.txt
           diff -u work/expected-source-files.txt work/actual-source-files.txt
           test "$(git -C work/linux diff --numstat -- drivers/net/phy/realtek/realtek_main.c | cut -f1,2)" = "$(printf '11\t0')"
+          test "$(git -C work/linux diff --numstat -- drivers/phy/phy-core.c | cut -f1,2)" = "$(printf '3\t0')"
+          grep -Fq 'if (!pm_runtime_enabled(&phy->dev))' work/linux/drivers/phy/phy-core.c
+          git -C work/linux diff -- drivers/phy/phy-core.c | tee work/logs/phy-core-runtime-pm-fix.patch
           git -C work/linux diff -- drivers/net/phy/realtek/realtek_main.c | tee work/logs/rtl8211f-phycr2-source-diff.patch
           grep -Fq 'phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,' work/linux/drivers/net/phy/realtek/realtek_main.c
           grep -Fq 'PHYCR2 post-reset readback: 0x%04x' work/linux/drivers/net/phy/realtek/realtek_main.c
@@ -124,6 +131,7 @@ jobs:
             echo "kernel_source_commit=$(git -C work/linux rev-parse HEAD)"
             sha256sum patches/6.18.63/000*.patch
             sha256sum "$DIAG"
+            sha256sum "$PHY_CORE"
           } | tee work/output/SOURCE-LOCK.txt
 
       - name: Merge exact G5-A1 wired-network config fragment into frozen G4-P1 config
@@ -202,11 +210,11 @@ jobs:
           if test -s work/output/Image; then BUILD_STATUS=IMAGE_BUILT; else BUILD_STATUS=INCOMPLETE; fi
           {
             echo "status=$BUILD_STATUS"
-            echo "purpose=G5-A2 PHYCR2 diagnostic full kernel build only"
+            echo "purpose=G5-A2 PHYCR2 diagnostic plus generic PHY runtime-PM underflow fix for 3E"
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=${KERNEL_SOURCE_COMMIT}"
             echo "baseline_patch_series=A1,B,A2,A3 unchanged"
-            echo "additional_patch=single RTL8211F-CG PHYCR2 paged readback log"
+            echo "additional_patches=RTL8211F-CG PHYCR2 paged readback log; generic PHY core runtime-PM enabled guard"
             echo "kernel_config_sha256=$(test -f work/output/kernel.config && sha256sum work/output/kernel.config | awk '{print $1}' || true)"
             echo "baseline_Image_sha256=$(test -f work/g5-a1-baseline-Image && sha256sum work/g5-a1-baseline-Image | awk '{print $1}' || true)"
             echo "diagnostic_Image_sha256=$(test -f work/output/Image && sha256sum work/output/Image | awk '{print $1}' || true)"
