@@ -86,8 +86,8 @@ jobs:
             test -s "work/base-boot-mnt/$item"
           done
           grep -Fq "3E-BL-01" work/base-boot-mnt/TEST-INFO.txt
-          (cd work/base-boot-mnt && find . -type f -printf '%P %s\n' | sort) > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
-          (cd work/base-boot-mnt && find . -type f -print0 | sort -z | xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-BEFORE.txt
+          (cd work/base-boot-mnt && sudo find . -type f -printf '%P %s\\n' | sort) > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
+          (cd work/base-boot-mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-BEFORE.txt
           sudo umount work/base-boot-mnt
           sudo losetup -d "$BASE_LOOP"
 
@@ -137,7 +137,7 @@ jobs:
           sudo e2fsck -fn "${LOOP}p1"
           sudo e2fsck -fn "${LOOP}p2"
           sudo mount -o ro,noload "${LOOP}p1" work/mnt
-          (cd work/mnt && sudo find . -type f -printf '%P %s\n' | sort) > work/output/BOOT-PAYLOAD-INVENTORY.txt
+          (cd work/mnt && sudo find . -type f -printf '%P %s\\n' | sort) > work/output/BOOT-PAYLOAD-INVENTORY.txt
           (cd work/mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-AFTER.txt
           cmp work/output/BL1-BOOT-SHA256-BEFORE.txt work/output/BL1-BOOT-SHA256-AFTER.txt
           cmp work/output/BL1-BOOT-PAYLOAD-BEFORE.txt work/output/BOOT-PAYLOAD-INVENTORY.txt
