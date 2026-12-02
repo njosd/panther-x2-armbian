@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 Project A <noreply@example.invalid>
+Date: Wed, 2 Dec 2026 10:00:00 +0800
+Subject: [PATCH] phy: core: guard runtime put when PHY runtime PM is disabled
+
+phy_pm_runtime_get_sync() returns -ENOTSUPP when runtime PM is disabled
+for a PHY device. Callers treat that result as an optional unsupported
+feature and continue, but phy_pm_runtime_put() currently decrements the
+usage counter unconditionally.
+
+Restore the pm_runtime_enabled() guard so the matching put is skipped
+when the PHY device does not use runtime PM.
+
+This is the generic PHY-core fix for the boot-time
+"Runtime PM usage count underflow" warning observed on Panther X2.
+
+Upstream discussion: Geert Uytterhoeven, "phy: core: Reinstate
+pm_runtime_enabled() check in phy_pm_runtime_put()", 2025-12-30.
+
+---
+ drivers/phy/phy-core.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/phy/phy-core.c b/drivers/phy/phy-core.c
+index 160ecb757d1d..e2a2a99d0698 100644
+--- a/drivers/phy/phy-core.c
++++ b/drivers/phy/phy-core.c
+@@ -207,6 +207,9 @@ void phy_pm_runtime_put(struct phy *phy)
+ 	if (!phy)
+ 		return;
+ 
++	if (!pm_runtime_enabled(&phy->dev))
++		return;
++
+ 	pm_runtime_put(&phy->dev);
+ }
+ EXPORT_SYMBOL_GPL(phy_pm_runtime_put);
+-- 
+2.43.0
