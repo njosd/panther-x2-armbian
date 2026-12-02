@@ -167,6 +167,8 @@ jobs:
           sudo cp -a work/rootfs/. work/data-mnt/
           sudo mkdir -p work/data-mnt/evidence work/data-mnt/archive work/data-mnt/tmp/3e
           sudo mkdir -p work/data-mnt/3e/profiles work/data-mnt/3e/reference
+          sh -n 3e/profiles/platform-readonly.sh
+          sudo install -m 0755 3e/profiles/platform-readonly.sh work/data-mnt/3e/profiles/platform-readonly.sh
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
           sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
@@ -178,6 +180,7 @@ jobs:
           sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
           sudo sh -c "cat > work/data-mnt/3e/profiles/README.txt <<'EOF'
           Profiles are invoked manually; none runs at boot.
+          platform-readonly.sh: read-only boot-warning, DTB, DRM, USB and platform inventory.
           orange-phy: read-only interface and PHY identity/link snapshot.
           orange-eee: read-only ethtool EEE capability and active-state snapshot.
           orange-mac-state: read-only ip/ethtool/sysfs and driver-statistics snapshot.
@@ -291,6 +294,7 @@ jobs:
             echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
             echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
             echo "boot_warning_audit=3e/BOOT-WARNINGS.md"
+            echo "manual_platform_profile=3e/profiles/platform-readonly.sh"
             echo "evidence_space_minimum_bytes=4294967296"
             echo "physical_media_writes=none"
             echo "hardware_access=none"
