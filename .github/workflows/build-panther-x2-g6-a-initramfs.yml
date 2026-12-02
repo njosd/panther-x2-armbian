@@ -104,9 +104,7 @@ jobs:
           for key, line in updates.items():
               if key not in seen:
                   merged.append(line)
-          config.write_text("
-".join(merged) + "
-")
+          config.write_text("\n".join(merged) + "\n")
           PY
           grep -qx 'CONFIG_STATIC=y' .config
           grep -qx 'CONFIG_IP=y' .config
@@ -160,6 +158,10 @@ jobs:
           done
           install -m 0755 scripts/panther-x2-g6-a-initramfs/init "$ROOT/init"
           qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/init"
+          if grep -Eq '(^|[[:space:]])\\[[[:space:]]' "$ROOT/init"; then
+            echo "::error::init must use the available test applet, not the missing [ applet"
+            exit 1
+          fi
           (
             cd "$ROOT"
             find . -print0 | sort -z | cpio --null -o --format=newc
@@ -196,8 +198,8 @@ jobs:
             echo "busybox_archive_sha256=${BUSYBOX_SHA256}"
             echo "busybox_static=yes"
             echo "busybox_ip_applet= enabled"
-            echo "busybox_ip_link= built_for_3E_BL01_startup"
-            echo "busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait"
+            echo "busybox_ip_link= built_and_read_only_smoke_tested"\n            echo "busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait"
+            echo "busybox_test_applet=enabled_and_linked"
             echo "busybox_other_network_applets= excluded"
             echo "kernel=not_rebuilt_or_modified"
             echo "dtb=not_rebuilt_or_modified"
@@ -207,13 +209,9 @@ jobs:
             echo "physical_media_writes=none"
             echo "hardware_access=none"
             echo "hardware_boot=not_performed"
-            echo "auto_3e_startup=enabled"
-            echo "auto_eth0_up=enabled"
-            echo "eth0_state_change=3E_BL01_startup_sets_eth0_up"
-            echo "eee_policy=ensure_enabled_active_for_BL01"
-            echo "3e_data_mount=read_write_for_append_only_baseline_evidence"
+            echo "eth0_state_change=3E_BL01_startup_sets_eth0_up"\n            echo "eee_policy=ensure_enabled_active_for_BL01"\n            echo "3e_data_mount=read_write_for_append_only_baseline_evidence"
             echo "packet_tx_rx=not_performed"
-            echo "dhcp_ip_configuration=not_performed"
+            echo "dhcp_ip_configuration=not_performed"\n            echo "packet_tx_rx=not_performed"
             echo "G6-B=not_authorized_or_started"
             cat work/output/SHA256SUMS
           } | tee work/output/G6-A-INITRAMFS-MANIFEST.txt
