@@ -4,7 +4,7 @@ set -u
 
 OUTDIR=/evidence/baseline
 mkdir -p "$OUTDIR"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$"
+STAMP="$(date -u +%Y%m%dT%H%M%S%N)"
 LOG="$OUTDIR/3E-BL-01-$STAMP.txt"
 run_baseline() {
 FAIL=0
