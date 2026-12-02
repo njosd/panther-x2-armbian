@@ -970,6 +970,6 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 - 上游 STMMAC 已有 MAC Loopback offline selftest，但 runner 要求 carrier ON，且执行一组测试；其接收验证不是完整 60-byte frame 逐字节比较。
 - `dev_direct_xmit()` 本身要求 `netif_running=1`、`netif_carrier_ok=1` 且目标 TX queue 未 frozen/driver-stopped。若 Panther 当前 carrier OFF，不能用它发送 Loopback 测试帧；不得把该前置条件失败判为硬件 Loopback FAIL。
 - `ETH_P_ALL` 是 RX tap，不会独占/截断原始接收分发；RX 长度应按 `skb->mac_len + skb->len` 计算，并从 `skb_mac_header()` 比较完整帧。
-- GMAC_CONFIG writer 已按固定 6.18.63 commit 重新盘点，包含公共 `dwmac_lib.c:stmmac_set_mac()` fallback；DWMAC510 的 `dwmac5_rxp_config()` 存在条件性旧值恢复覆盖风险，但 Panther 实际 MAC HW version/ops 未确认。统一锁方案及 unregister 前取消测试的生命周期尚未闭合。
+- GMAC_CONFIG writer 已按固定 6.18.63 commit 重新盘点，包含公共 `dwmac_lib.c:stmmac_set_mac()` fallback；Panther 6.1.116 归档日志的 Synopsys ID `0x51` 映射到 `DWMAC_CORE_5_10` / `dwmac510_ops`，因此 DWMAC510 RXP 路径应作为首要审查分支。RXP 是否实际执行仍取决于 `dma_cap.frpsel` / `tc_entries`，6.18.63 当前运行时证据待补。统一锁方案及 unregister 前取消测试的生命周期尚未闭合。
 
 **状态：HOLD / NO PATCH / NO BUILD / NO HARDWARE TEST。** 后续如要实施，先确认 carrier、实际 MAC HW version/ops、测试入口复用方案、全部 writer 的锁覆盖和 remove/cancel 顺序，再单独取得实施授权。N8-2 PASS 只证明 MAC-side Loopback 条件下的帧回环，不证明 RGMII/PHY/MDI 物理发送。
