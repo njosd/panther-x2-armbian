@@ -253,7 +253,9 @@ jobs:
           bash -n 3e/boot-baseline.sh
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
+          sudo rm -rf work/data-mnt/3e/BOOT-WARNINGS.md
           sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
+          cmp 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
           sudo install -m 0644 work/g5a2-kernel/output/kernel.config work/data-mnt/3e/reference/kernel.config
           sudo install -m 0644 work/g5a2-kernel/output/BUILD-MANIFEST.txt work/data-mnt/3e/reference/G5-A2-KERNEL-BUILD-MANIFEST.txt
           sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
