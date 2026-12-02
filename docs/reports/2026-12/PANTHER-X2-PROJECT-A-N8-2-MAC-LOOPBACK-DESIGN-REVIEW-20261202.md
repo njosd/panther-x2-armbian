@@ -14,7 +14,7 @@
 3. **`dev_direct_xmit()` 有硬性前置条件：网卡必须 running、carrier 必须为 ON，目标 TX queue 不能 frozen 或 driver-stopped。** carrier OFF 时在进入驱动 TX callback 前就会 drop。若当前“网络不通”同时意味着 carrier OFF，原方案不能发出 Loopback 测试帧；不能把这一情况误报为 MAC Loopback FAIL。
 4. `ETH_P_ALL` packet handler 是 RX tap，不是独占接收器。它只持有并释放自己的 skb 引用，原始 skb 仍继续后续接收分发。测试帧不能描述为由 tap “消费并阻断协议栈”。采用实验 EtherType 的目的是让测试帧易于识别；运行时是否有其他 handler 注册同一 EtherType 仍未验证。
 5. RX 侧 `eth_type_trans()` 已将 14-byte Ethernet header 从 `skb->data` 对应长度中 pull 掉。对无 VLAN 的 60-byte 测试帧，接收端应按 `skb->mac_len + skb->len == 60` 验证总帧长；完成线性化后，从 `skb_mac_header(skb)` 起比较 60 bytes。不能用 `skb->len == 60`，也不能从 `skb->data` 起比较完整 Ethernet frame。
-6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer。此前将 Panther 的 `dwmac510_ops` 选择写为完全未知并不准确：仓库归档的 Panther 6.1.116 运行日志记录 `Synopsys ID: 0x51`；6.18.63 源码定义 `DWMAC_CORE_5_10 = 0x51`，且 GMAC4 hwif 查表会选择 `dwmac510_ops`。因此这是 Panther 当前最有证据支持的 MAC ops 分支。6.18.63 本轮尚未重新采集同一寄存器 ID，故仍保留跨版本运行时复核项。该 ops 含 `dwmac5_rxp_config()`，但它是否实际执行还取决于 `dma_cap.frpsel` / `tc_entries`，尚无当前 6.18.63 运行日志证明。
+6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer。此前将 Panther 的 `dwmac510_ops` 选择写为完全未知并不准确：仓库归档的 Panther 6.1.116 运行日志记录 `Synopsys ID: 0x51`；6.18.63 源码定义 `DWMAC_CORE_5_10 = 0x51`，且 GMAC4 hwif 查表会选择 `dwmac510_ops`。因此这是 Panther 当前最有证据支持的 MAC ops 分支。用户在 2026-12-02 的 6.18.63 实机 dmesg 也已记录 `User ID: 0x30, Synopsys ID: 0x51`，并报告 `DWMAC4/5`；因此当前内核的硬件版本证据与黄金系统一致，`dwmac510_ops` 分支已得到当前运行时 ID 支持。该 ops 含 `dwmac5_rxp_config()`，但它是否实际执行还取决于 `dma_cap.frpsel` / `tc_entries`，尚无当前 6.18.63 运行日志证明。
 7. 因为 carrier 条件、测试框架选择、寄存器锁覆盖范围和 remove 取消顺序尚未闭合，当前不应开始编写驱动补丁。
 
 ## 2. 现有 STMMAC Loopback 自测试
@@ -110,7 +110,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 **当前决策：N8-2 只保留为补充诊断候选，尚未批准实现。**
 
 实现前必须先确认：
-1. 当前目标接口是否处于 `netif_running=1`、`carrier=1`，以及目标 TX queue 可用；若 carrier OFF，停止使用 `dev_direct_xmit()` 方案，不得把它当作 Loopback 硬件失败。
+1. 当前 6.18.63 实机已观察到接口从 down 打开后，链路先短暂 `carrier=0`，随后日志报 `Link is Up - 1Gbps/Full`，再观察到 `operstate=up`、`carrier=1`；因此 `netif_running` / carrier 前置条件已有通过证据。目标 TX queue 是否处于 stopped/frozen 状态仍未单独核实。
 2. 优先选择复用现有 STMMAC selftest 代码的方式；若其 carrier/整组离线测试限制不适合，再单独论证 one-shot 入口。
 3. 复核 6.18.63 当前运行日志中的 Synopsys ID 是否仍为 `0x51`；再确认 `dma_cap.frpsel` / `tc_entries` 是否使 `dwmac5_rxp_config()` 在 open 时实际执行。已有 6.1.116 硬件日志支持 `dwmac510_ops`，不再把 ops 分支视为完全未知。
 4. 完成统一寄存器锁的所有 writer 与调用上下文审计。
@@ -153,3 +153,23 @@ rk_gmac-dwmac fe010000.ethernet: DWMAC4/5
 `dwmac510_ops` 确实注册 `.rxp_config = dwmac5_rxp_config`。但函数实际执行有额外条件：`tc_init()` 只有在 `dma_cap.frpsel` 为真时才分配 `tc_entries`；`stmmac_hw_setup()` 在 `tc_entries != NULL` 时调用 `stmmac_rxp_config()`，TC u32 replace/delete 也会调用。当前 6.18.63 运行记录尚未证明该 capability 和调用发生与否。
 
 因此，当前最准确的判断是：**Panther MAC ops 分支已有强证据指向 `dwmac510_ops`；RXP writer 是否在该次启动/接口 open 中实际执行，仍待 6.18.63 运行证据确认。** 不将“函数已注册”误写成“函数已执行”，也不把潜在并发覆盖写成已发生故障。
+
+
+## 9.2 补充：2026-12-02 当前 6.18.63 实机证据
+
+用户在本项目 2026-12-02 的实机输出已提供：
+
+- 内核：`Linux none 6.18.63+ #1 SMP Wed Dec 2 03:24:59 UTC 2026 aarch64 GNU/Linux`。
+- dmesg：`User ID: 0x30, Synopsys ID: 0x51`，并识别为 `DWMAC4/5`。
+- 网卡从 down 打开后，最初一次读取 `carrier=0`；随后日志报告 `Link is Up - 1Gbps/Full - flow control rx/tx`，再读取到 `operstate=up`、`carrier=1`。
+- PHY 为 RTL8211F，`phydev` 存在。
+- 当前内核配置检查输出 `CONFIG_STMMAC_ETH=y`、`CONFIG_DEBUG_FS=y`，没有 `CONFIG_STMMAC_SELFTESTS` 项。
+
+固定 6.18.63 源码的 `drivers/net/ethernet/stmicro/stmmac/Kconfig` 中，`STMMAC_SELFTESTS` 位于 `if STMMAC_ETH` 内，依赖 `INET`，默认 `n`；Makefile 仅在 `CONFIG_STMMAC_SELFTESTS` 启用时编译 `stmmac_selftests.o`。因此当前运行内核不能直接调用上游 STMMAC ethtool selftest；若要复用它，必须改变测试内核配置并重新构建。当前不构建、不改配置。
+
+对 `dev_direct_xmit()` 前置条件的更新判断：当前实机已证明网卡可进入 running 状态并最终 carrier ON，故此前最主要的 carrier 阻断风险已消除；但 TX queue stopped/frozen 状态尚未有证据。当前网络无 IP/端到端连通性，不等于 carrier OFF。
+
+当前最关键未闭合项缩减为：
+1. 6.18.63 下 `dma_cap.frpsel` 是否置位，是否分配 `tc_entries`，从而在 open 时调用 `dwmac5_rxp_config()`。
+2. 目标 TX queue 在接口 carrier ON 后是否可用。
+3. 测试入口选择：当前 `CONFIG_STMMAC_SELFTESTS` 未启用；复用上游测试需调整配置/重建，而单次 debugfs 入口需要单独完成生命周期审计。暂不写补丁。
