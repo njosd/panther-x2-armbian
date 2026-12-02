@@ -94,7 +94,7 @@ jobs:
           grep -Fxq "status=IMAGE_BUILT" ../g5a2-kernel/output/BUILD-MANIFEST.txt
           grep -Fxq "kernel_version=6.18.63" ../g5a2-kernel/output/BUILD-MANIFEST.txt
           grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" ../g5a2-kernel/output/BUILD-MANIFEST.txt
-          grep -Fq "generic PHY runtime-PM enabled guard" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fq "generic PHY core runtime-PM enabled guard" ../g5a2-kernel/output/BUILD-MANIFEST.txt
           grep -q "phy_pm_runtime_put" ../g5a2-kernel/logs/vmlinux-symbols.txt
           grep -q "PHYCR2 post-reset readback" ../g5a2-kernel/logs/Image-strings.txt
           test -s ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
