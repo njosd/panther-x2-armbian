@@ -322,6 +322,7 @@ jobs:
       - name: Verify filesystems, payload identity and evidence capacity
         run: |
           set -euo pipefail
+          trap 'rc=$?; echo "::error::3E verification failed at line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
           IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
           LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
           cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
