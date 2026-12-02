@@ -6,8 +6,7 @@ OUTDIR=/evidence/baseline
 mkdir -p "$OUTDIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)-$"
 LOG="$OUTDIR/3E-BL-01-$STAMP.txt"
-exec > >(tee -a "$LOG") 2>&1
-
+run_baseline() {
 FAIL=0
 echo "Panther X2 3E-BL-01 automatic startup baseline"
 echo "UTC=$STAMP"
@@ -115,4 +114,12 @@ echo "3E_BL01_IP_CONFIGURATION=NONE"
 echo "3E_BL01_DHCP_ARP=NONE"
 echo "3E_BL01_EEE_TARGET=enabled-active"
 echo "3E_BL01_LOG=$LOG"
-exit "$FAIL"
+return "$FAIL"
+}
+
+run_baseline 2>&1 | tee -a "$LOG"
+statuses=( "${PIPESTATUS[@]}" )
+rc="${statuses[0]}"
+tee_rc="${statuses[1]}"
+[[ "$tee_rc" -eq 0 ]] || rc=1
+exit "$rc"
