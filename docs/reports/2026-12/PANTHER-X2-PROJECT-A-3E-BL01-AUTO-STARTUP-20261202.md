@@ -4,7 +4,7 @@ Date: 2026-12-02
 
 ## Status
 
-**Hardware baseline: manually verified. Automatic startup packaging: PREPARE-ONLY build in progress. Automatic boot acceptance: NOT PERFORMED.**
+**Hardware baseline: manually verified. Automatic startup PREPARE-ONLY package: CI PASS. Automatic boot acceptance: NOT PERFORMED.**
 
 This report distinguishes the successful interactive hardware observation from the new automatic-startup image, which has not yet been written to TF or booted.
 
@@ -40,7 +40,7 @@ If the card, data partition, tools or link partner is unavailable, the initramfs
 
 The baseline script requests EEE enabled only if the reported state is disabled. It does not assign an IP address, run DHCP, send ARP, transmit test frames, run iperf, register probes, write PHY registers or access arbitrary MMIO.
 
-Each startup report is written to /evidence/baseline/ using a timestamp plus process ID. Existing evidence is not overwritten.
+Each startup report is written to /evidence/baseline/ using a nanosecond-resolution UTC timestamp. Existing evidence is not overwritten.
 
 ## G6-A initramfs artifact provenance
 
@@ -62,3 +62,22 @@ The 3E package workflow replaces the old base-image uInitrd with this automatic-
 - No IP configuration, DHCP, ARP or test-frame transmission during automatic startup.
 - No orange-region EEE/TX comparison is run automatically.
 - The automatic startup path remains unverified on hardware until the new package is separately flashed and booted with authorization.
+
+## Final 3E PREPARE-ONLY package
+
+- Package workflow run: 46811157954 (success)
+- Artifact ID: 15571426348
+- Artifact name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
+- Artifact ZIP size: 77,822,311 bytes
+- Artifact ZIP SHA-256: 79d1b80a97a13f1aa576149f1849b18ab9155ce37bfb796ef4d291b6485c4964
+- Etcher image: panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+- Image size: 111,987,790 bytes
+- Image SHA-256: ba1e0b8c198b104d285d2390bf4b2369f14121dc9372f2d93deb031dc221b7fc
+- 3E_DATA free space verified: 6,560,706,560 bytes
+- The artifact SHA256SUMS file, gzip integrity test, both ext4 filesystem checks, boot payload identity checks and capacity gate all passed.
+
+The image has not been written to the physical SU08G TF card and has not been booted on Panther X2. PREPARE-ONLY CI success is not hardware acceptance.
+
+## Scope note
+
+The shared G6-A initramfs source path also triggered the repository's G6-B build-only workflow through its existing path filters. That was a CI build side effect only: no G6-B hardware boot, TX test, packet generation or G6-B artifact was used in this 3E package.
