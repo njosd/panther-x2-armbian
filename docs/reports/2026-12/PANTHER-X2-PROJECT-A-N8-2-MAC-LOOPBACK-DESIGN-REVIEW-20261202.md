@@ -79,6 +79,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 | `dwmac4_lib.c:54-56` `dwmac4_dma_start_tx()` | 设置 TE bit | DMA TX start |
 | `dwmac4_lib.c:81-83` `dwmac4_dma_start_rx()` | 设置 RE bit | DMA RX start |
 | `dwmac4_lib.c:218-227` `stmmac_dwmac4_set_mac()` | enable 置 RE|TE；disable 清 RE|TE | 仅对应 hwif 分支 |
+| `dwmac_lib.c:267-280` `stmmac_set_mac()` | 通过别名 `MAC_CTRL_REG` 更新 MAC_ENABLE_RX/TX | `dwmac4_ops` 较早硬件分支使用的公共 fallback |
 | `stmmac_main.c:1116-1182` `stmmac_mac_link_up()` | 通过 `MAC_CTRL_REG`（同一偏移 0）更新 speed/duplex | 必须按寄存器地址纳入审查 |
 | `dwmac5.c:442-444,516` `dwmac5_rxp_config()` | 暂时清 RE，结束时写回保存的整个 `old_val` | **仅 `dwmac510_ops` 注册此 callback；Panther 实际 ops 未确认** |
 
@@ -87,7 +88,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 ### 锁设计尚未通过审查
 
 - 若增加统一寄存器锁，所有可能并发的运行期 RMW writer 必须共用同一把锁；只保护 LM 不够。
-- `dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`stmmac_dwmac4_set_mac()` 等 callback 当前不都携带 `stmmac_priv *`；不能假设它们可直接访问放在 `priv` 的锁。
+- `dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`stmmac_dwmac4_set_mac()`、公共 fallback `stmmac_set_mac()` 等 callback 当前不都携带 `stmmac_priv *`；不能假设它们可直接访问放在 `priv` 的锁。
 - `stmmac_mac_link_up()` 当前从读取到写回跨越若干配置操作。若要用短 IRQ-safe spinlock，需先重构为“先计算字段 mask/value，最后在锁内读取当前寄存器并合并写回”，不能把整个 link-up callback 包进自旋锁。
 - 若 Panther 实际选择 `dwmac510_ops`，`dwmac5_rxp_config()` 的末尾 `writel(old_val)` 可能把函数执行期间其他 writer 对 TE/LM/SARC 等位的更新覆盖。应在确认实际 ops 与调用并发关系后，评估只恢复原先 RE 状态、保留其他当前位的修正；不能现在就认定 Panther 已触发此竞态。
 - 目前未完成所有调用入口的锁顺序、上下文、生命周期和并发证明，因此锁方案 **HOLD**，不写补丁。
@@ -123,6 +124,7 @@ N8-2 的 PASS 只证明该条件下 MAC-side loopback 收发及帧内容正确�
 
 - [dwmac4_core.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c)
 - [dwmac4_lib.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c)
+- [dwmac_lib.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/dwmac_lib.c)
 - [dwmac5.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/dwmac5.c)
 - [stmmac_main.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c)
 - [stmmac_selftests.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c)
