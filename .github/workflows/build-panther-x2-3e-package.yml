@@ -85,6 +85,9 @@ jobs:
           cd work/g6a
           test -s ../g5a2-kernel/output/Image
           test -s ../g5a2-kernel/output/kernel.config
+          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM CONFIG_USB_STORAGE CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_OF_DWCMSHC CONFIG_DRM_ROCKCHIP CONFIG_VIDEO_ROCKCHIP_RGA CONFIG_VIDEO_ROCKCHIP_VDEC CONFIG_ARM_SCMI_PROTOCOL CONFIG_ARM_SCMI_TRANSPORT_SMC; do
+            grep -Fxq "${symbol}=y" ../g5a2-kernel/output/kernel.config || { echo "::error::G5-A2 required component is not built in: ${symbol}"; exit 1; }
+          done
           test -s ../g5a2-kernel/output/BUILD-MANIFEST.txt
           test -s ../g5a2-kernel/output/SHA256SUMS
           (cd ../g5a2-kernel/output && sha256sum --check SHA256SUMS)
@@ -97,6 +100,11 @@ jobs:
           test -s ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
           test -s ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
           (cd ../g5a2-dtb/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+          grep -Fxq "candidate_dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "source_g5_a1_dtb_sha256=31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "phy_address=0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "fixed_link=not_added" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
