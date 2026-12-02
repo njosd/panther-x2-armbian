@@ -122,6 +122,9 @@ jobs:
           test -s ../g6a-initramfs/SHA256SUMS
           (cd ../g6a-initramfs && sha256sum --check SHA256SUMS)
           grep -Fxq 'status=PASS_PREPARE_ONLY' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_static=yes' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_ip_link= built_for_3E_BL01_startup' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
@@ -256,8 +259,27 @@ jobs:
           sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
-          sudo install -m 0644 work/g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
           sudo install -m 0644 work/g6a-initramfs/SHA256SUMS work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-SHA256SUMS.txt
+          sudo tee work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt >/dev/null <<EOF
+          status=PASS_PREPARE_ONLY
+          source_run_id=46808174535
+          source_commit=066996e91b0684ab8008eb8131a557a1601616a9
+          artifact_id=15570071510
+          artifact_zip_sha256=c606b2bd767ff191c5b85dbe4365089d83a8fb2cb2e95eba39bdb356a3504bfc
+          uinitrd_sha256=$(sha256sum work/g6a-initramfs/uInitrd | awk '{print $1}')
+          auto_3e_startup=enabled
+          auto_su08g_identification=by_mmc_product_name
+          auto_3e_data_mount=read_write_for_append_only_evidence
+          auto_eth0_up=enabled
+          eee_policy=ensure_enabled_active
+          required_link=1000Mbps_Full
+          packet_tx_rx=not_performed
+          ip_configuration=not_performed
+          dhcp_arp=not_performed
+          emmc_mount=never
+          hardware_boot=not_performed
+          physical_media_write=not_performed
+          EOF
           sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/rootfs/3e/TOOL-INVENTORY.tsv work/data-mnt/3e/
           sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
