@@ -145,7 +145,7 @@ link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错
 - `dwmac4_lib.c`：`dwmac4_dma_start_tx()`、`dwmac4_dma_start_rx()`、`stmmac_dwmac4_set_mac()`。
 - `dwmac_lib.c`：公共 `stmmac_set_mac()` 通过别名 `MAC_CTRL_REG`（偏移 0）更新 MAC_ENABLE_RX/TX；`dwmac4_ops` 的较早硬件 fallback 使用该 callback。
 - `stmmac_main.c`：`stmmac_mac_link_up()` 通过别名 `MAC_CTRL_REG`（偏移同为 0）更新 speed/duplex。
-- `dwmac5.c`：`dwmac5_rxp_config()` 暂时清 RE，并在结束时写回保存的整个 `old_val`。但固定 commit 中该 callback 只注册在 `dwmac510_ops`；`dwmac4_ops` 与 `dwmac410_ops` 没有该 `.rxp_config` 项。仓库既有 Panther 6.1.116 实机日志记录 Synopsys ID `0x51`，而固定 6.18.63 源码将其定义为 `DWMAC_CORE_5_10` 并映射到 `dwmac510_ops`；因此 Panther 的硬件分支有强证据指向 `dwmac510_ops`。6.18.63 当前启动尚未再次采集该 ID，且 RXP 函数是否实际调用还取决于 `dma_cap.frpsel` / `tc_entries`，故仍不能把潜在并发覆盖写成已发生的 Panther 运行时竞态。
+- `dwmac5.c`：`dwmac5_rxp_config()` 暂时清 RE，并在结束时写回保存的整个 `old_val`。但固定 commit 中该 callback 只注册在 `dwmac510_ops`；`dwmac4_ops` 与 `dwmac410_ops` 没有该 `.rxp_config` 项。仓库既有 Panther 6.1.116 实机日志记录 Synopsys ID `0x51`，而固定 6.18.63 源码将其定义为 `DWMAC_CORE_5_10` 并映射到 `dwmac510_ops`；因此 Panther 的硬件分支有强证据指向 `dwmac510_ops`。用户 2026-12-02 提供的当前 6.18.63 实机 dmesg 也记录 `Synopsys ID: 0x51`，因此当前内核运行时 ID 与黄金系统一致。RXP 函数是否实际调用还取决于 `dma_cap.frpsel` / `tc_entries`，故仍不能把潜在并发覆盖写成已发生的 Panther 运行时竞态。
 
 Panther 既有 Synopsys ID `0x51` 强烈指向 `dwmac510_ops`。若 `dma_cap.frpsel` 使 `tc_entries` 被分配，接口 open 时的 `stmmac_hw_setup()` 会调用 `dwmac5_rxp_config()`；TC u32 replace/delete 也会再次调用。若这些调用与其他 GMAC_CONFIG writer 并发，函数末尾恢复整个旧值可能覆盖期间对 TE、LM、SARC、IPC 等位的更新。合理的后续修正方向是：对清 RE 和恢复 RE 的短寄存器操作做统一互斥，恢复时只恢复本函数临时改变的 RE 位，保留寄存器其他位的当前值；不得在整个 RX parser 配置过程持有 IRQ-safe spinlock。当前仍需取得 6.18.63 的 `frpsel` / `tc_entries` 运行证据，不能把潜在覆盖写成已发生故障。
 
@@ -158,4 +158,13 @@ Panther 既有 Synopsys ID `0x51` 强烈指向 `dwmac510_ops`。若 `dma_cap.frp
 
 既有 Panther 6.1.116 运行日志 `evidence/network/panther-eth-baseline-redacted.txt` 记录 Synopsys ID `0x51`。固定 6.18.63 的 `common.h` 定义 `DWMAC_CORE_5_10=0x51`，`hwif.c` 对 GMAC4 按该 ID 选择 `dwmac510_ops`；RK3568 glue 未覆盖 MAC hwif 操作表。因此 Panther 硬件分支有强证据指向 DWMAC 5.10 / `dwmac510_ops`，不应再描述为完全未知。
 
-`dwmac510_ops` 注册 `.rxp_config=dwmac5_rxp_config`。但函数是否执行仍由 `dma_cap.frpsel` 是否置位决定：`tc_init()` 仅在该能力存在时分配 `tc_entries`，`stmmac_hw_setup()` 在 open 时仅当 `tc_entries` 非空才调用 RXP 配置。当前没有 6.18.63 运行日志证明该能力位/调用已发生。此处将“ops 注册”与“运行时调用”分开记录。
+`dwmac510_ops` 注册 `.rxp_config=dwmac5_rxp_config`。但函数是否执行仍由 `dma_cap.frpsel` 是否置位决定：`tc_init()` 仅在该能力存在时分配 `tc_entries`，`stmmac_hw_setup()` 在 open 时仅当 `tc_entries` 非空才调用 RXP 配置。当前 6.18.63 实机 dmesg 已证明 Synopsys ID 为 0x51、对应 `dwmac510_ops`；但尚无输出证明 `dma_cap.frpsel` 置位、`tc_entries` 分配或 RXP 配置实际调用。此处将“ops 注册”与“运行时调用”分开记录。
+
+
+## 10.1 当前运行状态补充（2026-12-02）
+
+当前 6.18.63 实机输出确认：
+- Synopsys ID `0x51`，与 6.1.116 黄金记录一致，映射 `DWMAC_CORE_5_10` / `dwmac510_ops`。
+- 接口打开后链路最终为 1Gbps/Full、`operstate=up`、`carrier=1`；因此 `dev_direct_xmit()` 的 running/carrier 前置条件已满足。TX queue 是否 stopped/frozen 尚未单独观察。
+- 配置输出有 `CONFIG_STMMAC_ETH=y`、`CONFIG_DEBUG_FS=y`，没有 `CONFIG_STMMAC_SELFTESTS`。固定源码 Kconfig 默认不启用该选项，Makefile 仅在启用时编译 `stmmac_selftests.o`；当前内核不能直接运行上游 STMMAC ethtool selftest。
+- `dma_cap.frpsel` / `tc_entries` 仍未获得运行时证据，故尚不能确认本次 open 是否调用 `dwmac5_rxp_config()`。
