@@ -28,30 +28,30 @@ mount -t devtmpfs devtmpfs /dev || fallback_shell "devtmpfs mount failed"
 TF_BLOCK=""
 for attempt in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     for sysdev in /sys/block/mmcblk*/device/name; do
-        [ -r "$sysdev" ] || continue
+        test -r "$sysdev" || continue
         card_name="$(cat "$sysdev" 2>/dev/null || true)"
-        if [ "$card_name" = "SU08G" ]; then
+        if test "$card_name" = "SU08G"; then
             TF_BLOCK="${sysdev#/sys/block/}"
             TF_BLOCK="${TF_BLOCK%/device/name}"
             break
         fi
     done
-    [ -n "$TF_BLOCK" ] && [ -b "/dev/${TF_BLOCK}p2" ] && break
+    test -n "$TF_BLOCK" && test -b "/dev/${TF_BLOCK}p2" && break
     TF_BLOCK=""
     sleep 1
 done
 
-[ -n "$TF_BLOCK" ] || fallback_shell "SU08G TF card was not identified"
+test -n "$TF_BLOCK" || fallback_shell "SU08G TF card was not identified"
 TF_PART="/dev/${TF_BLOCK}p2"
-[ -b "$TF_PART" ] || fallback_shell "SU08G 3E_DATA partition is absent: $TF_PART"
+test -b "$TF_PART" || fallback_shell "SU08G 3E_DATA partition is absent: $TF_PART"
 
 echo "Identified SU08G as $TF_BLOCK; 3E_DATA partition is $TF_PART."
 if ! mount -t ext4 -o rw,noatime "$TF_PART" /mnt/3e; then
     fallback_shell "could not mount SU08G 3E_DATA read-write"
 fi
 
-[ -x /mnt/3e/3e/enter-3e.sh ] || fallback_shell "3E entry helper is missing"
-[ -x /mnt/3e/3e/boot-baseline.sh ] || fallback_shell "BL-01 baseline script is missing"
+test -x /mnt/3e/3e/enter-3e.sh || fallback_shell "3E entry helper is missing"
+test -x /mnt/3e/3e/boot-baseline.sh || fallback_shell "BL-01 baseline script is missing"
 
 echo "3E_DATA mounted. Entering ARM64 tools and running BL-01 automatically."
 /mnt/3e/3e/enter-3e.sh /mnt/3e --baseline || echo "WARNING: 3E entry returned an error"
