@@ -147,7 +147,7 @@ jobs:
           cp "$OUT/.config" work/output/kernel.config
           require_y() { grep -qx "$1=y" work/output/kernel.config || { echo "::error::Expected $1=y"; exit 1; }; }
           require_off() { if grep -Eq "^$1=[ym]$" work/output/kernel.config; then echo "::error::Forbidden $1 enabled"; exit 1; fi; }
-          for key in CONFIG_ARM64 CONFIG_ARCH_ROCKCHIP CONFIG_OF CONFIG_NET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_NET_VENDOR_STMICRO CONFIG_ETHTOOL_NETLINK CONFIG_PTP_1588_CLOCK_OPTIONAL CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB CONFIG_REALTEK_PHY CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN CONFIG_REGULATOR_RK808 CONFIG_MFD_RK8XX_I2C CONFIG_MMC; do
+          for key in CONFIG_ARM64 CONFIG_ARCH_ROCKCHIP CONFIG_OF CONFIG_NET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_NET_VENDOR_STMICRO CONFIG_ETHTOOL_NETLINK CONFIG_PTP_1588_CLOCK_OPTIONAL CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB CONFIG_REALTEK_PHY CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN CONFIG_REGULATOR_RK808 CONFIG_MFD_RK8XX_I2C CONFIG_MMC CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM; do
             require_y "$key"
           done
           for key in CONFIG_BT CONFIG_WIRELESS CONFIG_WLAN CONFIG_CFG80211 CONFIG_MAC80211 CONFIG_RFKILL; do
@@ -177,7 +177,7 @@ jobs:
           file work/output/Image | tee work/output/kernel-image-file.txt
           test "$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \n')" = "41524d64"
           nm -a work/output/vmlinux > work/logs/vmlinux-symbols.txt
-          for sym in stmmac_dvr_probe rk_gmac_powerup rk_gmac_powerdown rk3568_set_to_rgmii_checked rtl8211f_probe; do
+          for sym in stmmac_dvr_probe rk_gmac_powerup rk_gmac_powerdown rk3568_set_to_rgmii_checked rtl8211f_probe phy_pm_runtime_put; do
             grep -q "$sym" work/logs/vmlinux-symbols.txt || { echo "::error::Missing built-in symbol $sym"; exit 1; }
           done
           strings work/output/Image > work/logs/Image-strings.txt
