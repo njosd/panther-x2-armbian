@@ -1,0 +1,57 @@
+# Panther X2 Project A — 3E Test Package
+
+This package is a PREPARE-ONLY, offline ARM64 diagnostics environment for the
+Panther X2 and the 8 GB SU08G TF card.
+
+## Frozen inputs
+
+- Reuse the successful G6-A SU08G image from workflow run `46534055875`.
+- Keep its Linux 6.18.63 Image, Panther X2 DTB, U-Boot, boot.scr and boot.cmd
+  byte-for-byte unchanged.
+- Reuse the G6-A RAM initramfs; do not import G6-B's ABCD sender or G6-B trace
+  controller.
+- No kernel rebuild, driver patch, eMMC access, physical TF write or hardware
+  boot is performed by the packaging workflow.
+
+## TF layout
+
+- `PANTHER_BOOT`: 512 MiB ext4, starts at LBA 32768. Contains only the frozen
+  boot payload and a 3E scope notice.
+- `3E_DATA`: remaining card space, ext4. Contains an ARM64 Debian tool
+  environment, tool inventory, profiles, reference manifests, and the
+  `evidence`, `archive` and `tmp` directories.
+
+The 8 GB card is 7,948,206,080 bytes. Actual filesystem free space is recorded
+in the build manifest; capacity is not inferred from the nominal card label.
+
+## Runtime use
+
+After separately authorized TF flashing and boot, the G6-A initramfs remains
+the initial RAM environment. Mount the second TF partition manually:
+
+```sh
+mkdir -p /mnt/3e
+mount -t ext4 /dev/mmcblk0p2 /mnt/3e
+/mnt/3e/3e/enter-3e.sh /mnt/3e
+```
+
+The helper bind-mounts `/dev`, `/proc` and `/sys` inside the ARM64 tool
+environment and enters it. It does not start any diagnostic profile or change
+network settings. Exit the shell to return to the RAM initramfs.
+
+## Data policy
+
+- All profiles are read-only by default.
+- Evidence is stored under `/evidence/<task>/<run-id>/`.
+- Archives are stored under `/archive/`; temporary files under `/tmp/3e/`.
+- No automatic deletion or overwrite of prior evidence.
+- Before large trace or packet captures, check free space with `df -h`.
+- Runtime tools are present offline; no package installation or network
+  download is required on Panther.
+
+## Scope
+
+This is a tool and evidence environment, not a new TX test suite. It does not
+repeat completed green tests and does not automatically transmit packets,
+run iperf, register probes, change EEE, write PHY registers, or access/write
+arbitrary MMIO.
