@@ -76,7 +76,7 @@ jobs:
           gzip -dc work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz > work/output/panther-x2-project-a-3e-INCREMENTAL.img
           BASE_RAW_SHA=$(awk 'NR==1 {print $1}' work/base-artifact/tf-image-raw-sha256.txt)
           test -n "$BASE_RAW_SHA"
-          printf '%s  %s\\n' "$BASE_RAW_SHA" work/output/panther-x2-project-a-3e-INCREMENTAL.img | sha256sum -c -
+          printf '%s  %s\n' "$BASE_RAW_SHA" work/output/panther-x2-project-a-3e-INCREMENTAL.img | sha256sum -c -
           mkdir -p work/base-boot-mnt
           BASE_LOOP=$(sudo losetup --find --show --partscan --read-only work/output/panther-x2-project-a-3e-INCREMENTAL.img)
           sudo partprobe "$BASE_LOOP"
@@ -86,7 +86,7 @@ jobs:
             test -s "work/base-boot-mnt/$item"
           done
           grep -Fq "3E-BL-01" work/base-boot-mnt/TEST-INFO.txt
-          find work/base-boot-mnt -type f -printf '%P %s\\n' | sort > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
+          (cd work/base-boot-mnt && find . -type f -printf '%P %s\n' | sort) > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
           (cd work/base-boot-mnt && find . -type f -print0 | sort -z | xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-BEFORE.txt
           sudo umount work/base-boot-mnt
           sudo losetup -d "$BASE_LOOP"
@@ -137,7 +137,7 @@ jobs:
           sudo e2fsck -fn "${LOOP}p1"
           sudo e2fsck -fn "${LOOP}p2"
           sudo mount -o ro,noload "${LOOP}p1" work/mnt
-          sudo find work/mnt -type f -printf '%P %s\\n' | sort > work/output/BOOT-PAYLOAD-INVENTORY.txt
+          (cd work/mnt && sudo find . -type f -printf '%P %s\n' | sort) > work/output/BOOT-PAYLOAD-INVENTORY.txt
           (cd work/mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-AFTER.txt
           cmp work/output/BL1-BOOT-SHA256-BEFORE.txt work/output/BL1-BOOT-SHA256-AFTER.txt
           cmp work/output/BL1-BOOT-PAYLOAD-BEFORE.txt work/output/BOOT-PAYLOAD-INVENTORY.txt
