@@ -115,7 +115,9 @@ jobs:
           sudo mount -o ro "${LOOP}p1" work/mnt
           sudo find work/mnt -type f -printf '%P %s\\n' | sort > work/output/BOOT-PAYLOAD-INVENTORY.txt
           sudo umount work/mnt
-          sudo mount -o ro "${LOOP}p2" work/mnt
+          # Temporarily install the QEMU helper into the CI working copy for chroot validation.
+          # The helper is removed and the filesystem synced before the image is packaged.
+          sudo mount "${LOOP}p2" work/mnt
           sudo install -m 0755 /usr/bin/qemu-aarch64-static work/mnt/usr/bin/qemu-aarch64-static
           test -x work/mnt/3e/tools/panther-abcd-tx
           test -x work/mnt/3e/tools/verify-pcap.py
@@ -124,6 +126,9 @@ jobs:
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /3e/tools/panther-abcd-tx --self-test
           sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/3e-toolbox.sh inventory > work/output/TOOL-PATHS-VALIDATED.txt
           sudo rm -f work/mnt/usr/bin/qemu-aarch64-static
+          test ! -e work/mnt/usr/bin/qemu-aarch64-static
+          sudo sync
+          sudo mount -o remount,ro work/mnt
           sudo df -hT work/mnt > work/output/CAPACITY-REPORT.txt
           sudo umount work/mnt
           sudo losetup -d "$LOOP"
