@@ -19,11 +19,11 @@ concurrency:
 
 env:
   SOURCE_G6A_RUN_ID: "46534055875"
-  SOURCE_G6A_INITRAMFS_RUN_ID: "46814038253"
+  SOURCE_G6A_INITRAMFS_RUN_ID: "46819463117"
   SOURCE_G6A_INITRAMFS_ARTIFACT: "panther-x2-g6-a-initramfs-ip-PREPARE-ONLY"
-  SOURCE_G6A_INITRAMFS_ARTIFACT_ID: "15573325915"
-  SOURCE_G6A_INITRAMFS_COMMIT: "a7545f9e70f10ace79cd1f86c94f5dddae4c333f"
-  SOURCE_G6A_INITRAMFS_ZIP_SHA256: "f69bcf2317e5e8f61e1963d576ed181a833a4e3fe8f08efb50348fc6c7b2b90f"
+  SOURCE_G6A_INITRAMFS_ARTIFACT_ID: "15575316065"
+  SOURCE_G6A_INITRAMFS_COMMIT: "0b296b9135882f17d421ecd7ba4bcf2ec9b6970e"
+  SOURCE_G6A_INITRAMFS_ZIP_SHA256: "2f9213bce7fd42179acdca45801aa64f0f11f829d7d954301a5c5302f571133b"
   SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
   SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
   SOURCE_G5A2_DTB_RUN_ID: "46395415951"
@@ -155,7 +155,7 @@ jobs:
           init_payload = entries["init"][1]
           git_blob = b"blob " + str(len(init_payload)).encode() + bytes([0]) + init_payload
           init_git_sha = hashlib.sha1(git_blob).hexdigest()
-          expected_init_git_sha = "20ff716671aa1d2a8b9b8e1e057b9d82c0bcbd43"
+          expected_init_git_sha = "feda5e0cedf8bf8ee92edf5d28021865e401c456"
           if init_git_sha != expected_init_git_sha:
               raise SystemExit("initramfs /init does not match the pinned G6-A source revision")
           if b"[" in entries["init"][1]: raise SystemExit("/init still contains '[' dependency")
