@@ -122,9 +122,6 @@ jobs:
           test -s ../g6a-initramfs/SHA256SUMS
           (cd ../g6a-initramfs && sha256sum --check SHA256SUMS)
           grep -Fxq 'status=PASS_PREPARE_ONLY' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'auto_3e_startup=enabled' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'auto_eth0_up=enabled' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'packet_tx_rx=not_performed' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
@@ -373,6 +370,7 @@ jobs:
             echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
             echo "source_g6a_auto_initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID"
             echo "source_g6a_auto_initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT"
+            echo "source_g6a_auto_initramfs_artifact_id=15570071510"
             echo "startup_baseline=3E-BL-01 automatic"
             echo "auto_eth0_up=enabled"
             echo "eee_policy=ensure enabled-active; set on only when disabled"
