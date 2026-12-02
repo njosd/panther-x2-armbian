@@ -89,7 +89,7 @@ jobs:
           ! grep -Fq "G4-P1" ../boot/boot.cmd
           ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
           grep -Fq "G5-A2 DTB" ../boot/boot.cmd
-          mkimage -A arm64 -T script -C none -n "Panther X2 Project A 3E G6-A" -d ../boot/boot.cmd ../boot/boot.scr
+          mkimage -A arm -O linux -T script -C none -n "Panther X2 Project A 3E G6-A" -d ../boot/boot.cmd ../boot/boot.scr
           mkimage -l ../boot/boot.scr | tee ../boot/boot-script-header.txt
           test -s ../boot/boot-script-header.txt
           sudo umount ../base-mount
