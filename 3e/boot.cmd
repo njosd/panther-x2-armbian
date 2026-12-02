@@ -1,12 +1,12 @@
-# Panther X2 Project A — 3E G6-A RAM-only diagnostic boot.
-# Kernel 6.18.63 + G5-A2 Panther X2 DTB + G6-A RAM initramfs.
+# Panther X2 Project A — 3E G5-A2 patched-kernel diagnostic boot.
+# G5-A2 Linux 6.18.63 Image + G5-A2 Panther X2 DTB + frozen G6-A RAM initramfs.
 # Load from the verified SU08G TF device mmc 1; never save U-Boot environment.
 # The script explicitly loads the DTB; it does not depend on U-Boot auto-DTB lookup.
 # No interface is opened and no packet is transmitted by this boot script or G6-A /init.
 
 setenv bootargs 'console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init'
 
-echo "Panther X2 Project-A 3E G6-A RAM-only test boot (PREPARE-ONLY)"
+echo "Panther X2 Project-A 3E G5-A2 patched-kernel test boot (PREPARE-ONLY)"
 echo "Payload: Linux 6.18.63 + G5-A2 DTB + G6-A initramfs."
 echo "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in the G5-A2 DTB."
 echo "Selecting verified SU08G TF device: mmc 1"
