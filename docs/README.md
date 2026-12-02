@@ -31,7 +31,7 @@
 
 
 ## 补充设计复核（不改变当前执行主线）
-- [N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：复核现有 STMMAC 自测试、carrier/TX queue 前置条件、RX tap/帧长语义及 GMAC_CONFIG 并发写入；结论为设计候选 HOLD，未批准实现，不替代当前 RGMII 物理观测路线。
+- [N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：当前 6.18.63 实机确认 Synopsys ID 0x51（DWMAC510）、接口最终 carrier=1；CONFIG_STMMAC_SELFTESTS 未启用，RXP 是否实际执行待 frpsel/tc_entries 证据；设计 HOLD，未批准补丁，不替代 RGMII 物理观测路线。
 
 ## 项目边界
 
