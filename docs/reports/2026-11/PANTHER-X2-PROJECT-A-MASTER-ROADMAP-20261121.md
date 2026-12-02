@@ -959,3 +959,17 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 **Freeze status:** exact 3E package identity is frozen by Actions run/artifact IDs and ZIP/compressed/raw image digests. The Git repository contains the archival report and checksum/provenance record; the binary ZIP remains a GitHub Actions artifact (currently expires 2027-01-01), not a Git blob. Download it to durable storage before expiry if long-term binary retention is required.
 
 **Acceptance boundary unchanged:** manifest records `physical_media_writes=none`, `hardware_access=none`, `hardware_boot=not_performed`, and `eMMC_access=none`. No SU08G/SN64G write, Panther X2 boot for this package, eMMC access, network test, or active diagnosis was performed. SU08G physical acceptance remains a separate future step requiring explicit authorization.
+
+
+## 2026-12-02 补充诊断候选：N8-2 MAC Loopback（设计 HOLD）
+
+用户提出增加一次性 MAC-side Loopback 完整帧验证。该项已完成固定 Linux 6.18.63 源码静态复核，报告见 [N8-2 MAC Loopback 单次测试可行性复核](../2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)。
+
+本项目前仅为**补充诊断候选**，不改变当前 RGMII TXC/TXD/TX_CTL 物理观测路线，也不恢复 Project B 外部 TX 根因排查。关键约束：
+
+- 上游 STMMAC 已有 MAC Loopback offline selftest，但 runner 要求 carrier ON，且执行一组测试；其接收验证不是完整 60-byte frame 逐字节比较。
+- `dev_direct_xmit()` 本身要求 `netif_running=1`、`netif_carrier_ok=1` 且目标 TX queue 未 frozen/driver-stopped。若 Panther 当前 carrier OFF，不能用它发送 Loopback 测试帧；不得把该前置条件失败判为硬件 Loopback FAIL。
+- `ETH_P_ALL` 是 RX tap，不会独占/截断原始接收分发；RX 长度应按 `skb->mac_len + skb->len` 计算，并从 `skb_mac_header()` 比较完整帧。
+- GMAC_CONFIG writer 已按固定 6.18.63 commit 重新盘点；DWMAC510 的 `dwmac5_rxp_config()` 存在条件性旧值恢复覆盖风险，但 Panther 实际 MAC HW version/ops 未确认。统一锁方案及 unregister 前取消测试的生命周期尚未闭合。
+
+**状态：HOLD / NO PATCH / NO BUILD / NO HARDWARE TEST。** 后续如要实施，先确认 carrier、实际 MAC HW version/ops、测试入口复用方案、全部 writer 的锁覆盖和 remove/cancel 顺序，再单独取得实施授权。N8-2 PASS 只证明 MAC-side Loopback 条件下的帧回环，不证明 RGMII/PHY/MDI 物理发送。
