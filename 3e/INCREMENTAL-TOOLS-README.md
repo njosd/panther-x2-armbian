@@ -36,3 +36,6 @@ The pre-existing 3E rootfs already contains the general-purpose shell, file,
 archive, compression, network diagnostics, tracing, device-tree, binary
 inspection, process and Python utilities listed in
 `INCREMENTAL-TOOLS-MANIFEST.txt`. This extension does not reinstall them.
+
+
+Incremental workflow validation trigger: this revision is intentionally committed alongside the workflow path filter so GitHub Actions can run the PREPARE-ONLY extension automatically.
