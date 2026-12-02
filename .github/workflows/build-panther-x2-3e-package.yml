@@ -135,7 +135,7 @@ jobs:
           ! grep -Fq "G4-P1" ../boot/boot.cmd
           ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
           grep -Fq "G5-A2 DTB" ../boot/boot.cmd
-          mkimage -A arm -O linux -T script -C none -n "Panther X2 Project A 3E G6-A" -d ../boot/boot.cmd ../boot/boot.scr
+          mkimage -A arm -O linux -T script -C none -n "Panther X2 Project A 3E G5-A2 patched kernel" -d ../boot/boot.cmd ../boot/boot.scr
           mkimage -l ../boot/boot.scr | tee ../boot/boot-script-header.txt
           test -s ../boot/boot-script-header.txt
           sudo umount ../base-mount
@@ -249,11 +249,14 @@ jobs:
           kernel_config_sha256=$(sha256sum work/g5a2-kernel/output/kernel.config | awk '{print $1}')
           kernel_version=6.18.63
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
+          kernel_patches=RTL8211F_PHYCR2_readback_diagnostic;generic_PHY_runtime_PM_enabled_guard
+          phy_runtime_pm_guard=compiled_not_yet_hardware_validated
+          rtl8211f_phycr2_diagnostic=compiled_not_yet_hardware_validated
           debian_suite=bookworm
           debian_snapshot=$DEBIAN_SNAPSHOT
           architecture=arm64
           tools=offline Debian ARM64 userland; exact package versions in TOOL-INVENTORY.tsv
-          boot_payload=G6-A frozen; copied byte-for-byte
+          boot_payload=G5-A2 patched Image+kernel.config+audited DTB; G6-A uInitrd and U-Boot only
           data_partition=3E_DATA ext4
           data_partition_device=mmcblk1p2; verify /proc/partitions; mmcblk0 is eMMC on the target board
           evidence_policy=manual; no overwrite; no automatic deletion
