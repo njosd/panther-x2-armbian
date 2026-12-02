@@ -113,7 +113,7 @@ jobs:
           sudo e2fsck -fn "${LOOP}p1"
           sudo e2fsck -fn "${LOOP}p2"
           sudo mount -o ro "${LOOP}p1" work/mnt
-          find work/mnt -type f -printf '%P %s\\n' | sort > work/output/BOOT-PAYLOAD-INVENTORY.txt
+          sudo find work/mnt -type f -printf '%P %s\\n' | sort > work/output/BOOT-PAYLOAD-INVENTORY.txt
           sudo umount work/mnt
           sudo mount -o ro "${LOOP}p2" work/mnt
           sudo install -m 0755 /usr/bin/qemu-aarch64-static work/mnt/usr/bin/qemu-aarch64-static
