@@ -3,7 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
-- [Project A N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：对照固定 6.18.63 源码复核现有 STMMAC Loopback、自测试 carrier 门槛、dev_direct_xmit queue/carrier 条件、RX tap 和完整帧长度语义；发现 DWMAC510 RXP 旧值恢复的条件性并发风险。设计 HOLD，不修改驱动、不构建、不实机测试。
+- [Project A N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：对照固定 6.18.63 源码复核现有 STMMAC Loopback、自测试 carrier 门槛、dev_direct_xmit queue/carrier 条件、RX tap 和完整帧长度语义；发现 Panther 既有 Synopsys ID 0x51 映射到 dwmac510_ops；RXP 旧值恢复存在条件性并发风险，是否实际调用待 6.18.63 frpsel 证据确认。设计 HOLD，不修改驱动、不构建、不实机测试。
 - [Project A RGMII TX 物理观测可行性评估（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)：复核既有 Panther X2 pinctrl 与板级资料，确认 SoC TX pad 映射，但专用原理图/netlist/testpoint 仍缺；物理测量准备 BLOCKED，不猜测测点。
 - [Project A DWMAC4 GMAC_CONFIG.TE 写入点与生命周期审计（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照 6.18.63 与黄金 6.1.65/6.1.116 审查 TE 生命周期；补充并发盘点发现 DWMAC510 RXP 旧值恢复的条件性覆盖风险，Panther 实际 MAC HW version/ops 未确认，不提交补丁。
 - [Project A DWMAC4 TE 只读接口审计（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：对照 6.18.63 与黄金 6.1.65/6.1.116，确认 ethtool get_regs 是整段 MAC + DMA dump、debugfs 仅暴露 descriptors_status/dma_cap，没有 TE 单项安全读取入口；因此 TE 继续保持橙色，不进行实机读取。
