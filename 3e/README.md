@@ -6,13 +6,15 @@ Panther X2 and the 8 GB SU08G TF card.
 ## Frozen inputs
 
 - Reuse the successful G6-A SU08G image from workflow run `46534055875`.
-- Keep its Linux 6.18.63 Image, Panther X2 DTB, U-Boot, boot.scr and boot.cmd
-  byte-for-byte unchanged.
-- Reuse the G6-A RAM initramfs; do not import G6-B's ABCD sender or G6-B trace
-  controller.
-- Reuse the frozen G6-A kernel Image and G5-A2 DTB for this package revision.
-  The separate 3E kernel-fix build is tracked independently; this package must
-  consume its verified artifact only after that build passes.
+- Reuse only the G6-A RAM initramfs and JP-TvBox U-Boot proper from the frozen
+  G6-A image. Do not reuse its old Linux Image or Panther DTB.
+- Use the verified G5-A2 full-build Linux 6.18.63 Image and matching
+  `kernel.config`, including the PHYCR2 diagnostic and generic PHY runtime-PM
+  guard. These are checked against the G5-A2 build manifest, checksums and
+  compiled-symbol/string evidence.
+- Use the separately audited G5-A2 Panther X2 DTB, with the MDIO and PHY
+  nodes enabled. Verify its exact SHA256 and source-manifest provenance.
+- Do not import G6-B's ABCD sender or G6-B trace controller.
 - Reuse the frozen JP-TvBox U-Boot proper. Regenerate only boot.cmd/boot.scr
   from the tracked 3E source to correct stale G4-P1/G6-A labels; the load
   addresses and boot order remain unchanged.
@@ -31,8 +33,8 @@ in the build manifest; capacity is not inferred from the nominal card label.
 
 ## Runtime use
 
-After separately authorized TF flashing and boot, the G6-A initramfs remains
-the initial RAM environment. First verify the device mapping with `cat /proc/partitions`. On the Panther X2
+After separately authorized TF flashing and boot, the frozen G6-A initramfs
+remains the initial RAM environment; the running Linux kernel and DTB are G5-A2. First verify the device mapping with `cat /proc/partitions`. On the Panther X2
 board used for this project, `mmcblk0` is the eMMC and `mmcblk1` is the SU08G
 TF card; therefore the 3E_DATA partition is `/dev/mmcblk1p2`. **Do not use
 `/dev/mmcblk0p2`**, which points to the eMMC on this board.
@@ -76,7 +78,9 @@ network settings. Exit the shell to return to the RAM initramfs.
 
 ## Scope
 
-This is a tool and evidence environment, not a new TX test suite. It does not
+The boot payload is G5-A2 patched Linux plus the independently audited G5-A2 DTB,
+with only the frozen G6-A initramfs and U-Boot reused. This is a tool and
+evidence environment, not a new TX test suite. It does not
 repeat completed green tests and does not automatically transmit packets,
 run iperf, register probes, change EEE, write PHY registers, or access/write
 arbitrary MMIO.
