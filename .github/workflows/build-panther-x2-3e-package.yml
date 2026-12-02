@@ -354,7 +354,7 @@ jobs:
           grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
           grep -q 'chroot' work/data-mnt/3e/TOOL-PATHS.txt
-          test -x work/data-mnt/3e/usr/sbin/chroot || test -x work/data-mnt/3e/usr/bin/chroot
+          test -x work/data-mnt/usr/sbin/chroot || test -x work/data-mnt/usr/bin/chroot
           test -x work/data-mnt/3e/boot-baseline.sh
           test -s work/data-mnt/3e/profiles/README.txt
           grep -q 'modetest' work/data-mnt/3e/TOOL-PATHS.txt
