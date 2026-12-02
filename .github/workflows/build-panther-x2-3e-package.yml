@@ -123,8 +123,8 @@ jobs:
           (cd ../g6a-initramfs && sha256sum --check SHA256SUMS)
           grep -Fxq 'status=PASS_PREPARE_ONLY' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
           grep -Fxq 'busybox_static=yes' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'busybox_sleep_applet=enabled_for_bounded_TF_enumeration_wait' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
-          grep -Fxq 'busybox_ip_link= built_for_3E_BL01_startup' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -qx 'sleep' ../g6a-initramfs/busybox-applets.txt
+          grep -qx 'ip' ../g6a-initramfs/busybox-applets.txt
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
