@@ -6,6 +6,11 @@ on:
       - ".github/workflows/package-panther-x2-project-a-3e-incremental-tools.yml"
       - "3e/INCREMENTAL-TOOLS-README.md"
       - "3e/INCREMENTAL-TOOLS-MANIFEST.txt"
+  pull_request:
+    paths:
+      - ".github/workflows/package-panther-x2-project-a-3e-incremental-tools.yml"
+      - "3e/INCREMENTAL-TOOLS-README.md"
+      - "3e/INCREMENTAL-TOOLS-MANIFEST.txt"
   workflow_dispatch:
 
 permissions:
