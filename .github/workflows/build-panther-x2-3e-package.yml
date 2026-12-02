@@ -98,7 +98,7 @@ jobs:
             --file 3e/Dockerfile \
             --output type=local,dest=work/rootfs .
           test -x work/rootfs/bin/bash
-          test -x work/rootfs/usr/bin/ethtool
+          test -x work/rootfs/usr/sbin/ethtool || test -x work/rootfs/usr/bin/ethtool
           test -x work/rootfs/usr/bin/tcpdump
           test -x work/rootfs/usr/bin/trace-cmd
           test -x work/rootfs/usr/bin/strace
@@ -149,8 +149,8 @@ jobs:
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
-          sudo sh -c "dpkg-query -W -f='${binary:Package}\t${Version}\n' | sort > work/data-mnt/3e/TOOL-INVENTORY.tsv"
-          sudo sh -c "for t in ip ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc readelf objdump nm python3; do command -v \\$t || true; done > work/data-mnt/3e/TOOL-PATHS.txt"
+          sudo install -m 0644 work/rootfs/3e/TOOL-INVENTORY.tsv work/data-mnt/3e/
+          sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
           sudo sh -c "cat > work/data-mnt/3e/profiles/README.txt <<'EOF'
           Profiles are invoked manually; none runs at boot.
           orange-phy: read-only interface and PHY identity/link snapshot.
@@ -191,7 +191,7 @@ jobs:
         run: |
           set -euo pipefail
           IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
-          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
           cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
           trap cleanup EXIT
           sudo partprobe "$LOOP"
@@ -219,6 +219,12 @@ jobs:
           echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
           test "$DATA_AVAIL" -ge 4294967296
           sudo umount work/data-mnt
+          sudo mount "${LOOP}p2" work/data-mnt
+          sudo sed -i 's/status=PASS_PREPARE_ONLY_PENDING_VALIDATION/status=PASS_PREPARE_ONLY/' work/data-mnt/3e/3E-MANIFEST.txt
+          sudo sh -c 'cd work/data-mnt && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
+          (cd work/data-mnt && sudo sha256sum --check 3e/SHA256SUMS)
+          sudo umount work/data-mnt
+          sudo e2fsck -fn "${LOOP}p2" 2>&1 | tee work/output/data-fsck-final.txt
           sudo losetup -d "$LOOP"
           trap - EXIT
           sgdisk -v "$IMAGE"
@@ -230,7 +236,6 @@ jobs:
           test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
           sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
           rm -f "$IMAGE"
-          sed -i 's/status=PASS_PREPARE_ONLY_PENDING_VALIDATION/status=PASS_PREPARE_ONLY/' work/data-mnt/3e/3E-MANIFEST.txt 2>/dev/null || true
 
       - name: Write package manifest and checksums
         if: always()
