@@ -48,13 +48,22 @@ echo
 echo "=== PHY association ==="
 if [[ -L /sys/class/net/eth0/phydev ]]; then
   ls -l /sys/class/net/eth0/phydev
-  PHY_LINK=PASS
+  PHY_ID="$(cat /sys/class/net/eth0/phydev/phy_id 2>/dev/null)"
+  PHY_DRIVER="$(basename "$(readlink /sys/class/net/eth0/phydev/driver 2>/dev/null)")"
+  echo "phy_id=$PHY_ID"
+  echo "phy_driver=$PHY_DRIVER"
+  if [[ "$PHY_ID" = "0x001cc916" ]] && [[ "$PHY_DRIVER" = "RTL8211F Gigabit Ethernet" ]]; then
+    PHY_LINK=PASS
+  else
+    PHY_LINK=FAIL
+    FAIL=1
+  fi
 else
   echo "eth0 phydev sysfs link is absent"
   PHY_LINK=FAIL
   FAIL=1
 fi
-echo "PHY association: $PHY_LINK"
+echo "RTL8211F PHY association and identity: $PHY_LINK"
 
 echo
 echo "=== Negotiated link ==="

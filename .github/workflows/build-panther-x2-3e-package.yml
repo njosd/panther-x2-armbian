@@ -236,7 +236,7 @@ jobs:
             "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
             "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init automatically mounts SU08G 3E_DATA read-write, enters 3E, raises eth0 and checks BL-01; no IP/DHCP/ARP/test frames." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
-            "The initramfs starts in RAM. Verify /proc/partitions: mmcblk0 is eMMC and mmcblk1 is the SU08G TF card. Mount /dev/mmcblk1p2 (label 3E_DATA) at /mnt/3e to access the offline ARM64 tool environment; do not mount mmcblk0p2." \
+            "The initramfs starts in RAM, identifies the TF by MMC product name SU08G, and automatically mounts its 3E_DATA partition read-write for append-only evidence. On the verified board SU08G currently maps to /dev/mmcblk1p2; eMMC mmcblk0 is never mounted." \
             "3E-BL-01 runs automatically: eth0 UP, carrier/PHY/1000Mbps-Full checks, EEE enabled/active check. EEE is enabled only if reported disabled. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
             "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
             | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
