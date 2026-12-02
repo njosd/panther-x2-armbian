@@ -1343,3 +1343,11 @@ G5-A2 PREPARE-ONLY Artifact 下载后的独立审计已完成，ZIP/GitHub diges
 用户已授权仅在 GitHub Actions 生成完整 G6-A PREPARE-ONLY SU08G 镜像。新 workflow `.github/workflows/package-panther-x2-g6-a-tf-image.yml` 复用已审计 G5-A2 Image/DTB、G4-P1 U-Boot/boot scripts 和 G6-A uInitrd；除 uInitrd 外不改变启动组件及分区布局。Workflow 校验所有来源工件、SHA256、DTB 精确两项语义差异、GPT/ext4、U-Boot raw LBA 和文件读回。
 
 Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 DTB artifact 名称提交 `10b6d3e5d1872e3429348915c3ef631b4ba20e88`。初始 run `46534009292` 因来源 DTB artifact 名称误写失败；修正后的 run `46534055875` SUCCESS，artifact `15434125053`。下载后独立审计 PASS：ZIP SHA256 `9d7d9d4bfb342173a59638c8333d10c7d1258e95c138bcd266d799d8cb77adf0`，raw image 7,948,206,080 bytes，SHA256 `1e719605e23e7283a2073a6c489f43720b89f550ed9c7a2d02762a83201e495c`；GPT CRC、ext4 superblock、U-Boot raw LBA 16384 byte compare、内部 19 项哈希通过。G6-A PREPARE-ONLY 镜像准备阶段 COMPLETE（限定范围）。**当前授权仍不包含实体 SU08G 写入或启动。** G6-A 实机 interface open 尚未执行；G6-B、ABCD 单帧和 G7 原顺序/责任不变。
+
+
+### 2026-12-02 3E 实机启动与 BL-01 initramfs 缺陷修正
+
+3E SU08G PREPARE-ONLY 镜像（Actions run `46811157954` / artifact `15571426348`）已由用户烧录并在 Panther X2 实机启动。Linux 6.18.63、Panther X2 DTB、4 CPU/4 GiB RAM 均正常启动；DDR LPDDR4 双 CS training 完成。Linux 枚举 `mmcblk0=DF4032 eMMC`、`mmcblk1=SU08G TF`，SU08G 的 p1/p2 均出现。自动进入 3E/BL-01 失败的直接原因已确认：initramfs 中存在 `test -> busybox`，但缺少 `[ -> busybox`，而 `/init` 多处使用 `[ ... ])，导致条件判断均报 `[: not found` 并错误地回退到“SU08G 未识别”。这是假阴性，不是 MMC/TF 枚举故障。
+
+已在 `project-a-g6-a-initramfs-ip-tool` 分支修正 `scripts/panther-x2-g6-a-initramfs/init`，将条件判断统一改为已有的 POSIX `test` applet；提交 `1c0cab5cce1c548faec59de594f749799bc21ed1`。本修正不改变 Kernel、DTB、U-Boot、MMC 识别策略、挂载目标或网络行为。**修正版 initramfs 尚未重新构建，修正版 3E 镜像尚不存在，实机 BL-01 尚未通过。** 下一步先完成 ARM64 BusyBox ash / initramfs 内容校验，再生成新的 G6-A initramfs artifact 和新的 3E PREPARE-ONLY artifact，之后再进行单独的实机验收。旧 artifact `15571426348` 保留为失败候选，不再用于 BL-01 验收。详细记录见 [3E BL-01 initramfs 缺陷与修正报告](../2026-12/PANTHER-X2-PROJECT-A-3E-BL01-INITRAMFS-DEFECT-20261202.md)。
+
