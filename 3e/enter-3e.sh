@@ -23,5 +23,5 @@ for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys"; do
   mounted="$dst $mounted"
 done
 
-exec "$LOADER" --library-path "$ROOT/lib/aarch64-linux-gnu:$ROOT/usr/lib/aarch64-linux-gnu" \
+"$LOADER" --library-path "$ROOT/lib/aarch64-linux-gnu:$ROOT/usr/lib/aarch64-linux-gnu" \
   "$CHROOT" "$ROOT" /bin/bash -l
