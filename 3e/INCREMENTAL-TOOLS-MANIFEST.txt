@@ -1,5 +1,6 @@
-# Frozen 3E existing toolset — sourced from 3E Dockerfile and Actions build log
-# Status: present in the ARM64 Debian rootfs build; runtime on Panther not individually verified.
+# Frozen 3E rootfs toolset — verified against base commit 679395fa76e1c3ed3b1fb53ebbf6c10f183a0241
+# Source: 3e/Dockerfile at the exact base commit plus Actions run 46791955429 build log.
+# Status: installed into ARM64 Debian rootfs during CI build; Panther runtime not individually verified.
 bash
 coreutils
 findutils
@@ -26,17 +27,19 @@ tcpdump
 trace-cmd
 strace
 iperf3
-device-tree-compiler (dtc; fdtget; fdtput)
+device-tree-compiler (dtc)
 binutils (readelf; objdump; nm)
 kmod
 pciutils
 usbutils
-libdrm-tests (modetest)
-mmc-utils (mmc)
 python3
 ca-certificates
 
-# New files installed under /3e/tools by this incremental extension
-panther-abcd-tx (reused static AArch64 artifact; not rebuilt)
-verify-pcap.py (reused repository source; Python self-test in CI)
-3e-toolbox.sh (new helper: inventory, read-only snapshot, hash, pack/unpack, pcap)
+# Explicitly NOT claimed as part of the frozen base rootfs:
+# libdrm-tests/modetest and mmc-utils/mmc are in a later working-tree Dockerfile,
+# but are absent from the Dockerfile and apt install line at frozen base commit.
+
+# Incremental additions installed under /3e/tools:
+panther-abcd-tx (existing static AArch64 artifact; hash checked in CI)
+verify-pcap.py (existing repository source; Python self-test in CI)
+3e-toolbox.sh (new helper: inventory, read-only evidence snapshot, SHA-256, pack/unpack, pcap)
