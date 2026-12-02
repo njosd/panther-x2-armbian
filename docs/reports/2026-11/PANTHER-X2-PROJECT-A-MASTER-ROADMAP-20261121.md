@@ -972,4 +972,4 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 - `ETH_P_ALL` 是 RX tap，不会独占/截断原始接收分发；RX 长度应按 `skb->mac_len + skb->len` 计算，并从 `skb_mac_header()` 比较完整帧。
 - GMAC_CONFIG writer 已按固定 6.18.63 commit 重新盘点，包含公共 `dwmac_lib.c:stmmac_set_mac()` fallback；Panther 6.1.116 归档日志及 2026-12-02 当前 6.18.63 实机 dmesg 均记录 Synopsys ID `0x51`，映射到 `DWMAC_CORE_5_10` / `dwmac510_ops`；当前接口打开后已观察到 1Gbps/Full、carrier=1。RXP 是否实际执行仍取决于 `dma_cap.frpsel` / `tc_entries`，TX queue stopped/frozen 状态尚未确认；当前内核 `CONFIG_STMMAC_SELFTESTS` 未启用。统一锁方案及 unregister 前取消测试的生命周期尚未闭合。
 
-**状态：HOLD / NO PATCH / NO BUILD / NO HARDWARE TEST。** 后续如要实施，先确认 carrier、实际 MAC HW version/ops、测试入口复用方案、全部 writer 的锁覆盖和 remove/cancel 顺序，再单独取得实施授权。N8-2 PASS 只证明 MAC-side Loopback 条件下的帧回环，不证明 RGMII/PHY/MDI 物理发送。
+**状态：HOLD / NO PATCH / NO BUILD / NO N8-2 LOOPBACK TEST。** 已确认当前 6.18.63 的 Synopsys ID=0x51 / `dwmac510_ops`，接口最终 carrier=1；后续只需补齐 `frpsel/tc_entries` 与 TX queue 状态证据，再决定测试入口。全部 writer 锁覆盖和 remove/cancel 顺序仍需设计审查；实施前另行取得授权。N8-2 PASS 只证明 MAC-side Loopback 条件下的帧回环，不证明 RGMII/PHY/MDI 物理发送。
