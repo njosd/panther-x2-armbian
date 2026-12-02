@@ -134,7 +134,7 @@ jobs:
           grep -qx 'ash' ../g6a-initramfs/busybox-applets.txt
           python3 - <<'PY'
           import gzip, pathlib
-          data = gzip.decompress(pathlib.Path("work/g6a-initramfs/initramfs.cpio.gz").read_bytes())
+          data = gzip.decompress(pathlib.Path("../g6a-initramfs/initramfs.cpio.gz").read_bytes())
           entries, off = {}, 0
           while off < len(data):
               hdr = data[off:off+110]
@@ -151,7 +151,7 @@ jobs:
           if not required.issubset(entries): raise SystemExit("missing initramfs entries: " + repr(sorted(required - entries.keys())))
           if "bin/[" in entries: raise SystemExit("unexpected '[' applet link reintroduced")
           if entries["bin/test"][1] != b"busybox" or (entries["bin/test"][0] & 0o170000) != 0o120000: raise SystemExit("bin/test is not a symlink to busybox")
-          source = pathlib.Path("scripts/panther-x2-g6-a-initramfs/init").read_bytes()
+          source = pathlib.Path("../../scripts/panther-x2-g6-a-initramfs/init").read_bytes()
           if entries["init"][1] != source: raise SystemExit("initramfs /init differs from reviewed source")
           if b"[" in entries["init"][1]: raise SystemExit("/init still contains '[' dependency")
           print("G6-A initramfs cpio: /init exact match; test symlink valid; '[' absent")
