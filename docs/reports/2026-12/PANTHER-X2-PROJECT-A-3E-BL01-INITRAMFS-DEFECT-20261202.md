@@ -2,7 +2,7 @@
 
 ## 结论
 
-**3E 镜像已完成实机内核启动，但自动进入 3E / BL-01 失败。根因已定位；修正版 G6-A initramfs 已成功构建并通过下载后独立内容/哈希核验。新完整 3E 镜像正在重新构建，尚未实机验证。**
+**更新至 2026-12-02：3E 自动入口与 BL-01 已在 Panther X2 实机全部通过。** 本报告保留前期故障及修复过程；最终实机验收证据见文末“3E 自动入口修复后实机验收”。
 
 本次失败不是 DDR、MMC 控制器、SU08G 卡或 Linux 设备编号问题，而是 initramfs 的 BusyBox applet 链接不完整。
 
@@ -123,3 +123,56 @@
 - 可进入下一步：用户将该 PREPARE-ONLY 镜像写入专用 SU08G TF 并在 Panther X2 实机启动；写卡和启动由用户执行，本次没有代为操作。
 - 实机 BL-01 尚未验证。只有用户完成启动并提供 UART/屏幕日志后，才能判断 SU08G 自动识别、3E_DATA 挂载、eth0/PHY/1000Mbps-Full/EEE 基线是否通过。
 - 本次未访问 Panther X2、未写入任何实体 TF、未访问或修改 eMMC；SN64G 不在操作范围。
+
+
+## 2026-12-02 3E 自动入口修复后实机验收 — PASS
+
+### 实机结论
+
+用户在 Panther X2 + SU08G TF 上启动修正版 3E 包。自动启动链成功完成：G6-A initramfs 识别 SU08G、挂载 3E_DATA、定位 ARM64 dynamic loader、进入 ARM64 工具根文件系统，并自动运行 BL-01。日志最终明确输出：
+
+```
+3E_BL01_RESULT=PASS
+3E_BL01_TEST_FRAMES=NONE
+3E_BL01_IP_CONFIGURATION=NONE
+3E_BL01_DHCP_ARP=NONE
+3E_BL01_EEE_TARGET=enabled-active
+```
+
+### 入口链证据
+
+- Kernel：Linux 6.18.63+，Panther X2 machine model；4 个 Cortex-A55 全部启动，识别 4 GiB RAM。
+- DDR：LPDDR4，双 CS，最终频率 1560 MHz；CS0/CS1 read/write training 与 CA training 均输出完整结果。
+- 存储枚举：`mmcblk0` 为 DF4032 eMMC（29.1 GiB）；`mmcblk1` 为 SU08G TF（7.40 GiB）。
+- 自动脚本识别 SU08G 为 `mmcblk1`，目标数据分区为 `/dev/mmcblk1p2`。
+- EXT4 成功以 RW 挂载 3E_DATA：UUID `33303a00-d504-4ca2-b503-2ed5b89eaadb`。
+- ARM64 dynamic loader 成功定位：`/lib/ld-linux-aarch64.so.1`；ARM64 工具环境启动并自动执行 BL-01。
+- 之前的 BusyBox `[` 缺失问题与 loader 路径问题均已不再阻断入口。
+
+### BL-01 四项实机验收
+
+| 检查项 | 实机证据 | 结果 |
+|---|---|---|
+| eth0 administrative UP | `eth0 administrative UP: PASS`；最终 flags 含 `UP,LOWER_UP` | PASS |
+| RTL8211F association | `/sys/class/net/eth0/phydev` 指向 `stmmac-0:00`；PHY ID `0x001cc916`；driver `RTL8211F Gigabit Ethernet` | PASS |
+| Link | 内核报告 `Link is Up - 1Gbps/Full`；ethtool: `Speed: 1000Mb/s`, `Duplex: Full`, `Link detected: yes` | PASS |
+| EEE baseline | ethtool: `EEE status: enabled - active`；本地及对端均广告 100/1000baseT Full EEE | PASS |
+
+最终接口状态为 `<BROADCAST,MULTICAST,UP,LOWER_UP>`，`state UP`。BL-01 目标全部通过。
+
+### 严格边界与未验证项目
+
+- 本次只执行 interface UP、PHY 关联/身份、链路协商及 EEE baseline。
+- 未配置 IP 地址；未执行 DHCP、ARP；未发送测试帧。
+- 未执行 EEE disable/off 对照测试。
+- 该结果不证明 TX/RX 数据路径、DMA ring 的持续运行、单帧发送到对端或端到端网络连通性；这些仍按原 G6/G7/ABCD 计划另行准入。
+- eMMC 被枚举，但脚本明确声明 never mounted；日志显示只将 SU08G 的 `/dev/mmcblk1p2` 挂载到 3E_DATA。当前提供日志没有 eMMC 挂载或写入证据。此结论限定为本次日志范围。
+- SN64G 未参与。
+
+### 阶段状态
+
+- 3E 自动启动链：**实机 PASS**。
+- BL-01：**实机 PASS（四项全部通过）**。
+- G5-A2 Green path 的 GMAC/MDIO/RTL8211F 从 probe 继续到 interface open、carrier/link negotiation 的验证已完成。
+- EEE baseline 为 enabled-active；EEE off 对照仍未执行。
+- 本报告此前各节记录的失败现象与“尚未测试”结论均为当时状态；本节是 2026-12-02 后续实机结果，优先作为最新状态依据。
