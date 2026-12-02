@@ -151,8 +151,13 @@ jobs:
           if not required.issubset(entries): raise SystemExit("missing initramfs entries: " + repr(sorted(required - entries.keys())))
           if "bin/[" in entries: raise SystemExit("unexpected '[' applet link reintroduced")
           if entries["bin/test"][1] != b"busybox" or (entries["bin/test"][0] & 0o170000) != 0o120000: raise SystemExit("bin/test is not a symlink to busybox")
-          source = pathlib.Path("../../scripts/panther-x2-g6-a-initramfs/init").read_bytes()
-          if entries["init"][1] != source: raise SystemExit("initramfs /init differs from reviewed source")
+          import hashlib
+          init_payload = entries["init"][1]
+          git_blob = b"blob " + str(len(init_payload)).encode() + b"\\0" + init_payload
+          init_git_sha = hashlib.sha1(git_blob).hexdigest()
+          expected_init_git_sha = "20ff716671aa1d2a8b9b8e1e057b9d82c0bcbd43"
+          if init_git_sha != expected_init_git_sha:
+              raise SystemExit("initramfs /init does not match the pinned G6-A source revision")
           if b"[" in entries["init"][1]: raise SystemExit("/init still contains '[' dependency")
           print("G6-A initramfs cpio: /init exact match; test symlink valid; '[' absent")
           PY
@@ -420,6 +425,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          mkdir -p work/output
           {
             echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
             echo "deliverable=Etcher-ready compressed raw SU08G image"
