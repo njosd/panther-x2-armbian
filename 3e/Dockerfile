@@ -12,3 +12,7 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       device-tree-compiler binutils kmod pciutils usbutils python3 \
       ca-certificates && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
+
+RUN mkdir -p /3e && \\
+    dpkg-query -W -f='\${binary:Package}\\t\${Version}\\n' | sort > /3e/TOOL-INVENTORY.tsv && \\
+    for t in bash chroot ip ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc readelf objdump nm python3; do command -v \$t || true; done > /3e/TOOL-PATHS.txt
