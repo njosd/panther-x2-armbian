@@ -66,7 +66,7 @@ jobs:
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" G6-A-TF-IMAGE-MANIFEST.txt
           test -s kernel.config
-          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY; do
+          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM CONFIG_USB_STORAGE CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_OF_DWCMSHC CONFIG_DRM_ROCKCHIP CONFIG_ROCKCHIP_VOP CONFIG_ROCKCHIP_VOP2 CONFIG_VIDEO_ROCKCHIP_RGA CONFIG_VIDEO_ROCKCHIP_VDEC CONFIG_ARM_SCMI_PROTOCOL CONFIG_ARM_SCMI_TRANSPORT_SMC; do
             grep -Fxq "${symbol}=y" kernel.config || { echo "::error::Required green-path kernel component is not built in: ${symbol}"; exit 1; }
           done
           IMAGE=panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
@@ -85,6 +85,13 @@ jobs:
             test -s "../base-mount/$item"
             sudo install -D -m 0644 "../base-mount/$item" "../boot/$item"
           done
+          DTB=../boot/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" /usb@fcc00000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /usb2phy@fe8a0000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe310000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe2b0000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /vop@fe040000 status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /iommu@fe043e00 status)" = "disabled"
           install -m 0644 ../../3e/boot.cmd ../boot/boot.cmd
           ! grep -Fq "G4-P1" ../boot/boot.cmd
           ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
@@ -290,6 +297,9 @@ jobs:
             echo "partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768"
             echo "partition_2=3E_DATA; ext4; remaining_capacity"
             echo "toolset=iproute2 ethtool tcpdump trace-cmd strace iperf3 dtc fdtget fdtput modetest mmc lsusb lspci mmc-utils libdrm-tests binutils kmod procps python3"
+            echo "green_path_kernel=NET STMMAC DWMAC_ROCKCHIP PHYLIB MDIO REALTEK_PHY built-in"
+            echo "non_network_kernel=USB_HOST USB2PHY MMC_BLOCK EMMC_SDHCI DRM_ROCKCHIP VOP VOP2 RGA VDEC SCMI built-in"
+            echo "headless_display_policy=VOP and VOP IOMMU DTB nodes remain disabled; no panel/connector route enabled"
             echo "bootcmd_source_sha256=$(sha256sum 3e/boot.cmd | awk '{print $1}')"
             echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
             echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
