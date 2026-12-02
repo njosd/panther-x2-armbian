@@ -7,7 +7,7 @@ Scope: host-side review of the 3E/G6-A boot log and the exact frozen Linux 6.18.
 
 | Log item | Evidence from exact inputs | Classification | Action |
 |---|---|---|---|
-| USB PHY `Runtime PM usage count underflow` | In pinned `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`, `phy_pm_runtime_get_sync()` checks `pm_runtime_enabled()` and returns `-ENOTSUPP`, but `phy_pm_runtime_put()` unconditionally calls `pm_runtime_put()`. | Confirmed kernel-core bug matching the warning | Added separate patch `patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch`; full kernel rebuild and CI validation pending. Frozen G6-A image is unchanged. |
+| USB PHY `Runtime PM usage count underflow` | In pinned `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`, `phy_pm_runtime_get_sync()` checks `pm_runtime_enabled()` and returns `-ENOTSUPP`, but `phy_pm_runtime_put()` unconditionally calls `pm_runtime_put()`. | Confirmed kernel-core bug matching the warning | Added separate patch `patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch`. G5-A2 full ARM64 Image build passed in workflow run `46799140824`; the compiled symbol `phy_pm_runtime_put` is checked in the build evidence. Hardware warning clearance remains unverified until the new image is booted. |
 | DRM `No available vop found` | Kernel config has `CONFIG_DRM_ROCKCHIP=y`, `CONFIG_ROCKCHIP_VOP=y`, and `CONFIG_ROCKCHIP_VOP2=y`. The exact G5-A2 DTB has `display-subsystem`, but `/vop@fe040000/status = "disabled"`; its IOMMU node is also disabled and no active display endpoint/panel path is described. | DTB headless/display-path choice, not a missing kernel driver | Keep DRM/VOP driver support available, but do not enable VOP/IOMMU or invent a panel/connector path merely to silence the log. A real display enablement must be a separately audited DTB experiment. |
 | SCMI malformed reply / firmware version 0 | DTB declares `arm,scmi-smc` and protocol@14; kernel config enables SCMI SMC transport. Earlier logs show firmware version 0 and malformed reply. | Firmware/SCMI interface compatibility issue; not a missing userspace package | Keep SCMI enabled because it may provide platform clock/power services. Do not disable SCMI globally or change SMC IDs without matching firmware evidence. |
 | OP-TEE absent / `opteed_fast` initialization error | Warning originates in the existing BL31/BL2 firmware chain before normal-world Linux entry; the boot continues to EL3 exit and Linux starts. The package has no matching OP-TEE payload. | Optional firmware service mismatch; not a Linux kernel config issue | Do not swap BL31/BL2 or add an unverified OP-TEE image. Treat as non-blocking while no OP-TEE consumer is required. |
@@ -35,7 +35,8 @@ The old G4-P1 boot.cmd/boot.scr banner was stale and contradicted the actual G6-
 - Confirmed by artifact inspection: DRM/VOP config is enabled but the VOP and VOP IOMMU DTB nodes are disabled.
 - Confirmed by artifact inspection: SCMI is declared in DTB and enabled in kernel config.
 - Confirmed by source artifact inspection: the previous boot.cmd banner was stale.
-- Pending: kernel build CI for the USB PHY fix; subsequent G6-A/3E PREPARE-ONLY packaging CI.
+- Confirmed by CI: G5-A2 full ARM64 kernel build completed successfully (run `46799140824`); Image, config, manifest, checksums, built-in PHY core symbol and PHYCR2 diagnostic string were generated and checked.
+- Pending: 3E PREPARE-ONLY packaging CI using that exact G5-A2 Image/config and the separately audited G5-A2 DTB.
 - Not claimed: that any warning is cleared on Panther hardware. That requires a separately authorized boot of the new image.
 
 ## Additional U-Boot / vendor-firmware messages
