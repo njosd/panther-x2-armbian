@@ -1,6 +1,6 @@
 # 3E incremental tools
 
-This is an additive extension of the frozen SU08G 3E package. The base kernel,
+This is an additive extension of the verified BL-1 SU08G 3E package (Actions run 46822082317, artifact 15575948214). BL-1 already performs automatic SU08G detection, 3E_DATA mounting, 3E entry and 3E-BL-01. The base kernel,
 DTB, U-Boot, initramfs, PANTHER_BOOT partition and existing Debian ARM64
 environment are reused without rebuilding. Only files under /3e on partition
 3E_DATA are added.
@@ -27,7 +27,7 @@ environment are reused without rebuilding. Only files under /3e on partition
 /3e/tools/3e-toolbox.sh unpack /3e/archive/run.tar.gz /3e/tmp/restore
 ```
 
-The snapshot command only reads current state and writes a timestamped report
+The extension workflow must verify the BL-1 manifest and checksums, confirm the automatic-startup markers, and compare a complete PANTHER_BOOT file/hash inventory before and after editing. Any boot-partition difference fails CI. The snapshot command only reads current state and writes a timestamped report
 under /3e/evidence. It does not change link, EEE, IP configuration, routes,
 PHY registers, driver state or MMIO. The sender is a separate active test and
 must only be run when the relevant experiment is explicitly authorized.
