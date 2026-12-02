@@ -1,0 +1,268 @@
+name: Panther X2 Project A — 3E SU08G offline test package (PREPARE ONLY)
+
+on:
+  push:
+    branches:
+      - project-a-3e-test-package
+    paths:
+      - '.github/workflows/build-panther-x2-3e-package.yml'
+      - '3e/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-3e-package
+  cancel-in-progress: false
+
+env:
+  SOURCE_G6A_RUN_ID: "46534055875"
+  TF_IMAGE_BYTES: "7948206080"
+  TF_TOTAL_SECTORS: "15523840"
+  TF_LAST_USABLE_SECTOR: "15523806"
+  KERNEL_SOURCE_COMMIT: "aee4e352a15d636cbc484f56819c6e59474dfd9f"
+  DEBIAN_SNAPSHOT: "20261201T000000Z"
+
+jobs:
+  package:
+    name: Build offline ARM64 tools and PREPARE-ONLY SU08G image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout 3E package definition
+        uses: actions/checkout@v6
+
+      - name: Install image and filesystem tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs file gdisk gzip qemu-user-static
+
+      - name: Enable ARM64 image build
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Download frozen G6-A SU08G baseline artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/g6a
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G6A_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen G6-A image and extract boot payload
+        run: |
+          set -euo pipefail
+          cd work/g6a
+          sha256sum --check SHA256SUMS
+          grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" G6-A-TF-IMAGE-MANIFEST.txt
+          IMAGE=panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
+          test -s "$IMAGE"
+          gzip -t "$IMAGE"
+          mkdir -p ../base-mount ../boot
+          gzip -dc "$IMAGE" > ../g6a-base.img
+          test "$(stat -c %s ../g6a-base.img)" -eq "$TF_IMAGE_BYTES"
+          LOOP="$(sudo losetup --find --show --partscan --read-only ../g6a-base.img)"
+          cleanup(){ sudo umount ../base-mount 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" ../base-mount
+          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "../base-mount/$item"
+            sudo install -D -m 0644 "../base-mount/$item" "../boot/$item"
+          done
+          sudo umount ../base-mount
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          dd if=../g6a-base.img of=../JP-TvBox-u-boot.itb bs=512 skip=16384 count=2861 status=none
+          cmp ../JP-TvBox-u-boot.itb JP-TvBox-u-boot.itb
+          cd ../..
+
+      - name: Build complete offline ARM64 tool environment
+        run: |
+          set -euo pipefail
+          mkdir -p work/rootfs
+          docker buildx build \
+            --platform linux/arm64 \
+            --build-arg SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --file 3e/Dockerfile \
+            --output type=local,dest=work/rootfs .
+          test -x work/rootfs/bin/bash
+          test -x work/rootfs/usr/bin/ethtool
+          test -x work/rootfs/usr/bin/tcpdump
+          test -x work/rootfs/usr/bin/trace-cmd
+          test -x work/rootfs/usr/bin/strace
+          test -x work/rootfs/usr/bin/dtc
+          test -x work/rootfs/usr/bin/readelf || test -x work/rootfs/usr/bin/llvm-readelf
+          file work/rootfs/bin/bash | tee work/rootfs-file-type.txt
+          grep -q 'ARM aarch64' work/rootfs-file-type.txt
+
+      - name: Create two-partition SU08G disk image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          mkdir -p work/output work/boot-mnt work/data-mnt
+          truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
+          sgdisk --clear \
+            --new=1:32768:1081343 --typecode=1:8300 --change-name=1:PANTHER_BOOT \
+            --new=2:1114112:"$TF_LAST_USABLE_SECTOR" --typecode=2:8300 --change-name=2:3E_DATA \
+            "$IMAGE"
+          sgdisk -v "$IMAGE"
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mkfs.ext4 -F -L PANTHER_BOOT "${LOOP}p1"
+          sudo mkfs.ext4 -F -L 3E_DATA "${LOOP}p2"
+          sudo mount "${LOOP}p1" work/boot-mnt
+          sudo cp -a work/boot/. work/boot-mnt/
+          sudo install -m 0644 work/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
+          printf '%s\n' \
+            "Panther X2 Project A — 3E offline test package; PREPARE-ONLY." \
+            "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
+            "Linux 6.18.63 Image, G5-A2 Panther DTB, G6-A uInitrd, boot.scr and boot.cmd reused unchanged from G6-A." \
+            "No G6-B ABCD sender or G6-B trace controller is included." \
+            "The initramfs starts in RAM. Manually mount /dev/mmcblk0p2 at /mnt/3e to access the offline ARM64 tool environment." \
+            "No diagnostic profile runs automatically. No packet transmission, DHCP, IP configuration, EEE change, PHY/MMIO write or probe registration." \
+            "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
+            | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
+          sudo umount work/boot-mnt
+
+          sudo mount "${LOOP}p2" work/data-mnt
+          sudo cp -a work/rootfs/. work/data-mnt/
+          sudo mkdir -p work/data-mnt/evidence work/data-mnt/archive work/data-mnt/tmp/3e
+          sudo mkdir -p work/data-mnt/3e/profiles work/data-mnt/3e/reference
+          sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
+          sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
+          sudo install -m 0644 work/g6a/kernel.config work/data-mnt/3e/reference/kernel.config
+          sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
+          sudo sh -c "dpkg-query -W -f='${binary:Package}\t${Version}\n' | sort > work/data-mnt/3e/TOOL-INVENTORY.tsv"
+          sudo sh -c "for t in ip ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc readelf objdump nm python3; do command -v \\$t || true; done > work/data-mnt/3e/TOOL-PATHS.txt"
+          sudo sh -c "cat > work/data-mnt/3e/profiles/README.txt <<'EOF'
+          Profiles are invoked manually; none runs at boot.
+          orange-phy: read-only interface and PHY identity/link snapshot.
+          orange-eee: read-only ethtool EEE capability and active-state snapshot.
+          orange-mac-state: read-only ip/ethtool/sysfs and driver-statistics snapshot.
+          orange-timeline: manual, bounded trace-cmd/tracefs collection after capability checks.
+          All profile outputs belong in /evidence/<task>/<run-id>/.
+          EOF"
+          sudo sh -c "cat > work/data-mnt/3e/3E-MANIFEST.txt <<EOF
+          status=PASS_PREPARE_ONLY_PENDING_VALIDATION
+          stage=Project-A-3E
+          source_g6a_run_id=$SOURCE_G6A_RUN_ID
+          kernel_version=6.18.63
+          kernel_source_commit=$KERNEL_SOURCE_COMMIT
+          debian_suite=bookworm
+          debian_snapshot=$DEBIAN_SNAPSHOT
+          architecture=arm64
+          tools=offline Debian ARM64 userland; exact package versions in TOOL-INVENTORY.tsv
+          boot_payload=G6-A frozen; copied byte-for-byte
+          data_partition=3E_DATA ext4
+          evidence_policy=manual; no overwrite; no automatic deletion
+          runtime_network_changes=none
+          runtime_packet_transmission=none
+          physical_media_writes=none
+          hardware_access=none
+          hardware_boot=not_performed
+          eMMC_access=none
+          EOF"
+          sudo sh -c 'cd work/data-mnt && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
+          sudo umount work/data-mnt
+
+          UBOOT_OFFSET=$((16384*512))
+          dd if=work/JP-TvBox-u-boot.itb of="$IMAGE" bs=512 seek=16384 conv=notrunc status=none
+          test "$(dd if="$IMAGE" bs=1 skip="$UBOOT_OFFSET" count=1464832 status=none | sha256sum | awk '{print $1}')" = "$(sha256sum work/JP-TvBox-u-boot.itb | awk '{print $1}')"
+          sgdisk -v "$IMAGE"
+
+      - name: Verify filesystems, payload identity and evidence capacity
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1" 2>&1 | tee work/output/boot-fsck.txt
+          sudo e2fsck -fn "${LOOP}p2" 2>&1 | tee work/output/data-fsck.txt
+          sudo mount -o ro,noload "${LOOP}p1" work/boot-mnt
+          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+            test -s "work/boot-mnt/$item"
+          done
+          cmp work/boot-mnt/Image work/boot/Image
+          cmp work/boot-mnt/uInitrd work/boot/uInitrd
+          cmp work/boot-mnt/boot.scr work/boot/boot.scr
+          cmp work/boot-mnt/boot.cmd work/boot/boot.cmd
+          cmp work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          sudo umount work/boot-mnt
+          sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
+          grep -Fxq 'status=PASS_PREPARE_ONLY_PENDING_VALIDATION' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -q 'ethtool' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'chroot' work/data-mnt/3e/TOOL-PATHS.txt
+          (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
+          DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
+          echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
+          test "$DATA_AVAIL" -ge 4294967296
+          sudo umount work/data-mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sgdisk -v "$IMAGE"
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          RAW_EXPECTED="$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          RAW_DECOMPRESSED="$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')"
+          test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          rm -f "$IMAGE"
+          sed -i 's/status=PASS_PREPARE_ONLY_PENDING_VALIDATION/status=PASS_PREPARE_ONLY/' work/data-mnt/3e/3E-MANIFEST.txt 2>/dev/null || true
+
+      - name: Write package manifest and checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
+            echo "deliverable=Etcher-ready compressed raw SU08G image"
+            echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
+            echo "kernel_version=6.18.63"
+            echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
+            echo "debian_suite=bookworm"
+            echo "debian_snapshot=$DEBIAN_SNAPSHOT"
+            echo "partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768"
+            echo "partition_2=3E_DATA; ext4; remaining_capacity"
+            echo "toolset=iproute2 ethtool tcpdump trace-cmd strace iperf3 file less xxd unzip zip xz zstd dtc binutils kmod procps python3"
+            echo "evidence_space_minimum_bytes=4294967296"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "eMMC_access=none"
+            test ! -f work/output/CAPACITY-REPORT.txt || cat work/output/CAPACITY-REPORT.txt
+            test ! -f work/output/tf-image-raw-sha256.txt || cat work/output/tf-image-raw-sha256.txt
+            test ! -f work/output/tf-image-gzip-sha256.txt || cat work/output/tf-image-gzip-sha256.txt
+          } > work/output/3E-TF-IMAGE-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload 3E PREPARE-ONLY package
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: warn
+          retention-days: 30
