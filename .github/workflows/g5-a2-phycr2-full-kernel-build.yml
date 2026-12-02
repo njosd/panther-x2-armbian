@@ -154,8 +154,16 @@ jobs:
             require_off "$key"
           done
           grep -qx 'CONFIG_MODULES=y' work/output/kernel.config
-          test "$(sha256sum work/output/kernel.config | awk '{print $1}')" = "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
-          cmp work/output/kernel.config work/g5-a1-baseline-kernel.config
+          # Kconfig records the installed Rust compiler version as generated metadata.
+          # Permit that single toolchain-version line to vary; every other config line
+          # must remain byte-identical to the verified G5-A1 baseline.
+          sed '/^CONFIG_RUSTC_VERSION=/d' work/output/kernel.config > work/output/kernel.config.normalized
+          sed '/^CONFIG_RUSTC_VERSION=/d' work/g5-a1-baseline-kernel.config > work/g5-a1-baseline-kernel.config.normalized
+          test "$(sha256sum work/output/kernel.config.normalized | awk '{print $1}')" = "2f79df60e4b3636d429dbdfac8105e9220930a1b38d46f2a9fd038c8bf721de0"
+          cmp work/output/kernel.config.normalized work/g5-a1-baseline-kernel.config.normalized
+          echo "Only allowed config metadata variance:"
+          diff -u work/g5-a1-baseline-kernel.config work/output/kernel.config || test "$?" -eq 1
+          test "$(grep -c '^CONFIG_RUSTC_VERSION=' work/output/kernel.config)" -eq 1
           diff -u "$BASE" work/output/kernel.config > work/logs/g4-p1-to-g5-a1-kconfig.diff || test "$?" -eq 1
           cp "$FRAGMENT" work/output/g5-a1-stmmac-network.fragment
           {
