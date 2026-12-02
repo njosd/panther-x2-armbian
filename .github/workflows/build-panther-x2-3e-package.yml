@@ -234,6 +234,7 @@ jobs:
           cmp work/boot-mnt/uInitrd work/boot/uInitrd
           cmp work/boot-mnt/boot.scr work/boot/boot.scr
           cmp work/boot-mnt/boot.cmd work/boot/boot.cmd
+          cmp work/boot-mnt/boot.cmd 3e/boot.cmd
           cmp work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
           sudo umount work/boot-mnt
           sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
@@ -247,7 +248,7 @@ jobs:
           grep -q 'mmc' work/data-mnt/3e/TOOL-PATHS.txt
           grep -q 'lsusb' work/data-mnt/3e/TOOL-PATHS.txt
           grep -q 'fdtget' work/data-mnt/3e/TOOL-PATHS.txt
-          grep -q 'BOOT-WARNINGS.md' <(find work/data-mnt/3e -maxdepth 1 -type f -printf '%f\n')
+          test -s work/data-mnt/3e/BOOT-WARNINGS.md
           (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
           DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
           echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
