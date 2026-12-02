@@ -149,6 +149,9 @@ jobs:
           test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
+          cmp ../boot/Image ../g5a2-kernel/output/Image
+          cmp ../boot/kernel.config ../g5a2-kernel/output/kernel.config
+          cmp ../boot/dtb/rockchip/rk3566-panther-x2.dtb ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
           cd ../..
 
       - name: Build complete offline ARM64 tool environment
@@ -199,7 +202,8 @@ jobs:
           printf '%s\n' \
             "Panther X2 Project A — 3E offline test package; PREPARE-ONLY." \
             "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
-            "Linux 6.18.63 Image, G5-A2 Panther DTB, G6-A uInitrd and JP-TvBox U-Boot proper are reused from frozen G6-A." \
+            "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
+            "G6-A contributes only the frozen RAM uInitrd and JP-TvBox U-Boot proper; its old Image and DTB are not used." \
             "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
             "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init still leaves eth0 down and sends no packets." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
@@ -241,8 +245,8 @@ jobs:
           source_g6a_run_id=$SOURCE_G6A_RUN_ID
           source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID
           source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID
-          kernel_image_sha256=$(sha256sum ../boot/Image | awk '{print $1}')
-          kernel_config_sha256=$(sha256sum ../boot/kernel.config | awk '{print $1}')
+          kernel_image_sha256=$(sha256sum work/g5a2-kernel/output/Image | awk '{print $1}')
+          kernel_config_sha256=$(sha256sum work/g5a2-kernel/output/kernel.config | awk '{print $1}')
           kernel_version=6.18.63
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
           debian_suite=bookworm
@@ -280,12 +284,13 @@ jobs:
           sudo e2fsck -fn "${LOOP}p1" 2>&1 | tee work/output/boot-fsck.txt
           sudo e2fsck -fn "${LOOP}p2" 2>&1 | tee work/output/data-fsck.txt
           sudo mount -o ro,noload "${LOOP}p1" work/boot-mnt
-          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+          for item in Image kernel.config uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
             test -s "work/boot-mnt/$item"
           done
           grep -Fq "/dev/mmcblk1p2" work/boot-mnt/TEST-INFO.txt
           ! grep -Fq "/dev/mmcblk0p2" work/boot-mnt/TEST-INFO.txt
           cmp work/boot-mnt/Image work/boot/Image
+          cmp work/boot-mnt/kernel.config work/boot/kernel.config
           cmp work/boot-mnt/uInitrd work/boot/uInitrd
           cmp work/boot-mnt/boot.scr work/boot/boot.scr
           cmp work/boot-mnt/boot.cmd work/boot/boot.cmd
