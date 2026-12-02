@@ -229,6 +229,12 @@ jobs:
             --file 3e/Dockerfile \
             --output type=local,dest=work/rootfs .
           test -x work/rootfs/bin/bash
+          LOADER_PATH=""
+          for candidate in lib/ld-linux-aarch64.so.1 lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1; do
+            if test -x "work/rootfs/$candidate"; then LOADER_PATH="$candidate"; break; fi
+          done
+          test -n "$LOADER_PATH" || { echo "::error::ARM64 dynamic loader missing from packaged rootfs"; find work/rootfs -name 'ld-linux-aarch64.so*' -ls; exit 1; }
+          echo "ARM64 dynamic loader: $LOADER_PATH"
           test -x work/rootfs/usr/sbin/ethtool || test -x work/rootfs/usr/bin/ethtool
           test -x work/rootfs/usr/bin/tcpdump
           test -x work/rootfs/usr/bin/trace-cmd
