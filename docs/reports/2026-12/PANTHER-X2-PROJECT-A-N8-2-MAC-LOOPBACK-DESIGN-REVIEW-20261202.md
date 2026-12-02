@@ -14,7 +14,7 @@
 3. **`dev_direct_xmit()` 有硬性前置条件：网卡必须 running、carrier 必须为 ON，目标 TX queue 不能 frozen 或 driver-stopped。** carrier OFF 时在进入驱动 TX callback 前就会 drop。若当前“网络不通”同时意味着 carrier OFF，原方案不能发出 Loopback 测试帧；不能把这一情况误报为 MAC Loopback FAIL。
 4. `ETH_P_ALL` packet handler 是 RX tap，不是独占接收器。它只持有并释放自己的 skb 引用，原始 skb 仍继续后续接收分发。测试帧不能描述为由 tap “消费并阻断协议栈”。采用实验 EtherType 的目的是让测试帧易于识别；运行时是否有其他 handler 注册同一 EtherType 仍未验证。
 5. RX 侧 `eth_type_trans()` 已将 14-byte Ethernet header 从 `skb->data` 对应长度中 pull 掉。对无 VLAN 的 60-byte 测试帧，接收端应按 `skb->mac_len + skb->len == 60` 验证总帧长；完成线性化后，从 `skb_mac_header(skb)` 起比较 60 bytes。不能用 `skb->len == 60`，也不能从 `skb->data` 起比较完整 Ethernet frame。
-6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer；其中 `dwmac5_rxp_config()` 的全寄存器旧值恢复是一个**条件性并发覆盖风险**，但该函数只挂在 `dwmac510_ops`，Panther 实际 MAC HW version/ops 分支尚未由现有证据确认。不能直接把它写成 Panther 已发生的故障。
+6. 固定源码中存在多个对同一 `GMAC_CONFIG` 地址的 read-modify-write writer。此前将 Panther 的 `dwmac510_ops` 选择写为完全未知并不准确：仓库归档的 Panther 6.1.116 运行日志记录 `Synopsys ID: 0x51`；6.18.63 源码定义 `DWMAC_CORE_5_10 = 0x51`，且 GMAC4 hwif 查表会选择 `dwmac510_ops`。因此这是 Panther 当前最有证据支持的 MAC ops 分支。6.18.63 本轮尚未重新采集同一寄存器 ID，故仍保留跨版本运行时复核项。该 ops 含 `dwmac5_rxp_config()`，但它是否实际执行还取决于 `dma_cap.frpsel` / `tc_entries`，尚无当前 6.18.63 运行日志证明。
 7. 因为 carrier 条件、测试框架选择、寄存器锁覆盖范围和 remove 取消顺序尚未闭合，当前不应开始编写驱动补丁。
 
 ## 2. 现有 STMMAC Loopback 自测试
@@ -81,7 +81,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 | `dwmac4_lib.c:218-227` `stmmac_dwmac4_set_mac()` | enable 置 RE|TE；disable 清 RE|TE | 仅对应 hwif 分支 |
 | `dwmac_lib.c:267-280` `stmmac_set_mac()` | 通过别名 `MAC_CTRL_REG` 更新 MAC_ENABLE_RX/TX | `dwmac4_ops` 较早硬件分支使用的公共 fallback |
 | `stmmac_main.c:1116-1182` `stmmac_mac_link_up()` | 通过 `MAC_CTRL_REG`（同一偏移 0）更新 speed/duplex | 必须按寄存器地址纳入审查 |
-| `dwmac5.c:442-444,516` `dwmac5_rxp_config()` | 暂时清 RE，结束时写回保存的整个 `old_val` | **仅 `dwmac510_ops` 注册此 callback；Panther 实际 ops 未确认** |
+| `dwmac5.c:442-444,516` `dwmac5_rxp_config()` | 暂时清 RE，结束时写回保存的整个 `old_val` | **`dwmac510_ops` 注册此 callback；Panther 6.1.116 记录的 Synopsys ID 0x51 映射到该 ops，6.18.63 同 ID 尚待复核** |
 
 修正此前讨论中的一项错误：固定 6.18.63 commit 的 `dwmac4_core.c` 没有 `dwmac4_set_arp_offload()` / ARPEN 写入路径；不能把其他版本或其他源码树中的 writer 混入本版本清单。
 
@@ -90,7 +90,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 - 若增加统一寄存器锁，所有可能并发的运行期 RMW writer 必须共用同一把锁；只保护 LM 不够。
 - `dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`stmmac_dwmac4_set_mac()`、公共 fallback `stmmac_set_mac()` 等 callback 当前不都携带 `stmmac_priv *`；不能假设它们可直接访问放在 `priv` 的锁。
 - `stmmac_mac_link_up()` 当前从读取到写回跨越若干配置操作。若要用短 IRQ-safe spinlock，需先重构为“先计算字段 mask/value，最后在锁内读取当前寄存器并合并写回”，不能把整个 link-up callback 包进自旋锁。
-- 若 Panther 实际选择 `dwmac510_ops`，`dwmac5_rxp_config()` 的末尾 `writel(old_val)` 可能把函数执行期间其他 writer 对 TE/LM/SARC 等位的更新覆盖。应在确认实际 ops 与调用并发关系后，评估只恢复原先 RE 状态、保留其他当前位的修正；不能现在就认定 Panther 已触发此竞态。
+- Panther 6.1.116 日志的 Synopsys ID `0x51` 对应固定 6.18.63 `DWMAC_CORE_5_10`，GMAC4 hwif 查表选择 `dwmac510_ops`；Rockchip RK3568 glue 不覆盖 MAC hwif 操作表。因此应按 `dwmac510_ops` 路径审查，而不是继续把它视为低概率未知分支。`dwmac5_rxp_config()` 在 `tc_init()` 检测到 `dma_cap.frpsel` 后分配 `tc_entries`，`stmmac_hw_setup()` 在接口 open 时若 `tc_entries != NULL` 就调用 RXP 配置；TC u32 filter replace/delete 也会再次调用。当前归档尚未证明 Panther 6.18.63 的 `frpsel` 是否置位、`tc_entries` 是否分配，因此 RXP writer 的运行时调用条件仍待证实。若该路径执行，其末尾 `writel(old_val)` 存在覆盖函数执行期间其他 GMAC_CONFIG writer 更新的风险；后续应基于调用上下文与并发证据决定是否修正，不能把风险表述为已发生故障。
 - 目前未完成所有调用入口的锁顺序、上下文、生命周期和并发证明，因此锁方案 **HOLD**，不写补丁。
 
 ## 6. debugfs 与设备移除生命周期
@@ -112,7 +112,7 @@ STMMAC RX 路径会按接收描述符长度处理并在需要时扣除 `ETH_FCS_
 实现前必须先确认：
 1. 当前目标接口是否处于 `netif_running=1`、`carrier=1`，以及目标 TX queue 可用；若 carrier OFF，停止使用 `dev_direct_xmit()` 方案，不得把它当作 Loopback 硬件失败。
 2. 优先选择复用现有 STMMAC selftest 代码的方式；若其 carrier/整组离线测试限制不适合，再单独论证 one-shot 入口。
-3. 由实际 MAC HW version ID 确认 `dwmac4_ops`、`dwmac410_ops` 或 `dwmac510_ops`，再决定是否需要纳入 RXP writer。
+3. 复核 6.18.63 当前运行日志中的 Synopsys ID 是否仍为 `0x51`；再确认 `dma_cap.frpsel` / `tc_entries` 是否使 `dwmac5_rxp_config()` 在 open 时实际执行。已有 6.1.116 硬件日志支持 `dwmac510_ops`，不再把 ops 分支视为完全未知。
 4. 完成统一寄存器锁的所有 writer 与调用上下文审计。
 5. 完成 unregister 前取消测试的生命周期设计。
 
@@ -130,3 +130,26 @@ N8-2 的 PASS 只证明该条件下 MAC-side loopback 收发及帧内容正确�
 - [stmmac_selftests.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c)
 - [net/core/dev.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/net/core/dev.c)
 - [net/ethernet/eth.c](https://github.com/ophub/linux-6.18.y/blob/aee4e352a15d636cbc484f56819c6e59474dfd9/net/ethernet/eth.c)
+
+
+## 9.1 补充：Panther MAC HW version 与 hwif 选择证据
+
+仓库现有实机基线 `evidence/network/panther-eth-baseline-redacted.txt`（6.1.116）第 138–140 行记录：
+
+```
+rk_gmac-dwmac fe010000.ethernet: User ID: 0x30, Synopsys ID: 0x51
+rk_gmac-dwmac fe010000.ethernet: DWMAC4/5
+```
+
+固定 Linux 6.18.63 源码对应关系：
+
+- `common.h`：`DWMAC_CORE_5_10 = 0x51`。
+- `hwif.c:21-50`：GMAC4 从 `GMAC4_VERSION` 读取 version register，日志中的 Synopsys ID 取 `DWMAC_SNPSVER` 字段；User ID 是另一个字段。
+- `hwif.c:165-247,293-314`：GMAC4 按 Synopsys ID 由高到低查找 hwif，ID 0x51 匹配 `DWMAC_CORE_5_10`，MAC ops 为 `dwmac510_ops`。
+- `dwmac-rk.c:1650-1710`：RK3568 glue 设置 platform/core type、时钟和 BSP hooks，没有为 Panther 替换 `plat_dat->mac_setup` / MAC ops；因此在该 core type 下使用上述通用 hwif 映射。
+
+所以，旧黄金系统读取到的 0x51 是 Synopsys MAC IP version 字段，不是 User ID 0x30，也不只是“DWMAC4/5”家族标识。该证据强烈支持 Panther 的硬件分支为 DWMAC 5.10 / `dwmac510_ops`。由于当前 6.18.63 运行日志尚未重新记录该寄存器，报告仍将“6.18.63 当前启动再次读到 0x51”列为跨版本复核，而不是伪称已在当前内核实测。
+
+`dwmac510_ops` 确实注册 `.rxp_config = dwmac5_rxp_config`。但函数实际执行有额外条件：`tc_init()` 只有在 `dma_cap.frpsel` 为真时才分配 `tc_entries`；`stmmac_hw_setup()` 在 `tc_entries != NULL` 时调用 `stmmac_rxp_config()`，TC u32 replace/delete 也会调用。当前 6.18.63 运行记录尚未证明该 capability 和调用发生与否。
+
+因此，当前最准确的判断是：**Panther MAC ops 分支已有强证据指向 `dwmac510_ops`；RXP writer 是否在该次启动/接口 open 中实际执行，仍待 6.18.63 运行证据确认。** 不将“函数已注册”误写成“函数已执行”，也不把潜在并发覆盖写成已发生故障。
