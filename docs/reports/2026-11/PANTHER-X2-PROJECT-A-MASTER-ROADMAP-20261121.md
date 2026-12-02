@@ -950,3 +950,12 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 新增只读资料评估：[RGMII TX 物理观测可行性评估](../2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)。复用 2026-11-19 RGMII pinctrl 静态审计和 2026-11-26 G0.7 板级测点资料检索，不重复公开资料搜索。SoC pad 映射可确认：GPIO3_PB5/PB6/PA2/PA3 为 TXD0-3，GPIO3_PB7 为 TXEN/TX_CTL，GPIO3_PA6 为 TXCLK/TXC；但这些不是 PCB 测试点。既有 G0.7 结论仍为 Panther X2 专用原理图、PCB layout、netlist、BOM/testpoint 图未找到，不能从其他 RK3566 板卡套用测点。
 
 物理观测需在资料确认测点后，选择适合 125 MHz DDR RGMII 的探头/示波器或高速逻辑分析仪；只观察 TXC 活动不能证明帧内容，完整时序至少需要同步观察 TXC、TXD[3:0]、TX_CTL。N7 测试帧不重发；任何新帧和探头接入均需另行明确授权。当前物理测量准备 **BLOCKED**，下一步前置是用户本地 Panther X2 原理图、netlist 或清晰 PCB 正反面照片，先做静态 net tracing。
+
+
+## 2026-12-02 Project-A 3E SU08G PREPARE-ONLY package frozen
+
+3E PREPARE-ONLY packaging run `46791955429` was rechecked directly in GitHub Actions. Job `143156687368` completed successfully; artifact `15562980122` (`panther-x2-project-a-3e-SU08G-PREPARE-ONLY`, 77,493,611 bytes) was downloaded and inspected. ZIP SHA-256 `21a4f0cc5285dea2045caba1258c976d71eff08f98599f9df2964d68640e0b16` matched the GitHub artifact digest. Embedded compressed image SHA-256 is `ef2b2445d56cb727f71640b0c56fc366ebd3782d4f61931a2bb7188e4101660c`; expanded raw image SHA-256 is `b5ffb32afa3afe9d6de52c36ea62cb4fda1ca592532500ad84e44f40e8a1054f`. The 10-file ZIP inventory, manifest, internal SHA256SUMS, filesystem reports, capacity report, provenance, and explicit no-hardware-access boundary are recorded in [3E SU08G PREPARE-ONLY archive report](../2026-12/PANTHER-X2-PROJECT-A-3E-SU08G-PREPARE-ONLY-ARCHIVE-20261202.md).
+
+**Freeze status:** exact 3E package identity is frozen by Actions run/artifact IDs and ZIP/compressed/raw image digests. The Git repository contains the archival report and checksum/provenance record; the binary ZIP remains a GitHub Actions artifact (currently expires 2027-01-01), not a Git blob. Download it to durable storage before expiry if long-term binary retention is required.
+
+**Acceptance boundary unchanged:** manifest records `physical_media_writes=none`, `hardware_access=none`, `hardware_boot=not_performed`, and `eMMC_access=none`. No SU08G/SN64G write, Panther X2 boot for this package, eMMC access, network test, or active diagnosis was performed. SU08G physical acceptance remains a separate future step requiring explicit authorization.
