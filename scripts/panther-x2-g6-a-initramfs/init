@@ -46,7 +46,7 @@ TF_PART="/dev/${TF_BLOCK}p2"
 test -b "$TF_PART" || fallback_shell "SU08G 3E_DATA partition is absent: $TF_PART"
 
 echo "Identified SU08G as $TF_BLOCK; 3E_DATA partition is $TF_PART."
-if ! mount -t ext4 -o rw,noatime "$TF_PART" /mnt/3e; then
+if ! mount -t ext4 -o rw "$TF_PART" /mnt/3e; then
     fallback_shell "could not mount SU08G 3E_DATA read-write"
 fi
 
