@@ -7,7 +7,7 @@
 
 - [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过；2026-12-02 TE 接口审查未找到安全窄读取入口，TE 继续橙色未验证。
 
-- [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 直接写入、清零、RMW 与启动/停止调用链；未发现 6.18 独有 TE 清零/覆盖路径，不打补丁，下一步评估 RGMII TXC/TXD/TX_CTL 直接观测。
+- [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 生命周期；补充并发审查发现 DWMAC510 RXP 路径存在条件性旧值恢复覆盖风险，Panther 实际 MAC HW version/ops 尚未确认，不提交补丁。
 
 - [DWMAC4 TE 只读接口审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：确认现有 ethtool register dump 范围过宽、STMMAC debugfs 没有 TE 单项状态文件；6.1.65/6.1.116 同样没有窄接口，TE 维持橙色，不做实机读取。
 
@@ -28,6 +28,10 @@
 - [G4-P-R Provider / Regulator 只读运行时观察（2026-11-27）](reports/2026-11/PANTHER-X2-G4-PR-REGULATOR-READONLY-RUNTIME-OBSERVATION-20261127.md)：RK809 provider 与九路 IO-domain supply 的只读运行时映射及状态记录；不构成 IO-domain consumer 放行。
 
 新对话、新任务和仓库更新必须先回读项目 A 总路线图及实施计划。历史路线文件如与其冲突，以项目 A 文档为准。
+
+
+## 补充设计复核（不改变当前执行主线）
+- [N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：复核现有 STMMAC 自测试、carrier/TX queue 前置条件、RX tap/帧长语义及 GMAC_CONFIG 并发写入；结论为设计候选 HOLD，未批准实现，不替代当前 RGMII 物理观测路线。
 
 ## 项目边界
 
