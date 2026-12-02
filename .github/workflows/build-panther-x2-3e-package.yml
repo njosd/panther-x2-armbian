@@ -19,6 +19,10 @@ concurrency:
 
 env:
   SOURCE_G6A_RUN_ID: "46534055875"
+  SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
+  SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
+  SOURCE_G5A2_DTB_RUN_ID: "46395415951"
+  SOURCE_G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
   TF_IMAGE_BYTES: "7948206080"
   TF_TOTAL_SECTORS: "15523840"
   TF_LAST_USABLE_SECTOR: "15523806"
@@ -57,10 +61,42 @@ jobs:
           run-id: ${{ env.SOURCE_G6A_RUN_ID }}
           github-token: ${{ github.token }}
 
+      - name: Download G5-A2 patched full-kernel build evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G5A2_KERNEL_ARTIFACT }}
+          path: work/g5a2-kernel
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G5A2_KERNEL_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download independently audited G5-A2 Panther DTB
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G5A2_DTB_ARTIFACT }}
+          path: work/g5a2-dtb
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G5A2_DTB_RUN_ID }}
+          github-token: ${{ github.token }}
+
       - name: Verify frozen G6-A image and extract boot payload
         run: |
           set -euo pipefail
           cd work/g6a
+          test -s ../g5a2-kernel/output/Image
+          test -s ../g5a2-kernel/output/kernel.config
+          test -s ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          test -s ../g5a2-kernel/output/SHA256SUMS
+          (cd ../g5a2-kernel/output && sha256sum --check SHA256SUMS)
+          grep -Fxq "status=IMAGE_BUILT" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fxq "kernel_version=6.18.63" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fq "generic PHY runtime-PM enabled guard" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -q "phy_pm_runtime_put" ../g5a2-kernel/logs/vmlinux-symbols.txt
+          grep -q "PHYCR2 post-reset readback" ../g5a2-kernel/logs/Image-strings.txt
+          test -s ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
+          test -s ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          (cd ../g5a2-dtb/output && sha256sum --check SHA256SUMS)
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
@@ -92,6 +128,9 @@ jobs:
           test "$(fdtget -t s "$DTB" /mmc@fe2b0000 status)" = "okay"
           test "$(fdtget -t s "$DTB" /vop@fe040000 status)" = "disabled"
           test "$(fdtget -t s "$DTB" /iommu@fe043e00 status)" = "disabled"
+          sudo install -m 0644 ../g5a2-kernel/output/Image ../boot/Image
+          sudo install -m 0644 ../g5a2-kernel/output/kernel.config ../boot/kernel.config
+          sudo install -m 0644 ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb ../boot/dtb/rockchip/rk3566-panther-x2.dtb
           install -m 0644 ../../3e/boot.cmd ../boot/boot.cmd
           ! grep -Fq "G4-P1" ../boot/boot.cmd
           ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
@@ -179,7 +218,9 @@ jobs:
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
           sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
-          sudo install -m 0644 work/g6a/kernel.config work/data-mnt/3e/reference/kernel.config
+          sudo install -m 0644 work/g5a2-kernel/output/kernel.config work/data-mnt/3e/reference/kernel.config
+          sudo install -m 0644 work/g5a2-kernel/output/BUILD-MANIFEST.txt work/data-mnt/3e/reference/G5-A2-KERNEL-BUILD-MANIFEST.txt
+          sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
@@ -198,6 +239,10 @@ jobs:
           status=PASS_PREPARE_ONLY_PENDING_VALIDATION
           stage=Project-A-3E
           source_g6a_run_id=$SOURCE_G6A_RUN_ID
+          source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID
+          source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID
+          kernel_image_sha256=$(sha256sum ../boot/Image | awk '{print $1}')
+          kernel_config_sha256=$(sha256sum ../boot/kernel.config | awk '{print $1}')
           kernel_version=6.18.63
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
           debian_suite=bookworm
@@ -290,6 +335,13 @@ jobs:
             echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
             echo "deliverable=Etcher-ready compressed raw SU08G image"
             echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
+            echo "source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID"
+            echo "source_g5a2_kernel_artifact=$SOURCE_G5A2_KERNEL_ARTIFACT"
+            echo "source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID"
+            echo "source_g5a2_dtb_artifact=$SOURCE_G5A2_DTB_ARTIFACT"
+            echo "kernel_image_sha256=$(sha256sum work/boot/Image | awk '{print $1}')"
+            echo "kernel_config_sha256=$(sha256sum work/boot/kernel.config | awk '{print $1}')"
+            echo "kernel_patches=RTL8211F PHYCR2 readback diagnostic; generic PHY runtime-PM enabled guard"
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
             echo "debian_suite=bookworm"
