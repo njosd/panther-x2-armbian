@@ -2,7 +2,7 @@
 
 ## 结论
 
-**3E 镜像已完成实机内核启动，但自动进入 3E / BL-01 失败。根因已定位并提交源代码修正；修正版 initramfs 和新 3E 镜像尚未构建、尚未实机验证。**
+**3E 镜像已完成实机内核启动，但自动进入 3E / BL-01 失败。根因已定位；修正版 G6-A initramfs 已成功构建并通过下载后独立内容/哈希核验。新完整 3E 镜像正在重新构建，尚未实机验证。**
 
 本次失败不是 DDR、MMC 控制器、SU08G 卡或 Linux 设备编号问题，而是 initramfs 的 BusyBox applet 链接不完整。
 
@@ -53,3 +53,38 @@
 - 没有挂载或写入 eMMC；SN64G 不在操作范围。
 - 原 3E artifact `15571426348` 保留为失败候选，不应再次用于自动 BL-01 验收。
 
+
+
+## 2026-12-02 修正版 G6-A initramfs 构建与独立审计
+
+### 构建来源
+
+- G6-A workflow run：`46814038253`，结论 SUCCESS。
+- G6-A workflow commit：`a7545f9e70f10ace79cd1f86c94f5dddae4c333f`。
+- Artifact ID：`15573325915`；artifact 名称：`panther-x2-g6-a-initramfs-ip-PREPARE-ONLY`。
+- Artifact ZIP SHA256：`f69bcf2317e5e8f61e1963d576ed181a833a4e3fe8f08efb50348fc6c7b2b90f`。
+- `uInitrd` SHA256：`96407a4dd9dccf7683740a2538d30e0804e6d10bef0048155f70fdd3655bacde`。
+- `initramfs.cpio.gz` SHA256：`8b218c7ea5b915ea243404b74fb952ad1e31cbd479778f1094db79237a0775da`。
+
+### 下载后独立核验
+
+- Artifact ZIP 内 8 项文件均通过 `SHA256SUMS`。
+- Manifest 字段格式已纠正，包含 `busybox_test_applet=enabled_and_linked`、`busybox_ip_link=built_and_read_only_smoke_tested`。
+- cpio 内 `init` 与仓库源文件逐字节一致；`bin/test` 为指向 `busybox` 的符号链接；`bin/[ ` 不存在；`/init` 不再含 `[ ` 条件依赖。
+- BusyBox 1.37.0 为静态 ARM64 构建；applet 清单含 `ash`、`ip`、`sleep`、`test`。
+- 以上是构建工件与内容审计，不是 Panther 实机验证。
+
+### 完整 3E 重新打包
+
+- `.github/workflows/build-panther-x2-3e-package.yml` 已更新，改用 G6-A run `46814038253` / artifact `15573325915`，并记录 commit、artifact ZIP SHA256 和实际 uInitrd SHA256。
+- 增加 cpio 内容门禁：要求 `/init` 与源码一致、`bin/test` 确为 BusyBox 符号链接、`[` 链接不存在。
+- 更新提交：`eef0bd48c9fd741b44ed1b6b14e45cf7884647c8`。
+- 新完整 3E package run：`46815847577`，截至本报告更新时仍排队/等待执行；较早的过渡 run `46815788669` 使用同一新 initramfs，但早于最后一轮门禁强化，不作为最终候选。
+
+### 当前状态与边界
+
+- 修正版 G6-A initramfs：构建 SUCCESS，下载后独立核验 PASS。
+- 完整 3E SU08G 镜像：尚未完成最终构建与独立镜像审计。
+- Panther 实机 BL-01：NOT TESTED；不得声称自动启动、链路或 EEE 基线通过。
+- 没有烧录 TF、没有访问或写入 eMMC、没有硬件启动。
+- 没有发包、DHCP、ARP 或 IP 配置；旧失败 artifact `15571426348` 不得复用。
