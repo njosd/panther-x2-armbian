@@ -133,3 +133,21 @@ link-down、open 错误回滚、XDP release、suspend（无 WOL）及 resume 错
 - [6.1.65 dwmac4_lib.c](https://github.com/unifreq/linux-6.1.y/blob/4428b96f34a16e9a0beeed1dcb0ae3d4326145fc/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c)
 - [6.1.116 dwmac4_core.c](https://github.com/unifreq/linux-6.1.y/blob/5eb841b59d6ead6e264163785a634e78f0253c8e/drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c)
 - [6.1.116 dwmac4_lib.c](https://github.com/unifreq/linux-6.1.y/blob/5eb841b59d6ead6e264163785a634e78f0253c8e/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c)
+
+
+## 9. 补充：GMAC_CONFIG 并发 RMW writer 盘点（2026-12-02）
+
+本节补充原报告的并发访问维度。原报告重点审查 TE 的顺序生命周期和版本差异；它不应被解读为已经证明所有运行期 read-modify-write 都具备互斥保护。
+
+固定 commit `aee4e352a15d636cbc484f56819c6e59474dfd9` 的直接写入点按寄存器地址核对如下：
+
+- `dwmac4_core.c`：`dwmac4_core_init()`（只 OR `GMAC_CORE_INIT`）、`dwmac4_rx_ipc_enable()`、`dwmac4_pmt()`、`dwmac4_set_mac_loopback()`、`dwmac4_sarc_configure()`。
+- `dwmac4_lib.c`：`dwmac4_dma_start_tx()`、`dwmac4_dma_start_rx()`、`stmmac_dwmac4_set_mac()`。
+- `stmmac_main.c`：`stmmac_mac_link_up()` 通过别名 `MAC_CTRL_REG`（偏移同为 0）更新 speed/duplex。
+- `dwmac5.c`：`dwmac5_rxp_config()` 暂时清 RE，并在结束时写回保存的整个 `old_val`。但固定 commit 中该 callback 只注册在 `dwmac510_ops`；`dwmac4_ops` 与 `dwmac410_ops` 没有该 `.rxp_config` 项。Panther 实际 MAC HW version/ops 分支尚未确认，因此这是条件性风险，不是已证实的 Panther 运行时竞态。
+
+若实际选择 `dwmac510_ops` 且 RXP 配置与其他 GMAC_CONFIG writer 并发，`dwmac5_rxp_config()` 末尾恢复整个旧值可能覆盖期间对 TE、LM、SARC、IPC 等位的更新。合理的后续修正方向是：对清 RE 和恢复 RE 的短寄存器操作做统一互斥，恢复时只恢复本函数临时改变的 RE 位，保留寄存器其他位的当前值；不得在整个 RX parser 配置过程持有 IRQ-safe spinlock。
+
+固定 6.18.63 commit 的 `dwmac4_core.c` 不包含 `dwmac4_set_arp_offload()` / ARPEN 写入路径；不得将其他源码版本的该 writer 混入本版本清单。
+
+结论修订：原报告“未发现 TE 清零/整寄存器覆盖路径”只适用于已审查的顺序生命周期与非并发语境。并发 RMW 是否存在丢失更新风险，仍需结合 Panther 实际 MAC HW version、ops 选择、所有 callback 调用上下文及统一锁方案继续审查。当前仍不支持直接提交补丁。
