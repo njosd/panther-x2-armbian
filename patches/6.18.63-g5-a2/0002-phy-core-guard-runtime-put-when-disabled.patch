@@ -25,7 +25,7 @@ diff --git a/drivers/phy/phy-core.c b/drivers/phy/phy-core.c
 index 160ecb757d1d..e2a2a99d0698 100644
 --- a/drivers/phy/phy-core.c
 +++ b/drivers/phy/phy-core.c
-@@ -207,6 +207,9 @@ void phy_pm_runtime_put(struct phy *phy)
+@@ -193,6 +193,9 @@ void phy_pm_runtime_put(struct phy *phy)
  	if (!phy)
  		return;
  
