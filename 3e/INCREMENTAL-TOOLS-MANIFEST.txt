@@ -1,0 +1,42 @@
+# Frozen 3E existing toolset — sourced from 3E Dockerfile and Actions build log
+# Status: present in the ARM64 Debian rootfs build; runtime on Panther not individually verified.
+bash
+coreutils
+findutils
+grep
+sed
+gawk
+diffutils
+procps
+psmisc
+util-linux
+file
+less
+xxd
+unzip
+zip
+xz-utils
+zstd
+bzip2
+gzip
+tar
+iproute2 (ip)
+ethtool
+tcpdump
+trace-cmd
+strace
+iperf3
+device-tree-compiler (dtc; fdtget; fdtput)
+binutils (readelf; objdump; nm)
+kmod
+pciutils
+usbutils
+libdrm-tests (modetest)
+mmc-utils (mmc)
+python3
+ca-certificates
+
+# New files installed under /3e/tools by this incremental extension
+panther-abcd-tx (reused static AArch64 artifact; not rebuilt)
+verify-pcap.py (reused repository source; Python self-test in CI)
+3e-toolbox.sh (new helper: inventory, read-only snapshot, hash, pack/unpack, pcap)
