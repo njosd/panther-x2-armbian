@@ -10,8 +10,13 @@ Panther X2 and the 8 GB SU08G TF card.
   byte-for-byte unchanged.
 - Reuse the G6-A RAM initramfs; do not import G6-B's ABCD sender or G6-B trace
   controller.
-- No kernel rebuild, driver patch, eMMC access, physical TF write or hardware
-  boot is performed by the packaging workflow.
+- Reuse the frozen G6-A kernel Image and G5-A2 DTB for this package revision.
+  The separate 3E kernel-fix build is tracked independently; this package must
+  consume its verified artifact only after that build passes.
+- Reuse the frozen JP-TvBox U-Boot proper. Regenerate only boot.cmd/boot.scr
+  from the tracked 3E source to correct stale G4-P1/G6-A labels; the load
+  addresses and boot order remain unchanged.
+- No eMMC access, physical TF write or hardware boot is performed by packaging.
 
 ## TF layout
 
@@ -40,6 +45,11 @@ mkdir -p /mnt/3e
 mount -t ext4 /dev/mmcblk1p2 /mnt/3e
 /mnt/3e/3e/enter-3e.sh /mnt/3e
 ```
+
+The offline tool environment includes USB, MMC, DRM/KMS and device-tree
+inspection tools (including `lsusb`, `mmc`, `modetest`, `dtc` and `fdtget`).
+See [BOOT-WARNINGS.md](BOOT-WARNINGS.md) for the evidence-based classification
+of boot warnings and the fixes/limitations. These tools do not run automatically.
 
 The helper bind-mounts `/dev`, `/proc` and `/sys` inside the ARM64 tool
 environment and enters it. It does not start any diagnostic profile or change
