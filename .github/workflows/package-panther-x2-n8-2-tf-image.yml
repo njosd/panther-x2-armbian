@@ -30,12 +30,25 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install image and ARM64 runtime packaging tools
+      - name: Install image tools and fetch ARM64 ethtool runtime
         run: |
           set -euo pipefail
-          sudo dpkg --add-architecture arm64
+          # Keep the hosted runner's preconfigured Ubuntu mirrors amd64-only.
+          # Ubuntu arm64 packages are served from ports.ubuntu.com.
           sudo apt-get update
           sudo apt-get install -y binutils cpio device-tree-compiler e2fsprogs file gdisk gzip             qemu-user-static u-boot-tools zstd busybox-static
+          sudo dpkg --add-architecture arm64
+          for source in /etc/apt/sources.list.d/*.sources; do
+            if [ -f "$source" ]; then
+              sudo sed -i -E '/^Architectures:/c\Architectures: amd64' "$source"
+            fi
+          done
+          sudo tee /etc/apt/sources.list.d/ubuntu-ports-arm64.list >/dev/null <<'EOF'
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble main universe
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-updates main universe
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-security main universe
+          EOF
+          sudo apt-get update
           sudo apt-get install --download-only --no-install-recommends ethtool:arm64
 
       - name: Download frozen N8-2 kernel, G5-A2 Ethernet DTB and G4-P1 boot support
