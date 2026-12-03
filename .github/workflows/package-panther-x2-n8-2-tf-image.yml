@@ -30,25 +30,35 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install image and ARM64 runtime packaging tools
+      - name: Install packaging and cross-build tools (established Ubuntu runner flow)
         run: |
           set -euo pipefail
-          sudo dpkg --add-architecture arm64
-          # Isolate this arm64 package-resolution pass from runner-provided sources.
-          # Some runner sources (notably security.ubuntu.com) do not publish arm64 indexes.
-          sudo tee /tmp/ubuntu-ports-arm64.list >/dev/null <<'EOF'
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble main universe
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-updates main universe
-          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-security main universe
-          EOF
-          APT_ARM64=(
-            -o Dir::Etc::sourcelist=/tmp/ubuntu-ports-arm64.list
-            -o Dir::Etc::sourceparts=-
-            -o APT::Architecture=arm64
-            -o APT::Architectures=arm64
-          )
-          sudo apt-get "${APT_ARM64[@]}" update
-          sudo apt-get "${APT_ARM64[@]}" install --download-only --no-install-recommends ethtool:arm64
+          sudo apt-get update
+          sudo apt-get install -y binutils build-essential cpio device-tree-compiler e2fsprogs file gcc-aarch64-linux-gnu gdisk gzip libc6-dev-arm64-cross qemu-user-static u-boot-tools xz-utils zstd
+
+      - name: Build pinned static ARM64 ethtool (no target package index or runtime libraries)
+        run: |
+          set -euo pipefail
+          VERSION=7.2
+          URL=https://www.kernel.org/pub/software/network/ethtool/ethtool-7.2.tar.xz
+          SHA256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823
+          mkdir -p work/ethtool-src work/ethtool-output
+          curl --fail --location --retry 3 --retry-delay 2 "$URL" -o work/ethtool-7.2.tar.xz
+          echo "$SHA256  work/ethtool-7.2.tar.xz" | sha256sum --check -
+          tar -xJf work/ethtool-7.2.tar.xz -C work/ethtool-src --strip-components=1
+          cd work/ethtool-src
+          ./configure --host=aarch64-linux-gnu --prefix=/usr --sbindir=/usr/sbin \
+            --with-bash-completion-dir=no --disable-netlink --disable-pretty-dump \
+            CC=aarch64-linux-gnu-gcc CFLAGS="-O2" LDFLAGS="-static"
+          make -j2
+          install -m 0755 ethtool ../ethtool-output/ethtool
+          readelf -h ../ethtool-output/ethtool | grep -q AArch64
+          if readelf -l ../ethtool-output/ethtool | grep -q INTERP; then
+            echo "::error::ethtool must be statically linked for the RAM initramfs"
+            exit 1
+          fi
+          qemu-aarch64-static ../ethtool-output/ethtool --version | tee ../ethtool-output/version.txt
+          sha256sum ../ethtool-output/ethtool ../ethtool-7.2.tar.xz | tee ../ethtool-output/SHA256SUMS
 
       - name: Download frozen N8-2 kernel, G5-A2 Ethernet DTB and G4-P1 boot support
         uses: actions/download-artifact@v6
@@ -128,7 +138,7 @@ jobs:
             sha256sum work/boot/Image work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/output/JP-TvBox-u-boot.itb work/initramfs/busybox
           } | tee work/output/FROZEN-INPUTS.txt
 
-      - name: Assemble RAM initramfs with ARM64 ethtool
+      - name: Assemble RAM initramfs with the verified static ARM64 ethtool
         run: |
           set -euo pipefail
           ROOT=work/initramfs
@@ -141,16 +151,15 @@ jobs:
             qemu-aarch64-static "$ROOT/bin/busybox" --list | grep -qx "$applet"
             ln -sf busybox "$ROOT/bin/$applet"
           done
-          for deb in /var/cache/apt/archives/*_arm64.deb; do
-            test -f "$deb" && dpkg-deb -x "$deb" "$ROOT"
-          done
-          test -x "$ROOT/usr/sbin/ethtool" || test -x "$ROOT/usr/bin/ethtool"
-          ETHTOOL="$ROOT/usr/sbin/ethtool"
-          test -x "$ETHTOOL" || ETHTOOL="$ROOT/usr/bin/ethtool"
+          install -m 0755 work/ethtool-output/ethtool "$ROOT/usr/sbin/ethtool"
           install -m 0755 scripts/panther-x2-n8-2/init "$ROOT/init"
           ln -sf ../usr/sbin/ethtool "$ROOT/sbin/ethtool"
-          if test ! -x "$ROOT/sbin/ethtool"; then ln -sf ../usr/bin/ethtool "$ROOT/sbin/ethtool"; fi
-          qemu-aarch64-static -L "$ROOT" "$ETHTOOL" --version
+          readelf -h "$ROOT/usr/sbin/ethtool" | grep -q AArch64
+          if readelf -l "$ROOT/usr/sbin/ethtool" | grep -q INTERP; then
+            echo "::error::ethtool runtime unexpectedly requires a dynamic loader"
+            exit 1
+          fi
+          qemu-aarch64-static "$ROOT/usr/sbin/ethtool" --version
           qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/init"
           cp scripts/panther-x2-n8-2/init work/output/init
           cp scripts/panther-x2-n8-2/boot.cmd work/output/boot.cmd
@@ -239,7 +248,7 @@ jobs:
             echo "dtb=g5-a2 GMAC/MDIO/RTL8211F enabled"
             echo "carrier_required=yes"
             echo "manual_test=ethtool -t eth0 offline"
-            echo "initramfs=RAM; ethtool arm64 package and dependencies"
+            echo "initramfs=RAM; statically linked ARM64 ethtool 7.2; no target shared libraries"\n            echo "ethtool_source_sha256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823"\n            echo "ethtool_binary_sha256=$(sha256sum work/ethtool-output/ethtool | cut -c1-64)"
             echo "target_media=SU08G nominal 8 GB TF"
             echo "target_capacity_bytes=$TF_IMAGE_BYTES"
             echo "target_total_sectors=$TF_TOTAL_SECTORS"
