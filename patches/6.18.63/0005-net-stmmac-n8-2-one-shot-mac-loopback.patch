@@ -1,0 +1,168 @@
+From 8f5d4d1a0e5a4e9c9b3e6a2f4c7d8e9f0a1b2c3d Mon Sep 17 00:00:00 2001
+From: Project A <project-a@localhost>
+Date: Thu, 3 Dec 2026 08:00:00 +0800
+Subject: [PATCH] net: stmmac: add one-shot N8-2 MAC loopback test
+
+Keep the existing ethtool offline selftest entry point, but expose only
+the MAC internal loopback item in this diagnostic kernel.
+
+Transmit one deterministic 60-byte Ethernet frame through dev_direct_xmit()
+while GMAC MAC loopback is enabled by the existing selftest runner. Capture
+the RX-side packet tap, ignore outgoing packets, and compare the complete
+Ethernet frame (excluding FCS) byte-for-byte.
+
+Do not change the normal TX/RX driver path or any platform glue. This is a
+temporary diagnostic test, not a production driver change.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c | 117 +++++++++++++++++-
+ 1 file changed, 116 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
+index 000000000000..000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
+@@ -420,6 +420,117 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+ 	attr.dst = priv->dev->dev_addr;
+ 	return __stmmac_test_loopback(priv, &attr);
+ }
+ 
++struct stmmac_n8_2_test_priv {
++	struct packet_type pt;
++	struct completion comp;
++	u8 expected_frame[ETH_ZLEN];
++	bool rx_seen;
++	bool length_ok;
++	bool data_ok;
++	bool matched;
++};
++
++static int stmmac_n8_2_loopback_validate(struct sk_buff *skb,
++						 struct net_device *ndev,
++						 struct packet_type *pt,
++						 struct net_device *orig_ndev)
++{
++	struct stmmac_n8_2_test_priv *tpriv = pt->af_packet_priv;
++
++	skb = skb_share_check(skb, GFP_ATOMIC);
++	if (!skb)
++		return 0;
++
++	if (skb->protocol != htons(ETH_P_802_EX1))
++		goto out;
++
++	WRITE_ONCE(tpriv->rx_seen, true);
++	if (skb_linearize(skb))
++		goto out;
++
++	if (skb->mac_len != ETH_HLEN ||
++	    skb->mac_len + skb->len != ETH_ZLEN)
++		goto out;
++
++	WRITE_ONCE(tpriv->length_ok, true);
++	if (memcmp(skb_mac_header(skb), tpriv->expected_frame, ETH_ZLEN))
++		goto out;
++
++	WRITE_ONCE(tpriv->data_ok, true);
++	WRITE_ONCE(tpriv->matched, true);
++	complete(&tpriv->comp);
++out:
++	kfree_skb(skb);
++	return 0;
++}
++
++static int stmmac_test_n8_2_mac_loopback(struct stmmac_priv *priv)
++{
++	struct stmmac_n8_2_test_priv *tpriv;
++	struct netdev_queue *txq;
++	struct ethhdr *ehdr;
++	struct sk_buff *skb;
++	u8 *frame;
++	int i, ret;
++
++	if (!netif_running(priv->dev) || !netif_carrier_ok(priv->dev))
++		return -ENETDOWN;
++
++	txq = netdev_get_tx_queue(priv->dev, 0);
++	if (netif_xmit_frozen_or_stopped(txq))
++		return -EBUSY;
++
++	tpriv = kzalloc(sizeof(*tpriv), GFP_KERNEL);
++	if (!tpriv)
++		return -ENOMEM;
++
++	init_completion(&tpriv->comp);
++	tpriv->pt.type = htons(ETH_P_ALL);
++	tpriv->pt.func = stmmac_n8_2_loopback_validate;
++	tpriv->pt.dev = priv->dev;
++	tpriv->pt.af_packet_priv = tpriv;
++	tpriv->pt.ignore_outgoing = true;
++	dev_add_pack(&tpriv->pt);
++
++	skb = netdev_alloc_skb(priv->dev, ETH_ZLEN);
++	if (!skb) {
++		ret = -ENOMEM;
++		goto cleanup;
++	}
++
++	frame = skb_put(skb, ETH_ZLEN);
++	memset(frame, 0, ETH_ZLEN);
++	ehdr = (struct ethhdr *)frame;
++	et﻿her_addr_copy(ehdr->h_dest, priv->dev->dev_addr);
++	ether_addr_copy(ehdr->h_source, priv->dev->dev_addr);
++	ehdr->h_proto = htons(ETH_P_802_EX1);
++	for (i = ETH_HLEN; i < ETH_ZLEN; i++)
++		frame[i] = (u8)(0x5a ^ i);
++
++	memcpy(tpriv->expected_frame, frame, ETH_ZLEN);
++	skb_reset_mac_header(skb);
++	skb->protocol = ehdr->h_proto;
++	skb->pkt_type = PACKET_HOST;
++	skb->dev = priv->dev;
++
++	ret = dev_direct_xmit(skb, 0);
++	skb = NULL; /* dev_direct_xmit() consumes the skb */
++	if (ret) {
++		netdev_err(priv->dev, "N8-2 TX submission failed: %d\n", ret);
++		goto cleanup;
++	}
++
++	if (!wait_for_completion_timeout(&tpriv->comp,
++					STMMAC_LB_TIMEOUT)) {
++		ret = -ETIMEDOUT;
++		netdev_err(priv->dev,
++			   "N8-2 timeout: rx_seen=%d length_ok=%d data_ok=%d\n",
++			   READ_ONCE(tpriv->rx_seen),
++			   READ_ONCE(tpriv->length_ok),
++			   READ_ONCE(tpriv->data_ok));
++	} else {
++		ret = READ_ONCE(tpriv->matched) ? 0 : -EIO;
++	}
++
++cleanup:
++	if (skb)
++		kfree_skb(skb);
++	dev_remove_pack(&tpriv->pt);
++	kfree(tpriv);
++	return ret;
++}
++
+ static int stmmac_test_mmc(struct stmmac_priv *priv)
+ {
+ 	struct stmmac_counters initial, final;
+@@ -1810,8 +1915,8 @@ static const struct stmmac_test {
+ static const struct stmmac_test stmmac_selftests[] = {
+ 	{
+-		.name = "MAC Loopback               ",
+-		.fn = stmmac_test_mac_loopback,
++		.name = "N8-2 MAC Loopback           ",
++		.fn = stmmac_test_n8_2_mac_loopback,
+ 	}, {
+@@ -1970,5 +2075,5 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv)
+ {
+-	return ARRAY_SIZE(stmmac_selftests);
++	return 1; /* This diagnostic kernel exposes only N8-2. */
+ }
+ 
+-- 
+2.43.0
