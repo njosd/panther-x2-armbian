@@ -147,10 +147,18 @@ jobs:
           sudo mknod -m 666 "$ROOT/dev/null" c 1 3
           install -m 0755 "$ROOT/busybox" "$ROOT/bin/busybox"
           rm "$ROOT/busybox"
-          for applet in ash sh mount mkdir cat uname dmesg tail echo ls test sleep ifconfig; do
-            qemu-aarch64-static "$ROOT/bin/busybox" --list | grep -qx "$applet"
+          APPLETS="$(qemu-aarch64-static "$ROOT/bin/busybox" --list)"
+          for applet in ash sh mount mkdir cat uname dmesg tail echo ls test sleep; do
+            printf '%s\n' "$APPLETS" | grep -qx "$applet" || {
+              echo "::error::Required BusyBox applet missing: $applet"
+              exit 1
+            }
             ln -sf busybox "$ROOT/bin/$applet"
           done
+          # ifconfig is optional: the N8-2 init script already handles its absence.
+          if printf '%s\n' "$APPLETS" | grep -qx ifconfig; then
+            ln -sf busybox "$ROOT/bin/ifconfig"
+          fi
           install -m 0755 work/ethtool-output/ethtool "$ROOT/usr/sbin/ethtool"
           install -m 0755 scripts/panther-x2-n8-2/init "$ROOT/init"
           ln -sf ../usr/sbin/ethtool "$ROOT/sbin/ethtool"
