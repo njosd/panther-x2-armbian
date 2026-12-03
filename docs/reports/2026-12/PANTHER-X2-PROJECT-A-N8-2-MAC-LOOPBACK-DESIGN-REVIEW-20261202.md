@@ -231,3 +231,21 @@ The test result is FAIL
 - N8-2 结果作为 MAC 内部回环补充证据保留，不替代 Project A 原有 TX 分层路线。
 - 下一项候选改为 RTL8211F PHY PCS internal loopback：通过 PHY BMCR（寄存器 0）bit 14 使 RGMII TX 数据路由至 RGMII RX 数据路径。该测试需在恢复 3E BL-1 后另行准备和授权；先只读确认 PHY 型号/ID、BMCR 原值、MDIO 访问方式及恢复策略，再决定执行。
 - PHY PCS loopback 能覆盖 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字路径，但不验证 PHY 模拟线路侧、MDI 差分输出、磁性器件、网线或对端接收。
+
+
+## 11. 2026-12-03 N8-2-R：TX callback 返回值与 descriptor completion 证据边界补充
+
+对照 6.18.63 `net/core/dev.c` 与 STMMAC `stmmac_xmit()` 后，必须修正对 N8-2 TX 提交状态的解释：
+
+- N8-2 代码在 `dev_direct_xmit()` 返回非零时会报告 TX submission failed；本次实际进入 RX timeout 分支，说明 direct-xmit 没有返回非零错误，驱动回调返回了 `NETDEV_TX_OK`。
+- 但 6.18.63 `stmmac_xmit()` 在 DMA mapping 失败时会记录 `Tx DMA map failed`、释放 skb、增加 STMMAC 私有 `tx_dropped`，仍返回 `NETDEV_TX_OK`。
+- 6.18.63 还存在条件性 EST max-SDU drop 路径，也通过同一错误出口返回 `NETDEV_TX_OK`。
+- 因此 N8-2 的 direct-xmit 返回状态只证明请求通过 API/驱动回调返回层；**不能证明 DMA mapping 成功、descriptor 已准备、OWN 已 handoff 或 TX completion 已发生。**
+
+N8-2 归档没有保存与本次测试帧对应的完整 dmesg、mapping/drop 结果、descriptor index/OWN、tail-pointer、writeback、TX IRQ/NAPI 和 reclaim 时间线。测试后累计 TX/RX 统计不是单帧增量，不能补足这些缺口。
+
+同时，N7 已在另一轮 6.18.63 实机测试中观察到完整的 DMA mapping→OWN→tail pointer→writeback/reclaim 路径，369/369 trace entries 完整。这证明 N7 那一帧的 TX descriptor 路径成功，但不等于 N8-2 那一帧成功。
+
+详细固定源码对照、黄金版本差异、DWMAC4 tail-pointer doorbell 语义和后续最小化观察方案见：[N8-2-R / STMMAC TX callback 至 descriptor completion 边界审查](PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)。
+
+**修正后的 N8-2 结论：** direct-xmit/ndo_start_xmit 层没有向测试返回提交错误；TX DMA mapping 与 descriptor handoff/completion 仍未验证；RX handler 未观察到目标帧；故障仍未定位。N8-2 原测试保持关闭，不重跑、不修补原包。
