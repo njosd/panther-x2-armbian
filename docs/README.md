@@ -7,7 +7,7 @@
 
 - [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过；2026-12-02 TE 接口审查未找到安全窄读取入口，TE 继续橙色未验证。
 
-- [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 生命周期；补充并发审查发现 DWMAC510 RXP 路径存在条件性旧值恢复覆盖风险，Panther 实际 MAC HW version/ops 尚未确认，不提交补丁。
+- [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 生命周期；补充并发审查发现 DWMAC510 RXP 路径存在条件性旧值恢复覆盖风险；N8-2 6.18.63 实机已观察 Synopsys ID 0x51，对应 dwmac510_ops，不提交补丁。
 
 - [DWMAC4 TE 只读接口审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：确认现有 ethtool register dump 范围过宽、STMMAC debugfs 没有 TE 单项状态文件；6.1.65/6.1.116 同样没有窄接口，TE 维持橙色，不做实机读取。
 
@@ -31,7 +31,8 @@
 
 
 ## 补充设计复核（不改变当前执行主线）
-- [N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：当前 6.18.63 实机确认 Synopsys ID 0x51（DWMAC510）、接口最终 carrier=1；CONFIG_STMMAC_SELFTESTS 未启用，RXP 是否实际执行待 frpsel/tc_entries 证据；设计 HOLD，未批准补丁，不替代 RGMII 物理观测路线。
+- [N8-2 MAC Loopback 实机结果归档（2026-12-03）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：6.18.63 实机网卡/RTL8211F/1Gbps carrier 正常；唯一一次 MAC 内部 loopback FAIL，rx_seen=0、-ETIMEDOUT。明确该测试止于 RK3566 MAC 内部，不经过 PHY 数据回环。
+- [RTL8211F PHY PCS Internal Loopback 设计与单次验证计划（2026-12-03）](reports/2026-12/PANTHER-X2-PROJECT-A-RTL8211F-PHY-PCS-LOOPBACK-PLAN-20261203.md)：依据 RTL8211F BMCR bit 14 的 PCS loopback 定义，规划覆盖 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的单次验证；先恢复 3E BL-1，只读确认 PHY 变体、phylib API 和恢复策略，尚未写 MDIO/执行。
 
 ## 项目边界
 
