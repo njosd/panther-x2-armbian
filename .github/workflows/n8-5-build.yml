@@ -80,7 +80,11 @@ jobs:
           diff -u work/g5a2/output/kernel.config work/kernel-out/.config || true
           echo "=== Config hashes ==="
           sha256sum work/g5a2/output/kernel.config work/kernel-out/.config
-          cmp work/kernel-out/.config work/g5a2/output/kernel.config
+          # RUSTC_VERSION is generated host-toolchain metadata, not a requested kernel option.
+          # Compare every other config line exactly; retain the runner's detected Rust version.
+          grep -v '^CONFIG_RUSTC_VERSION=' work/g5a2/output/kernel.config > work/kernel-out/baseline.config.compare
+          grep -v '^CONFIG_RUSTC_VERSION=' work/kernel-out/.config > work/kernel-out/current.config.compare
+          cmp work/kernel-out/current.config.compare work/kernel-out/baseline.config.compare
           make -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
           test "$(make -s -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)" = "6.18.63+"
       - name: Build kernel Image
