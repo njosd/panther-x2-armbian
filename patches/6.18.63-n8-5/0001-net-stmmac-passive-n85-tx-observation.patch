@@ -4,12 +4,12 @@ Subject: [PATCH] net: stmmac: add passive N8-5 TX observation probes
 Pinned source: unifreq/linux-6.18.y
 Commit: aee4e352a15d636cbc484f56819c6e59474dfd9f
 
-The probes only emit trace_printk records for the exact 64-byte N85T
-test frame. They do not modify skb data, queue selection, descriptors,
-DMA operations, retry behavior, or error handling.
+Observe only the exact 64-byte N85T test frame. The probes do not alter
+skb contents, queue selection, descriptors, DMA operations, retries,
+or error handling.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 38 +++++++++++++++++++++++
- 1 file changed, 38 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 42 +++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
@@ -18,14 +18,11 @@ index 000000000000..000000000000 100644
 @@ -4850,6 +4850,25 @@
 +/*
 + * N8-5: passive observation of one fixed 64-byte diagnostic frame.
-+ * No packet or descriptor state is changed by these probes.
++ * Copying through skb_copy_bits keeps the probe read-only for non-linear SKBs.
 + */
-+static bool stmmac_n85_match(const struct sk_buff *skb)
++static bool stmmac_n85_match(const struct sk_buff *skb, u8 *frame)
 +{
-+	u8 frame[64];
-+
-+	if (skb->len != sizeof(frame) ||
-+	    skb_copy_bits(skb, 0, frame, sizeof(frame)))
++	if (skb->len != 64 || skb_copy_bits(skb, 0, frame, 64))
 +		return false;
 +
 +	return frame[12] == 0x88 && frame[13] == 0xb5 &&
@@ -37,48 +34,52 @@ index 000000000000..000000000000 100644
 +
  static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  {
-@@ -4863,6 +4882,10 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4863,6 +4882,7 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	dma_addr_t dma_addr;
++	u8 n85_frame[64];
  
-+	if (stmmac_n85_match(skb))
++	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P0 skb=%px q=%u len=%u head=%u frame=%*ph\n",
-+			     skb, queue, skb->len, skb_headlen(skb), 64, skb->data);
++			     skb, queue, skb->len, skb_headlen(skb), 64, n85_frame);
 +
  	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
  		stmmac_stop_sw_lpi(priv);
-@@ -4920,6 +4943,10 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4920,6 +4940,10 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  		dma_addr = dma_map_single(priv->device, skb->data,
  					  nopaged_len, DMA_TO_DEVICE);
-+		if (stmmac_n85_match(skb))
-+			trace_printk("N85 P1 skb=%px q=%u dma=%pad len=%u map_error=%u\n",
-+				     skb, queue, &dma_addr, nopaged_len,
-+				     dma_mapping_error(priv->device, dma_addr));
++		if (stmmac_n85_match(skb, n85_frame))
++			trace_printk("N85 P1 skb=%px q=%u dma=%pad len=%u\n",
++				     skb, queue, &dma_addr, nopaged_len);
  		if (dma_mapping_error(priv->device, dma_addr))
  			goto dma_map_err;
-@@ -5020,6 +5047,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5020,6 +5044,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	 */
  	stmmac_set_tx_owner(priv, first_desc);
-+	if (stmmac_n85_match(skb))
++	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_OWN skb=%px q=%u first_desc=%d\n",
 +			     skb, queue, first_entry);
  
  	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
  
  	stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
-+	if (stmmac_n85_match(skb))
++	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_DMA_ENABLE skb=%px q=%u\n", skb, queue);
  	skb_tx_timestamp(skb);
  	stmmac_flush_tx_descriptors(priv, queue);
-+	if (stmmac_n85_match(skb))
++	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_TAIL_UPDATE skb=%px q=%u\n", skb, queue);
  	stmmac_tx_timer_arm(priv, queue);
-@@ -2895,6 +2925,10 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2861,6 +2888,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 	u32 tx_packets = 0, tx_errors = 0;
++	u8 n85_frame[64];
+ 
+ 	__netif_tx_lock_bh(netdev_get_tx_queue(priv->dev, queue));
+@@ -2895,6 +2923,10 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		dma_rmb();
  
-+		if (skb && stmmac_n85_match(skb))
++		if (skb && stmmac_n85_match(skb, n85_frame))
 +			trace_printk("N85 P3 skb=%px q=%u desc=%u status=%08x last=%u\n",
-+				     skb, queue, entry, status,
-+				     !((status) & tx_not_ls));
++				     skb, queue, entry, status, !(status & tx_not_ls));
 +
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
