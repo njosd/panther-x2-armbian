@@ -175,7 +175,7 @@ jobs:
           cmp scripts/panther-x2-n8-2/init work/initramfs-check/init
           test -c work/initramfs-check/dev/console
           test -c work/initramfs-check/dev/null
-          qemu-aarch64-static -L work/initramfs-check work/initramfs-check/usr/sbin/ethtool --version 2>/dev/null ||             qemu-aarch64-static -L work/initramfs-check work/initramfs-check/usr/bin/ethtool --version
+          qemu-aarch64-static work/initramfs-check/usr/sbin/ethtool --version
           mkimage -A arm -O linux -T script -C none -n "Panther X2 N8-2 MAC loopback diagnostic" -d work/output/boot.cmd work/boot/boot.scr
 
       - name: Build and audit Etcher-ready SU08G disk image
@@ -248,7 +248,9 @@ jobs:
             echo "dtb=g5-a2 GMAC/MDIO/RTL8211F enabled"
             echo "carrier_required=yes"
             echo "manual_test=ethtool -t eth0 offline"
-            echo "initramfs=RAM; statically linked ARM64 ethtool 7.2; no target shared libraries"\n            echo "ethtool_source_sha256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823"\n            echo "ethtool_binary_sha256=$(sha256sum work/ethtool-output/ethtool | cut -c1-64)"
+            echo "initramfs=RAM; statically linked ARM64 ethtool 7.2; no target shared libraries"
+            echo "ethtool_source_sha256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823"
+            echo "ethtool_binary_sha256=$(sha256sum work/ethtool-output/ethtool | cut -c1-64)"
             echo "target_media=SU08G nominal 8 GB TF"
             echo "target_capacity_bytes=$TF_IMAGE_BYTES"
             echo "target_total_sectors=$TF_TOTAL_SECTORS"
