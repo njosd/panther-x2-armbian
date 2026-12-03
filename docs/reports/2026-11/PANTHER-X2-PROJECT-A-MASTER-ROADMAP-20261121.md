@@ -961,15 +961,41 @@ R1 构建审计记录 `CONFIG_DEBUG_FS=y`，但这仅证明该构建包含 debug
 **Acceptance boundary unchanged:** manifest records `physical_media_writes=none`, `hardware_access=none`, `hardware_boot=not_performed`, and `eMMC_access=none`. No SU08G/SN64G write, Panther X2 boot for this package, eMMC access, network test, or active diagnosis was performed. SU08G physical acceptance remains a separate future step requiring explicit authorization.
 
 
-## 2026-12-02 补充诊断候选：N8-2 MAC Loopback（设计 HOLD）
+## 2026-12-03 补充诊断结果：N8-2 MAC Loopback 完成（FAIL）
 
-用户提出增加一次性 MAC-side Loopback 完整帧验证。该项已完成固定 Linux 6.18.63 源码静态复核，报告见 [N8-2 MAC Loopback 单次测试可行性复核](../2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)。
+N8-2 单次实机测试已结束，详细证据见 [N8-2 MAC Loopback 实机结果归档](../2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)。
 
-本项目前仅为**补充诊断候选**，不改变当前 RGMII TXC/TXD/TX_CTL 物理观测路线，也不恢复 Project B 外部 TX 根因排查。关键约束：
+- N8-2 6.18.63 PREPARE-ONLY 镜像从 SU08G TF 启动；eth0 通过 sysfs flags 置 UP 后，RTL8211F 正常绑定，链路达到 1Gbps/Full，carrier=1。
+- 唯一一次 `ethtool -t eth0 offline` 返回 FAIL：`rx_seen=0 length_ok=0 data_ok=0`，错误 `-110 / ETIMEDOUT`。
+- 测试后累计统计 TX 14 packets / 1122 bytes、RX 458 packets / 33787 bytes，错误/丢弃均为 0；这些是接口累计值，不可归因于测试帧。
+- 该测试是 **RK3566 DWMAC MAC 内部回环**，不经过 RTL8211F 的数据回环路径，不验证 RGMII 引脚到 PHY 的实际传输。
+- N8-2 一次性测试关闭：不重跑、不修正打包流程、不追加补丁或构建。
 
-- 上游 STMMAC 已有 MAC Loopback offline selftest，但 runner 要求 carrier ON，且执行一组测试；其接收验证不是完整 60-byte frame 逐字节比较。
-- `dev_direct_xmit()` 本身要求 `netif_running=1`、`netif_carrier_ok=1` 且目标 TX queue 未 frozen/driver-stopped。若 Panther 当前 carrier OFF，不能用它发送 Loopback 测试帧；不得把该前置条件失败判为硬件 Loopback FAIL。
-- `ETH_P_ALL` 是 RX tap，不会独占/截断原始接收分发；RX 长度应按 `skb->mac_len + skb->len` 计算，并从 `skb_mac_header()` 比较完整帧。
-- GMAC_CONFIG writer 已按固定 6.18.63 commit 重新盘点，包含公共 `dwmac_lib.c:stmmac_set_mac()` fallback；Panther 6.1.116 归档日志及 2026-12-02 当前 6.18.63 实机 dmesg 均记录 Synopsys ID `0x51`，映射到 `DWMAC_CORE_5_10` / `dwmac510_ops`；当前接口打开后已观察到 1Gbps/Full、carrier=1。RXP 是否实际执行仍取决于 `dma_cap.frpsel` / `tc_entries`，TX queue stopped/frozen 状态尚未确认；当前内核 `CONFIG_STMMAC_SELFTESTS` 未启用。统一锁方案及 unregister 前取消测试的生命周期尚未闭合。
+## 2026-12-03 下一项补充验证：RTL8211F PHY PCS Internal Loopback
 
-**状态：HOLD / NO PATCH / NO BUILD / NO N8-2 LOOPBACK TEST。** 已确认当前 6.18.63 的 Synopsys ID=0x51 / `dwmac510_ops`，接口最终 carrier=1；后续只需补齐 `frpsel/tc_entries` 与 TX queue 状态证据，再决定测试入口。全部 writer 锁覆盖和 remove/cancel 顺序仍需设计审查；实施前另行取得授权。N8-2 PASS 只证明 MAC-side Loopback 条件下的帧回环，不证明 RGMII/PHY/MDI 物理发送。
+设计计划：[RTL8211F PHY PCS Internal Loopback 设计与单次验证计划](../2026-12/PANTHER-X2-PROJECT-A-RTL8211F-PHY-PCS-LOOPBACK-PLAN-20261203.md)。
+
+下一项目标路径为：
+
+```text
+RK3566 DWMAC TX
+  -> RK3566 RGMII TX
+  -> RTL8211F PCS loopback
+  -> RTL8211F RGMII RX
+  -> RK3566 DWMAC RX / RX DMA
+```
+
+RTL8211F 数据手册 BMCR（寄存器 0）bit 14 定义为 PCS loopback，启用后将 RGMII transmit data 路由到 RGMII receive data path。因此该测试跨越 SoC 与 PHY 的 RGMII 数字边界，但仍不经过 PHY 模拟 MDI 线路侧、磁性器件、网线或对端设备。
+
+执行顺序与限制：
+
+1. 先结束 N8-2，恢复 3E BL-1；不在 N8-2 测试 initramfs 上继续扩展工具。
+2. 只读核实 PHY 精确变体/ID、MDIO address、PHY driver、BMCR/BMSR、当前 speed/duplex/autoneg 和可用 phylib loopback API。
+3. 优先使用 Linux phylib `phy_loopback()` 管理 PHY loopback 和 link 状态；不把绕过 phylib 的裸 MDIO 写作为默认实现。
+4. 单次发送唯一帧并在真实 RX 路径捕获，明确排除本机 TX tap；不运行整套离线测试、不重发多轮。
+5. 无论 PASS/FAIL 均关闭 loopback，确认 BMCR loopback bit 清零、autoneg/speed/duplex/link 恢复 BL-1 原状态；恢复失败即停止。
+6. 测试会短暂中断普通网络业务，正式执行前必须明确说明影响并取得本次操作授权。
+
+**当前状态：设计方向已确认；未写 MDIO、未启用 PHY loopback、未发送测试帧。等待恢复 3E BL-1 后进行只读核对。**
+
+PHY PCS loopback PASS 只能证明 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字路径在该条件下可工作；它不能证明 PHY MDI 模拟发送器、变压器、网线或交换机端接收。RGMII TXC/TXD/TX_CTL 物理波形观测仍是独立的后续证据层。
