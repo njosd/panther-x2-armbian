@@ -4,8 +4,8 @@
 - 目标内核：Linux 6.18.63
 - 固定源码：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`
 - 审查范围：STMMAC/DWMAC4 MAC Loopback、TX direct-xmit 前置条件、RX packet tap、帧长度语义、GMAC_CONFIG 写入点和 debugfs/remove 生命周期
-- 设备操作：未连接/操作 Panther X2；未读取寄存器；未发送测试帧；未构建、写卡或启动 CI
-- 状态：**设计复核完成；实现 HOLD；没有驱动补丁**
+- 设备操作：2026-12-03 在 Panther X2 上启动 N8-2 PREPARE-ONLY 镜像；手动置 eth0 UP；确认 RTL8211F 绑定及 1Gbps/Full carrier；执行一次 `ethtool -t eth0 offline`；未重跑测试，未修改 eMMC
+- 状态：**设计复核完成；一次实机 MAC loopback 执行 FAIL（-ETIMEDOUT）；N8-2 测试结束并归档**
 
 ## 1. 结论摘要
 
@@ -180,3 +180,54 @@ rk_gmac-dwmac fe010000.ethernet: DWMAC4/5
 用户此前提供的 6.18.63 dmesg 片段显示 `Enabled RFS Flow TC (entries=10)`，但未见 `Enabling HW TC (entries=...)`、`RX Parser` 或 `frpsel` 相关输出。固定源码中 `tc_init()` 先执行独立的 `tc_rfs_init()` 并打印 RFS 信息，随后才检查 `dma_cap.frpsel`；只有 FRP capability 存在才分配 `tc_entries` 并打印 `Enabling HW TC`。因此 RFS 日志不代表 RX Parser 已启用。
 
 现有 dmesg 片段没有证明 `tc_entries` 分配或 `dwmac5_rxp_config()` 调用。若后续要结清该项，只需确认完整启动日志中是否存在 `Enabling HW TC`；不需要进行 GMAC 寄存器读取或重复网络测试。
+
+
+## 10. 2026-12-03 N8-2 实机单次测试结果（最终归档）
+
+### 10.1 运行环境与前置条件
+
+- 测试镜像：N8-2 MAC Loopback PREPARE-ONLY，Linux 6.18.63，启动自 SU08G TF。
+- 网卡驱动：`st_gmac`，设备 `fe010000.ethernet`。
+- PHY：`RTL8211F Gigabit Ethernet`，MDIO 地址 0，PHY ID `0x001cc916`。
+- 初始网卡处于 DOWN。该 initramfs 不含 `ifconfig`、`ip`、`sleep`、`printf`；通过 shell 内置 `echo 0x1003 > /sys/class/net/eth0/flags` 将接口置 UP。读回 flags `0x1003`。
+- 网卡 UP 后，内核重新注册 RX page pool、绑定 RTL8211F 并配置 `phy/rgmii`；随后报告 `Link is Up - 1Gbps/Full - flow control rx/tx`。
+- 测试前确认 `operstate=up`、`carrier=1`、`ethtool` 显示 1000Mb/s Full Duplex、`Link detected: yes`。
+
+### 10.2 唯一一次测试结果
+
+执行命令：`ethtool -t eth0 offline`（一次；没有重复执行）。
+
+```text
+rk_gmac-dwmac fe010000.ethernet eth0: N8-2 timeout: rx_seen=0 length_ok=0 data_ok=0
+
+The test result is FAIL
+
+1. N8-2 MAC Loopback -110
+```
+
+`-110` 为 `ETIMEDOUT`。测试接收回调未观察到目标帧：`rx_seen=0`；没有可验证的长度或数据：`length_ok=0`、`data_ok=0`。
+
+### 10.3 测试后统计与边界
+
+测试后读取到的接口累计统计（从接口启动以来累计，不是测试单次增量）：
+
+| 统计项 | 累计值 |
+|---|---:|
+| TX packets / bytes | 14 / 1122 |
+| RX packets / bytes | 458 / 33787 |
+| TX errors / dropped | 0 / 0 |
+| RX errors / dropped | 0 / 0 |
+| RX CRC errors | 0 |
+
+测试后接口仍为 `flags=0x1003`、`operstate=up`，PHY 链路仍为 1Gbps/Full，`carrier=1`。
+
+**最终判定：N8-2 MAC-side internal loopback FAIL。** 这只说明该次测试没有在 RK3566 MAC 内部回环接收验证路径观察到测试帧。现有证据不能区分测试帧未成功提交、MAC loopback 配置未生效、RX DMA/回调未捕获等原因；累计 TX/RX 统计不能归因到测试帧。
+
+该回环点位于 RK3566 DWMAC MAC 内部，不经过 RTL8211F PHY 的数据回环路径，不验证 MAC→RGMII TX 引脚、PHY 接收/发送及 MDI 线路侧。测试前的 PHY 链路协商成功只证明 link/carrier 状态，不表示 PHY 参与了 MAC 内部回环。
+
+### 10.4 处置
+
+- N8-2 一次性测试已结束；不重复运行、不再修正其打包流程、不为该包追加驱动补丁或构建。
+- N8-2 结果作为 MAC 内部回环补充证据保留，不替代 Project A 原有 TX 分层路线。
+- 下一项候选改为 RTL8211F PHY PCS internal loopback：通过 PHY BMCR（寄存器 0）bit 14 使 RGMII TX 数据路由至 RGMII RX 数据路径。该测试需在恢复 3E BL-1 后另行准备和授权；先只读确认 PHY 型号/ID、BMCR 原值、MDIO 访问方式及恢复策略，再决定执行。
+- PHY PCS loopback 能覆盖 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字路径，但不验证 PHY 模拟线路侧、MDI 差分输出、磁性器件、网线或对端接收。
