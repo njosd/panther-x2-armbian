@@ -78,6 +78,21 @@ jobs:
             git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
             git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c")
+          source = path.read_text()
+          old_entry = '\\t\\t.name = "MAC Loopback               ",\\n\\t\\t.fn = stmmac_test_mac_loopback,'
+          new_entry = '\\t\\t.name = "N8-2 MAC Loopback           ",\\n\\t\\t.fn = stmmac_test_n8_2_mac_loopback,'
+          if source.count(old_entry) != 1:
+              raise SystemExit("Expected exactly one original MAC Loopback entry")
+          source = source.replace(old_entry, new_entry, 1)
+          old_count = "return ARRAY_SIZE(stmmac_selftests);"
+          if source.count(old_count) != 1:
+              raise SystemExit("Expected exactly one selftest count return")
+          source = source.replace(old_count, "return 1; /* This diagnostic kernel exposes only N8-2. */", 1)
+          path.write_text(source)
+          PY
           git -C work/linux diff --check
           git -C work/linux diff --stat | tee work/logs/n8-2-patch-diff-stat.txt
           {
