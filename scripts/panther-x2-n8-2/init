@@ -23,10 +23,10 @@ cat /proc/device-tree/model 2>/dev/null; echo
 echo
 echo "--- Ethernet interfaces ---"
 ls -l /sys/class/net 2>/dev/null
-if test -x /usr/sbin/ethtool; then
-    echo "ethtool is available"
+if test -x /sbin/n8-2-test; then
+    echo "Static N8-2 ioctl test runner is available"
 else
-    echo "STOP: ethtool binary missing"
+    echo "STOP: N8-2 test runner missing"
 fi
 if test -x /sbin/ifconfig; then
     /sbin/ifconfig eth0 up
@@ -36,19 +36,24 @@ else
     echo "WARNING: BusyBox ifconfig unavailable; use another way to set eth0 UP."
 fi
 echo
-echo "--- Driver ---"
-ethtool -i eth0 2>&1
-echo
-echo "--- Link ---"
-ethtool eth0 2>&1
+echo "--- Driver and link ---"
+cat /sys/class/net/eth0/operstate 2>/dev/null
+cat /sys/class/net/eth0/carrier 2>/dev/null
+cat /sys/class/net/eth0/speed 2>/dev/null
+cat /sys/class/net/eth0/duplex 2>/dev/null
+ls -l /sys/class/net/eth0/device/driver 2>/dev/null
 echo
 echo "N8-2 is NOT run automatically."
-echo "First confirm 'Link detected: yes', then run:"
+echo "First confirm carrier=1 and speed=1000, then run:"
+echo "  /sbin/n8-2-test eth0"
+echo "This issues ETHTOOL_TEST with ETH_TEST_FL_OFFLINE, equivalent to:"
 echo "  ethtool -t eth0 offline"
-echo "This temporarily interrupts normal network traffic."
+echo "The test temporarily interrupts normal network traffic."
 echo "Afterward collect:"
-echo "  dmesg | grep -i N8-2"
-echo "  ethtool -S eth0"
+echo "  dmesg"
+echo "  cat /sys/class/net/eth0/statistics/tx_packets"
+echo "  cat /sys/class/net/eth0/statistics/rx_packets"
+echo
 echo
 echo "Diagnostic shell ready."
 exec /bin/sh -i
