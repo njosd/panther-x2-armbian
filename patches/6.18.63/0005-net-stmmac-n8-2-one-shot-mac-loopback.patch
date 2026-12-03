@@ -150,8 +150,8 @@ index 000000000000..000000000000 100644
  static int stmmac_test_mmc(struct stmmac_priv *priv)
  {
  	struct stmmac_counters initial, final;
-@@ -1810,5 +1930,5 @@ static const struct stmmac_test {
- static const struct stmmac_test stmmac_selftests[] = {
+@@ -1810,5 +1930,5 @@
+ } stmmac_selftests[] = {
  	{
 -		.name = "MAC Loopback               ",
 -		.fn = stmmac_test_mac_loopback,
