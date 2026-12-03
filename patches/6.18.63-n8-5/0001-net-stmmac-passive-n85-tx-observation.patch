@@ -14,13 +14,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2868,0 +2869,1 @@
-+	u8 n85_frame[64];
-@@ -2906,0 +2908,3 @@
-+		if (skb && stmmac_n85_match(skb, n85_frame))
-+			trace_printk("N85 P3 q=%u desc=%u status=%08x last=%u\n",
-+				     queue, entry, status, !(status & tx_not_ls));
-@@ -4855,0 +4856,12 @@
+@@ -2858,0 +2859,12 @@
 +static bool stmmac_n85_match(const struct sk_buff *skb, u8 *frame)
 +{
 +	if (skb->len != 64 || skb_copy_bits(skb, 0, frame, 64))
@@ -33,16 +27,22 @@ index 000000000000..000000000000 100644
 +	       frame[24] == 0 && frame[25] == 1;
 +}
 +
-@@ -4870,0 +4883,1 @@
+@@ -2868,0 +2881,1 @@
 +	u8 n85_frame[64];
-@@ -4871,0 +4885,3 @@
+@@ -2906,0 +2920,3 @@
++		if (skb && stmmac_n85_match(skb, n85_frame))
++			trace_printk("N85 P3 q=%u desc=%u status=%08x last=%u\n",
++				     queue, entry, status, !(status & tx_not_ls));
+@@ -4870,0 +4887,1 @@
++	u8 n85_frame[64];
+@@ -4871,0 +4889,3 @@
 +	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P0 q=%u len=%u frame=%*ph\n",
 +			     queue, skb->len, 64, n85_frame);
-@@ -4933,0 +4950,2 @@
+@@ -4933,0 +4954,2 @@
 +		if (stmmac_n85_match(skb, n85_frame))
 +			trace_printk("N85 P1 q=%u dma=%pad len=%u\n", queue, &dma_addr, nopaged_len);
-@@ -5065,0 +5084,2 @@
+@@ -5065,0 +5088,2 @@
 +	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_OWN q=%u first_desc=%u\n", queue, first_entry);
 --
