@@ -1,0 +1,54 @@
+#!/bin/sh
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+HOME=/
+PS1='(panther-x2-n8-2) # '
+export PATH HOME PS1
+
+echo
+echo "=== Panther X2 N8-2 MAC internal loopback diagnostic ==="
+echo "Kernel: N8-2 6.18.63; G5-A2 GMAC/MDIO/RTL8211F DTB."
+echo "RAM initramfs only. No persistent filesystem is mounted or written."
+echo "No DHCP client or other network service is started."
+mkdir -p /proc /sys /dev /run
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+
+echo
+echo "--- Kernel and device ---"
+uname -a
+cat /proc/cmdline
+cat /proc/device-tree/model 2>/dev/null; echo
+
+echo
+echo "--- Ethernet interfaces ---"
+ls -l /sys/class/net 2>/dev/null
+if test -x /usr/sbin/ethtool; then
+    echo "ethtool is available"
+else
+    echo "STOP: ethtool binary missing"
+fi
+if test -x /sbin/ifconfig; then
+    /sbin/ifconfig eth0 up
+elif test -x /bin/ifconfig; then
+    /bin/ifconfig eth0 up
+else
+    echo "WARNING: BusyBox ifconfig unavailable; use another way to set eth0 UP."
+fi
+echo
+echo "--- Driver ---"
+ethtool -i eth0 2>&1
+echo
+echo "--- Link ---"
+ethtool eth0 2>&1
+echo
+echo "N8-2 is NOT run automatically."
+echo "First confirm 'Link detected: yes', then run:"
+echo "  ethtool -t eth0 offline"
+echo "This temporarily interrupts normal network traffic."
+echo "Afterward collect:"
+echo "  dmesg | grep -i N8-2"
+echo "  ethtool -S eth0"
+echo
+echo "Diagnostic shell ready."
+exec /bin/sh -i
