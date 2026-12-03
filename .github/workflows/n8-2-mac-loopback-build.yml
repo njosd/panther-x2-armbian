@@ -82,8 +82,8 @@ jobs:
           from pathlib import Path
           path = Path("work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c")
           source = path.read_text()
-          old_entry = '\\t\\t.name = "MAC Loopback               ",\\n\\t\\t.fn = stmmac_test_mac_loopback,'
-          new_entry = '\\t\\t.name = "N8-2 MAC Loopback           ",\\n\\t\\t.fn = stmmac_test_n8_2_mac_loopback,'
+          old_entry = '\t\t.name = "MAC Loopback               ",\n\t\t.fn = stmmac_test_mac_loopback,'
+          new_entry = '\t\t.name = "N8-2 MAC Loopback           ",\n\t\t.fn = stmmac_test_n8_2_mac_loopback,'
           if source.count(old_entry) != 1:
               raise SystemExit("Expected exactly one original MAC Loopback entry")
           source = source.replace(old_entry, new_entry, 1)
@@ -141,7 +141,7 @@ jobs:
           install -m 0644 "$OUT/System.map" work/output/System.map
           install -m 0644 "$OUT/vmlinux" work/output/vmlinux
           file work/output/Image | tee work/output/kernel-image-file.txt
-          MAGIC="$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \\n')"
+          MAGIC="$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \n')"
           test "$MAGIC" = "41524d64"
           nm -a work/output/vmlinux > work/logs/n8-2-vmlinux-symbols.txt
           for sym in stmmac_selftest_run stmmac_selftest_get_count stmmac_test_n8_2_mac_loopback; do
