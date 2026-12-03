@@ -132,7 +132,7 @@ jobs:
             -o "$ROOT/sbin/n8-2-test" scripts/panther-x2-n8-2/n8-2-test.c
           file "$ROOT/sbin/n8-2-test" | tee work/output/n8-2-test-file.txt
           readelf -h "$ROOT/sbin/n8-2-test" | grep -q AArch64
-          readelf -l "$ROOT/sbin/n8-2-test" | grep -q 'There is no dynamic section'
+          readelf -d "$ROOT/sbin/n8-2-test" 2>&1 | grep -q 'There is no dynamic section'
           qemu-aarch64-static "$ROOT/sbin/n8-2-test" --help
 
           install -m 0755 scripts/panther-x2-n8-2/init "$ROOT/init"
