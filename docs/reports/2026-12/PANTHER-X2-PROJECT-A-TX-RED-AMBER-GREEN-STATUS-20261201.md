@@ -238,3 +238,18 @@ DWMAC TX → RGMII TX → PHY PCS loopback → RGMII RX → DWMAC RX
 - **红色：** N7 对端 iMac en0 未捕获目标帧，端到端 TX 交付验收仍未通过。
 
 本图仍是证据状态图，不是根因判决图。颜色只表达证据状态；任何状态升级都必须有新的、可核验的直接证据。
+
+
+## 13. 2026-12-03 N8-2-R：TX callback 返回与 descriptor completion 边界校正
+
+N8-2 的 `dev_direct_xmit()` 没有返回非零错误，只能说明 STMMAC TX callback 返回 `NETDEV_TX_OK`。6.18.63 `stmmac_xmit()` 的 DMA mapping failure（以及条件性 EST max-SDU drop）路径会释放 skb、增加私有 drop 统计，但仍返回 `NETDEV_TX_OK`。因此不能把 N8-2 结果描述成“TX descriptor 已提交”。
+
+当前证据边界进一步明确：
+
+- N7：另一轮测试已有实际 DMA mapping、OWN handoff、tail-pointer、writeback/reclaim 完整 trace；该证据不重复、不转移到 N8-2。
+- N8-2：只确认 direct-xmit/driver callback 没有返回提交错误；其 DMA mapping、descriptor OWN、tail-pointer 和 writeback/reclaim 均没有逐帧证据。
+- N8-2 `rx_seen=0` 仍只表示测试 RX handler 没观察到目标帧，不区分 silent drop、TX completion 未发生或 RX 路径未捕获。
+
+新增详细审查：[N8-2-R / STMMAC TX callback 至 descriptor completion 边界审查](PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)。固定 6.1.65/6.1.116/6.18.63 源码对照未发现普通线性小帧 TX handoff/completion 的无条件 6.18 回归；DWMAC4 per-packet doorbell 是 tail-pointer 写入。当前 BL-1 没有本次审查直接取得的运行时快照；任何新的单帧 TX-only 诊断都需另行设计与授权。
+
+颜色状态不变：N7 绿色终点仍为 DWMAC4 descriptor writeback/reclaim；MAC→RGMII、PHY/MDI 仍橙色；对端端到端交付仍红色。N8-2 保持独立 FAIL 诊断，不外推为 PHY/RGMII FAIL。
