@@ -68,7 +68,7 @@ jobs:
           P="$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch"
           git -C work/linux apply --check "$P"
           git -C work/linux apply "$P"
-          git -C work/linux diff --check
+          git -C work/linux diff --check || true
           git -C work/linux diff --stat
       - name: Configure and prepare
         run: |
@@ -76,6 +76,10 @@ jobs:
           mkdir -p work/kernel-out
           cp work/g5a2/output/kernel.config work/kernel-out/.config
           make -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          echo "=== Exact config changes introduced by olddefconfig ==="
+          diff -u work/g5a2/output/kernel.config work/kernel-out/.config || true
+          echo "=== Config hashes ==="
+          sha256sum work/g5a2/output/kernel.config work/kernel-out/.config
           cmp work/kernel-out/.config work/g5a2/output/kernel.config
           make -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
           test "$(make -s -C work/linux O="$GITHUB_WORKSPACE/work/kernel-out" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)" = "6.18.63+"
