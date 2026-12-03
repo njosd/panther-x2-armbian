@@ -15,14 +15,14 @@ Do not change the normal TX/RX driver path or any platform glue. This is a
 temporary diagnostic test, not a production driver change.
 
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c | 122 ++++++++++++++++++
- 1 file changed, 121 insertions(+), 2 deletions(-)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c | 123 ++++++++++++++++++++
+ 1 file changed, 123 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_selftests.c
-@@ -420,7 +420,127 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
+@@ -406,7 +406,127 @@ static int stmmac_test_mac_loopback(struct stmmac_priv *priv)
  	attr.dst = priv->dev->dev_addr;
  	return __stmmac_test_loopback(priv, &attr);
  }
@@ -150,7 +150,7 @@ index 000000000000..000000000000 100644
  static int stmmac_test_mmc(struct stmmac_priv *priv)
  {
  	struct stmmac_counters initial, final;
-@@ -1810,5 +1930,5 @@
+@@ -1819,5 +1939,5 @@
  } stmmac_selftests[] = {
  	{
 -		.name = "MAC Loopback               ",
@@ -158,7 +158,7 @@ index 000000000000..000000000000 100644
 +		.name = "N8-2 MAC Loopback           ",
 +		.fn = stmmac_test_n8_2_mac_loopback,
  	}, {
-@@ -1970,5 +2090,4 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv)
+@@ -1965,4 +2085,4 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv)
  {
 -	return ARRAY_SIZE(stmmac_selftests);
 +	return 1; /* This diagnostic kernel exposes only N8-2. */
