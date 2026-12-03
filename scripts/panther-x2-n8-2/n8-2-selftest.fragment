@@ -1,0 +1,4 @@
+# Temporary N8-2 diagnostic only.
+# Merge into the frozen G5-A1/G4-P1 kernel configuration.
+CONFIG_INET=y
+CONFIG_STMMAC_SELFTESTS=y
