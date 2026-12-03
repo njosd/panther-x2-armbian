@@ -15,24 +15,40 @@
 
 ```mermaid
 flowchart TD
-    A[用户态 AF_PACKET / sendto]:::green
-    B[Linux 网络核心 / skb]:::green
-    C[netdev / stmmac_xmit]:::green
-    D[DMA mapping：DMA_TO_DEVICE]:::green
-    E[TX descriptor / OWN / tail pointer]:::green
-    F[DWMAC4 writeback / skb reclaim]:::green
-    G[GMAC transmitter enable：CONFIG.TE]:::amber
-    H[MAC → RGMII：TXC / TXD / TX_CTL]:::amber
-    I[RTL8211F PHY 接收与编码]:::amber
-    J[PHY MDI 差分发送]:::amber
-    K[交换机 / 对端物理接收]:::amber
-    L[对端抓包：正确帧、内容与序列号]:::red
-
+    A["用户态 AF_PACKET / sendto"]:::green
+    B["Linux 网络核心 / skb"]:::green
+    C["netdev / stmmac_xmit"]:::green
+    D["DMA mapping：DMA_TO_DEVICE"]:::green
+    E["TX descriptor / OWN / tail pointer"]:::green
+    F["DWMAC4 writeback / skb reclaim"]:::green
+    G["GMAC transmitter enable：CONFIG.TE"]:::amber
+    H["MAC → RGMII：TXC / TXD / TX_CTL"]:::amber
+    I["RTL8211F PHY 接收与编码"]:::amber
+    J["PHY MDI 差分发送"]:::amber
+    K["交换机 / 对端物理接收"]:::amber
+    L["对端抓包：正确帧、内容与序列号"]:::red
     A --> B --> C --> D --> E --> F --> G --> H --> I --> J --> K --> L
-
+    P1["N7 探针1：stmmac_xmit()；skb=$arg1；64B 内容匹配"]:::probe
+    P2["N7 探针2：dwmac4_set_tx_owner()；desc=$arg1；ownership 交接可见"]:::probe
+    P3["N7 探针3：dwmac4_set_tx_tail_ptr()；chan=0；tail pointer 更新可见"]:::probe
+    P4["N7 探针4：dwmac4_wrback_get_tx_status()；des3=0x30000000；ret=0"]:::probe
+    C -.-> P1
+    E -.-> P2
+    E -.-> P3
+    F -.-> P4
+    N82["N8-2 MAC 内部 loopback：FAIL；rx_seen=0；-ETIMEDOUT；不经过 PHY"]:::fail
+    F -. "独立诊断支线" .-> N82
+    N81["N8-1 EEE ON/OFF 受控对照：无完整结果"]:::amber
+    N83["N8-3 PHY PCS loopback：计划中，尚未执行"]:::amber
+    N84["N8-4 TE 只读观察：无合适现成窄接口"]:::amber
+    G -.-> N84
+    H -.-> N83
+    I -.-> N81
     classDef green fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:1.5px;
     classDef amber fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:1.5px;
     classDef red fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
+    classDef probe fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.2px;
+    classDef fail fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
 ```
 
 **当前已确认的最后一个绿色节点：DWMAC4 descriptor writeback / skb reclaim。** 从该节点往后的 MAC transmitter enable、RGMII 波形、PHY 线侧发送及对端交付均未形成直接证据闭环。iMac 未捕获目标帧是端到端失败证据，但不能反推故障必然位于 PHY。
@@ -120,3 +136,106 @@ Project B 的证据仍严格保留其适用版本和条件，不将旧版本结�
 ## 2026-12-02 TE 生命周期源码审计补充
 
 固定 6.18.63 与黄金 6.1.65/6.1.116 对照后，未发现 6.18 独有的 `GMAC_CONFIG.TE` 清零或整寄存器覆盖路径。TX DMA start 三版本均通过 read-modify-write 设置 TE；DWMAC4 4.00+ MAC disable callback 显式清 TE；其他已审查的 core 配置及 link-up speed/duplex 更新均保留 TE。hwif callback 依 MAC HW version ID 选择，现有 N7 归档未记录该 ID，Panther 实际 callback 分支仍未确认。该结论属于源码静态审计，不是 Panther 实机 TE readback；TE、RGMII TXC/TXD/TX_CTL、PHY/MDI 仍保持橙色未验证。详见 [TE 生命周期审计](PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)。
+
+
+## 10. 2026-12-03 N7 四个核心探针与 N8-2 结果更新
+
+本节补充 N7 四个核心 kprobe 的准确位置、参数与结果，并纳入 N8-1 至 N8-2 的阶段性结论。N7 的四个核心探针是控制器探针；frame_bytes 是独立的辅助内容探针，不计入四个核心探针。
+
+### 10.1 N7 四个核心探针位置与结果
+
+| 序号 | 探针事件 | 函数/位置 | 关键参数或观测字段 | N7 结果 |
+|---|---|---|---|---|
+| 1 | stmmac_xmit | stmmac_xmit()，STMMAC 驱动发送入口 | skb=$arg1；skb len=64、data_len=0 | PASS：目标帧进入驱动；帧内容与发送端目标一致 |
+| 2 | tx_owner | dwmac4_set_tx_owner()，TX descriptor 所有权交接 | desc=$arg1 | PASS：目标帧对应 descriptor ownership 交接被记录 |
+| 3 | tail_ptr | dwmac4_set_tx_tail_ptr()，TX DMA channel tail pointer 更新 | priv / ioaddr / tail_ptr / chan | PASS：channel 0 tail pointer 更新被记录 |
+| 4 | wb_status | dwmac4_wrback_get_tx_status()，TX descriptor writeback 状态解码 | desc=$arg2、des3、ret | PASS：des3=0x30000000、OWN=0、ERROR_SUMMARY=0、ret=0（tx_done） |
+
+辅助探针 frame_bytes 在帧进入驱动路径时核对实际帧字节与发送端目标内容一致。它已禁用，但仍注册；无需为此额外重启，原报告中的 RAM-only 清理边界继续有效。
+
+四个核心探针与辅助内容探针共同支持：N7 目标帧通过用户态提交、网络核心、STMMAC 发送、DMA mapping、descriptor handoff、channel 0 tail pointer 更新及 DWMAC4 writeback/reclaim。N7 的 369/369 trace entries 完整，overrun、commit overrun、dropped events 均为 0。
+
+**证据终点仍是 DWMAC4 descriptor writeback/reclaim。** 四个探针没有观察 RGMII 电气波形，也没有证明 PHY MDI 线侧发送。
+
+### 10.2 N8-1：EEE ON/OFF 对照状态
+
+回溯记录没有找到一组在其他条件保持一致、仅切换 EEE ON/OFF、并对同一发送验收条件进行对照的完整实测记录。因此状态为 **INCOMPLETE / NO CONTROLLED A-B RESULT**。
+
+不能把此前零散 EEE 操作或 Project B 的历史 EEE 检查改写成这项受控对照 PASS。不因图表更新而重复 Project B 已完成的 EEE 专项检查；只有出现明确的新证据问题、并单独批准后，才考虑补充受控对照。即使 EEE 对照 PASS，也只能降低 EEE 对链路表现的怀疑，不能替代 RGMII/PHY 物理发送证据。
+
+### 10.3 N8-2：MAC 内部 loopback 单次实测
+
+运行环境：Linux 6.18.63、SU08G TF RAM-only 测试环境；RTL8211F，MDIO 地址 0，PHY ID 0x001cc916；接口 UP，最终 carrier=1、1000Mb/s Full Duplex。
+
+唯一一次执行 ethtool -t eth0 offline 的结果：
+
+- 测试结果：**FAIL**
+- 返回：-110 / ETIMEDOUT
+- rx_seen=0
+- length_ok=0
+- data_ok=0
+
+测试后接口仍 UP，PHY 仍为 1Gbps/Full、carrier=1。测试后的 TX/RX packet 统计是接口启动以来累计值，不是本次 loopback 的单次增量，不能据此归因测试帧。
+
+**结果解释：** 本次 MAC-side internal loopback 没有在其接收验证回调中观察到目标帧。但现有证据尚不能区分测试帧未成功提交、MAC loopback 配置未生效、RX DMA/回调未捕获等原因。因此记录为“测试 FAIL、具体失败环节未定位”，不能直接判定 MAC 硬件损坏。
+
+N8-2 的回环点在 RK3566 DWMAC MAC 内部，不经过 RTL8211F 的数据回环路径；不覆盖 MAC→RGMII 外部信号、PHY PCS、MDI、磁性器件、网线或对端接收。它是独立诊断支线，不改变 N7 已经证明的 descriptor completion 事实，也不能替代外部 TX 验收。
+
+### 10.4 N8-4：GMAC transmitter enable（TE）只读观察
+
+主机侧源码审计已完成：固定 6.18.63 与黄金 6.1.65/6.1.116 均未发现现成的 TE 单寄存器窄读取接口。标准 ethtool get_regs 会读取整段 MAC 与 DMA registers；STMMAC debugfs 只有 descriptors_status、dma_cap，没有 TE 项。
+
+因此 TE 运行时值**未读取，继续橙色未验证**。不使用 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界 MMIO 读取来补证据。任何驱动自有的单寄存器只读诊断设计都必须先单独审查、构建验证并获得授权。
+
+### 10.5 N8-3：RTL8211F PHY PCS loopback 当前状态
+
+N8-3 已形成设计计划，尚未在设备执行。计划使用受支持的 phylib loopback 路径，验证：
+
+DWMAC TX → RGMII TX → PHY PCS loopback → RGMII RX → DWMAC RX
+
+开始前必须恢复 3E BL-1，并只读核对 PHY 精确变体、PHY ID/驱动绑定、BMCR/BMSR 原状态、phylib 可调用入口及恢复路径。单次测试必须排除 PACKET_OUTGOING 本机 TX tap，只接受真实 RX 路径收到的帧。测试后验证 loopback 关闭、BMCR 与 autoneg/speed/duplex/link 恢复。
+
+即使 N8-3 PASS，也只证明 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字回环，不证明 PHY 模拟 MDI 发送、磁性器件、线缆或对端接收。
+
+## 11. 橙色区域细化：后续测试项目与优先级
+
+以下项目是证据缺口对应的候选工作，不构成设备操作、构建、寄存器写入或物理测量授权。
+
+| 优先级 | 项目 | 要回答的问题 / 方法 | 当前前置条件与边界 |
+|---|---|---|---|
+| P0 | N8-2 FAIL 路径静态复核 | 只读追踪 selftest 入口、MAC loopback 位设置/清除、测试帧提交、TX descriptor/writeback、RX descriptor/NAPI/接收回调；核对 TX queue 是否 stopped/frozen | 先利用现有源码与日志；不重跑 N8-2，不重发测试帧，不改驱动 |
+| P1 | N8-3 RTL8211F PHY PCS loopback | 单次验证 MAC TX、RGMII TX、PHY PCS、RGMII RX、MAC RX 的数字回环 | 先恢复 3E BL-1并完成 PHY 变体、BMCR/BMSR、phylib 入口及恢复策略只读核验；另行授权后才执行 |
+| P2 | RGMII TXC/TXD[3:0]/TX_CTL 物理观测 | 同步观察六路信号，确认 MAC→PHY 接口是否存在时钟、控制和数据活动及其时序 | SoC pad 映射已知，但 Panther 专用原理图/netlist/testpoint 未找到；物理接入 BLOCKED，不猜测焊盘或芯片脚 |
+| P3 | PHY MDI 线侧发送观测 | 使用合适的 Ethernet 物理层分析/差分测量设备，确认 PHY 是否产生线侧发送活动 | 需要适当仪器、可靠夹具和安全测量方案；不能用普通抓包结果替代 |
+| P4 | TE 单项只读观察 | 若仍有必要，设计驱动自有、严格只读单个 GMAC_CONFIG 并只输出 TE bit 的诊断接口 | 现成接口不存在；先完成设计审查，不使用全寄存器 dump/devmem |
+| P5 | EEE 受控 ON/OFF 对照 | 仅在明确需要补齐 N8-1 证据时，保持其他条件一致比较 EEE ON/OFF | Project B 已完成的 EEE 检查不重复；必须定义单一变量、测试帧和恢复步骤 |
+
+### 11.1 建议的判定顺序
+
+1. **先做 N8-2 静态失败路径复核。** 目标是弄清 rx_seen=0 可能停在哪一层，特别是 loopback 配置是否真正生效、TX queue 是否可用，以及 RX 验证回调是否能捕获真实 RX。先用已有源码和日志，不启动新的硬件测试。
+2. **再准备 N8-3 PHY PCS loopback。** 这是目前最有价值的数字路径隔离测试，但必须先恢复 BL-1 并完成只读前置核对；不直接写 BMCR，不绕过 phylib 作为默认方案。
+3. **并行推进 RGMII 测量资料缺口。** 需要 Panther X2 专用 PCB/netlist/testpoint 资料，才能判断是否有安全可测位置。资料缺失时保持 BLOCKED。
+4. **TE 和 EEE 不抢占主线。** TE 没有安全现成窄接口；EEE 受控 A/B 尚不完整，但不是重复执行旧专项测试的理由。
+5. **最后才是 MDI 线侧与外部端到端确认。** 只有前面边界证据足够、测量条件适当时才考虑。
+
+### 11.2 禁止重复与状态边界
+
+- 不重复 N7 的四个核心探针、frame_bytes、DMA mapping、descriptor handoff、tail pointer、writeback/reclaim。
+- 不重发 N7 的同一目标帧，不把 N7 369/369 完整 trace 重新做一遍。
+- 不重复 Project B 已完成的 DMA、queue/channel、时钟、RX/NAPI、DHCP、MAC、offload、EEE、速率专项检查，除非新证据能改变原结论。
+- N8-2 只保留一次 FAIL 记录，不重跑、不修正该测试包、不为它追加驱动补丁。
+- 不把 N8-2 MAC 内部 loopback FAIL 等同于 RGMII/PHY FAIL。
+- 不把 PHY PCS loopback PASS 等同于 MDI/对端发送 PASS。
+- 不把源码静态审计、接口/link up、carrier=1 或 descriptor writeback 等同于物理发送成功。
+- 所有实机操作、寄存器写入、构建、写卡和探头接入均须另行明确授权。
+
+## 12. 更新后的总判断
+
+截至 2026-12-03：
+
+- **绿色：** N7 已验证到 DWMAC4 descriptor writeback/reclaim；四个核心探针各自位置与观察结果已明确。
+- **橙色：** TE 运行时值、MAC→RGMII 波形、PHY PCS/编码、MDI 线侧发送、交换机/对端物理接收仍未形成直接证据闭环；N8-1 EEE 受控 A/B 结果不完整；N8-3 PHY PCS loopback 仅有计划、尚未执行。
+- **独立失败诊断：** N8-2 MAC 内部 loopback 单次 FAIL（rx_seen=0、-ETIMEDOUT），失败环节未定位；不外推为 PHY 或物理链路损坏。
+- **红色：** N7 对端 iMac en0 未捕获目标帧，端到端 TX 交付验收仍未通过。
+
+本图仍是证据状态图，不是根因判决图。颜色只表达证据状态；任何状态升级都必须有新的、可核验的直接证据。
