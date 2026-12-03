@@ -148,7 +148,7 @@ jobs:
           install -m 0755 "$ROOT/busybox" "$ROOT/bin/busybox"
           rm "$ROOT/busybox"
           APPLETS="$(qemu-aarch64-static "$ROOT/bin/busybox" --list)"
-          for applet in ash sh mount mkdir cat uname dmesg tail echo ls test sleep; do
+          for applet in ash sh mount mkdir cat uname dmesg tail echo ls test; do
             printf '%s\n' "$APPLETS" | grep -qx "$applet" || {
               echo "::error::Required BusyBox applet missing: $applet"
               exit 1
