@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           VERSION=7.2
           URL=https://www.kernel.org/pub/software/network/ethtool/ethtool-7.2.tar.xz
-          SHA256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823
+          SHA256=44256ddf4631ed08d816b7b8725f4b2e0f05e96b8c7ca64ee5c81449da2b6507
           mkdir -p work/ethtool-src work/ethtool-output
           curl --fail --location --retry 3 --retry-delay 2 "$URL" -o work/ethtool-7.2.tar.xz
           echo "$SHA256  work/ethtool-7.2.tar.xz" | sha256sum --check -
@@ -249,7 +249,7 @@ jobs:
             echo "carrier_required=yes"
             echo "manual_test=ethtool -t eth0 offline"
             echo "initramfs=RAM; statically linked ARM64 ethtool 7.2; no target shared libraries"
-            echo "ethtool_source_sha256=fcb1a8c8798e8f70495b910d1e3b1d4a52140c5645aa5847119392b907a64823"
+            echo "ethtool_source_sha256=44256ddf4631ed08d816b7b8725f4b2e0f05e96b8c7ca64ee5c81449da2b6507"
             echo "ethtool_binary_sha256=$(sha256sum work/ethtool-output/ethtool | cut -c1-64)"
             echo "target_media=SU08G nominal 8 GB TF"
             echo "target_capacity_bytes=$TF_IMAGE_BYTES"
