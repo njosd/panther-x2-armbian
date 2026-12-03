@@ -34,9 +34,21 @@ jobs:
         run: |
           set -euo pipefail
           sudo dpkg --add-architecture arm64
-          sudo apt-get update
-          sudo apt-get install -y binutils cpio device-tree-compiler e2fsprogs file gdisk gzip             qemu-user-static u-boot-tools zstd busybox-static
-          sudo apt-get install --download-only --no-install-recommends ethtool:arm64
+          # Isolate this arm64 package-resolution pass from runner-provided sources.
+          # Some runner sources (notably security.ubuntu.com) do not publish arm64 indexes.
+          sudo tee /tmp/ubuntu-ports-arm64.list >/dev/null <<'EOF'
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble main universe
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-updates main universe
+          deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports noble-security main universe
+          EOF
+          APT_ARM64=(
+            -o Dir::Etc::sourcelist=/tmp/ubuntu-ports-arm64.list
+            -o Dir::Etc::sourceparts=-
+            -o APT::Architecture=arm64
+            -o APT::Architectures=arm64
+          )
+          sudo apt-get "${APT_ARM64[@]}" update
+          sudo apt-get "${APT_ARM64[@]}" install --download-only --no-install-recommends ethtool:arm64
 
       - name: Download frozen N8-2 kernel, G5-A2 Ethernet DTB and G4-P1 boot support
         uses: actions/download-artifact@v6
