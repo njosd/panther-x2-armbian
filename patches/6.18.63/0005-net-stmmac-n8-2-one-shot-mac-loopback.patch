@@ -108,7 +108,7 @@ index 000000000000..000000000000 100644
 +	frame = skb_put(skb, ETH_ZLEN);
 +	memset(frame, 0, ETH_ZLEN);
 +	ehdr = (struct ethhdr *)frame;
-+	et﻿her_addr_copy(ehdr->h_dest, priv->dev->dev_addr);
++	ether_addr_copy(ehdr->h_dest, priv->dev->dev_addr);
 +	ether_addr_copy(ehdr->h_source, priv->dev->dev_addr);
 +	ehdr->h_proto = htons(ETH_P_802_EX1);
 +	for (i = ETH_HLEN; i < ETH_ZLEN; i++)
