@@ -158,7 +158,7 @@ index 000000000000..000000000000 100644
 +		.name = "N8-2 MAC Loopback           ",
 +		.fn = stmmac_test_n8_2_mac_loopback,
  	}, {
-@@ -1965,4 +2085,4 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv)
+@@ -1965,5 +2085,5 @@ int stmmac_selftest_get_count(struct stmmac_priv *priv)
  {
 -	return ARRAY_SIZE(stmmac_selftests);
 +	return 1; /* This diagnostic kernel exposes only N8-2. */
