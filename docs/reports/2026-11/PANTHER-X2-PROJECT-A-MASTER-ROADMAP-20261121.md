@@ -4,7 +4,7 @@
 - 项目统一名称：**项目 A（Panther X2 最小系统与基础网络验证）**
 - 文档角色：唯一权威总路线图
 - 配套执行文档：[项目 A 分阶段实施计划](PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)
-- 最新状态（2026-12-02）：**TX-first 数据面证据边界保持不变；TE 只读接口审查与 TE 写入点/生命周期源码审计均完成。** 未发现 6.18.63 独有的 TE 清零/整寄存器覆盖路径，不提交补丁；DWMAC4 4.00+ disable callback 的 TE 清零语义与黄金版本一致，但 Panther 实际 `.set_mac` callback 分支仍缺 MAC HW version ID 证据。现成安全窄范围 TE 读取接口仍不存在，TE 继续橙色未验证。下一步已完成 RGMII TXC/TXD/TX_CTL 物理观测可行性资料评估：SoC pad 映射明确，但 Panther X2 专用原理图/netlist/testpoint 仍缺，物理测量准备 BLOCKED；不臆造测点、不接探头、不发帧。详见 [RGMII TX 物理观测评估](../2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)。此前 N7 绿色软件/DWMAC4 descriptor 完成节点、橙色 MAC→RGMII→PHY 边界、红色端到端交付未通过结论不变。详见 [TE 生命周期审计](../2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)、[TE 只读接口审计](../2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md) 与 [TX 红橙绿状态图](../2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)。
+- 最新状态（2026-12-03）：**N8-2-R 的 TX callback→descriptor completion 黄金源码对照已完成；发现 `NETDEV_TX_OK` 可能覆盖 DMA mapping/EST 条件性丢弃，故 N8-2 的 direct-xmit 返回不能视为 descriptor 提交成功。** N7 已有另一帧的完整 TX descriptor completion 实机证据，不重复；N8-2 本帧仍缺逐帧 mapping/OWN/tail/writeback 记录。N8-4 TE 源码/只读接口审计已完成但运行态未读；N8-3 仍待前置核对和授权。 未发现 6.18.63 独有的 TE 清零/整寄存器覆盖路径，不提交补丁；DWMAC4 4.00+ disable callback 的 TE 清零语义与黄金版本一致，但 Panther 实际 `.set_mac` callback 分支仍缺 MAC HW version ID 证据。现成安全窄范围 TE 读取接口仍不存在，TE 继续橙色未验证。下一步已完成 RGMII TXC/TXD/TX_CTL 物理观测可行性资料评估：SoC pad 映射明确，但 Panther X2 专用原理图/netlist/testpoint 仍缺，物理测量准备 BLOCKED；不臆造测点、不接探头、不发帧。详见 [RGMII TX 物理观测评估](../2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)。此前 N7 绿色软件/DWMAC4 descriptor 完成节点、橙色 MAC→RGMII→PHY 边界、红色端到端交付未通过结论不变。详见 [TE 生命周期审计](../2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)、[TE 只读接口审计](../2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md) 与 [TX 红橙绿状态图](../2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)。
 - 当前阶段（2026-11-29）：**G4-P0 COMPLETE / PASS；G4-P1 首轮 selector source audit COMPLETE，进入 golden-baseline-aligned bounded-design review。** SWITCH_REG1 虽无直接 voltage ops / sysfs microvolts，但 descriptor `supply_name=vcc9`，PMIC 节点 `vcc9-supply` 指向固定 3.3V `vcc3v3_sys`，regulator core 可递归解析上游电压；此前 index 2 必然失败的预测已撤回。6.1.65/6.1.116 的 RK809 regulator、IO-domain、Panther DTS 对应源码 blob 一致；6.18.63 保留相关供电拓扑和 selector 算法。完整映射静态计算为 14 次 selector writes；黄金版本同样忽略 `regmap_write()` 返回值且不回滚此前 selector writes，这属于黄金代码既有行为，不是 6.18 新回归。eMMC `vmmc-supply` 与 GMAC1/IO-domain 共用 SWITCH_REG1。当前最小候选方向是恢复与黄金版本完全一致的 `&pmu_io_domains` 节点（status=okay + 原九路 supply phandle），而不是自创局部映射或固定 regulator alias；候选仍未构建、未启动、未获实机授权。G4-P0 已完成 SU08G RAM 实机 driver binding；未测 selector MMIO、未启用 GMAC/MDIO/PHY、未测 TX。下一步已确认 eMMC `&sdhci` 通过 `vmmc-supply` 使用同一 SWITCH_REG1；黄金 6.1.65/6.1.116 MMC 路径会在 host 电源状态切换时操作 VMMC，且 Rockchip DW-MMC probe 为 asynchronous-preferred，不能以“未挂载”推断 regulator 未被触碰。候选改为评估两节点 DTB delta：恢复黄金 `&pmu_io_domains` 九路映射，同时仅禁用 eMMC `&sdhci` host；TF `&sdmmc0` 必须保持可用。已完成源码级控制器分离审计：Panther Linux aliases 为 mmc0=&sdhci（eMMC，FE310000）、mmc1=&sdmmc0（TF，FE2B0000）、mmc2=&sdmmc1（SDIO）；候选禁用 &sdhci 不改变 &sdmmc0 的独立控制器、TF pinctrl/supply 或既有 U-Boot TF 启动链。Linux TF enumeration 在候选 DTB 下仍待实机验证。候选 DTB 定义为恢复黄金 &pmu_io_domains 九路映射 + 仅禁用 &sdhci，保持 &sdmmc0 okay、&sdmmc1/GMAC1/MDIO1/PHY disabled。下一步先生成并审核 build-only 输入差异及 workflow 约束；候选尚未构建、未写卡、未实机运行。已审查现有 G4-P0 workflow：可复用其 kernel Image/config 与 G3 frozen provider artifact，不必重编内核；但 G3 原始 DTB 的九路 supply phandle 当前尚未被 workflow 逐项断言，下一步先核验 G3 artifact 的九路属性及 phandle 目标，再设计只恢复 `&pmu_io_domains` 的 DTB-only build-only workflow。第一轮保留 eMMC SPL 混合启动链，Linux `&sdhci` 与 TF `&sdmmc0` 均保持 enabled。
 - 2026-11-29 G4-P0 首次实机运行结果：PASS。使用 PREPARE-ONLY artifact `15309568796` 在 SU08G 启动 Linux 6.18.63，进入 RAM initramfs 交互 shell；IO-domain DT 节点 status=okay、PMUGRF syscon 与 IO-domain platform device 存在，`/sys/bus/platform/drivers/rockchip-iodomain/` 下存在指向该设备的 symlink，确认 driver binding。无持久文件系统挂载；本日志未检查 block-device enumeration。无 selector 事务仅为精确源码/DTB 静态预期，未做运行时 MMIO trace；不得升级为运行时证明。GMAC/MDIO/PHY 仍 disabled，未测 TX。G4-P full mapping 仍 NO-GO。详见 [G4-P0 首次实机运行观察报告](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)。
 - 2026-11-29 相关阶段报告：[G4-P0 首次实机观察](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)、[G4-P1 电气证据门审查](PANTHER-X2-G4-P1-ELECTRICAL-EVIDENCE-GATE-REVIEW-20261129.md)、[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。后续按 G4-P1 工作顺序推进；G4-P0 不重复，未获得单独授权不得执行新的硬件操作。
@@ -999,3 +999,39 @@ RTL8211F 数据手册 BMCR（寄存器 0）bit 14 定义为 PCS loopback，启�
 **当前状态：设计方向已确认；未写 MDIO、未启用 PHY loopback、未发送测试帧。等待恢复 3E BL-1 后进行只读核对。**
 
 PHY PCS loopback PASS 只能证明 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字路径在该条件下可工作；它不能证明 PHY MDI 模拟发送器、变压器、网线或交换机端接收。RGMII TXC/TXD/TX_CTL 物理波形观测仍是独立的后续证据层。
+
+
+## 2026-12-03 N8-2-R：TX callback → DWMAC4 descriptor completion 黄金源码对照
+
+新增详细报告：[N8-2-R / STMMAC TX callback 至 descriptor completion 边界审查](../2026-12/PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)。
+
+固定对照：
+- 6.1.65 候选：`unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`（保留历史 Image 未二进制级绑定限制）。
+- 6.1.116：`unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`。
+- 6.18.63：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`。
+
+### 关键纠正
+
+N8-2 `dev_direct_xmit()` 未返回非零错误，只能说明驱动回调返回 `NETDEV_TX_OK`。6.18.63 `stmmac_xmit()` 的 DMA mapping failure 分支会记录 `Tx DMA map failed`、释放 skb、增加 STMMAC 私有 `tx_dropped`，但仍返回 `NETDEV_TX_OK`；条件性 EST max-SDU drop 也走相同成功返回出口。因此 N8-2 进入 RX timeout 不证明 DMA mapping 成功或 descriptor 已提交。
+
+### TX callback 后的实际提交顺序
+
+对 Panther Synopsys ID 0x51，6.18 hwif 选择 `dwmac510_ops` + `dwmac410_dma_ops`。该 DMA ops 没有 generic `enable_dma_transmission` callback；该宏调用返回 `-EINVAL` 且被发送路径忽略。DWMAC4 per-packet 实际 doorbell 是 `stmmac_flush_tx_descriptors()` 中的 `wmb()` 后，通过 `set_tx_tail_ptr` 写 TX_END_ADDR。接口 open/DMA init 时的 `dwmac4_dma_start_tx()` 另行设置 channel ST 与 GMAC_CONFIG.TE。
+
+descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态及 `stmmac_tx_clean()` 的 OWN 检查、`dma_rmb()`、unmap/release/reclaim 处理；该流程不回读 payload，也不证明 RGMII 物理出线。
+
+### 黄金对照结论
+
+- 6.1.65 与 6.1.116 普通 `stmmac_xmit()` 函数体一致；三版本普通小帧均存在 mapping failure 返回 `NETDEV_TX_OK` 的语义。
+- 6.18 将线性 skb DMA mapping 前移到 descriptor/queue bookkeeping 之前，失败清理顺序较黄金版本更稳妥；新增 EST max-SDU drop 是条件性路径。
+- DWMAC4 OWN 发布、writeback 判定、TX clean/reclaim 的核心语义三版本一致。
+- 未发现 6.18 普通线性小帧 TX handoff/completion 的无条件黄金回归。
+
+### 实机证据边界与后续顺序
+
+- N7 已在另一轮 6.18.63 实机运行中完整观察到 DMA mapping、OWN handoff、tail pointer、writeback `des3=0x30000000`、OWN=0、ERROR_SUMMARY=0、`tx_done` 与 reclaim；369/369 trace entries 完整。禁止重复 N7 探针。
+- N8-2 本帧没有对应的 mapping、descriptor index/OWN、tail-pointer、writeback、IRQ/NAPI/reclaim 时间线。N7 不可替代 N8-2。
+- 用户报告当前环境已恢复 3E BL-1；本次仓库审查没有设备 shell/serial 连接，未直接读取 BL-1 运行态。冻结的 3E PREPARE-ONLY artifact 不是当前硬件运行证据。
+- N8-2 原始完整 dmesg 若仍保存，优先只读查找 `Tx DMA map failed`、EST/max-SDU drop 和私有统计；不重跑 N8-2。
+- 若历史日志不可恢复且确需新实机证据，另行设计新的独立 run ID 单帧 TX-only 诊断；它不是 N8-2 重跑，也不依赖 RX loopback。新增构建、写卡或发帧前须单独说明风险并取得授权。
+- 阶段顺序仍按用户决定：完成 N8-2-R 静态审查及必要的证据可行性确认后，进入 N8-4；之后再评估 N8-3。当前不执行新帧、不构建、不写卡、不操作设备。
