@@ -8,8 +8,8 @@ Observe the fixed 64-byte N85T sequence-1 test frame at driver entry,
 DMA mapping, descriptor ownership handoff, and TX completion. No
 packet, queue, descriptor, DMA, retry, or recovery behavior is changed.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 25 +++++++++++++++++++++++
- 1 file changed, 25 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 26 ++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
@@ -44,13 +44,17 @@ index 000000000000..000000000000 100644
 +			trace_printk("N85 P1 q=%u dma=%pad len=%u\n", queue, &dma_addr, nopaged_len);
  		if (dma_mapping_error(priv->device, dma_addr))
  			goto dma_map_err;
-@@ -5062,4 +5084,6 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5064,4 +5086,6 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	 */
  	stmmac_set_tx_owner(priv, first_desc);
 +	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_OWN q=%u first_desc=%u\n", queue, first_entry);
  
-@@ -2903,4 +2927,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2868,2 +2892,3 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 	unsigned int entry, xmits = 0, count = 0;
+ 	u32 tx_packets = 0, tx_errors = 0;
++	u8 n85_frame[64];
+@@ -2903,4 +2928,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
