@@ -28,15 +28,15 @@ flowchart TD
     K["交换机 / 对端物理接收"]:::amber
     L["对端抓包：正确帧、内容与序列号"]:::red
     A --> B --> C --> D --> E --> F --> G --> H --> I --> J --> K --> L
-    P1["N7 探针1：stmmac_xmit()；skb=$arg1；64B 内容匹配"]:::probe
-    P2["N7 探针2：dwmac4_set_tx_owner()；desc=$arg1；ownership 交接可见"]:::probe
-    P3["N7 探针3：dwmac4_set_tx_tail_ptr()；chan=0；tail pointer 更新可见"]:::probe
-    P4["N7 探针4：dwmac4_wrback_get_tx_status()；des3=0x30000000；ret=0"]:::probe
+    P1["N7 探针1 PASS：stmmac_xmit()；skb=$arg1；64B 内容匹配"]:::probe
+    P2["N7 探针2 PASS：dwmac4_set_tx_owner()；desc=$arg1；ownership 交接可见"]:::probe
+    P3["N7 探针3 PASS：dwmac4_set_tx_tail_ptr()；chan=0；tail pointer 更新可见"]:::probe
+    P4["N7 探针4 PASS：dwmac4_wrback_get_tx_status()；des3=0x30000000；ret=0"]:::probe
     C -.-> P1
     E -.-> P2
     E -.-> P3
     F -.-> P4
-    N82["N8-2 MAC 内部 loopback：FAIL；rx_seen=0；-ETIMEDOUT；不经过 PHY"]:::fail
+    N82["N8-2 MAC 内部 loopback：FAIL；rx_seen=0；-ETIMEDOUT；不经过 PHY，失败点未定位"]:::amber
     F -. "独立诊断支线" .-> N82
     N81["N8-1 EEE ON/OFF 受控对照：无完整结果"]:::amber
     N83["N8-3 PHY PCS loopback：计划中，尚未执行"]:::amber
@@ -48,7 +48,6 @@ flowchart TD
     classDef amber fill:#fef3c7,stroke:#d97706,color:#78350f,stroke-width:1.5px;
     classDef red fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
     classDef probe fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.2px;
-    classDef fail fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:1.5px;
 ```
 
 **当前已确认的最后一个绿色节点：DWMAC4 descriptor writeback / skb reclaim。** 从该节点往后的 MAC transmitter enable、RGMII 波形、PHY 线侧发送及对端交付均未形成直接证据闭环。iMac 未捕获目标帧是端到端失败证据，但不能反推故障必然位于 PHY。
