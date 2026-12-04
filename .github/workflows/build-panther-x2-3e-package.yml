@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           cd work/g6a
-          test -s ../g5a2-kernel/output/Image
+          test -s ../n8-5/unpacked/n8-5/Image
           test -s ../g5a2-kernel/output/kernel.config
           for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM CONFIG_USB_STORAGE CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_OF_DWCMSHC CONFIG_DRM_ROCKCHIP CONFIG_VIDEO_ROCKCHIP_RGA CONFIG_VIDEO_ROCKCHIP_VDEC CONFIG_ARM_SCMI_PROTOCOL CONFIG_ARM_SCMI_TRANSPORT_SMC; do
             grep -Fxq "${symbol}=y" ../g5a2-kernel/output/kernel.config || { echo "::error::G5-A2 required component is not built in: ${symbol}"; exit 1; }
@@ -245,7 +245,7 @@ jobs:
           test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
           test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
-          cmp ../boot/Image ../g5a2-kernel/output/Image
+          cmp ../boot/Image ../n8-5/unpacked/n8-5/Image
           cmp ../boot/kernel.config ../g5a2-kernel/output/kernel.config
           cmp ../boot/dtb/rockchip/rk3566-panther-x2.dtb ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
           cd ../..
@@ -378,7 +378,7 @@ jobs:
           source_g6a_run_id=$SOURCE_G6A_RUN_ID
           source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID
           source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID
-          kernel_image_sha256=$(sha256sum work/g5a2-kernel/output/Image | awk '{print $1}')
+          kernel_image_sha256=$(sha256sum work/n8-5/unpacked/n8-5/Image | awk '{print $1}')
           kernel_config_sha256=$(sha256sum work/g5a2-kernel/output/kernel.config | awk '{print $1}')
           kernel_version=6.18.63
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
@@ -394,11 +394,11 @@ jobs:
           data_partition_device=mmcblk1p2; verify /proc/partitions; mmcblk0 is eMMC on the target board
           evidence_policy=manual; no overwrite; no automatic deletion
           runtime_network_changes=none
-baseline=3E-BL-02-read-only
-n8_5_probe=enabled
-n8_5_sender=/usr/local/bin/n85-tx-once
-uart_file_transfer=/usr/local/bin/uart-file-transfer.py
-uart_transfer_validation=not_yet_hardware_validated
+          baseline=3E-BL-02-read-only
+          n8_5_probe=enabled
+          n8_5_sender=/usr/local/bin/n85-tx-once
+          uart_file_transfer=/usr/local/bin/uart-file-transfer.py
+          uart_transfer_validation=not_yet_hardware_validated
           runtime_packet_transmission=none
           physical_media_writes=none
           hardware_access=none
@@ -491,18 +491,21 @@ uart_transfer_validation=not_yet_hardware_validated
             echo "source_g6a_auto_initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID"
             echo "source_g6a_auto_initramfs_commit=$SOURCE_G6A_INITRAMFS_COMMIT"
             echo "source_g6a_auto_initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ZIP_SHA256"
-            echo "startup_baseline=3E-BL-01 automatic"
-            echo "auto_eth0_up=enabled"
-            echo "eee_policy=ensure enabled-active; set on only when disabled"
+            echo "startup_baseline=3E-BL-02 read-only"
+            echo "auto_eth0_up=disabled"
+            echo "eee_policy=read-only; no EEE writes"
             echo "3e_data_mount=rw for append-only timestamped baseline evidence"
             echo "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration"
-            echo "source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID"
+            echo "source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID (config provenance only)"
+            echo "source_n8_5_kernel_run_id=$SOURCE_N8_5_RUN_ID"
+            echo "source_n8_5_kernel_artifact=$SOURCE_N8_5_ARTIFACT"
+            echo "n8_5_probe=enabled"
             echo "source_g5a2_kernel_artifact=$SOURCE_G5A2_KERNEL_ARTIFACT"
             echo "source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID"
             echo "source_g5a2_dtb_artifact=$SOURCE_G5A2_DTB_ARTIFACT"
             echo "kernel_image_sha256=$(sha256sum work/boot/Image | awk '{print $1}')"
             echo "kernel_config_sha256=$(sha256sum work/boot/kernel.config | awk '{print $1}')"
-            echo "kernel_patches=RTL8211F PHYCR2 readback diagnostic; generic PHY runtime-PM enabled guard"
+            echo "kernel_patches=G5-A2 base patches plus N8-5 passive TX observation probes"
             echo "kernel_version=6.18.63"
             echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
             echo "debian_suite=bookworm"
