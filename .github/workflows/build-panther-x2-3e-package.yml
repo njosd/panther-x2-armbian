@@ -1,0 +1,544 @@
+name: Panther X2 Project A — 3E SU08G offline test package (PREPARE ONLY)
+
+on:
+  push:
+    branches:
+      - project-a-3e-test-package
+      - project-a-3e-bl-2-n8-5-2
+    paths:
+      - '.github/workflows/build-panther-x2-3e-package.yml'
+      - '3e/**'
+      - 'tools/uart/**'
+      - 'scripts/panther-x2-n8-5-tx-once/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-3e-package
+  cancel-in-progress: false
+
+env:
+  SOURCE_G6A_RUN_ID: "46534055875"
+  SOURCE_G6A_INITRAMFS_RUN_ID: "46819463117"
+  SOURCE_G6A_INITRAMFS_ARTIFACT: "panther-x2-g6-a-initramfs-ip-PREPARE-ONLY"
+  SOURCE_G6A_INITRAMFS_ARTIFACT_ID: "15575316065"
+  SOURCE_G6A_INITRAMFS_COMMIT: "0b296b9135882f17d421ecd7ba4bcf2ec9b6970e"
+  SOURCE_G6A_INITRAMFS_ZIP_SHA256: "2f9213bce7fd42179acdca45801aa64f0f11f829d7d954301a5c5302f571133b"
+  SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
+  SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
+  SOURCE_G5A2_DTB_RUN_ID: "46395415951"
+  SOURCE_N8_5_RUN_ID: "47337780315"
+  SOURCE_N8_5_ARTIFACT: "panther-x2-n8-5-passive-tx-observation-kernel"
+  SOURCE_G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
+  TF_IMAGE_BYTES: "7948206080"
+  TF_TOTAL_SECTORS: "15523840"
+  TF_LAST_USABLE_SECTOR: "15523806"
+  KERNEL_SOURCE_COMMIT: "aee4e352a15d636cbc484f56819c6e59474dfd9f"
+  DEBIAN_SNAPSHOT: "20261201T000000Z"
+
+jobs:
+  package:
+    name: Build offline ARM64 tools and PREPARE-ONLY SU08G image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout 3E package definition
+        uses: actions/checkout@v6
+
+      - name: Install image and filesystem tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip qemu-user-static u-boot-tools
+
+      - name: Enable ARM64 image build
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Download frozen G6-A SU08G baseline artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/g6a
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G6A_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download G6-A automatic 3E startup initramfs
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G6A_INITRAMFS_ARTIFACT }}
+          path: work/g6a-initramfs
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G6A_INITRAMFS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download G5-A2 patched full-kernel build evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G5A2_KERNEL_ARTIFACT }}
+          path: work/g5a2-kernel
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G5A2_KERNEL_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download independently audited G5-A2 Panther DTB
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_G5A2_DTB_ARTIFACT }}
+          path: work/g5a2-dtb
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_G5A2_DTB_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download N8-5 passive-probe kernel overlay
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_N8_5_ARTIFACT }}
+          path: work/n8-5
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_N8_5_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify N8-5 kernel overlay and build one-frame sender
+        run: |
+          set -euo pipefail
+          unzip -t work/n8-5/panther-x2-n8-5-passive-tx-observation.zip
+          mkdir -p work/n8-5/unpacked
+          unzip -q work/n8-5/panther-x2-n8-5-passive-tx-observation.zip -d work/n8-5/unpacked
+          test -s work/n8-5/unpacked/n8-5/Image
+          grep -Fxq 'status=BUILD_ONLY' work/n8-5/unpacked/n8-5/N8-5-MANIFEST.txt
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user-static
+          mkdir -p work/n8-5/sender
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c -o work/n8-5/sender/n85-tx-once
+          qemu-aarch64-static work/n8-5/sender/n85-tx-once --self-test | tee work/n8-5/sender/self-test.txt
+          grep -Fxq 'N8-5 frame contract self-test: PASS' work/n8-5/sender/self-test.txt
+          ! aarch64-linux-gnu-readelf -l work/n8-5/sender/n85-tx-once | grep -Eq '^[[:space:]]*INTERP[[:space:]]'
+          sha256sum work/n8-5/sender/n85-tx-once > work/n8-5/sender/SHA256SUMS
+
+      - name: Verify frozen G6-A image and extract boot payload
+        run: |
+          set -euo pipefail
+          cd work/g6a
+          test -s ../n8-5/unpacked/n8-5/Image
+          test -s ../g5a2-kernel/output/kernel.config
+          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM CONFIG_USB_STORAGE CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_OF_DWCMSHC CONFIG_DRM_ROCKCHIP CONFIG_VIDEO_ROCKCHIP_RGA CONFIG_VIDEO_ROCKCHIP_VDEC CONFIG_ARM_SCMI_PROTOCOL CONFIG_ARM_SCMI_TRANSPORT_SMC; do
+            grep -Fxq "${symbol}=y" ../g5a2-kernel/output/kernel.config || { echo "::error::G5-A2 required component is not built in: ${symbol}"; exit 1; }
+          done
+          test -s ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          test -s ../g5a2-kernel/output/SHA256SUMS
+          (cd ../g5a2-kernel/output && sha256sum --check SHA256SUMS)
+          grep -Fxq "status=IMAGE_BUILT" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fxq "kernel_version=6.18.63" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -Fq "generic PHY core runtime-PM enabled guard" ../g5a2-kernel/output/BUILD-MANIFEST.txt
+          grep -q "phy_pm_runtime_put" ../g5a2-kernel/logs/vmlinux-symbols.txt
+          grep -q "PHYCR2 post-reset readback" ../g5a2-kernel/logs/Image-strings.txt
+          test -s ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
+          test -s ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          (cd ../g5a2-dtb/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+          grep -Fxq "candidate_dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "source_g5_a1_dtb_sha256=31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "phy_address=0" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          grep -Fxq "fixed_link=not_added" ../g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt
+          sha256sum --check SHA256SUMS
+          test -s ../g6a-initramfs/uInitrd
+          test -s ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          test -s ../g6a-initramfs/SHA256SUMS
+          (cd ../g6a-initramfs && sha256sum --check SHA256SUMS)
+          grep -Fxq 'status=PASS_PREPARE_ONLY' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_static=yes' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_test_applet=enabled_and_linked' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_ip_link=built_and_read_only_smoke_tested' ../g6a-initramfs/G6-A-INITRAMFS-MANIFEST.txt
+          grep -qx 'sleep' ../g6a-initramfs/busybox-applets.txt
+          grep -qx 'ip' ../g6a-initramfs/busybox-applets.txt
+          grep -qx 'test' ../g6a-initramfs/busybox-applets.txt
+          grep -qx 'ash' ../g6a-initramfs/busybox-applets.txt
+          python3 - <<'PY'
+          import gzip, pathlib
+          data = gzip.decompress(pathlib.Path("../g6a-initramfs/initramfs.cpio.gz").read_bytes())
+          entries, off = {}, 0
+          while off < len(data):
+              hdr = data[off:off+110]
+              if len(hdr) != 110 or hdr[:6] != b"070701": raise SystemExit("invalid newc cpio header")
+              fields = [int(hdr[i:i+8], 16) for i in range(6, 110, 8)]
+              size, namesize = fields[6], fields[11]
+              name = data[off+110:off+110+namesize-1].decode()
+              pos = (off + 110 + namesize + 3) & ~3
+              payload = data[pos:pos+size]
+              off = (pos + size + 3) & ~3
+              if name == "TRAILER!!!": break
+              entries[name] = (fields[1], payload)
+          required = {"init", "bin/busybox", "bin/test"}
+          if not required.issubset(entries): raise SystemExit("missing initramfs entries: " + repr(sorted(required - entries.keys())))
+          if "bin/[" in entries: raise SystemExit("unexpected '[' applet link reintroduced")
+          if entries["bin/test"][1] != b"busybox" or (entries["bin/test"][0] & 0o170000) != 0o120000: raise SystemExit("bin/test is not a symlink to busybox")
+          import hashlib
+          init_payload = entries["init"][1]
+          git_blob = b"blob " + str(len(init_payload)).encode() + bytes([0]) + init_payload
+          init_git_sha = hashlib.sha1(git_blob).hexdigest()
+          expected_init_git_sha = "feda5e0cedf8bf8ee92edf5d28021865e401c456"
+          if init_git_sha != expected_init_git_sha:
+              raise SystemExit("initramfs /init does not match the pinned G6-A source revision")
+          if b"[" in entries["init"][1]: raise SystemExit("/init still contains '[' dependency")
+          print("G6-A initramfs cpio: /init exact match; test symlink valid; '[' absent")
+          PY
+          sha256sum --check SHA256SUMS
+          grep -Fxq 'status=PASS_PREPARE_ONLY' G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'kernel_version=6.18.63' G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "kernel_source_commit=${KERNEL_SOURCE_COMMIT}" G6-A-TF-IMAGE-MANIFEST.txt
+          test -s kernel.config
+          for symbol in CONFIG_NET CONFIG_NET_CORE CONFIG_PACKET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_PHYLINK CONFIG_PHYLIB CONFIG_MDIO_BUS CONFIG_OF_MDIO CONFIG_REALTEK_PHY CONFIG_GENERIC_PHY CONFIG_PHY_ROCKCHIP_INNO_USB2 CONFIG_USB_XHCI_HCD CONFIG_USB_XHCI_PLATFORM CONFIG_USB_EHCI_HCD_PLATFORM CONFIG_USB_OHCI_HCD_PLATFORM CONFIG_USB_STORAGE CONFIG_MMC CONFIG_MMC_BLOCK CONFIG_MMC_SDHCI_OF_DWCMSHC CONFIG_DRM_ROCKCHIP CONFIG_ROCKCHIP_IOMMU CONFIG_ROCKCHIP_PM_DOMAINS CONFIG_ROCKCHIP_VOP CONFIG_ROCKCHIP_VOP2 CONFIG_VIDEO_ROCKCHIP_RGA CONFIG_VIDEO_ROCKCHIP_VDEC CONFIG_ARM_SCMI_PROTOCOL CONFIG_ARM_SCMI_TRANSPORT_SMC; do
+            grep -Fxq "${symbol}=y" kernel.config || { echo "::error::Required green-path kernel component is not built in: ${symbol}"; exit 1; }
+          done
+          IMAGE=panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
+          test -s "$IMAGE"
+          gzip -t "$IMAGE"
+          mkdir -p ../base-mount ../boot
+          gzip -dc "$IMAGE" > ../g6a-base.img
+          test "$(stat -c %s ../g6a-base.img)" -eq "$TF_IMAGE_BYTES"
+          LOOP="$(sudo losetup --find --show --partscan --read-only ../g6a-base.img)"
+          cleanup(){ sudo umount ../base-mount 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" ../base-mount
+          for item in Image uInitrd dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "../base-mount/$item"
+            sudo install -D -m 0644 "../base-mount/$item" "../boot/$item"
+          done
+          DTB=../boot/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" /usb@fcc00000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /usb2phy@fe8a0000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe310000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe2b0000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /vop@fe040000 status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /iommu@fe043e00 status)" = "disabled"
+          sudo install -m 0644 ../n8-5/unpacked/n8-5/Image ../boot/Image
+          sudo install -m 0644 ../g5a2-kernel/output/kernel.config ../boot/kernel.config
+          sudo install -m 0644 ../g6a-initramfs/uInitrd ../boot/uInitrd
+          sudo install -m 0644 ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb ../boot/dtb/rockchip/rk3566-panther-x2.dtb
+          install -m 0644 ../../3e/boot.cmd ../boot/boot.cmd
+          ! grep -Fq "G4-P1" ../boot/boot.cmd
+          ! grep -Fq "GMAC remains disabled" ../boot/boot.cmd
+          grep -Fq "G5-A2 DTB" ../boot/boot.cmd
+          mkimage -A arm -O linux -T script -C none -n "Panther X2 Project A 3E G5-A2 patched kernel" -d ../boot/boot.cmd ../boot/boot.scr
+          mkimage -l ../boot/boot.scr | tee ../boot/boot-script-header.txt
+          test -s ../boot/boot-script-header.txt
+          sudo umount ../base-mount
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          dd if=../g6a-base.img of=../JP-TvBox-u-boot.itb bs=512 skip=16384 count=2861 status=none
+          cmp ../JP-TvBox-u-boot.itb JP-TvBox-u-boot.itb
+          DTB=../boot/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
+          cmp ../boot/Image ../n8-5/unpacked/n8-5/Image
+          cmp ../boot/kernel.config ../g5a2-kernel/output/kernel.config
+          cmp ../boot/dtb/rockchip/rk3566-panther-x2.dtb ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
+          cd ../..
+
+      - name: Build complete offline ARM64 tool environment
+        run: |
+          set -euo pipefail
+          mkdir -p work/rootfs
+          docker buildx build \
+            --platform linux/arm64 \
+            --build-arg SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --file 3e/Dockerfile \
+            --output type=local,dest=work/rootfs .
+          test -x work/rootfs/bin/bash
+          LOADER_PATH=""
+          for candidate in lib/ld-linux-aarch64.so.1 lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1; do
+            if test -x "work/rootfs/$candidate"; then LOADER_PATH="$candidate"; break; fi
+          done
+          test -n "$LOADER_PATH" || { echo "::error::ARM64 dynamic loader missing from packaged rootfs"; find work/rootfs -name 'ld-linux-aarch64.so*' -ls; exit 1; }
+          echo "ARM64 dynamic loader: $LOADER_PATH"
+          echo "=== Debian package-resolved tool paths ==="
+          cat work/rootfs/3e/TOOL-PATHS.txt
+          for tool in ethtool tcpdump trace-cmd strace dtc fdtget modetest mmc lsusb lspci readelf python3; do
+            tool_path="$(awk -v t="$tool" '{n=$1; sub(".*/", "", n); if (n == t) {print $1; exit}}' work/rootfs/3e/TOOL-PATHS.txt)"
+            if test -z "$tool_path" || ! test -x "work/rootfs$tool_path"; then
+              echo "::error::Required tool missing or not executable: $tool (resolved path: ${tool_path:-not-found})"
+              find work/rootfs/usr -type f -name "$tool" -o -type l -name "$tool"
+              exit 1
+            fi
+            echo "PASS $tool -> $tool_path"
+          done
+          SERIAL_MODULE="$(find work/rootfs/usr/lib -path '*/serial/__init__.py' -print -quit)"
+          test -n "$SERIAL_MODULE" || { echo "::error::python3-serial module missing"; exit 1; }
+          echo "PASS python serial module -> $SERIAL_MODULE"
+          install -D -m 0755 work/n8-5/sender/n85-tx-once work/rootfs/usr/local/bin/n85-tx-once
+          install -D -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/rootfs/usr/local/share/3e-bl-2/n85-tx-once.c
+          install -D -m 0755 tools/uart/uart-file-transfer.py work/rootfs/usr/local/bin/uart-file-transfer.py
+          install -D -m 0644 tools/uart/panther-uart-terminal.py work/rootfs/usr/local/share/3e-bl-2/panther-uart-terminal.py
+          install -D -m 0644 tools/uart/uart-autoboot-interrupt.py work/rootfs/usr/local/share/3e-bl-2/uart-autoboot-interrupt.py
+          install -D -m 0644 3e/BL-2-README.md work/rootfs/3e/BL-2-README.md
+          file work/rootfs/bin/bash | tee work/rootfs-file-type.txt
+          grep -q 'ARM aarch64' work/rootfs-file-type.txt
+
+      - name: Create two-partition SU08G disk image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          mkdir -p work/output work/boot-mnt work/data-mnt
+          truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
+          sgdisk --clear \
+            --new=1:32768:1081343 --typecode=1:8300 --change-name=1:PANTHER_BOOT \
+            --new=2:1114112:"$TF_LAST_USABLE_SECTOR" --typecode=2:8300 --change-name=2:3E_DATA \
+            "$IMAGE"
+          sgdisk -v "$IMAGE"
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mkfs.ext4 -F -L PANTHER_BOOT "${LOOP}p1"
+          sudo mkfs.ext4 -F -L 3E_DATA "${LOOP}p2"
+          sudo mount "${LOOP}p1" work/boot-mnt
+          sudo cp -a work/boot/. work/boot-mnt/
+          sudo install -m 0644 work/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
+          printf '%s\n' \
+            "Panther X2 Project A — 3E BL-2 + N8-5-2 offline test package; PREPARE-ONLY." \
+            "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
+            "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
+            "G6-A contributes only the frozen RAM uInitrd and JP-TvBox U-Boot proper; its old Image and DTB are not used." \
+            "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
+            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init automatically mounts SU08G 3E_DATA read-write, enters 3E, raises eth0 and checks BL-01; no IP/DHCP/ARP/test frames." \
+            "No G6-B ABCD sender or G6-B trace controller is included." \
+            "The initramfs starts in RAM, identifies the TF by MMC product name SU08G, and automatically mounts its 3E_DATA partition read-write for append-only evidence. On the verified board SU08G currently maps to /dev/mmcblk1p2; eMMC mmcblk0 is never mounted." \
+            "3E BL-2 read-only baseline runs automatically: records eth0 state, carrier, PHY, link and EEE without raising eth0 or changing EEE. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
+            "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
+            | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
+          sudo umount work/boot-mnt
+
+          sudo mount "${LOOP}p2" work/data-mnt
+          sudo cp -a work/rootfs/. work/data-mnt/
+          sudo mkdir -p work/data-mnt/evidence work/data-mnt/archive work/data-mnt/tmp/3e
+          sudo mkdir -p work/data-mnt/3e/profiles work/data-mnt/3e/reference
+          sh -n 3e/profiles/platform-readonly.sh
+          sudo install -m 0755 3e/profiles/platform-readonly.sh work/data-mnt/3e/profiles/platform-readonly.sh
+          sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
+          sudo install -m 0755 3e/boot-baseline.sh work/data-mnt/3e/boot-baseline.sh
+          sudo install -m 0644 3e/BL-2-README.md work/data-mnt/3e/BL-2-README.md
+          sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5/sender
+          sudo cp -a tools/uart/. work/data-mnt/3e/tools/
+          sudo cp -a work/n8-5/unpacked/n8-5/. work/data-mnt/3e/reference/n8-5/
+          sudo cp -a work/n8-5/sender/. work/data-mnt/3e/reference/n8-5/sender/
+          sudo install -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/data-mnt/3e/reference/n8-5/
+          bash -n 3e/boot-baseline.sh
+          sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
+          sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
+          sudo rm -rf work/data-mnt/3e/BOOT-WARNINGS.md
+          sudo install -m 0644 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
+          cmp 3e/BOOT-WARNINGS.md work/data-mnt/3e/BOOT-WARNINGS.md
+          sudo install -m 0644 work/g5a2-kernel/output/kernel.config work/data-mnt/3e/reference/kernel.config
+          sudo install -m 0644 work/g5a2-kernel/output/BUILD-MANIFEST.txt work/data-mnt/3e/reference/G5-A2-KERNEL-BUILD-MANIFEST.txt
+          sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a-initramfs/SHA256SUMS work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-SHA256SUMS.txt
+          sudo tee work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt >/dev/null <<EOF
+          status=PASS_PREPARE_ONLY
+          source_run_id=${SOURCE_G6A_INITRAMFS_RUN_ID}
+          source_commit=${SOURCE_G6A_INITRAMFS_COMMIT}
+          artifact_id=${SOURCE_G6A_INITRAMFS_ARTIFACT_ID}
+          artifact_zip_sha256=${SOURCE_G6A_INITRAMFS_ZIP_SHA256}
+          uinitrd_sha256=$(sha256sum work/g6a-initramfs/uInitrd | awk '{print $1}')
+          auto_3e_startup=enabled
+          auto_su08g_identification=by_mmc_product_name
+          auto_3e_data_mount=read_write_for_append_only_evidence
+          auto_eth0_up=disabled
+          eee_policy=read_only
+          required_link=1000Mbps_Full
+          packet_tx_rx=not_performed
+          ip_configuration=not_performed
+          dhcp_arp=not_performed
+          emmc_mount=never
+          hardware_boot=not_performed
+          physical_media_write=not_performed
+          EOF
+          sudo install -m 0644 work/g6a/G6-A-BOOT-PAYLOAD-SHA256.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/rootfs/3e/TOOL-INVENTORY.tsv work/data-mnt/3e/
+          sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
+          sudo sh -c "cat > work/data-mnt/3e/3E-MANIFEST.txt <<EOF
+          status=PASS_PREPARE_ONLY_PENDING_VALIDATION
+          stage=Project-A-3E-BL-2-N8-5-2
+          source_g6a_run_id=$SOURCE_G6A_RUN_ID
+          source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID
+          source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID
+          kernel_image_sha256=$(sha256sum work/n8-5/unpacked/n8-5/Image | awk '{print $1}')
+          kernel_config_sha256=$(sha256sum work/g5a2-kernel/output/kernel.config | awk '{print $1}')
+          kernel_version=6.18.63
+          kernel_source_commit=$KERNEL_SOURCE_COMMIT
+          kernel_patches=RTL8211F_PHYCR2_readback_diagnostic;generic_PHY_runtime_PM_enabled_guard
+          phy_runtime_pm_guard=compiled_not_yet_hardware_validated
+          rtl8211f_phycr2_diagnostic=compiled_not_yet_hardware_validated
+          debian_suite=bookworm
+          debian_snapshot=$DEBIAN_SNAPSHOT
+          architecture=arm64
+          tools=offline Debian ARM64 userland; exact package versions in TOOL-INVENTORY.tsv
+          boot_payload=G5-A2 patched Image+kernel.config+audited DTB; G6-A uInitrd and U-Boot only
+          data_partition=3E_DATA ext4
+          data_partition_device=mmcblk1p2; verify /proc/partitions; mmcblk0 is eMMC on the target board
+          evidence_policy=manual; no overwrite; no automatic deletion
+          runtime_network_changes=none
+          baseline=3E-BL-02-read-only
+          n8_5_probe=enabled
+          n8_5_sender=/usr/local/bin/n85-tx-once
+          uart_file_transfer=/usr/local/bin/uart-file-transfer.py
+          uart_transfer_validation=not_yet_hardware_validated
+          runtime_packet_transmission=none
+          physical_media_writes=none
+          hardware_access=none
+          hardware_boot=not_performed
+          eMMC_access=none
+          EOF"
+          sudo sh -c 'cd work/data-mnt && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
+          sudo umount work/data-mnt
+
+          UBOOT_OFFSET=$((16384*512))
+          dd if=work/JP-TvBox-u-boot.itb of="$IMAGE" bs=512 seek=16384 conv=notrunc status=none
+          test "$(dd if="$IMAGE" bs=1 skip="$UBOOT_OFFSET" count=1464832 status=none | sha256sum | awk '{print $1}')" = "$(sha256sum work/JP-TvBox-u-boot.itb | awk '{print $1}')"
+          sgdisk -v "$IMAGE"
+
+      - name: Verify filesystems, payload identity and evidence capacity
+        run: |
+          set -euo pipefail
+          trap 'rc=$?; echo "::error::3E verification failed at line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
+          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1" 2>&1 | tee work/output/boot-fsck.txt
+          sudo e2fsck -fn "${LOOP}p2" 2>&1 | tee work/output/data-fsck.txt
+          sudo mount -o ro,noload "${LOOP}p1" work/boot-mnt
+          for item in Image kernel.config uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+            test -s "work/boot-mnt/$item"
+          done
+          grep -Fq "/dev/mmcblk1p2" work/boot-mnt/TEST-INFO.txt
+          ! grep -Fq "/dev/mmcblk0p2" work/boot-mnt/TEST-INFO.txt
+          cmp work/boot-mnt/Image work/boot/Image
+          cmp work/boot-mnt/kernel.config work/boot/kernel.config
+          cmp work/boot-mnt/uInitrd work/boot/uInitrd
+          cmp work/boot-mnt/boot.scr work/boot/boot.scr
+          cmp work/boot-mnt/boot.cmd work/boot/boot.cmd
+          cmp work/boot-mnt/boot.cmd 3e/boot.cmd
+          cmp work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          sudo umount work/boot-mnt
+          sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
+          grep -Fxq 'status=PASS_PREPARE_ONLY_PENDING_VALIDATION' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -Fq 'data_partition_device=mmcblk1p2' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -q 'ethtool' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'trace-cmd' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'tcpdump' work/data-mnt/3e/TOOL-INVENTORY.tsv
+          grep -q 'chroot' work/data-mnt/3e/TOOL-PATHS.txt
+          test -x work/data-mnt/usr/sbin/chroot || test -x work/data-mnt/usr/bin/chroot
+          test -x work/data-mnt/3e/boot-baseline.sh
+          test -s work/data-mnt/3e/profiles/README.txt
+          grep -q 'modetest' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'mmc' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'lsusb' work/data-mnt/3e/TOOL-PATHS.txt
+          grep -q 'fdtget' work/data-mnt/3e/TOOL-PATHS.txt
+          test -s work/data-mnt/3e/BOOT-WARNINGS.md
+          (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
+          DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
+          echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
+          test "$DATA_AVAIL" -ge 4294967296
+          sudo umount work/data-mnt
+          sudo mount "${LOOP}p2" work/data-mnt
+          sudo sed -i 's/status=PASS_PREPARE_ONLY_PENDING_VALIDATION/status=PASS_PREPARE_ONLY/' work/data-mnt/3e/3E-MANIFEST.txt
+          sudo sh -c 'cd work/data-mnt && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
+          (cd work/data-mnt && sudo sha256sum --check 3e/SHA256SUMS)
+          sudo umount work/data-mnt
+          sudo e2fsck -fn "${LOOP}p2" 2>&1 | tee work/output/data-fsck-final.txt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sgdisk -v "$IMAGE"
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          RAW_EXPECTED="$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          RAW_DECOMPRESSED="$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')"
+          test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          rm -f "$IMAGE"
+
+      - name: Write package manifest and checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p work/output
+          {
+            echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
+            echo "deliverable=Etcher-ready compressed raw SU08G image"
+            echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
+            echo "source_g6a_auto_initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID"
+            echo "source_g6a_auto_initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT"
+            echo "source_g6a_auto_initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID"
+            echo "source_g6a_auto_initramfs_commit=$SOURCE_G6A_INITRAMFS_COMMIT"
+            echo "source_g6a_auto_initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ZIP_SHA256"
+            echo "startup_baseline=3E-BL-02 read-only"
+            echo "auto_eth0_up=disabled"
+            echo "eee_policy=read-only; no EEE writes"
+            echo "3e_data_mount=rw for append-only timestamped baseline evidence"
+            echo "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration"
+            echo "source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID (config provenance only)"
+            echo "source_n8_5_kernel_run_id=$SOURCE_N8_5_RUN_ID"
+            echo "source_n8_5_kernel_artifact=$SOURCE_N8_5_ARTIFACT"
+            echo "n8_5_probe=enabled"
+            echo "source_g5a2_kernel_artifact=$SOURCE_G5A2_KERNEL_ARTIFACT"
+            echo "source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID"
+            echo "source_g5a2_dtb_artifact=$SOURCE_G5A2_DTB_ARTIFACT"
+            echo "kernel_image_sha256=$(sha256sum work/boot/Image | awk '{print $1}')"
+            echo "kernel_config_sha256=$(sha256sum work/boot/kernel.config | awk '{print $1}')"
+            echo "kernel_patches=G5-A2 base patches plus N8-5 passive TX observation probes"
+            echo "kernel_version=6.18.63"
+            echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
+            echo "debian_suite=bookworm"
+            echo "debian_snapshot=$DEBIAN_SNAPSHOT"
+            echo "partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768"
+            echo "partition_2=3E_DATA; ext4; remaining_capacity"
+            echo "toolset=iproute2 ethtool tcpdump trace-cmd strace iperf3 dtc fdtget fdtput modetest mmc lsusb lspci mmc-utils libdrm-tests binutils kmod procps python3"
+            echo "green_path_kernel=NET STMMAC DWMAC_ROCKCHIP PHYLIB MDIO REALTEK_PHY built-in"
+            echo "non_network_kernel=USB_HOST USB2PHY MMC_BLOCK EMMC_SDHCI DRM_ROCKCHIP VOP VOP2 RGA VDEC SCMI built-in"
+            echo "headless_display_policy=VOP and VOP IOMMU DTB nodes remain disabled; no panel/connector route enabled"
+            echo "bootcmd_source_sha256=$(sha256sum 3e/boot.cmd | awk '{print $1}')"
+            echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
+            echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
+            echo "boot_warning_audit=3e/BOOT-WARNINGS.md"
+            echo "automatic_baseline=3e/boot-baseline.sh"
+            echo "manual_platform_profile=3e/profiles/platform-readonly.sh"
+            echo "evidence_space_minimum_bytes=4294967296"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "eMMC_access=none"
+            test ! -f work/output/CAPACITY-REPORT.txt || cat work/output/CAPACITY-REPORT.txt
+            test ! -f work/output/tf-image-raw-sha256.txt || cat work/output/tf-image-raw-sha256.txt
+            test ! -f work/output/tf-image-gzip-sha256.txt || cat work/output/tf-image-gzip-sha256.txt
+          } > work/output/3E-TF-IMAGE-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload 3E PREPARE-ONLY package
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: warn
+          retention-days: 30
