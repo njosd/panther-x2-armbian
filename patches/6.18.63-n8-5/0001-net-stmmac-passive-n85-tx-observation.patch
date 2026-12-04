@@ -138,10 +138,6 @@ index 000000000000..000000000000 100644
  }
  
  void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
-diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
-index 000000000000..000000000000 100644
---- a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
-+++ b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
 @@ -54,12 +65,17 @@ void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
  {
  	const struct dwmac4_addrs *dwmac4_addrs = priv->plat->dwmac4_addrs;
