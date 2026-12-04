@@ -332,7 +332,7 @@ jobs:
           sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
           sudo install -m 0755 3e/boot-baseline.sh work/data-mnt/3e/boot-baseline.sh
           sudo install -m 0644 3e/BL-2-README.md work/data-mnt/3e/BL-2-README.md
-          sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5
+          sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5/sender
           sudo cp -a tools/uart/. work/data-mnt/3e/tools/
           sudo cp -a work/n8-5/unpacked/n8-5/. work/data-mnt/3e/reference/n8-5/
           sudo cp -a work/n8-5/sender/. work/data-mnt/3e/reference/n8-5/sender/
