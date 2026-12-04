@@ -12,6 +12,7 @@ permissions:
   actions: read
 jobs:
   build:
+    name: Build N8-5 passive TX observation kernel
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -54,7 +55,7 @@ jobs:
           done
           grep -E '^[0-9a-f]{64}  ' work/g5a2/output/SOURCE-LOCK.txt > work/frozen/SOURCE-LOCK-SHA256SUMS
           (cd work/frozen && sha256sum --check SOURCE-LOCK-SHA256SUMS)
-      - name: Apply pinned source patches
+      - name: Checkout exact pinned Linux source
         run: |
           set -euo pipefail
           git init work/linux
@@ -62,15 +63,40 @@ jobs:
           git -C work/linux fetch --depth=1 origin "$KERNEL_COMMIT"
           git -C work/linux checkout --detach FETCH_HEAD
           test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_COMMIT"
+          echo "PINNED_SOURCE=$KERNEL_COMMIT"
+
+      - name: Apply six frozen G5-A2 baseline patches
+        run: |
+          set -euo pipefail
           for p in work/frozen/patches/6.18.63/*.patch work/frozen/patches/6.18.63-g5-a2/*.patch; do
+            echo "=== APPLY BASELINE: $p ==="
             git -C work/linux apply --check "$GITHUB_WORKSPACE/$p"
             git -C work/linux apply "$GITHUB_WORKSPACE/$p"
           done
-          P="$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch"
-          git -C work/linux apply --check "$P"
-          git -C work/linux apply "$P"
-          git -C work/linux diff --check || true
+          git -C work/linux diff --check
           git -C work/linux diff --stat
+
+      - name: Validate and apply N8-5 passive probe patch
+        run: |
+          set -euo pipefail
+          P="$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch"
+          echo "=== N8-5 PATCH FORMAT ==="
+          git apply --numstat "$P"
+          echo "=== N8-5 PATCH CONTEXT CHECK ==="
+          git -C work/linux apply --check "$P"
+          echo "=== APPLY N8-5 PATCH ==="
+          git -C work/linux apply "$P"
+          echo "=== VERIFY PROBE PLACEMENT ==="
+          SRC=work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          grep -n -E 'stmmac_n85_match|N85 P0|N85 P1|N85 P2_OWN|N85 P3|stmmac_tx_clean|stmmac_xmit' "$SRC"
+          test "$(grep -c 'static bool stmmac_n85_match' "$SRC")" -eq 1
+          test "$(grep -c 'N85 P0' "$SRC")" -eq 1
+          test "$(grep -c 'N85 P1' "$SRC")" -eq 1
+          test "$(grep -c 'N85 P2_OWN' "$SRC")" -eq 1
+          test "$(grep -c 'N85 P3' "$SRC")" -eq 1
+          git -C work/linux diff --check
+          git -C work/linux diff --stat
+          git -C work/linux diff -- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
       - name: Configure and prepare
         run: |
           set -euo pipefail
