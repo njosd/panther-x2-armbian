@@ -1,5 +1,6 @@
 name: Panther X2 N8-5 passive TX probe build
 on:
+  workflow_dispatch:
   push:
     branches:
       - project-a/n8-5-tx-observation-probes
