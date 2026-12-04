@@ -9,14 +9,14 @@ do not alter packet, queue, descriptor, DMA, retry, or recovery behavior.
 
 Patch hunks use pinned-source context; no zero-context insertion is used.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 21 +++++++++++++++++++++
- 1 file changed, 21 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2848,6 +2848,17 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
+@@ -2848,6 +2848,18 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
  	priv->tx_threshold[chan] = thresh;
  }
  
@@ -35,7 +35,7 @@ index 000000000000..000000000000 100644
  /**
   * stmmac_tx_clean - to manage the transmission completion
   * @priv: driver private structure
-@@ -2878,4 +2889,5 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2878,6 +2890,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		struct xdp_frame *xdpf;
  		struct sk_buff *skb;
  		struct dma_desc *p;
@@ -43,7 +43,7 @@ index 000000000000..000000000000 100644
  		int status;
  
  		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
-@@ -2903,6 +2915,9 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2903,6 +2916,9 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
@@ -53,7 +53,7 @@ index 000000000000..000000000000 100644
  
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
-@@ -4870,6 +4887,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4870,7 +4886,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	u32 tx_coal, sdu_len;
  	int entry, first_tx;
  	dma_addr_t dma_addr;
