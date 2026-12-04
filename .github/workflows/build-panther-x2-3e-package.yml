@@ -121,7 +121,7 @@ jobs:
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c -o work/n8-5/sender/n85-tx-once
           qemu-aarch64-static work/n8-5/sender/n85-tx-once --self-test | tee work/n8-5/sender/self-test.txt
           grep -Fxq 'N8-5 frame contract self-test: PASS' work/n8-5/sender/self-test.txt
-          aarch64-linux-gnu-readelf -l work/n8-5/sender/n85-tx-once | grep -q 'There is no program interpreter'
+          ! aarch64-linux-gnu-readelf -l work/n8-5/sender/n85-tx-once | grep -Eq '^[[:space:]]*INTERP[[:space:]]'
           sha256sum work/n8-5/sender/n85-tx-once > work/n8-5/sender/SHA256SUMS
 
       - name: Verify frozen G6-A image and extract boot payload
