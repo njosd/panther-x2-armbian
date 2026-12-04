@@ -1,0 +1,209 @@
+name: N8-5 Etcher-ready SU08G image (PREPARE ONLY)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: panther-x2-n8-5-etcher-image
+  cancel-in-progress: false
+env:
+  N85_RUN_ID: "47245452707"
+  N85_ARTIFACT: "panther-x2-n8-5-passive-tx-observation-kernel"
+  N85_IMAGE_SHA256: "f10679f699faad0cb4317b60c7b5781e17d3439d1aa1dd8830bb42a19f90bcca"
+  G5A2_DTB_RUN_ID: "46395415951"
+  G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
+  G5A2_DTB_SHA256: "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+  G4_RUN_ID: "46274025751"
+  G4_ARTIFACT: "panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY"
+  G4_DTB_SHA256: "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
+  JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+jobs:
+  package:
+    name: Assemble and audit N8-5 SU08G Etcher image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install image tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler e2fsprogs file gdisk gzip u-boot-tools
+      - name: Download frozen N8-5 kernel artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.N85_ARTIFACT }}
+          path: work/n85-artifact
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.N85_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Download frozen G5-A2 DTB artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5A2_DTB_ARTIFACT }}
+          path: work/g5a2-dtb
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.G5A2_DTB_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Download frozen G4-P1 boot support
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G4_ARTIFACT }}
+          path: work/g4
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.G4_RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Verify immutable inputs
+        run: |
+          set -euo pipefail
+          test -s work/n85-artifact/panther-x2-n8-5-passive-tx-observation.zip
+          (cd work/n85-artifact && sha256sum --check ARTIFACT-SHA256.txt)
+          mkdir -p work/n85
+          unzip -q work/n85-artifact/panther-x2-n8-5-passive-tx-observation.zip -d work/n85
+          test -s work/n85/n8-5/Image
+          test -s work/n85/n8-5/N8-5-MANIFEST.txt
+          (cd work/n85/n8-5 && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/n85/n8-5/Image | awk '{print $1}')" = "$N85_IMAGE_SHA256"
+          grep -Fxq "stage=N8-5" work/n85/n8-5/N8-5-MANIFEST.txt
+          grep -Fxq "status=BUILD_ONLY" work/n85/n8-5/N8-5-MANIFEST.txt
+          test -s work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb
+          (cd work/g5a2-dtb/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G5A2_DTB_SHA256"
+          for f in work/g4/boot/uInitrd work/g4/boot/boot.scr work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb work/g4/output/JP-TvBox-u-boot.itb work/g4/output/boot.cmd work/g4/output/RUNTIME-MANIFEST.txt work/g4/output/SHA256SUMS; do
+            test -s "$f"
+          done
+          (cd work/g4/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/g4/output/JP-TvBox-u-boot.itb | awk '{print $1}')" = "$JP_UBOOT_SHA256"
+          test "$(sha256sum work/g4/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$G4_DTB_SHA256"
+          grep -Fqx 'gmac1_mdio_phy=disabled' work/g4/output/RUNTIME-MANIFEST.txt
+          test "$(fdtget -t s work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb / model)" = "Panther X2"
+          test "$(fdtget -t s work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio status)" = "okay"
+          test "$(fdtget -t s work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
+          test "$(fdtget -t x work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb /ethernet@fe010000/mdio/ethernet-phy@0 reg)" = "0"
+          file work/n85/n8-5/Image | tee work/kernel-image-file.txt
+          test "$(od -An -tx1 -j56 -N4 work/n85/n8-5/Image | tr -d ' \\n')" = "41524d64"
+      - name: Assemble N8-5 boot payload
+        run: |
+          set -euo pipefail
+          mkdir -p work/boot/dtb/rockchip work/output
+          install -m 0644 work/n85/n8-5/Image work/boot/Image
+          install -m 0644 work/g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          install -m 0644 work/g4/boot/uInitrd work/boot/uInitrd
+          install -m 0644 work/g4/boot/boot.scr work/boot/boot.scr
+          install -m 0644 work/g4/output/boot.cmd work/boot/boot.cmd
+          install -m 0644 work/g4/output/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
+          install -m 0644 work/n85/n8-5/N8-5-MANIFEST.txt work/output/N8-5-KERNEL-MANIFEST.txt
+          install -m 0644 work/g4/output/RUNTIME-MANIFEST.txt work/output/G4-P1-BOOT-SUPPORT-MANIFEST.txt
+          install -m 0644 work/g4/output/initramfs-sha256.txt work/output/G4-P1-INITRAMFS-SHA256.txt
+          {
+            echo "kernel_image_sha256=$(sha256sum work/boot/Image | awk '{print $1}')"
+            echo "dtb_sha256=$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')"
+            echo "uinitrd_sha256=$(sha256sum work/boot/uInitrd | awk '{print $1}')"
+            echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
+            echo "bootcmd_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
+            echo "jp_uboot_sha256=$(sha256sum work/output/JP-TvBox-u-boot.itb | awk '{print $1}')"
+          } | tee work/output/N8-5-BOOT-PAYLOAD-SHA256.txt
+          mkimage -l work/boot/uInitrd | tee work/output/uinitrd-header.txt
+          mkimage -l work/boot/boot.scr | tee work/output/bootscr-header.txt
+      - name: Build PREPARE-ONLY SU08G raw disk image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-n8-5-SU08G-Etcher-PREPARE-ONLY.img
+          TF_IMAGE_BYTES=7948206080
+          TF_SECTOR_SIZE=512
+          TF_TOTAL_SECTORS=15523840
+          TF_LAST_USABLE_SECTOR=$((TF_TOTAL_SECTORS-34))
+          test "$((TF_TOTAL_SECTORS*TF_SECTOR_SIZE))" -eq "$TF_IMAGE_BYTES"
+          test "$TF_LAST_USABLE_SECTOR" -eq 15523806
+          truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
+          sgdisk --clear --new=1:32768:15523806 --typecode=1:8300 --change-name=1:PANTHER_BOOT "$IMAGE"
+          mkdir -p work/tf-mnt
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"; sleep 2
+          PART="${LOOP}p1"
+          test -b "$PART"
+          sudo mkfs.ext4 -F -L PANTHER_BOOT "$PART"
+          sudo mount "$PART" work/tf-mnt
+          sudo install -m 0644 work/boot/Image work/tf-mnt/Image
+          sudo install -m 0644 work/boot/uInitrd work/tf-mnt/uInitrd
+          sudo install -m 0644 work/boot/boot.scr work/tf-mnt/boot.scr
+          sudo install -m 0644 work/boot/boot.cmd work/tf-mnt/boot.cmd
+          sudo mkdir -p work/tf-mnt/dtb/rockchip
+          sudo install -m 0644 work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb
+          printf '%s\\n' \\
+            "Panther X2 N8-5 passive TX observation; Etcher-ready SU08G image; PREPARE-ONLY." \\
+            "Kernel: N8-5 Linux 6.18.63+; G5-A2 DTB; frozen G4-P1 RAM initramfs and boot scripts." \\
+            "Probe matches only 64-byte EtherType 0x88b5 N85T sequence 1 frames." \\
+            "No physical media writes, hardware access, or boot performed by this workflow." \\
+            "Booting this image is a separate action and requires separate authorization." \\
+            | sudo tee work/tf-mnt/TEST-INFO.txt >/dev/null
+          sync
+          sudo umount work/tf-mnt
+          sudo e2fsck -fn "$PART"
+          sudo losetup -d "$LOOP"
+          dd if=work/output/JP-TvBox-u-boot.itb of="$IMAGE" bs=512 seek=16384 conv=notrunc status=none
+          sgdisk -v "$IMAGE"
+          UBOOT_SIZE="$(stat -c %s work/output/JP-TvBox-u-boot.itb)"
+          UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count="$UBOOT_SIZE" status=none | sha256sum | awk '{print $1}')"
+          test "$UBOOT_READBACK" = "$JP_UBOOT_SHA256"
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup(){ sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"; sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" work/tf-mnt
+          for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do test -s "work/tf-mnt/$item"; done
+          cmp work/tf-mnt/Image work/boot/Image
+          cmp work/tf-mnt/uInitrd work/boot/uInitrd
+          cmp work/tf-mnt/boot.scr work/boot/boot.scr
+          cmp work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          (cd work/tf-mnt && find . -path './lost+found' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) | tee work/output/TF-FILES-SHA256.txt
+          sudo umount work/tf-mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          RAW_EXPECTED="$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          RAW_DECOMPRESSED="$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')"
+          test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          rm -f "$IMAGE"
+      - name: Write manifest and verify package inventory
+        run: |
+          set -euo pipefail
+          {
+            echo "status=PASS_PREPARE_ONLY"
+            echo "deliverable=Etcher-ready compressed raw disk image (.img.gz)"
+            echo "kernel_version=6.18.63+"
+            echo "n8_5_kernel_artifact_run_id=$N85_RUN_ID"
+            echo "n8_5_kernel_image_sha256=$N85_IMAGE_SHA256"
+            echo "g5_a2_dtb_run_id=$G5A2_DTB_RUN_ID"
+            echo "g5_a2_dtb_sha256=$G5A2_DTB_SHA256"
+            echo "g4_p1_boot_support_run_id=$G4_RUN_ID"
+            echo "g4_p1_boot_support_dtb_sha256=$G4_DTB_SHA256"
+            echo "jp_uboot_sha256=$JP_UBOOT_SHA256"
+            echo "runtime_probe_scope=64-byte EtherType 0x88b5 N85T sequence 1"
+            echo "target_media=SU08G TF"
+            echo "target_capacity_bytes=7948206080"
+            echo "target_sector_size_bytes=512"
+            echo "target_total_sectors=15523840"
+            echo "partition=GPT PANTHER_BOOT ext4; start LBA 32768; end LBA 15523806"
+            echo "uboot_proper_location=raw LBA 16384 (8 MiB)"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "flash_authorization=not_granted"
+            cat work/output/tf-image-raw-sha256.txt
+            cat work/output/tf-image-gzip-sha256.txt
+          } | tee work/output/N8-5-ETCHER-IMAGE-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Upload N8-5 Etcher image artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-n8-5-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
