@@ -101,8 +101,18 @@ jobs:
           git -C work/linux diff --name-only | sort -u > work/changed-files.txt
           grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" work/changed-files.txt
           grep -Fxq "drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c" work/changed-files.txt
-          if grep -Ev '^(drivers/net/ethernet/stmicro/stmmac/(stmmac_main|dwmac4_lib)\.c)
-
+          if grep -Fxv -e "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" -e "drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c" work/changed-files.txt; then
+            echo "::error::N8-5 patch changed files outside the two approved stmmac sources"
+            exit 1
+          fi
+          MAIN=work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          DMA=work/linux/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+          for marker in 'N85 P0' 'N85 P1' 'N85 P2_OWN' 'N85 P2_DMA_CB' 'N85 P2_TAIL_CB' 'N85 P2_TAIL' 'N85 P3'; do
+            grep -Fq "$marker" "$MAIN"
+          done
+          for marker in 'N85 P2_TAIL_MMIO' 'N85 P2_START_ENTER' 'N85 P2_START_ST' 'N85 P2_START_TE'; do
+            grep -Fq "$marker" "$DMA"
+          done
       - name: Recreate frozen kernel configuration
         run: |
           set -euo pipefail
