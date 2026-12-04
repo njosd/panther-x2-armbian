@@ -9,14 +9,14 @@ do not alter packet, queue, descriptor, DMA, retry, or recovery behavior.
 
 Patch hunks use pinned-source context; no zero-context insertion is used.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 27 +++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2848,3 +2848,15 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
+@@ -2848,6 +2848,18 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
  	priv->tx_threshold[chan] = thresh;
  }
  
