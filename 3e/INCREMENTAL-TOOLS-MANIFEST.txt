@@ -1,0 +1,45 @@
+# Frozen 3E rootfs toolset — verified against BL-1 base artifact run 46822082317 / artifact 15575948214
+# Source: 3e/Dockerfile at the exact base commit plus BL-1 Actions run 46822082317 build log.
+# Status: installed into ARM64 Debian rootfs during CI build; Panther runtime not individually verified.
+bash
+coreutils
+findutils
+grep
+sed
+gawk
+diffutils
+procps
+psmisc
+util-linux
+file
+less
+xxd
+unzip
+zip
+xz-utils
+zstd
+bzip2
+gzip
+tar
+iproute2 (ip)
+ethtool
+tcpdump
+trace-cmd
+strace
+iperf3
+device-tree-compiler (dtc)
+binutils (readelf; objdump; nm)
+kmod
+pciutils
+usbutils
+python3
+ca-certificates
+
+# Explicitly NOT claimed as part of the frozen base rootfs:
+# libdrm-tests/modetest and mmc-utils/mmc are in a later working-tree Dockerfile,
+# but are absent from the Dockerfile and apt install line at frozen base commit.
+
+# Incremental additions installed under /3e/tools:
+panther-abcd-tx (existing static AArch64 artifact; hash checked in CI)
+verify-pcap.py (existing repository source; Python self-test in CI)
+3e-toolbox.sh (new helper: inventory, read-only evidence snapshot, SHA-256, pack/unpack, pcap)

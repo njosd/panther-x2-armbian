@@ -1,0 +1,241 @@
+name: G6-B PREPARE-ONLY Etcher-ready SU08G TF image
+on:
+  push:
+    branches:
+      - project-g6-b-tx-diagnostics
+    paths:
+      - '.github/workflows/package-panther-x2-g6-b-tf-image.yml'
+  workflow_dispatch:
+    inputs:
+      g6b_initramfs_run_id:
+        description: "Successful G6-B PREPARE-ONLY initramfs workflow run ID"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: panther-x2-g6-b-tf-image-package
+  cancel-in-progress: false
+jobs:
+  package:
+    name: Repackage verified G6-A disk with G6-B uInitrd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install image tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs file gdisk gzip
+      - name: Download immutable G6-A Etcher image baseline
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-a-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/g6a
+          repository: njosd/panther-x2-armbian
+          run-id: "46534055875"
+          github-token: ${{ github.token }}
+      - name: Download audited G6-B initramfs
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g6-b-initramfs-ip-PREPARE-ONLY
+          path: work/g6b
+          repository: njosd/panther-x2-armbian
+          run-id: "${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
+          github-token: ${{ github.token }}
+      - name: Verify source artifacts and unpack baseline image
+        run: |
+          set -euo pipefail
+          (cd work/g6a && sha256sum --check SHA256SUMS)
+          (cd work/g6b && sha256sum --check SHA256SUMS)
+          grep -Fxq 'status=PASS_PREPARE_ONLY' work/g6a/G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'stage=G6-A' work/g6a/G6-A-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'status=PASS_PREPARE_ONLY' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'stage=G6-B' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_send_calls=panther-abcd-tx_exactly_one; retries=zero' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_trace_controller=manual_subcommands_only; default_help; never_invoked_by_init' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'busybox_trace_cleanup_applets=umount,rmdir' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_frame=64_bytes_broadcast_ethertype_0x88b5' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'g6b_check_only=AF_PACKET_socket_and_interface_ioctls; zero_sendto_calls' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          grep -Fxq 'G6-B=authorized_for_prepare_only; runtime_single_frame_send=separate_explicit_confirmation_required' work/g6b/G6-B-INITRAMFS-MANIFEST.txt
+          G6A_GZIP=work/g6a/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
+          G6B_UINITRD=work/g6b/uInitrd
+          test -s work/g6b/panther-abcd-tx
+          test -s work/g6b/g6b-trace.sh
+          test -s work/g6b/panther-abcd-tx-self-test.txt
+          test -s work/g6b/panther-abcd-tx-cpio-self-test.txt
+          test "$(sha256sum "$G6A_GZIP" | awk '{print $1}')" = "05493ba03c2d2b790eda55fe53f9e96080a03833a2d7d9f02f768004794a5335"
+          gzip -t "$G6A_GZIP"
+          mkdir -p work/image work/baseline-files work/output
+          gzip -dc "$G6A_GZIP" > work/image/g6b-SU08G.img
+          test "$(stat -c %s work/image/g6b-SU08G.img)" -eq 7948206080
+          test "$(sha256sum work/image/g6b-SU08G.img | awk '{print $1}')" = "1e719605e23e7283a2073a6c489f43720b89f550ed9c7a2d02762a83201e495c"
+          sgdisk -v work/image/g6b-SU08G.img
+          sgdisk -i 1 work/image/g6b-SU08G.img | tee work/output/partition-info.txt
+          grep -Fq 'PANTHER_BOOT' work/output/partition-info.txt
+      - name: Snapshot original boot files, replace only uInitrd and update test notice
+        run: |
+          set -euo pipefail
+          IMAGE=work/image/g6b-SU08G.img
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup_ro(){ sudo umount work/mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          mkdir -p work/mnt work/baseline-files
+          trap cleanup_ro EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" work/mnt
+          for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "work/mnt/$item"
+          done
+          test "$(sha256sum work/mnt/uInitrd | awk '{print $1}')" = "0fc38cb4b64f18cae95a729dd0826b36fc20bb1949acfafef8f2993f1e5a7d6e"
+          for item in Image boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb; do
+            sudo install -D -m 0644 "work/mnt/$item" "work/baseline-files/$item"
+          done
+          sudo sh -c 'cd work/mnt && find . -path ./lost+found -prune -o -type f -print | sort' > work/baseline-files/file-list.txt
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup_rw(){ sudo umount work/mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup_rw EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount "${LOOP}p1" work/mnt
+          sudo install -m 0644 work/g6b/uInitrd work/mnt/uInitrd
+          cat > work/TEST-INFO.txt <<'EOF'
+          Panther X2 Project-A G6-B; Etcher-ready SU08G TF disk image; PREPARE-ONLY.
+          Target: SU08G 7,948,206,080 bytes; GPT PANTHER_BOOT ext4; partition start LBA 32768; end LBA 15523806.
+          U-Boot proper remains at raw LBA 16384. G6-A baseline Image, DTB, boot.scr, boot.cmd and partition layout are preserved byte-for-byte.
+          Only runtime payload change from G6-A: uInitrd replaced by audited G6-B RAM initramfs; this notice is updated for the G6-B test scope.
+          G6-B includes /bin/g6b-trace.sh as a manual phase controller. It is not invoked by /init and performs no action automatically.
+          The runtime sender is /bin/panther-abcd-tx: exactly one 64-byte Ethernet-II broadcast frame, EtherType 0x88b5, with ABCD marker, run_id, sequence and SHA-256 digest.
+          /bin/g6b-tx-once is retained only for --check-only preflight; it is not the runtime sender.
+          Trace control phases (mount, inspect, register, start, stop, capture, cleanup) each require their own explicit authorization. Trace and stats remain in RAM under /tmp and are exported over UART.
+          Runtime single-frame send requires separate explicit authorization after the iMac tcpdump capture is running.
+          No DHCP, IP address configuration, ping, ARP, repeated sends, throughput test, persistent filesystem mount or block-device write by init.
+          PREPARE-ONLY: physical TF flashing and runtime packet transmission are not performed by this workflow.
+          EOF
+          sudo install -m 0644 work/TEST-INFO.txt work/mnt/TEST-INFO.txt
+          sync
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup_fsck(){ sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup_fsck EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1" 2>&1 | tee work/output/e2fsck-readonly-check.txt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+      - name: Verify unchanged payload, new G6-B uInitrd, GPT and U-Boot
+        run: |
+          set -euo pipefail
+          IMAGE=work/image/g6b-SU08G.img
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup(){ sudo umount work/mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" work/mnt
+          for item in Image boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb; do
+            cmp "work/mnt/$item" "work/baseline-files/$item"
+          done
+          cmp work/mnt/uInitrd work/g6b/uInitrd
+          sudo sh -c 'cd work/mnt && find . -path ./lost+found -prune -o -type f -print | sort' > work/output/final-file-list.txt
+          cmp work/baseline-files/file-list.txt work/output/final-file-list.txt
+          grep -Fq 'G6-B' work/mnt/TEST-INFO.txt
+          grep -Fq 'exactly one 64-byte Ethernet-II broadcast frame' work/mnt/TEST-INFO.txt
+          grep -Fq '/bin/g6b-trace.sh' work/mnt/TEST-INFO.txt
+          grep -Fq 'not invoked by /init' work/mnt/TEST-INFO.txt
+          grep -Fq 'No DHCP, IP address configuration' work/mnt/TEST-INFO.txt
+          (cd work/mnt && find . -path './lost+found' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) > work/output/TF-FILES-SHA256.txt
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sgdisk -v "$IMAGE"
+          UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count=1464832 status=none | sha256sum | awk '{print $1}')"
+          test "$UBOOT_READBACK" = "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+          test "$(sha256sum work/g6b/uInitrd | awk '{print $1}')" = "4faadf545188ce5765cdf6175b4a51e679b18f4af9caa7b7d3b660874b571ed9"
+      - name: Create G6-B Etcher image and provenance manifests
+        run: |
+          set -euo pipefail
+          cp work/output/TF-FILES-SHA256.txt work/TF-FILES-SHA256-G6B.txt
+          cp -a work/g6a/. work/output/
+          cp work/TF-FILES-SHA256-G6B.txt work/output/TF-FILES-SHA256.txt
+          rm -f work/output/panther-x2-project-a-g6-a-SU08G-PREPARE-ONLY.img.gz
+          mv work/output/G6-A-TF-IMAGE-MANIFEST.txt work/output/G6-A-TF-IMAGE-MANIFEST-BASELINE.txt
+          mv work/output/G6-A-INITRAMFS-MANIFEST.txt work/output/G6-A-INITRAMFS-MANIFEST-BASELINE.txt
+          mv work/output/G6-A-INITRAMFS-SHA256SUMS.txt work/output/G6-A-INITRAMFS-SHA256SUMS-BASELINE.txt
+          mv work/output/G6-A-BOOT-PAYLOAD-SHA256.txt work/output/G6-A-BOOT-PAYLOAD-SHA256-BASELINE.txt
+          cp work/g6b/G6-B-INITRAMFS-MANIFEST.txt work/output/
+          cp work/g6b/SHA256SUMS work/output/G6-B-INITRAMFS-SHA256SUMS.txt
+          cp work/g6b/g6b-tx-once-self-test.txt work/output/
+          cp work/g6b/g6b-tx-once-cpio-self-test.txt work/output/
+          cp work/g6b/panther-abcd-tx work/output/
+          cp work/g6b/panther-abcd-tx.c work/output/
+          cp work/g6b/panther-abcd-tx-elf-header.txt work/output/
+          cp work/g6b/panther-abcd-tx-program-headers.txt work/output/
+          cp work/g6b/panther-abcd-tx-self-test.txt work/output/
+          cp work/g6b/panther-abcd-tx-cpio-self-test.txt work/output/
+          cp work/g6b/g6b-trace.sh work/output/
+          cp work/g6b/ip-link-smoke.txt work/output/
+          {
+            echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
+            echo "dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+            echo "uinitrd_sha256=$(sha256sum work/g6b/uInitrd | awk '{print $1}')"
+            echo "bootscr_sha256=$(sha256sum work/baseline-files/boot.scr | awk '{print $1}')"
+            echo "bootcmd_sha256=$(sha256sum work/baseline-files/boot.cmd | awk '{print $1}')"
+            echo "jp_uboot_sha256=a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+          } > work/output/G6-B-BOOT-PAYLOAD-SHA256.txt
+          mv work/image/g6b-SU08G.img work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img
+          sha256sum work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img > work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img > work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img.gz
+          gzip -t work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img.gz
+          RAW_EXPECTED="$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          RAW_DECOMPRESSED="$(gzip -dc work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img.gz | sha256sum | awk '{print $1}')"
+          test "$RAW_DECOMPRESSED" = "$RAW_EXPECTED"
+          sha256sum work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img.gz > work/output/tf-image-gzip-sha256.txt
+          rm -f work/output/panther-x2-project-a-g6-b-SU08G-PREPARE-ONLY.img
+          {
+            echo "status=PASS_PREPARE_ONLY"
+            echo "deliverable=Etcher-ready compressed raw disk image (.img.gz)"
+            echo "stage=G6-B"
+            echo "g6_a_baseline_run_id=46534055875"
+            echo "g6_a_baseline_artifact_id=15434125053"
+            echo "g6_b_initramfs_run_id=${{ inputs.g6b_initramfs_run_id || '46645606861' }}"
+            echo "g6_b_uinitrd_sha256=$(sha256sum work/g6b/uInitrd | awk '{print $1}')"
+            echo "g6_b_runtime_sender=panther-abcd-tx; 64-byte Ethernet-II; EtherType 0x88b5; one sendto"
+            echo "g6_b_check_only_tool=g6b-tx-once --check-only"
+            echo "g6_b_trace_controller=g6b-trace.sh; manual phase commands; not invoked by init"
+            echo "g6_b_trace_storage=RAM-only /tmp; UART export"
+            echo "g6_b_busybox_cleanup_applets=umount,rmdir"
+            echo "kernel_version=6.18.63"
+            echo "kernel_image_sha256=add5acfeff83b720a90c307689b40a655b4997d5086d220e7e462f707bf05158"
+            echo "dtb_sha256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
+            echo "boot.scr_and_boot.cmd=unchanged_from_G6-A"
+            echo "partition_layout=unchanged_from_G6-A; GPT PANTHER_BOOT ext4; start LBA 32768; end LBA 15523806"
+            echo "uboot_proper_location=raw LBA 16384; byte-identical to G6-A"
+            echo "changed_partition_files=uInitrd; TEST-INFO.txt (scope notice only)"
+            echo "unchanged_partition_files=Image; boot.scr; boot.cmd; dtb/rockchip/rk3566-panther-x2.dtb; all other pre-existing files"
+            echo "runtime_scope=G6-B RAM-only trace diagnostics and manually authorized one-frame AF_PACKET test; init performs no transmission or tracing"
+            echo "transmission=panther-abcd-tx; exactly one 64-byte Ethernet-II broadcast frame; EtherType 0x88b5; ABCD/run_id/sequence/SHA-256 payload"
+            echo "dhcp_ip_ping_arp_retries=not_performed"
+            echo "target_media=SU08G TF; capacity_bytes=7948206080"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "hardware_boot=not_performed"
+            echo "flash_authorization=not_granted"
+            cat work/output/tf-image-raw-sha256.txt
+            cat work/output/tf-image-gzip-sha256.txt
+          } > work/output/G6-B-TF-IMAGE-MANIFEST.txt
+          (cd work/output && rm -f SHA256SUMS && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Upload G6-B PREPARE-ONLY Etcher image
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g6-b-SU08G-Etcher-image-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30

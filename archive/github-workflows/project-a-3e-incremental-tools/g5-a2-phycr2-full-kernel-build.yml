@@ -1,0 +1,237 @@
+name: G5-A2 PHYCR2 diagnostic full ARM64 kernel build
+
+on:
+  push:
+    branches:
+      - project-a-g5-a2-phycr2-readonly
+    paths:
+      - 'patches/6.18.63-g5-a2/**'
+      - '.github/workflows/g5-a2-phycr2-full-kernel-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-g5-a2-phycr2-full-kernel-build
+  cancel-in-progress: false
+
+env:
+  KERNEL_SOURCE_REPO: ophub/linux-6.18.y
+  KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9f
+  G4_P1_RUNTIME_RUN_ID: "46274025751"
+  G4_P1_RUNTIME_ARTIFACT: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+  G5_A1_FULL_BUILD_RUN_ID: "46358998489"
+  G5_A1_FULL_BUILD_ARTIFACT: panther-x2-g5-a1-full-kernel-build-evidence
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout isolated Panther X2 diagnostic branch
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 kernel build and DTB audit dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential device-tree-compiler file flex gcc-aarch64-linux-gnu git libelf-dev libncurses-dev libssl-dev make perl python3 binutils kmod zstd
+
+      - name: Download frozen G4-P1 config and exact mixed-boot DTB
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G4_P1_RUNTIME_ARTIFACT }}
+          path: work/g4-p1
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G4_P1_RUNTIME_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download independently built G5-A1 baseline Image and config
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5_A1_FULL_BUILD_ARTIFACT }}
+          path: work/g5-a1-build
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G5_A1_FULL_BUILD_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen input provenance and baseline
+        run: |
+          set -euo pipefail
+          CONFIG=work/g4-p1/output/kernel.config
+          DTB=work/g4-p1/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          BASE=work/g5-a1-build/output
+          for f in "$CONFIG" "$DTB" work/g4-p1/output/RUNTIME-MANIFEST.txt work/g4-p1/output/SHA256SUMS "$BASE/Image" "$BASE/kernel.config" "$BASE/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing frozen build input: $f"; exit 1; }
+          done
+          (cd work/g4-p1/output && sha256sum --check SHA256SUMS)
+          (cd "$BASE" && sha256sum --check SHA256SUMS)
+          grep -Fqx "kernel_commit=${KERNEL_SOURCE_COMMIT}" work/g4-p1/output/RUNTIME-MANIFEST.txt
+          grep -Fqx 'gmac1_mdio_phy=disabled' work/g4-p1/output/RUNTIME-MANIFEST.txt
+          test "$(sha256sum "$CONFIG" | awk '{print $1}')" = "c990c913b283a7042a81be12369886e1faa95bbf5b2cc031fd9e1155a4357be2"
+          test "$(sha256sum "$DTB" | awk '{print $1}')" = "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
+          test "$(sha256sum "$BASE/Image" | awk '{print $1}')" = "97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7"
+          test "$(sha256sum "$BASE/kernel.config" | awk '{print $1}')" = "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /syscon@fdc20000/io-domains status)" = "okay"
+          mkdir -p work/output/dtb/rockchip work/logs work/kernel-out
+          cp "$DTB" work/output/dtb/rockchip/rk3566-panther-x2-g4-p1-frozen.dtb
+          cp "$CONFIG" work/g4-p1-kernel.config
+          cp "$BASE/Image" work/g5-a1-baseline-Image
+          cp "$BASE/kernel.config" work/g5-a1-baseline-kernel.config
+          {
+            echo "g4_p1_runtime_run_id=${G4_P1_RUNTIME_RUN_ID}"
+            echo "g4_p1_kernel_config_sha256=$(sha256sum "$CONFIG" | awk '{print $1}')"
+            echo "g4_p1_frozen_dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "g5_a1_full_build_run_id=${G5_A1_FULL_BUILD_RUN_ID}"
+            echo "g5_a1_baseline_Image_sha256=$(sha256sum "$BASE/Image" | awk '{print $1}')"
+            echo "g5_a1_kernel_config_sha256=$(sha256sum "$BASE/kernel.config" | awk '{print $1}')"
+          } | tee work/output/FROZEN-BUILD-INPUTS.txt
+
+      - name: Fetch fixed Linux source and apply G5-A1 baseline series plus one diagnostic patch
+        run: |
+          set -euo pipefail
+          git init work/linux
+          git -C work/linux remote add origin "https://github.com/${KERNEL_SOURCE_REPO}.git"
+          git -C work/linux fetch --depth=1 origin "${KERNEL_SOURCE_COMMIT}"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "${KERNEL_SOURCE_COMMIT}"
+          grep -qx 'VERSION = 6' work/linux/Makefile
+          grep -qx 'PATCHLEVEL = 18' work/linux/Makefile
+          grep -qx 'SUBLEVEL = 63' work/linux/Makefile
+          for patch in patches/6.18.63/000*.patch; do
+            echo "=== APPLY EXISTING G5-A1 BASELINE $patch ==="
+            git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
+          done
+          DIAG=patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch
+          echo "=== APPLY ONE AUTHORIZED G5-A2 DIAGNOSTIC $DIAG ==="
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/$DIAG"
+          git -C work/linux apply "$GITHUB_WORKSPACE/$DIAG"
+          git -C work/linux diff --check
+          git -C work/linux diff --stat | tee work/logs/full-source-diff-stat.txt
+          git -C work/linux diff --name-only | tee work/output/changed-source-files.txt
+          printf '%s\n'             drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c             drivers/net/ethernet/stmicro/stmmac/stmmac_main.c             drivers/net/phy/realtek/realtek_main.c             | sort > work/expected-source-files.txt
+          sort work/output/changed-source-files.txt > work/actual-source-files.txt
+          diff -u work/expected-source-files.txt work/actual-source-files.txt
+          test "$(git -C work/linux diff --numstat -- drivers/net/phy/realtek/realtek_main.c | cut -f1,2)" = "$(printf '11\t0')"
+          git -C work/linux diff -- drivers/net/phy/realtek/realtek_main.c | tee work/logs/rtl8211f-phycr2-source-diff.patch
+          grep -Fq 'phycr2 = phy_read_paged(phydev, RTL8211F_PHYCR_PAGE,' work/linux/drivers/net/phy/realtek/realtek_main.c
+          grep -Fq 'PHYCR2 post-reset readback: 0x%04x' work/linux/drivers/net/phy/realtek/realtek_main.c
+          {
+            echo "kernel_source_commit=$(git -C work/linux rev-parse HEAD)"
+            sha256sum patches/6.18.63/000*.patch
+            sha256sum "$DIAG"
+          } | tee work/output/SOURCE-LOCK.txt
+
+      - name: Merge exact G5-A1 wired-network config fragment into frozen G4-P1 config
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          BASE="$GITHUB_WORKSPACE/work/g4-p1-kernel.config"
+          FRAGMENT="$GITHUB_WORKSPACE/scripts/panther-x2-g5-a1/g5-a1-stmmac-network.fragment"
+          test -s "$FRAGMENT"
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$SRC/scripts/kconfig/merge_config.sh" -m -r -O "$OUT" "$BASE" "$FRAGMENT" 2>&1 | tee work/logs/kconfig-merge.log
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp "$OUT/.config" work/output/kernel.config
+          require_y() { grep -qx "$1=y" work/output/kernel.config || { echo "::error::Expected $1=y"; exit 1; }; }
+          require_off() { if grep -Eq "^$1=[ym]$" work/output/kernel.config; then echo "::error::Forbidden $1 enabled"; exit 1; fi; }
+          for key in CONFIG_ARM64 CONFIG_ARCH_ROCKCHIP CONFIG_OF CONFIG_NET CONFIG_NETDEVICES CONFIG_ETHERNET CONFIG_NET_VENDOR_STMICRO CONFIG_ETHTOOL_NETLINK CONFIG_PTP_1588_CLOCK_OPTIONAL CONFIG_STMMAC_ETH CONFIG_STMMAC_PLATFORM CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB CONFIG_REALTEK_PHY CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN CONFIG_REGULATOR_RK808 CONFIG_MFD_RK8XX_I2C CONFIG_MMC; do
+            require_y "$key"
+          done
+          for key in CONFIG_BT CONFIG_WIRELESS CONFIG_WLAN CONFIG_CFG80211 CONFIG_MAC80211 CONFIG_RFKILL; do
+            require_off "$key"
+          done
+          grep -qx 'CONFIG_MODULES=y' work/output/kernel.config
+          test "$(sha256sum work/output/kernel.config | awk '{print $1}')" = "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+          cmp work/output/kernel.config work/g5-a1-baseline-kernel.config
+          diff -u "$BASE" work/output/kernel.config > work/logs/g4-p1-to-g5-a1-kconfig.diff || test "$?" -eq 1
+          cp "$FRAGMENT" work/output/g5-a1-stmmac-network.fragment
+          {
+            echo "g4_p1_config_sha256=$(sha256sum "$BASE" | awk '{print $1}')"
+            echo "g5_a1_and_g5_a2_config_sha256=$(sha256sum work/output/kernel.config | awk '{print $1}')"
+            echo "config_identical_to_verified_g5_a1_baseline=yes"
+          } | tee work/output/KCONFIG-MANIFEST.txt
+
+      - name: Build full ARM64 kernel Image with PHYCR2 diagnostic
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image 2>&1 | tee work/logs/full-kernel-build.log
+          install -m 0644 "$OUT/arch/arm64/boot/Image" work/output/Image
+          install -m 0644 "$OUT/System.map" work/output/System.map
+          install -m 0644 "$OUT/vmlinux" work/output/vmlinux
+          file work/output/Image | tee work/output/kernel-image-file.txt
+          test "$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \n')" = "41524d64"
+          nm -a work/output/vmlinux > work/logs/vmlinux-symbols.txt
+          for sym in stmmac_dvr_probe rk_gmac_powerup rk_gmac_powerdown rk3568_set_to_rgmii_checked rtl8211f_probe; do
+            grep -q "$sym" work/logs/vmlinux-symbols.txt || { echo "::error::Missing built-in symbol $sym"; exit 1; }
+          done
+          strings work/output/Image > work/logs/Image-strings.txt
+          grep -Fq 'PHYCR2 post-reset readback: 0x%04x' work/logs/Image-strings.txt
+          grep -Fq 'PHYCR2 post-reset read failed: %d' work/logs/Image-strings.txt
+          if strings work/g5-a1-baseline-Image | grep -Fq 'PHYCR2 post-reset readback'; then
+            echo "::error::G5-A1 baseline unexpectedly contains the new diagnostic log string"
+            exit 1
+          fi
+          sha256sum work/g5-a1-baseline-Image work/output/Image | tee work/output/BASELINE-VS-DIAGNOSTIC-IMAGE-SHA256.txt
+          if cmp -s work/g5-a1-baseline-Image work/output/Image; then
+            echo "::error::Diagnostic Image is byte-identical to baseline"
+            exit 1
+          fi
+
+      - name: Audit frozen DTB provenance and confirm no DTB modification
+        run: |
+          set -euo pipefail
+          DTB=work/output/dtb/rockchip/rk3566-panther-x2-g4-p1-frozen.dtb
+          test "$(sha256sum "$DTB" | awk '{print $1}')" = "f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
+          test "$(fdtget -t s "$DTB" /syscon@fdc20000/io-domains status)" = "okay"
+          echo "dtb_policy=G4-P1 frozen reference copied unchanged; actual G5-A2 MDIO/PHY DTB will be independently reused at PREPARE-ONLY packaging stage" | tee work/output/DTB-POLICY.txt
+
+      - name: Write full-build manifest and checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p work/output work/logs
+          if test -s work/output/Image; then BUILD_STATUS=IMAGE_BUILT; else BUILD_STATUS=INCOMPLETE; fi
+          {
+            echo "status=$BUILD_STATUS"
+            echo "purpose=G5-A2 PHYCR2 diagnostic full kernel build only"
+            echo "kernel_version=6.18.63"
+            echo "kernel_source_commit=${KERNEL_SOURCE_COMMIT}"
+            echo "baseline_patch_series=A1,B,A2,A3 unchanged"
+            echo "additional_patch=single RTL8211F-CG PHYCR2 paged readback log"
+            echo "kernel_config_sha256=$(test -f work/output/kernel.config && sha256sum work/output/kernel.config | awk '{print $1}' || true)"
+            echo "baseline_Image_sha256=$(test -f work/g5-a1-baseline-Image && sha256sum work/g5-a1-baseline-Image | awk '{print $1}' || true)"
+            echo "diagnostic_Image_sha256=$(test -f work/output/Image && sha256sum work/output/Image | awk '{print $1}' || true)"
+            echo "dtb_changed=no"
+            echo "hardware_access=none"
+            echo "physical_media_writes=none"
+            echo "tf_write=none"
+            echo "emmc_write=none"
+            echo "prepare_only_image=not_created"
+            echo "hardware_boot=not_performed"
+            echo "interface_open_DMA_TX_RX=not_run"
+          } | tee work/output/BUILD-MANIFEST.txt
+          if test -d work/output; then
+            (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          fi
+
+      - name: Upload full-kernel diagnostic build evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g5-a2-phycr2-full-kernel-build-evidence
+          path: |
+            work/output/
+            work/logs/
+            work/expected-source-files.txt
+            work/actual-source-files.txt
+          if-no-files-found: warn
+          retention-days: 30

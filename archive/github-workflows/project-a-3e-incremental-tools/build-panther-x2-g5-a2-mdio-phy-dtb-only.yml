@@ -1,0 +1,220 @@
+name: Panther X2 Project A G5-A2 MDIO and RTL8211F DTB-only candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      g5_a1_dtb_run_id:
+        description: "Successful independently audited G5-A1 DTB-only workflow run ID"
+        required: true
+        default: "46379061043"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-g5-a2-dtb-only
+  cancel-in-progress: false
+
+jobs:
+  g5-a2-dtb-only:
+    name: Enable only GMAC1 MDIO and PHY child nodes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact Project A branch
+        uses: actions/checkout@v6
+
+      - name: Install device-tree inspection tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler python3
+
+      - name: Download independently audited G5-A1 DTB candidate
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g5-a1-gmac-parent-enabled-dtb-only
+          path: work/g5-a1
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.g5_a1_dtb_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen G5-A1 input artifact
+        run: |
+          set -euo pipefail
+          INPUT=work/g5-a1/output
+          BASE="$INPUT/dtb/rockchip/rk3566-panther-x2.dtb"
+          for f in "$INPUT/Image" "$INPUT/kernel.config" "$BASE" \
+                   "$INPUT/G5-A1-DTB-MANIFEST.txt" "$INPUT/SHA256SUMS"; do
+            test -s "$f" || { echo "::error::Missing frozen G5-A1 input: $f"; exit 1; }
+          done
+          (cd "$INPUT" && sha256sum --check SHA256SUMS)
+          grep -Fxq "source_kernel_run_id=46358998489" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "source_kernel_artifact=panther-x2-g5-a1-full-kernel-build-evidence" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "kernel_source_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "sole_DTB_change=/ethernet@fe010000/status:disabled->okay" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "mdio_status=disabled" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "rtl8211f_phy_status=disabled" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+          grep -Fxq "fixed_link=not_added" "$INPUT/G5-A1-DTB-MANIFEST.txt"
+
+          EXPECTED_A1_DTB=31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0
+          test "$(sha256sum "$BASE" | awk '{print $1}')" = "$EXPECTED_A1_DTB"
+          GMAC=/ethernet@fe010000
+          MDIO=/ethernet@fe010000/mdio
+          PHY=/ethernet@fe010000/mdio/ethernet-phy@0
+          test "$(fdtget -t s "$BASE" / model)" = "Panther X2"
+          test "$(fdtget -t s "$BASE" "$GMAC" status)" = "okay"
+          test "$(fdtget -t s "$BASE" "$MDIO" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$PHY" status)" = "disabled"
+          test "$(fdtget -t s "$BASE" "$MDIO" compatible)" = "snps,dwmac-mdio"
+          test "$(fdtget -t s "$BASE" "$PHY" compatible)" = "ethernet-phy-ieee802.3-c22"
+          test "$(fdtget -t x "$BASE" "$PHY" reg)" = "0"
+          test "$(fdtget -t s "$BASE" "$GMAC" phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$BASE" "$GMAC" clock_in_out)" = "input"
+          fdtget -t x "$BASE" "$GMAC" phy-handle >/dev/null
+          fdtget -t x "$BASE" "$GMAC" phy-supply >/dev/null
+          fdtget -t x "$BASE" "$GMAC" snps,reset-gpio >/dev/null
+          fdtget -t x "$BASE" "$GMAC" snps,reset-delays-us >/dev/null
+
+      - name: Enable MDIO and PHY only, then prove exact semantic delta
+        run: |
+          set -euo pipefail
+          INPUT=work/g5-a1/output
+          BASE="$INPUT/dtb/rockchip/rk3566-panther-x2.dtb"
+          mkdir -p work/output/dtb/rockchip work/logs
+          cp "$BASE" work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          cp "$INPUT/Image" work/output/Image
+          cp "$INPUT/kernel.config" work/output/kernel.config
+
+          DTB=work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          fdtput -t s "$DTB" /ethernet@fe010000/mdio status okay
+          fdtput -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status okay
+
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio status)" = "okay"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 status)" = "okay"
+          test "$(fdtget -t x "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 reg)" = "0"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio compatible)" = "snps,dwmac-mdio"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000/mdio/ethernet-phy@0 compatible)" = "ethernet-phy-ieee802.3-c22"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 phy-mode)" = "rgmii"
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 clock_in_out)" = "input"
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-handle >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 phy-supply >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 snps,reset-gpio >/dev/null
+          fdtget -t x "$DTB" /ethernet@fe010000 snps,reset-delays-us >/dev/null
+          if fdtget -l "$DTB" /ethernet@fe010000 | grep -Fxq fixed-link; then
+            echo "::error::fixed-link must not be introduced"
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import struct
+
+          def parse(path):
+              data = open(path, "rb").read()
+              if len(data) < 40:
+                  raise SystemExit(f"{path}: truncated FDT")
+              magic, total, off_struct, off_strings, off_rsv, version, last, boot, strings_size, struct_size = struct.unpack(">10I", data[:40])
+              if magic != 0xd00dfeed or total > len(data):
+                  raise SystemExit(f"{path}: invalid FDT header")
+              strings = data[off_strings:off_strings + strings_size]
+              pos, end = off_struct, off_struct + struct_size
+              stack, nodes = [], {}
+              while pos < end:
+                  token = struct.unpack(">I", data[pos:pos + 4])[0]
+                  pos += 4
+                  if token == 1:
+                      nul = data.index(b"\0", pos)
+                      name = data[pos:nul].decode()
+                      pos = (nul + 4) & ~3
+                      stack.append(name)
+                      nodes["/" + "/".join(x for x in stack if x)] = {}
+                  elif token == 2:
+                      if not stack:
+                          raise SystemExit(f"{path}: unmatched END_NODE")
+                      stack.pop()
+                  elif token == 3:
+                      length, nameoff = struct.unpack(">II", data[pos:pos + 8])
+                      pos += 8
+                      nul = strings.index(b"\0", nameoff)
+                      prop = strings[nameoff:nul].decode()
+                      value = data[pos:pos + length]
+                      pos = (pos + length + 3) & ~3
+                      nodes["/" + "/".join(x for x in stack if x)][prop] = value
+                  elif token == 4:
+                      continue
+                  elif token == 9:
+                      break
+                  else:
+                      raise SystemExit(f"{path}: unknown FDT token {token:#x}")
+              if stack:
+                  raise SystemExit(f"{path}: unclosed nodes")
+              return nodes
+
+          base = parse("work/g5-a1/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          cand = parse("work/output/dtb/rockchip/rk3566-panther-x2.dtb")
+          if set(base) != set(cand):
+              raise SystemExit("node set changed")
+          expected = {
+              ("/ethernet@fe010000/mdio", "status", b"disabled\0", b"okay\0"),
+              ("/ethernet@fe010000/mdio/ethernet-phy@0", "status", b"disabled\0", b"okay\0"),
+          }
+          changes = set()
+          for node in sorted(base):
+              if set(base[node]) != set(cand[node]):
+                  raise SystemExit(f"property set changed at {node}")
+              for prop in sorted(base[node]):
+                  if base[node][prop] != cand[node][prop]:
+                      changes.add((node, prop, base[node][prop], cand[node][prop]))
+          if changes != expected:
+              raise SystemExit(f"unexpected semantic DTB changes: {changes!r}")
+          print("PASS: exactly two semantic changes: MDIO status and PHY status disabled -> okay")
+          PY
+
+          dtc -I dtb -O dts -o work/logs/G5-A1-base.dts "$BASE"
+          dtc -I dtb -O dts -o work/logs/G5-A2-candidate.dts "$DTB"
+          diff -u work/logs/G5-A1-base.dts work/logs/G5-A2-candidate.dts > work/logs/G5-A2-DTB.diff || test "$?" -eq 1
+
+          {
+            echo "candidate=G5-A2-MDIO-RTL8211F-DTB-only"
+            echo "source_g5_a1_dtb_run_id=${{ inputs.g5_a1_dtb_run_id }}"
+            echo "source_g5_a1_dtb_artifact=panther-x2-g5-a1-gmac-parent-enabled-dtb-only"
+            echo "source_g5_a1_dtb_sha256=31a47eae8a5a09df6959884224f0fddfbc2906a08f9b0d402aabbdddd6de20a0"
+            echo "candidate_dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "sole_DTB_changes=/ethernet@fe010000/mdio/status:disabled->okay;/ethernet@fe010000/mdio/ethernet-phy@0/status:disabled->okay"
+            echo "gmac1_parent_status=okay"
+            echo "mdio_compatible=snps,dwmac-mdio"
+            echo "phy_address=0"
+            echo "phy_compatible=ethernet-phy-ieee802.3-c22"
+            echo "phy_handle_preserved=yes"
+            echo "phy_supply_preserved=yes"
+            echo "reset_gpio_and_delays_preserved=yes"
+            echo "rgmii_clock_and_pinctrl_preserved=yes"
+            echo "fixed_link=not_added"
+            echo "kernel_Image_and_config=reused_byte_for_byte"
+            echo "kernel_rebuild=none"
+            echo "phy_config_init=deferred_until_netdev_open"
+            echo "expected_probe_side_effects=MDIO_bus_reset_and_PHY_reset_GPIO;RTL8211F_probe_clears_PME_event_registers"
+            echo "interface_open=not_performed"
+            echo "DMA_start=not_performed"
+            echo "packet_TX_RX=not_performed"
+            echo "hardware_access=none"
+            echo "physical_media_writes=none"
+            echo "flash_authorization=not_requested"
+          } | tee work/output/G5-A2-DTB-MANIFEST.txt
+
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload G5-A2 DTB-only candidate
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g5-a2-mdio-phy-dtb-only
+          path: |
+            work/output/
+            work/logs/G5-A2-DTB.diff
+            work/logs/G5-A1-base.dts
+            work/logs/G5-A2-candidate.dts
+          if-no-files-found: error
+          retention-days: 30
