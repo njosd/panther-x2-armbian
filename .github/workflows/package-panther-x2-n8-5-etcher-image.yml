@@ -1,6 +1,10 @@
 name: N8-5 Etcher-ready SU08G image (PREPARE ONLY)
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/package-panther-x2-n8-5-etcher-image.yml
 permissions:
   contents: read
   actions: read
