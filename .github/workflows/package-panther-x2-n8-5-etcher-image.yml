@@ -8,9 +8,9 @@ concurrency:
   group: panther-x2-n8-5-etcher-image
   cancel-in-progress: false
 env:
-  N85_RUN_ID: "47245452707"
+  N85_RUN_ID: "47337780315"
   N85_ARTIFACT: "panther-x2-n8-5-passive-tx-observation-kernel"
-  N85_IMAGE_SHA256: "f10679f699faad0cb4317b60c7b5781e17d3439d1aa1dd8830bb42a19f90bcca"
+  N85_IMAGE_SHA256: "a9f90aef96071e29f0c361b7711d739fe07421ba28f58b151896700184341ae0"
   G5A2_DTB_RUN_ID: "46395415951"
   G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
   G5A2_DTB_SHA256: "5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0"
