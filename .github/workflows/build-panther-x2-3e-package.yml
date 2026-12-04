@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - project-a-3e-test-package
+      - project-a-3e-bl-2-n8-5-2
     paths:
       - '.github/workflows/build-panther-x2-3e-package.yml'
       - '3e/**'
+      - 'tools/uart/**'
+      - 'scripts/panther-x2-n8-5-tx-once/**'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +30,8 @@ env:
   SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
   SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
   SOURCE_G5A2_DTB_RUN_ID: "46395415951"
+  SOURCE_N8_5_RUN_ID: "47245452707"
+  SOURCE_N8_5_ARTIFACT: "panther-x2-n8-5-passive-tx-observation-kernel"
   SOURCE_G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
   TF_IMAGE_BYTES: "7948206080"
   TF_TOTAL_SECTORS: "15523840"
@@ -92,6 +97,32 @@ jobs:
           repository: njosd/panther-x2-armbian
           run-id: ${{ env.SOURCE_G5A2_DTB_RUN_ID }}
           github-token: ${{ github.token }}
+
+      - name: Download N8-5 passive-probe kernel overlay
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.SOURCE_N8_5_ARTIFACT }}
+          path: work/n8-5
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.SOURCE_N8_5_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify N8-5 kernel overlay and build one-frame sender
+        run: |
+          set -euo pipefail
+          unzip -t work/n8-5/panther-x2-n8-5-passive-tx-observation.zip
+          mkdir -p work/n8-5/unpacked
+          unzip -q work/n8-5/panther-x2-n8-5-passive-tx-observation.zip -d work/n8-5/unpacked
+          test -s work/n8-5/unpacked/n8-5/Image
+          grep -Fxq 'status=BUILD_ONLY' work/n8-5/unpacked/n8-5/N8-5-MANIFEST.txt
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user-static
+          mkdir -p work/n8-5/sender
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c -o work/n8-5/sender/n85-tx-once
+          qemu-aarch64-static work/n8-5/sender/n85-tx-once --self-test | tee work/n8-5/sender/self-test.txt
+          grep -Fxq 'N8-5 frame contract self-test: PASS' work/n8-5/sender/self-test.txt
+          aarch64-linux-gnu-readelf -l work/n8-5/sender/n85-tx-once | grep -q 'There is no program interpreter'
+          sha256sum work/n8-5/sender/n85-tx-once > work/n8-5/sender/SHA256SUMS
 
       - name: Verify frozen G6-A image and extract boot payload
         run: |
@@ -192,7 +223,7 @@ jobs:
           test "$(fdtget -t s "$DTB" /mmc@fe2b0000 status)" = "okay"
           test "$(fdtget -t s "$DTB" /vop@fe040000 status)" = "disabled"
           test "$(fdtget -t s "$DTB" /iommu@fe043e00 status)" = "disabled"
-          sudo install -m 0644 ../g5a2-kernel/output/Image ../boot/Image
+          sudo install -m 0644 ../n8-5/unpacked/n8-5/Image ../boot/Image
           sudo install -m 0644 ../g5a2-kernel/output/kernel.config ../boot/kernel.config
           sudo install -m 0644 ../g6a-initramfs/uInitrd ../boot/uInitrd
           sudo install -m 0644 ../g5a2-dtb/output/dtb/rockchip/rk3566-panther-x2.dtb ../boot/dtb/rockchip/rk3566-panther-x2.dtb
@@ -246,6 +277,14 @@ jobs:
           test -x work/rootfs/usr/bin/lsusb
           test -x work/rootfs/usr/bin/lspci
           test -x work/rootfs/usr/bin/readelf || test -x work/rootfs/usr/bin/llvm-readelf
+          test -x work/rootfs/usr/bin/python3
+          test -x work/rootfs/usr/lib/python3/dist-packages/serial/__init__.py || test -x work/rootfs/usr/lib/python3.11/dist-packages/serial/__init__.py
+          install -D -m 0755 work/n8-5/sender/n85-tx-once work/rootfs/usr/local/bin/n85-tx-once
+          install -D -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/rootfs/usr/local/share/3e-bl-2/n85-tx-once.c
+          install -D -m 0755 tools/uart/uart-file-transfer.py work/rootfs/usr/local/bin/uart-file-transfer.py
+          install -D -m 0644 tools/uart/panther-uart-terminal.py work/rootfs/usr/local/share/3e-bl-2/panther-uart-terminal.py
+          install -D -m 0644 tools/uart/uart-autoboot-interrupt.py work/rootfs/usr/local/share/3e-bl-2/uart-autoboot-interrupt.py
+          install -D -m 0644 3e/BL-2-README.md work/rootfs/3e/BL-2-README.md
           file work/rootfs/bin/bash | tee work/rootfs-file-type.txt
           grep -q 'ARM aarch64' work/rootfs-file-type.txt
 
@@ -271,7 +310,7 @@ jobs:
           sudo cp -a work/boot/. work/boot-mnt/
           sudo install -m 0644 work/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
           printf '%s\n' \
-            "Panther X2 Project A — 3E offline test package; PREPARE-ONLY." \
+            "Panther X2 Project A — 3E BL-2 + N8-5-2 offline test package; PREPARE-ONLY." \
             "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
             "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
             "G6-A contributes only the frozen RAM uInitrd and JP-TvBox U-Boot proper; its old Image and DTB are not used." \
@@ -279,7 +318,7 @@ jobs:
             "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; G6-A /init automatically mounts SU08G 3E_DATA read-write, enters 3E, raises eth0 and checks BL-01; no IP/DHCP/ARP/test frames." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
             "The initramfs starts in RAM, identifies the TF by MMC product name SU08G, and automatically mounts its 3E_DATA partition read-write for append-only evidence. On the verified board SU08G currently maps to /dev/mmcblk1p2; eMMC mmcblk0 is never mounted." \
-            "3E-BL-01 runs automatically: eth0 UP, carrier/PHY/1000Mbps-Full checks, EEE enabled/active check. EEE is enabled only if reported disabled. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
+            "3E BL-2 read-only baseline runs automatically: records eth0 state, carrier, PHY, link and EEE without raising eth0 or changing EEE. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
             "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
             | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
           sudo umount work/boot-mnt
@@ -292,6 +331,12 @@ jobs:
           sudo install -m 0755 3e/profiles/platform-readonly.sh work/data-mnt/3e/profiles/platform-readonly.sh
           sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
           sudo install -m 0755 3e/boot-baseline.sh work/data-mnt/3e/boot-baseline.sh
+          sudo install -m 0644 3e/BL-2-README.md work/data-mnt/3e/BL-2-README.md
+          sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5
+          sudo cp -a tools/uart/. work/data-mnt/3e/tools/
+          sudo cp -a work/n8-5/unpacked/n8-5/. work/data-mnt/3e/reference/n8-5/
+          sudo cp -a work/n8-5/sender/. work/data-mnt/3e/reference/n8-5/sender/
+          sudo install -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/data-mnt/3e/reference/n8-5/
           bash -n 3e/boot-baseline.sh
           sudo install -m 0755 3e/enter-3e.sh work/data-mnt/3e/enter-3e.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
@@ -314,8 +359,8 @@ jobs:
           auto_3e_startup=enabled
           auto_su08g_identification=by_mmc_product_name
           auto_3e_data_mount=read_write_for_append_only_evidence
-          auto_eth0_up=enabled
-          eee_policy=ensure_enabled_active
+          auto_eth0_up=disabled
+          eee_policy=read_only
           required_link=1000Mbps_Full
           packet_tx_rx=not_performed
           ip_configuration=not_performed
@@ -329,7 +374,7 @@ jobs:
           sudo install -m 0644 work/rootfs/3e/TOOL-PATHS.txt work/data-mnt/3e/
           sudo sh -c "cat > work/data-mnt/3e/3E-MANIFEST.txt <<EOF
           status=PASS_PREPARE_ONLY_PENDING_VALIDATION
-          stage=Project-A-3E
+          stage=Project-A-3E-BL-2-N8-5-2
           source_g6a_run_id=$SOURCE_G6A_RUN_ID
           source_g5a2_kernel_run_id=$SOURCE_G5A2_KERNEL_RUN_ID
           source_g5a2_dtb_run_id=$SOURCE_G5A2_DTB_RUN_ID
@@ -349,6 +394,11 @@ jobs:
           data_partition_device=mmcblk1p2; verify /proc/partitions; mmcblk0 is eMMC on the target board
           evidence_policy=manual; no overwrite; no automatic deletion
           runtime_network_changes=none
+baseline=3E-BL-02-read-only
+n8_5_probe=enabled
+n8_5_sender=/usr/local/bin/n85-tx-once
+uart_file_transfer=/usr/local/bin/uart-file-transfer.py
+uart_transfer_validation=not_yet_hardware_validated
           runtime_packet_transmission=none
           physical_media_writes=none
           hardware_access=none
