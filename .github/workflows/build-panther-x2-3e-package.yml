@@ -30,7 +30,7 @@ env:
   SOURCE_G5A2_KERNEL_RUN_ID: "46799140824"
   SOURCE_G5A2_KERNEL_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
   SOURCE_G5A2_DTB_RUN_ID: "46395415951"
-  SOURCE_N8_5_RUN_ID: "47245452707"
+  SOURCE_N8_5_RUN_ID: "47337780315"
   SOURCE_N8_5_ARTIFACT: "panther-x2-n8-5-passive-tx-observation-kernel"
   SOURCE_G5A2_DTB_ARTIFACT: "panther-x2-g5-a2-mdio-phy-dtb-only"
   TF_IMAGE_BYTES: "7948206080"
