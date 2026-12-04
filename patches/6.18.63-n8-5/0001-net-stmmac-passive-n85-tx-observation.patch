@@ -20,9 +20,9 @@ No packet, descriptor, DMA, queue, retry, or recovery behavior is changed.
 The added readbacks are limited to the existing TX control, GMAC config,
 and TX tail registers; no register is written by the probes.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 22 ++++++++++++++++++----
- drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c  | 27 +++++++++++++++++++++++--
- 2 files changed, 44 insertions(+), 5 deletions(-)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 27 +++++++++++++++++++++++++--
+ drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c  | 17 +++++++++++++++++-
+ 2 files changed, 41 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
