@@ -16,7 +16,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2848,6 +2848,18 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
+@@ -2848,3 +2848,15 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
  	priv->tx_threshold[chan] = thresh;
  }
  
@@ -43,7 +43,7 @@ index 000000000000..000000000000 100644
  		int status;
  
  		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
-@@ -2903,6 +2916,10 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2903,6 +2916,9 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
@@ -53,7 +53,7 @@ index 000000000000..000000000000 100644
  
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
-@@ -4870,7 +4887,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4870,6 +4887,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	u32 tx_coal, sdu_len;
  	int entry, first_tx;
  	dma_addr_t dma_addr;
@@ -75,7 +75,7 @@ index 000000000000..000000000000 100644
  
  		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
  					    nopaged_len, false);
-@@ -5062,6 +5085,8 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5062,4 +5085,6 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	 * for this skb are populated.
  	 */
  	stmmac_set_tx_owner(priv, first_desc);
