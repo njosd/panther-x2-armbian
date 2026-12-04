@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 3E-BL-01: automatic startup baseline; no test frames or L3 configuration.
+# 3E-BL-02: read-only startup baseline; no interface state changes or test frames.
 set -u
 
 OUTDIR=/evidence/baseline
@@ -8,10 +8,10 @@ STAMP="$(date -u +%Y%m%dT%H%M%S%N)"
 LOG="$OUTDIR/3E-BL-01-$STAMP.txt"
 run_baseline() {
 FAIL=0
-echo "Panther X2 3E-BL-01 automatic startup baseline"
+echo "Panther X2 3E-BL-02 read-only startup baseline"
 echo "UTC=$STAMP"
 echo "Kernel=$(uname -r)"
-echo "Policy: eth0 UP for PHY negotiation; no IP/DHCP/ARP/test-frame traffic."
+echo "Policy: read-only; do not raise eth0, alter EEE, configure IP, or transmit frames."
 echo "Evidence=$LOG"
 
 echo
@@ -19,28 +19,12 @@ echo "=== Pre-open interface state ==="
 ip -details link show dev eth0 2>&1 || true
 
 echo
-echo "=== Enable eth0 and wait for carrier ==="
-if ip link set dev eth0 up; then
-  echo "eth0 administrative UP: PASS"
+echo "=== Interface state (read-only) ==="
+ip -details link show dev eth0 2>&1 || true
+if [[ -r /sys/class/net/eth0/carrier ]]; then
+  echo "carrier=$(cat /sys/class/net/eth0/carrier)"
 else
-  echo "eth0 administrative UP: FAIL"
-  FAIL=1
-fi
-
-CARRIER=0
-for ((i=0; i<45; i++)); do
-  if [[ -r /sys/class/net/eth0/carrier ]] && [[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = "1" ]]; then
-    CARRIER=1
-    break
-  fi
-  sleep 1
-done
-echo "carrier=$CARRIER (wait_limit_seconds=45)"
-if [[ "$CARRIER" -ne 1 ]]; then
-  echo "Carrier check: FAIL"
-  FAIL=1
-else
-  echo "Carrier check: PASS"
+  echo "carrier=unavailable"
 fi
 
 echo
@@ -83,12 +67,8 @@ echo
 echo "=== EEE baseline ==="
 EEE_OUT="$(ethtool --show-eee eth0 2>&1)"
 printf '%s\n' "$EEE_OUT"
-if grep -Fq 'EEE status: disabled' <<< "$EEE_OUT"; then
-  echo "EEE was disabled; requesting EEE enabled for the fixed BL-01 baseline."
-  ethtool --set-eee eth0 eee on
-  EEE_OUT="$(ethtool --show-eee eth0 2>&1)"
-  printf '%s\n' "$EEE_OUT"
-fi
+echo "EEE state recorded only; no ethtool --set-eee command is permitted."
+
 if grep -Fq 'EEE status: enabled - active' <<< "$EEE_OUT"; then
   echo "EEE enabled/active: PASS"
 else
@@ -105,15 +85,15 @@ dmesg | tail -n 120
 
 echo
 if [[ "$FAIL" -eq 0 ]]; then
-  echo "3E_BL01_RESULT=PASS"
+  echo "3E_BL02_RESULT=PASS"
 else
-  echo "3E_BL01_RESULT=INCOMPLETE"
+  echo "3E_BL02_RESULT=INCOMPLETE"
 fi
-echo "3E_BL01_TEST_FRAMES=NONE"
-echo "3E_BL01_IP_CONFIGURATION=NONE"
-echo "3E_BL01_DHCP_ARP=NONE"
-echo "3E_BL01_EEE_TARGET=enabled-active"
-echo "3E_BL01_LOG=$LOG"
+echo "3E_BL02_TEST_FRAMES=NONE"
+echo "3E_BL02_IP_CONFIGURATION=NONE"
+echo "3E_BL02_DHCP_ARP=NONE"
+echo "3E_BL02_EEE_POLICY=read-only"
+echo "3E_BL02_LOG=$LOG"
 return "$FAIL"
 }
 
