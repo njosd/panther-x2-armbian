@@ -266,19 +266,21 @@ jobs:
           done
           test -n "$LOADER_PATH" || { echo "::error::ARM64 dynamic loader missing from packaged rootfs"; find work/rootfs -name 'ld-linux-aarch64.so*' -ls; exit 1; }
           echo "ARM64 dynamic loader: $LOADER_PATH"
-          test -x work/rootfs/usr/sbin/ethtool || test -x work/rootfs/usr/bin/ethtool
-          test -x work/rootfs/usr/bin/tcpdump
-          test -x work/rootfs/usr/bin/trace-cmd
-          test -x work/rootfs/usr/bin/strace
-          test -x work/rootfs/usr/bin/dtc
-          test -x work/rootfs/usr/bin/fdtget
-          test -x work/rootfs/usr/bin/modetest
-          test -x work/rootfs/usr/bin/mmc
-          test -x work/rootfs/usr/bin/lsusb
-          test -x work/rootfs/usr/bin/lspci
-          test -x work/rootfs/usr/bin/readelf || test -x work/rootfs/usr/bin/llvm-readelf
-          test -x work/rootfs/usr/bin/python3
-          test -x work/rootfs/usr/lib/python3/dist-packages/serial/__init__.py || test -x work/rootfs/usr/lib/python3.11/dist-packages/serial/__init__.py
+          echo "=== Debian package-resolved tool paths ==="
+          cat work/rootfs/3e/TOOL-PATHS.txt
+          for tool in ethtool tcpdump trace-cmd strace dtc fdtget modetest mmc lsusb lspci readelf python3; do
+            tool_path="$(awk -v t="$tool" '$NF == t {print $1; exit}' work/rootfs/3e/TOOL-PATHS.txt)"
+            if test -z "$tool_path" || ! test -x "work/rootfs$tool_path"; then
+              echo "::error::Required tool missing or not executable: $tool (resolved path: ${tool_path:-not-found})"
+              find work/rootfs/usr -type f -name "$tool" -o -type l -name "$tool"
+              exit 1
+            fi
+            echo "PASS $tool -> $tool_path"
+          done
+          test -x work/rootfs/usr/bin/strace || test -x work/rootfs/usr/bin/strace
+          SERIAL_MODULE="$(find work/rootfs/usr/lib -path '*/serial/__init__.py' -print -quit)"
+          test -n "$SERIAL_MODULE" || { echo "::error::python3-serial module missing"; exit 1; }
+          echo "PASS python serial module -> $SERIAL_MODULE"
           install -D -m 0755 work/n8-5/sender/n85-tx-once work/rootfs/usr/local/bin/n85-tx-once
           install -D -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/rootfs/usr/local/share/3e-bl-2/n85-tx-once.c
           install -D -m 0755 tools/uart/uart-file-transfer.py work/rootfs/usr/local/bin/uart-file-transfer.py
