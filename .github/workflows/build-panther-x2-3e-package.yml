@@ -269,7 +269,7 @@ jobs:
           echo "=== Debian package-resolved tool paths ==="
           cat work/rootfs/3e/TOOL-PATHS.txt
           for tool in ethtool tcpdump trace-cmd strace dtc fdtget modetest mmc lsusb lspci readelf python3; do
-            tool_path="$(awk -v t="$tool" '{p=$1; n=p; sub(/^.*\\//, "", n); if (n == t) {print p; exit}}' work/rootfs/3e/TOOL-PATHS.txt)"
+            tool_path="$(awk -v t="$tool" '{n=$1; sub(".*/", "", n); if (n == t) {print $1; exit}}' work/rootfs/3e/TOOL-PATHS.txt)"
             if test -z "$tool_path" || ! test -x "work/rootfs$tool_path"; then
               echo "::error::Required tool missing or not executable: $tool (resolved path: ${tool_path:-not-found})"
               find work/rootfs/usr -type f -name "$tool" -o -type l -name "$tool"
