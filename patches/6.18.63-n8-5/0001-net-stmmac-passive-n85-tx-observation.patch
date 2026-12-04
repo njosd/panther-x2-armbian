@@ -9,8 +9,8 @@ do not alter packet, queue, descriptor, DMA, retry, or recovery behavior.
 
 Patch hunks use pinned-source context; no zero-context insertion is used.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 26 ++++++++++++++++++++++++++
- 1 file changed, 26 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
@@ -34,7 +34,7 @@ index 000000000000..000000000000 100644
 +
  /**
   * stmmac_tx_clean - to manage the transmission completion
-  * @priv: struct stmmac_priv
+  * @priv: driver private structure
 @@ -2878,6 +2890,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		struct xdp_frame *xdpf;
  		struct sk_buff *skb;
