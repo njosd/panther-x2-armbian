@@ -9,7 +9,7 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       bash coreutils findutils grep sed gawk diffutils procps psmisc util-linux \
       file less xxd unzip zip xz-utils zstd bzip2 gzip tar \
       iproute2 ethtool tcpdump trace-cmd strace iperf3 \
-      device-tree-compiler binutils kmod pciutils usbutils libdrm-tests mmc-utils python3 \
+      device-tree-compiler binutils kmod pciutils usbutils libdrm-tests mmc-utils python3 python3-serial bsdextrautils \
       ca-certificates && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
 
