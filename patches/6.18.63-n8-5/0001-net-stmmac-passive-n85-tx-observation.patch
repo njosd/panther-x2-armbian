@@ -28,7 +28,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -389,12 +389,16 @@ static void stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
+@@ -389,11 +389,15 @@ static void stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
  					 struct stmmac_tx_queue *tx_q,
  					 unsigned int chan, unsigned int index)
  {
@@ -82,7 +82,7 @@ index 000000000000..000000000000 100644
  
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
-@@ -4870,7 +4890,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4870,6 +4890,7 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	int entry, first_tx;
  	dma_addr_t dma_addr;
  	u8 n85_frame[64];
@@ -90,7 +90,7 @@ index 000000000000..000000000000 100644
  
  	if (stmmac_n85_match(skb, n85_frame))
  		trace_printk("N85 P0 q=%u len=%u frame=%*ph\n",
-@@ -5062,7 +5084,12 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5062,11 +5084,16 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	 */
  	stmmac_set_tx_owner(priv, first_desc);
  	if (stmmac_n85_match(skb, n85_frame))
@@ -120,7 +120,7 @@ index 000000000000..000000000000 100644
  #include <linux/iopoll.h>
  #include <linux/delay.h>
  #include "common.h"
-@@ -37,9 +38,19 @@ void dwmac4_set_tx_tail_ptr(struct stmmac_priv *priv, void __iomem *ioaddr,
+@@ -37,8 +38,16 @@ void dwmac4_set_tx_tail_ptr(struct stmmac_priv *priv, void __iomem *ioaddr,
  			    u32 tail_ptr, u32 chan)
  {
  	const struct dwmac4_addrs *dwmac4_addrs = priv->plat->dwmac4_addrs;
@@ -138,7 +138,7 @@ index 000000000000..000000000000 100644
  }
  
  void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
-@@ -54,12 +65,17 @@ void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
+@@ -54,11 +63,18 @@ void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
  {
  	const struct dwmac4_addrs *dwmac4_addrs = priv->plat->dwmac4_addrs;
  	u32 value = readl(ioaddr + DMA_CHAN_TX_CONTROL(dwmac4_addrs, chan));
