@@ -1,0 +1,200 @@
+name: Panther X2 Project-A 3E incremental tools (reuse frozen artifacts)
+
+on:
+  push:
+    branches:
+      - project-a-3e-incremental-tools
+    paths:
+      - ".github/workflows/package-panther-x2-project-a-3e-incremental-tools.yml"
+      - "3e/INCREMENTAL-TOOLS-README.md"
+      - "3e/INCREMENTAL-TOOLS-MANIFEST.txt"
+  pull_request:
+    paths:
+      - ".github/workflows/package-panther-x2-project-a-3e-incremental-tools.yml"
+      - "3e/INCREMENTAL-TOOLS-README.md"
+      - "3e/INCREMENTAL-TOOLS-MANIFEST.txt"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: panther-x2-project-a-3e-incremental-tools
+  cancel-in-progress: false
+
+jobs:
+  extend-existing-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout incremental extension definitions
+        uses: actions/checkout@v6
+
+      - name: Download frozen 3E package (exact source run)
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
+          path: work/base-artifact
+          repository: njosd/panther-x2-armbian
+          run-id: 46822082317
+          github-token: ${{ github.token }}
+
+      - name: Download existing static ABCD sender artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-project-a-abcd-tx-sender-static-aarch64
+          path: work/abcd-artifact
+          repository: njosd/panther-x2-armbian
+          run-id: 45941220581
+          github-token: ${{ github.token }}
+
+      - name: Install image editing and validation utilities
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs gdisk gzip qemu-user-static file python3
+
+      - name: Verify and unpack original frozen package
+        run: |
+          set -euo pipefail
+          cd work/base-artifact
+          ls -lah
+          test -f panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+          test -s 3E-TF-IMAGE-MANIFEST.txt
+          test -s tf-image-raw-sha256.txt
+          test -s tf-image-gzip-sha256.txt
+          test -s SHA256SUMS
+          sha256sum --check SHA256SUMS
+          grep -Fxq "startup_baseline=3E-BL-01 automatic" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "auto_eth0_up=enabled" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "3e_data_mount=rw for append-only timestamped baseline evidence" 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration" 3E-TF-IMAGE-MANIFEST.txt
+          gzip -t panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+          echo "BL1_base_artifact_manifest_and_checksums=PASS"
+          cd ../..
+          mkdir -p work/base-unpacked work/output work/mnt
+          cp work/base-artifact/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz work/output/
+          gzip -dc work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz > work/output/panther-x2-project-a-3e-INCREMENTAL.img
+          BASE_RAW_SHA=$(awk 'NR==1 {print $1}' work/base-artifact/tf-image-raw-sha256.txt)
+          test -n "$BASE_RAW_SHA"
+          printf '%s  %s\n' "$BASE_RAW_SHA" work/output/panther-x2-project-a-3e-INCREMENTAL.img | sha256sum -c -
+          mkdir -p work/base-boot-mnt
+          BASE_LOOP=$(sudo losetup --find --show --partscan --read-only work/output/panther-x2-project-a-3e-INCREMENTAL.img)
+          sudo partprobe "$BASE_LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${BASE_LOOP}p1" work/base-boot-mnt
+          for item in Image uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+            test -s "work/base-boot-mnt/$item"
+          done
+          grep -Fq "3E-BL-01" work/base-boot-mnt/TEST-INFO.txt
+          (cd work/base-boot-mnt && sudo find . -type f -printf '%P %s\\n' | sort) > work/output/BL1-BOOT-PAYLOAD-BEFORE.txt
+          (cd work/base-boot-mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-BEFORE.txt
+          sudo umount work/base-boot-mnt
+          sudo losetup -d "$BASE_LOOP"
+
+      - name: Verify sender artifact and source identities
+        run: |
+          set -euo pipefail
+          find work/abcd-artifact -maxdepth 2 -type f -printf '%p %s bytes\\n'
+          SENDER=$(find work/abcd-artifact -type f -name 'panther-abcd-tx-aarch64' -print -quit)
+          test -n "$SENDER"
+          echo "e0f29848bd4bb8378e3925ac1214731dff987a0b3d5fc2d8fe1fe6fe657bc9f9  $SENDER" | sha256sum -c -
+          install -m 0755 "$SENDER" work/output/panther-abcd-tx-aarch64
+          qemu-aarch64-static work/output/panther-abcd-tx-aarch64 --self-test | tee work/output/sender-self-test.txt
+          grep -qx 'self_test=PASS' work/output/sender-self-test.txt
+          install -m 0644 scripts/panther-abcd-tx/verify-pcap.py work/output/verify-pcap.py
+          python3 work/output/verify-pcap.py --self-test | tee work/output/pcap-self-test.txt
+          grep -qx 'self_test=PASS' work/output/pcap-self-test.txt
+
+      - name: Add only incremental files to 3E_DATA
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-3e-INCREMENTAL.img
+          LOOP=$(sudo losetup --find --show --partscan "$IMAGE")
+          cleanup() { sudo umount work/mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sudo mount "${LOOP}p2" work/mnt
+          sudo install -d -m 0755 work/mnt/3e/tools work/mnt/3e/evidence work/mnt/3e/archive
+          sudo install -m 0755 work/output/panther-abcd-tx-aarch64 work/mnt/3e/tools/panther-abcd-tx
+          sudo install -m 0755 work/output/verify-pcap.py work/mnt/3e/tools/verify-pcap.py
+          sudo install -m 0755 3e/tools/3e-toolbox.sh work/mnt/3e/tools/3e-toolbox.sh
+          sudo install -m 0644 3e/INCREMENTAL-TOOLS-README.md work/mnt/3e/INCREMENTAL-TOOLS-README.md
+          sudo install -m 0644 3e/INCREMENTAL-TOOLS-MANIFEST.txt work/mnt/3e/INCREMENTAL-TOOLS-MANIFEST.txt
+          sudo bash -c 'cd work/mnt && sha256sum 3e/tools/* > 3e/tools/SHA256SUMS'
+          sudo sync
+          sudo umount work/mnt
+          sudo e2fsck -fn "${LOOP}p2"
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+      - name: Validate image invariants and produce new package
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-3e-INCREMENTAL.img
+          sgdisk -v "$IMAGE"
+          LOOP=$(sudo losetup --find --show --partscan "$IMAGE")
+          sudo partprobe "$LOOP"
+          sudo e2fsck -fn "${LOOP}p1"
+          sudo e2fsck -fn "${LOOP}p2"
+          sudo mount -o ro,noload "${LOOP}p1" work/mnt
+          (cd work/mnt && sudo find . -type f -printf '%P %s\\n' | sort) > work/output/BOOT-PAYLOAD-INVENTORY.txt
+          (cd work/mnt && sudo find . -type f -print0 | sort -z | sudo xargs -0 sha256sum) > work/output/BL1-BOOT-SHA256-AFTER.txt
+          cmp work/output/BL1-BOOT-SHA256-BEFORE.txt work/output/BL1-BOOT-SHA256-AFTER.txt
+          cmp work/output/BL1-BOOT-PAYLOAD-BEFORE.txt work/output/BOOT-PAYLOAD-INVENTORY.txt
+          sudo umount work/mnt
+          # Temporarily install the QEMU helper into the CI working copy for chroot validation.
+          # The helper is removed and the filesystem synced before the image is packaged.
+          sudo mount "${LOOP}p2" work/mnt
+          sudo install -m 0755 /usr/bin/qemu-aarch64-static work/mnt/usr/bin/qemu-aarch64-static
+          test -x work/mnt/3e/tools/panther-abcd-tx
+          test -x work/mnt/3e/tools/verify-pcap.py
+          test -x work/mnt/3e/tools/3e-toolbox.sh
+          test -x work/mnt/3e/enter-3e.sh
+          test -x work/mnt/3e/boot-baseline.sh
+          test -x work/mnt/usr/bin/ethtool || test -x work/mnt/usr/sbin/ethtool
+          test -x work/mnt/usr/bin/tcpdump
+          grep -Fxq "auto_3e_startup=enabled" work/mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
+          grep -Fxq "auto_3e_data_mount=read_write_for_append_only_evidence" work/mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt
+          sudo chroot work/mnt /usr/bin/qemu-aarch64-static /usr/bin/python3 /3e/tools/verify-pcap.py --self-test
+          sudo chroot work/mnt /usr/bin/qemu-aarch64-static /3e/tools/panther-abcd-tx --self-test
+          sudo chroot work/mnt /usr/bin/qemu-aarch64-static /bin/bash /3e/tools/3e-toolbox.sh inventory > work/output/TOOL-PATHS-VALIDATED.txt
+          sudo rm -f work/mnt/usr/bin/qemu-aarch64-static
+          test ! -e work/mnt/usr/bin/qemu-aarch64-static
+          sudo sync
+          sudo mount -o remount,ro work/mnt
+          sudo df -hT work/mnt > work/output/CAPACITY-REPORT.txt
+          sudo umount work/mnt
+          sudo losetup -d "$LOOP"
+          gzip -1 -c "$IMAGE" > "$IMAGE.gz"
+          sha256sum "$IMAGE" "$IMAGE.gz" > work/output/IMAGE-SHA256SUMS.txt
+          stat -c 'raw_image_bytes=%s' "$IMAGE" > work/output/IMAGE-SIZE.txt
+          {
+            echo "package=panther-x2-project-a-3e-SU08G-INCREMENTAL-TOOLS"
+            echo "base_run_id=46822082317"
+            echo "base_artifact_id=15575948214"
+            echo "base_package=BL-1 automatic 3E startup; original PREPARE-ONLY artifact reused"
+            echo "sender_run_id=45941220581"
+            echo "sender_artifact_id=15172507107"
+            echo "kernel_dtb_uboot_initramfs=REUSED_UNMODIFIED"
+            echo "partition_1=PANTHER_BOOT_UNMODIFIED"
+            echo "partition_2=3E_DATA_INCREMENTALLY_EXTENDED"
+            echo "hardware_access=NONE"
+            echo "physical_media_write=NONE"
+            echo "status=PREPARE_ONLY"
+          } > work/output/INCREMENTAL-PACKAGE-MANIFEST.txt
+          cd work/output
+          sha256sum panther-x2-project-a-3e-INCREMENTAL.img.gz INCREMENTAL-PACKAGE-MANIFEST.txt BOOT-PAYLOAD-INVENTORY.txt TOOL-PATHS-VALIDATED.txt CAPACITY-REPORT.txt IMAGE-SIZE.txt > SHA256SUMS
+          cd ../..
+          cd work/output
+          zip -q -9 ../panther-x2-project-a-3e-SU08G-INCREMENTAL-TOOLS.zip panther-x2-project-a-3e-INCREMENTAL.img.gz INCREMENTAL-PACKAGE-MANIFEST.txt BOOT-PAYLOAD-INVENTORY.txt TOOL-PATHS-VALIDATED.txt CAPACITY-REPORT.txt IMAGE-SIZE.txt IMAGE-SHA256SUMS.txt SHA256SUMS
+          cd ../..
+
+      - name: Publish incremental PREPARE-ONLY artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-3e-SU08G-INCREMENTAL-TOOLS
+          path: work/panther-x2-project-a-3e-SU08G-INCREMENTAL-TOOLS.zip
+          if-no-files-found: error
+          retention-days: 30
