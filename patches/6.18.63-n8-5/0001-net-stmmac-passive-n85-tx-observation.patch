@@ -6,6 +6,8 @@ Commit: aee4e352a15d636cbc484f56819c6e59474dfd9f
 
 Observe only the designated 64-byte N85T sequence-1 frame. These probes
 do not alter packet, queue, descriptor, DMA, retry, or recovery behavior.
+
+Patch hunks use pinned-source context; no zero-context insertion is used.
 ---
  drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 27 +++++++++++++++++++++++
  1 file changed, 27 insertions(+)
