@@ -1,22 +1,51 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-Subject: [PATCH] net: stmmac: add passive N8-5 TX observation probes
+Subject: [PATCH] net: stmmac: complete N8-5 P2 DMA start and handoff probes
 
 Pinned source: unifreq/linux-6.18.y
 Commit: aee4e352a15d636cbc484f56819c6e59474dfd9f
 
-Observe only the designated 64-byte N85T sequence-1 frame. These probes
-do not alter packet, queue, descriptor, DMA, retry, or recovery behavior.
+Keep the original P0/P1/P2_OWN/P3 probes and add only the missing P2
+evidence:
+- record the generic enable_dma_transmission callback result;
+- record dwmac4_dma_start_tx invocation and ST/TE register readbacks;
+- record the set_tx_tail_ptr callback dispatch result;
+- record the DWMAC4 TX_END_ADDR write and safe readback.
 
-Patch hunks use pinned-source context; no zero-context insertion is used.
+For the RK3566 DWMAC4 path, enable_dma_transmission is not registered in
+dwmac4_dma_ops/dwmac410_dma_ops; the per-packet handoff is the TX tail
+register update. The readback is passive; the driver already reads this
+register in its DMA register dump path.
+
+No packet, descriptor, DMA, queue, retry, or recovery behavior is changed.
+The added readbacks are limited to the existing TX control, GMAC config,
+and TX tail registers; no register is written by the probes.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 28 ++++++++++++++++++++++++++++
- 1 file changed, 28 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 22 ++++++++++++++++++----
+ drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c  | 27 +++++++++++++++++++++++--
+ 2 files changed, 44 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2848,6 +2848,18 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
+@@ -389,12 +389,16 @@ static void stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
+ 					 struct stmmac_tx_queue *tx_q,
+ 					 unsigned int chan, unsigned int index)
+ {
++	int ret;
+ 	size_t desc_size;
+ 	u32 tx_tail_addr;
+ 
+ 	desc_size = stmmac_get_tx_desc_size(priv, tx_q);
+ 
+ 	tx_tail_addr = tx_q->dma_tx_phy + index * desc_size;
+-	stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);
++	ret = stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);
++	if (chan == 0)
++		trace_printk("N85 P2_TAIL_CB q=%u index=%u tail=%08x rc=%d\n",
++			     chan, index, tx_tail_addr, ret);
+ }
+@@ -2848,6 +2852,18 @@ static void stmmac_bump_dma_threshold(struct stmmac_priv *priv, u32 chan)
  	priv->tx_threshold[chan] = thresh;
  }
  
@@ -35,7 +64,7 @@ index 000000000000..000000000000 100644
  /**
   * stmmac_tx_clean - to manage the transmission completion
   * @priv: driver private structure
-@@ -2878,6 +2890,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2878,6 +2894,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		struct xdp_frame *xdpf;
  		struct sk_buff *skb;
  		struct dma_desc *p;
@@ -43,57 +72,94 @@ index 000000000000..000000000000 100644
  		int status;
  
  		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
-@@ -2903,6 +2916,9 @@ static int stmmac_tx_clean - to manage the transmission completion
+@@ -2903,6 +2920,9 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
 +		if (skb && stmmac_n85_match(skb, n85_frame))
-+			trace_printk("N85 P3 q=%u desc=%u status=%08x last=%u\\n",
++			trace_printk("N85 P3 q=%u desc=%u status=%08x last=%u\n",
 +				     queue, entry, status, !(status & tx_not_ls));
  
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
-@@ -4870,7 +4886,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
- 	u32 tx_coal, sdu_len;
+@@ -4870,7 +4890,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	int entry, first_tx;
  	dma_addr_t dma_addr;
-+	u8 n85_frame[64];
+ 	u8 n85_frame[64];
++	int n85_dma_enable_rc;
  
-+	if (stmmac_n85_match(skb, n85_frame))
-+		trace_printk("N85 P0 q=%u len=%u frame=%*ph\\n",
-+			     queue, skb->len, 64, n85_frame);
- 	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
- 		stmmac_stop_sw_lpi(priv);
- 
-@@ -4932,7 +4952,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
- 		dma_addr = dma_map_single(priv->device, skb->data,
- 					  nopaged_len, DMA_TO_DEVICE);
- 		if (dma_mapping_error(priv->device, dma_addr))
- 			goto dma_map_err;
-+		if (stmmac_n85_match(skb, n85_frame))
-+			trace_printk("N85 P1 q=%u dma=%pad len=%u\\n", queue, &dma_addr, nopaged_len);
- 
- 		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
- 					    nopaged_len, false);
-@@ -5062,13 +5084,19 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
- 	/* Set the OWN bit on the first descriptor now that all descriptors
- 	 * for this skb are populated.
+ 	if (stmmac_n85_match(skb, n85_frame))
+ 		trace_printk("N85 P0 q=%u len=%u frame=%*ph\n",
+@@ -5062,7 +5084,10 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	 */
  	stmmac_set_tx_owner(priv, first_desc);
-+	if (stmmac_n85_match(skb, n85_frame))
-+		trace_printk("N85 P2_OWN q=%u first_desc=%u\\n", queue, first_entry);
+ 	if (stmmac_n85_match(skb, n85_frame))
+ 		trace_printk("N85 P2_OWN q=%u first_desc=%u\n", queue, first_entry);
  
  	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
  
- 	stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
+-	stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
++	n85_dma_enable_rc = stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
 +	if (stmmac_n85_match(skb, n85_frame))
-+		trace_printk("N85 P2_DMA q=%u cur_tx=%u\\n", queue, tx_q->cur_tx);
++		trace_printk("N85 P2_DMA_CB q=%u rc=%d\n",
++			     queue, n85_dma_enable_rc);
  	skb_tx_timestamp(skb);
  	stmmac_flush_tx_descriptors(priv, queue);
 +	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_TAIL q=%u cur_tx=%u\\n", queue, tx_q->cur_tx);
  	stmmac_tx_timer_arm(priv, queue);
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+index 000000000000..000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+@@ -5,6 +5,7 @@
+  */
  
- 	return NETDEV_TX_OK;
+ #include <linux/io.h>
++#include <linux/kernel.h>
+ #include <linux/iopoll.h>
+ #include <linux/delay.h>
+ #include "common.h"
+@@ -37,9 +38,19 @@ void dwmac4_set_tx_tail_ptr(struct stmmac_priv *priv, void __iomem *ioaddr,
+ 			    u32 tail_ptr, u32 chan)
+ {
+ 	const struct dwmac4_addrs *dwmac4_addrs = priv->plat->dwmac4_addrs;
++	u32 tx_control, tail_reg, tail_readback;
+ 
+-	writel(tail_ptr, ioaddr + DMA_CHAN_TX_END_ADDR(dwmac4_addrs, chan));
++	tail_reg = DMA_CHAN_TX_END_ADDR(dwmac4_addrs, chan);
++	tx_control = readl(ioaddr + DMA_CHAN_TX_CONTROL(dwmac4_addrs, chan));
++	writel(tail_ptr, ioaddr + tail_reg);
++	tail_readback = readl(ioaddr + tail_reg);
++	if (chan == 0)
++		trace_printk("N85 P2_TAIL_MMIO q=%u txctl=%08x st=%u reg=%08x value=%08x readback=%08x\n",
++			     chan, tx_control, !!(tx_control & DMA_CONTROL_ST),
++			     tail_reg, tail_ptr, tail_readback);
+ }
+ 
+ void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+index 000000000000..000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+@@ -54,12 +65,17 @@ void dwmac4_dma_start_tx(struct stmmac_priv *priv, void __iomem *ioaddr,
+ {
+ 	const struct dwmac4_addrs *dwmac4_addrs = priv->plat->dwmac4_addrs;
+ 	u32 value = readl(ioaddr + DMA_CHAN_TX_CONTROL(dwmac4_addrs, chan));
++	trace_printk("N85 P2_START_ENTER chan=%u txctl_before=%08x\\n", chan, value);
+ 
+ 	value |= DMA_CONTROL_ST;
+ 	writel(value, ioaddr + DMA_CHAN_TX_CONTROL(dwmac4_addrs, chan));
++	value = readl(ioaddr + DMA_CHAN_TX_CONTROL(dwmac4_addrs, chan));
++	trace_printk("N85 P2_START_ST chan=%u txctl=%08x st=%u\\n",
++		     chan, value, !!(value & DMA_CONTROL_ST));
+ 
+ 	value = readl(ioaddr + GMAC_CONFIG);
+ 	value |= GMAC_CONFIG_TE;
+ 	writel(value, ioaddr + GMAC_CONFIG);
++	value = readl(ioaddr + GMAC_CONFIG);
++	trace_printk("N85 P2_START_TE chan=%u gmac_config=%08x te=%u\\n",
++		     chan, value, !!(value & GMAC_CONFIG_TE));
+ }
 -- 
 2.43.0
