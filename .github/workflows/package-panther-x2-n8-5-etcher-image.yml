@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s work/n85-artifact/panther-x2-n8-5-passive-tx-observation.zip
-          (cd work/n85-artifact && sha256sum --check ARTIFACT-SHA256.txt)
+          test "$(cut -d' ' -f1 work/n85-artifact/ARTIFACT-SHA256.txt)" = "$(sha256sum work/n85-artifact/panther-x2-n8-5-passive-tx-observation.zip | cut -d' ' -f1)"
           mkdir -p work/n85
           unzip -q work/n85-artifact/panther-x2-n8-5-passive-tx-observation.zip -d work/n85
           test -s work/n85/n8-5/Image
