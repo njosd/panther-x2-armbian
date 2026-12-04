@@ -75,7 +75,7 @@ index 000000000000..000000000000 100644
  
  		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
  					    nopaged_len, false);
-@@ -5062,13 +5084,17 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5062,13 +5084,19 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	/* Set the OWN bit on the first descriptor now that all descriptors
  	 * for this skb are populated.
  	 */
