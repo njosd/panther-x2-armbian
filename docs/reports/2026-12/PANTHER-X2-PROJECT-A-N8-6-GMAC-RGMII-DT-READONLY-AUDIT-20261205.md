@@ -260,4 +260,4 @@ N8-6A 至 N8-6E 已完成软件可安全只读取得的配置/枚举证据：GMA
 
 N8-6 的边界是：**设备树配置与驱动 probe/binding 已验证；selector 实际写入结果、live GRF/PMUGRF 值、时钟实际频率、pinmux live 状态、IO rail 电压和 RGMII 波形仍未验证。**
 
-下一阶段先做 N8-7 准入资料审查：复用 G0.4 已有的 125 MHz 来源候选和外部测量方案，不重复 clock ID/GRF bit 静态计算；确认可用的板级测点/测量条件。没有可靠测点或独立授权，不执行探测、reset、寄存器访问或新发帧。
+下一阶段进入 N8-7 软件侧 MAC→PHY 边界诊断。根据用户明确决策，后续不安排任何硬件测试或物理测量；以 6.1.65/6.1.116 黄金基线作为板级硬件可正常工作的依据。N8-7 只做 N8-3 FAIL 报告重建、三版本 PHY/phylib 与 STMMAC 软件路径差分、已有日志关联和必要的离线/只读软件验证。不得重复 N7/N8-2/N8-3/N8-5，不写 PHY/MDIO/GRF/CRU/PMIC 寄存器，不发新测试帧。详见 [N8-7 软件侧诊断计划](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
