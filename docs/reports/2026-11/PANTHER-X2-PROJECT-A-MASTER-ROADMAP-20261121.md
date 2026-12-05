@@ -1046,7 +1046,7 @@ descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态�
 ### P3 扩展（2026-12-05 单帧）
 后续 P3 扩展在 6.18.63+ 上只发送一次 64-byte N85T/sequence 00000001 帧，获得以下逐帧证据：
 - P0/P1/P2_OWN 命中；DMA 地址 `0x00000000de607000`、长度 64。
-- `P2_DMA_CB rc=-22`；Tail MMIO reg `0x1120` 写入并读回 `e0182010`；Tail callback `rc=0`、index=1；`cur_tx=1)。
+- `P2_DMA_CB rc=-22`；Tail MMIO reg `0x1120` 写入并读回 `e0182010`；Tail callback `rc=0`、index=1；`cur_tx=1`。
 - P3 descriptor：`des0=de607000 des1=00000000 des2=80000040 des3=30000000`，`own=0 last=1 error_summary=0 tx_err=0 tx_err_bump_tc=0`。
 - P3 reclaim：`descriptor_released=1 skb_completion_path=1 next_entry=1`。
 - `ip -s link` TX packets/bytes 为 1/64、errors/dropped/carrier 为 0；MMC `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68`；`tx_pkt_n=1`、`q0_tx_pkt_n=1`、`tx_normal_irq_n=1`、`q0_tx_irq_n=1`。计数器基线未逐项采集，按相关性记录，不宣称每项唯一归因。
