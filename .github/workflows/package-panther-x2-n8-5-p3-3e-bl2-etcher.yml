@@ -69,7 +69,7 @@ jobs:
           sha256sum --check SHA256SUMS
           grep -Fxq 'status=PASS_PREPARE_ONLY' 3E-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'startup_baseline=3E-BL-02 read-only' 3E-TF-IMAGE-MANIFEST.txt
-          grep -Fxq 'source_n8_5_run_id=47337780315' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'source_n8_5_kernel_run_id=47337780315' 3E-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'n8_5_probe=enabled' 3E-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'hardware_boot=not_performed' 3E-TF-IMAGE-MANIFEST.txt
           grep -Fxq 'eMMC_access=none' 3E-TF-IMAGE-MANIFEST.txt
