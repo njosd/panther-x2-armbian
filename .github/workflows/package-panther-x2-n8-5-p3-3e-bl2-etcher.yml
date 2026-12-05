@@ -152,8 +152,8 @@ jobs:
           done
           grep -Fxq 'runtime_packet_transmission=none' work/data-mnt/3e/3E-MANIFEST.txt
 
-          install -m 0644 work/n85p3/n8-5-p3/Image work/boot-mnt/Image
-          install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/boot-mnt/N8-5-P3-KERNEL-MANIFEST.txt
+          sudo install -m 0644 work/n85p3/n8-5-p3/Image work/boot-mnt/Image
+          sudo install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/boot-mnt/N8-5-P3-KERNEL-MANIFEST.txt
           {
             echo 'package=N8-5-P3 on frozen 3E BL-2'
             echo 'status=PREPARE_ONLY'
@@ -169,7 +169,8 @@ jobs:
             echo 'physical_media_write=not_performed'
             echo 'hardware_boot=not_performed'
             echo 'eMMC_access=none'
-          } > work/boot-mnt/N8-5-P3-BOOT-MANIFEST.txt
+          } > work/output/N8-5-P3-BOOT-MANIFEST.txt
+          sudo install -m 0644 work/output/N8-5-P3-BOOT-MANIFEST.txt work/boot-mnt/N8-5-P3-BOOT-MANIFEST.txt
           {
             echo ''
             echo 'N8-5-P3 kernel overlay: Linux 6.18.63+'
@@ -177,15 +178,15 @@ jobs:
             echo 'DTB, U-Boot proper, uInitrd, boot.scr, boot.cmd and 3E_DATA tool environment are retained from the frozen BL-2 base.'
             echo 'No P2 send test was repeated during packaging.'
             echo 'This image has not been booted or written to physical media.'
-          } >> work/boot-mnt/TEST-INFO.txt
+          } | sudo tee -a work/boot-mnt/TEST-INFO.txt >/dev/null
 
-          install -d -m 0755 work/data-mnt/3e/reference/n8-5-p3
-          install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/data-mnt/3e/reference/n8-5-p3/
-          install -m 0644 work/n85p3/n8-5-p3/System.map work/data-mnt/3e/reference/n8-5-p3/
-          install -m 0644 work/n85p3/n8-5-p3/kernel-release.txt work/data-mnt/3e/reference/n8-5-p3/
-          install -m 0644 work/n85p3/n8-5-p3/0001-net-stmmac-passive-n85-tx-observation.patch work/data-mnt/3e/reference/n8-5-p3/
-          install -m 0644 work/n85p3/n8-5-p3/0002-net-stmmac-n85-p3-descriptor-completion.patch work/data-mnt/3e/reference/n8-5-p3/
-          install -m 0644 work/n85p3/n8-5-p3/SHA256SUMS work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -d -m 0755 work/data-mnt/3e/reference/n8-5-p3
+          sudo install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -m 0644 work/n85p3/n8-5-p3/System.map work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -m 0644 work/n85p3/n8-5-p3/kernel-release.txt work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -m 0644 work/n85p3/n8-5-p3/0001-net-stmmac-passive-n85-tx-observation.patch work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -m 0644 work/n85p3/n8-5-p3/0002-net-stmmac-n85-p3-descriptor-completion.patch work/data-mnt/3e/reference/n8-5-p3/
+          sudo install -m 0644 work/n85p3/n8-5-p3/SHA256SUMS work/data-mnt/3e/reference/n8-5-p3/
           {
             echo ''
             echo 'n8_5_p3_kernel_run_id=47462139578'
@@ -194,8 +195,8 @@ jobs:
             echo 'n8_5_p3_kernel_config_sha256=aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045'
             echo 'n8_5_p3_probe_retest=not_performed'
             echo 'p2_test_environment=3E-BL-2-N8-5-2; tool_partition_preserved'
-          } >> work/data-mnt/3e/3E-MANIFEST.txt
-          (cd work/data-mnt && find . -type f ! -path './evidence/*' ! -path './archive/*' ! -path './tmp/*' ! -path './3e/SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS)
+          } | sudo tee -a work/data-mnt/3e/3E-MANIFEST.txt >/dev/null
+          sudo sh -c 'cd work/data-mnt && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
           sync
           sudo umount work/boot-mnt
           sudo umount work/data-mnt
