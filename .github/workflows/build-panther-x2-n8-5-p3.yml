@@ -159,7 +159,7 @@ jobs:
             echo "device_write=not_performed"
           } > work/output/n8-5-p3/N8-5-MANIFEST.txt
           (cd work/output/n8-5-p3 && sha256sum * > SHA256SUMS)
-          (cd work/output && zip -qr ../panther-x2-n8-5-passive-tx-observation.zip n8-5-p3)
+          (cd work/output && zip -qr ../panther-x2-n8-5-p3-descriptor-completion.zip n8-5-p3)
           sha256sum work/panther-x2-n8-5-p3-descriptor-completion.zip | tee work/output/ARTIFACT-SHA256.txt
           unzip -t work/panther-x2-n8-5-p3-descriptor-completion.zip
 
