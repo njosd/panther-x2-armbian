@@ -2,17 +2,17 @@
 
 ## 1. 报告范围与结论摘要
 
-本报告归档 N8-5 初始 P2 方案/首次尝试，以及增加六类内部探针后的扩展 P2 单帧实机观察。报告只使用已返回的终端输出、既有仓库源码审查和已知构建身份；不补造缺失的初始测试数据。
+本报告归档 N8-5 初始 P2 实机观测，以及增加六类内部探针后的扩展 P2 单帧实机观察。回溯此前对话后，确认初始 P2 已有 P0、P1、P2_OWN、P3 命中记录；P2_DMA 与 P2_TAIL 未观察到记录。初始 P2 不是“没有任何有效运行时数据”，而是 TX 路径已有前后端观察、中间 DMA/Tail 环节存在证据缺口。
 
 **核心结论：**
 
-1. 初始 P2 尝试没有形成有效的实机单帧发送与 trace 结果，不能作为一组成功的运行时基线数据。
+1. 初始 P2 已形成部分有效实机运行时记录：P0、P1、P2_OWN、P3 命中；P2_DMA、P2_TAIL 无记录。它是有价值但不完整的基线，不能写成整轮没有运行时数据。
 2. 2026-12-05 扩展 P2 完成一次且仅一次 64-byte AF_PACKET 发送，trace 缓冲区记录 13/13 条事件；P0、P1、P2_OWN、六类扩展 P2 探针及 P3 观察点均有相应记录。
 3. 本次帧的 TX Tail MMIO 写入/回读一致，Tail callback 返回 0，队列索引推进到 1。
 4. `P2_DMA_CB rc=-22` 与既有 N8-2-R 对 Panther Synopsys ID 0x51 的静态源码结论一致：DWMAC4 的 `dwmac410_dma_ops` 未注册通用 `enable_dma_transmission` callback，该可选 callback 缺失时宏返回 `-EINVAL`，调用点忽略该返回值；Panther 每帧实际 doorbell 是 TX Tail pointer 写入。因此不能把此 `-22` 误判为 `dma_map_single()` 失败或 DMA 传输失败。
 5. 本次 P3 只记录到原始 `status=00000000 last=1`，尚不足以单独认定 DWMAC4 writeback 的 `tx_done`；也没有对端抓包或 RGMII/PHY 物理观测，不能宣称物理发射成功。
 
-**总体判断：扩展 P2 把证据从“发送请求被接受”推进到“DMA 地址/描述符、Tail callback、Tail MMIO 和启动状态的运行时可观察”；当前最明确的正向结果是 Tail 提交成功。它尚未闭合 DMA 对描述符的实际处理、writeback 完成语义及 MAC→RGMII→PHY 的物理发送。**
+**总体判断：初始 P2 已证明 TX 路径命中 P0/P1/P2_OWN，并观察到 P3 清理点，但 DMA/Tail 中间环节没有探针记录；扩展 P2 针对该缺口增加内部探针，首次直接观察到 DMA callback 返回值、Tail callback、Tail MMIO 写入/回读及启动状态。扩展结果把“中间环节没有记录”收敛为“Tail 提交成功，DMA callback -EINVAL 与已知可选 callback 缺失语义一致”。描述符 writeback 完成语义及 MAC→RGMII→PHY 物理发送仍未闭合。**
 
 ## 2. 测试身份与运行条件
 
@@ -45,17 +45,31 @@ sendto accepted 64 bytes; one send call completed
 
 ### 3.1 初始 P2（扩展探针之前）
 
-初始 P2 的目标是沿用 P0/P1/P2_OWN/P3 观察 TX 路径，但此前那次尝试停留在打包/运行环境准备问题，没有获得可作为有效硬件测试的完整单帧发送记录。
+回溯 2026-12-04 前序对话，初始 P2 的结果被明确记录为：
 
-| 对照项 | 初始 P2 尝试的可用证据 |
-|---|---|
-| 有效实机单帧发送 | 未形成可确认记录 |
-| sendto 返回值 | 无可用记录 |
-| P0/P1/P2_OWN/P3 同帧 trace | 无可用完整记录 |
-| trace 条目总数/丢失情况 | 无可用记录 |
-| DMA/Tail 数值 | 无可用记录 |
+- P0：命中。
+- P1：命中。
+- P2_OWN：命中。
+- P2_DMA：没有记录。
+- P2_TAIL：没有记录。
+- P3：命中。
 
-因此，初始 P2 只能作为“测试方案/尝试未完成”归档，不能将其写成 PASS/FAIL，也不能与扩展 P2 做数值上的前后差分。扩展 P2 是目前可确认的第一组 N8-5 P2 单帧运行时证据。
+这组结果的意义是：发送路径已到达 P0/P1 和首描述符 OWN 观察点，后续也观察到 P3 清理路径；但原有探针没有在 DMA callback 与 Tail 更新位置形成记录。因此当时不能判断 P2_DMA/Tail 中间环节究竟未执行、未触发原有插桩条件，还是原有观测点/插桩覆盖不足。尤其不能仅凭“没有记录”断言 DMA 操作失败或 Tail 寄存器没有写入。
+
+| 初始 P2 探针 | 前序记录 | 可支持的结论 |
+|---|---|---|
+| P0 | 命中 | TX 驱动路径观察到帧 |
+| P1 | 命中 | 有 DMA 地址/长度观察 |
+| P2_OWN | 命中 | 有首描述符 OWN 相关观察 |
+| P2_DMA | 无记录 | DMA 中间环节当时没有可用观测 |
+| P2_TAIL | 无记录 | Tail 更新当时没有可用观测 |
+| P3 | 命中 | 后续清理路径观察点命中，但不能单凭此项判定 writeback 成功 |
+
+初始 P2 的价值在于准确定位了观测缺口：**P0/P1/P2_OWN 与 P3 两端有记录，P2_DMA/P2_TAIL 中间缺记录。** 这也是后来增加 DMA callback、start 状态、Tail callback 和 Tail MMIO 探针的直接依据。
+
+另有一次 2026-12-04 G4-P1 启动/测试尝试，实际启动身份与预期不符，BusyBox 不兼容脚本导致 PID1 退出并触发 kernel panic；该次没有 TX 硬件证据。它是独立的失败尝试，不得覆盖或混同上述初始 P2 的部分有效结果。
+
+### 3.2 扩展 P2 新增的六类探针
 
 ### 3.2 扩展 P2 新增的六类探针
 
@@ -72,7 +86,7 @@ sendto accepted 64 bytes; one send call completed
 
 ### 3.3 两次结果究竟说明什么
 
-- **探针覆盖率提高**：扩展 P2 把原来无法区分的 DMA callback、TX channel start 状态、TE、Tail callback 和 Tail MMIO 分别记录。
+- **针对初始缺口补齐观测**：初始 P2 的 P0/P1/P2_OWN/P3 已命中，而 P2_DMA/P2_TAIL 无记录；扩展 P2 把 DMA callback、TX channel start 状态、TE、Tail callback 和 Tail MMIO 分别记录。
 - **尾指针提交得到直接证据**：本次帧 Tail MMIO 写入/回读一致，Tail callback 返回 0，`cur_tx=1`。
 - **`-22` 的解释被源码审查收敛**：它与可选 `enable_dma_transmission` callback 缺失相符，不应被当成 mapping failure 或“DMA 没有传输”的直接证据。
 - **仍缺 descriptor 完成闭环**：P3 原始 status 尚未完成位定义解码；当前不能等同于 N8-2-R 报告中完整的 OWN/LAST/ERROR_SUMMARY/writeback/reclaim 证据。
@@ -195,6 +209,6 @@ P0 frame (64 bytes)
 
 ## 10. 最终结论
 
-**初始 P2 尝试没有可用的有效运行时数据；扩展 P2 首次形成了完整的 13/13 trace 单帧观察。** 扩展结果证明本帧进入 STMMAC TX 路径，记录了 DMA 地址/长度和首描述符，成功写入并回读 TX Tail pointer，Tail callback 返回 0 且队列索引推进。此前容易误判的 `P2_DMA_CB rc=-22` 与 Panther DWMAC4 可选 callback 未注册的已知源码行为一致，不代表 DMA mapping 失败。
+**初始 P2 已有部分有效运行时数据：P0、P1、P2_OWN、P3 命中，P2_DMA、P2_TAIL 无记录；扩展 P2 则针对这两个中间观测缺口补充探针，并形成 13/13 trace 单帧记录。** 扩展结果进一步证明本帧进入 STMMAC TX 路径，记录了 DMA 地址/长度和首描述符，成功写入并回读 TX Tail pointer，Tail callback 返回 0 且队列索引推进。此前容易误判的 `P2_DMA_CB rc=-22` 与 Panther DWMAC4 可选 callback 未注册的已知源码行为一致，不代表 DMA mapping 失败。
 
 **当前证据终点是 TX Tail 提交成功；P3 writeback 语义尚待解码，物理出线和对端接收均未验证。**
