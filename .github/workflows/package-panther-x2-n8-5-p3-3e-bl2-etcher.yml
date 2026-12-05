@@ -1,0 +1,291 @@
+name: N8-5-P3 Etcher image on frozen 3E BL-2 environment (PREPARE ONLY)
+
+on:
+  push:
+    branches: [project-a-3e-bl-2-n8-5-2]
+    paths:
+      - .github/workflows/package-panther-x2-n8-5-p3-3e-bl2-etcher.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-n8-5-p3-3e-bl2-etcher
+  cancel-in-progress: false
+
+env:
+  BL2_RUN_ID: "47351629233"
+  BL2_ARTIFACT: "panther-x2-project-a-3e-SU08G-PREPARE-ONLY"
+  N85P3_RUN_ID: "47462139578"
+  N85P3_ARTIFACT: "panther-x2-n8-5-p3-descriptor-completion-kernel"
+  N85P3_INNER_ZIP_SHA256: "b113af9866d864f431278f7b3b017d084d5dd80e03f572aacd67dc8fff6a9a0d"
+  N85P3_IMAGE_SHA256: "254d411a22825d154a9f2c12c55e449ed63cee35ea0c28ec4177d23c85ba0e0f"
+  N85P3_CONFIG_SHA256: "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+  BL2_BASE_IMAGE_SHA256: "8ef18f21b1e83540d4ad9f523fbea08657bb28bc8c2a42d9b886d17e4b22f1f9"
+  JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+  TF_IMAGE_BYTES: "7948206080"
+  TF_TOTAL_SECTORS: "15523840"
+
+jobs:
+  package:
+    name: Replace only kernel in frozen 3E BL-2 image and audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install disk image tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs gdisk gzip unzip
+
+      - name: Download frozen 3E BL-2 test environment
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.BL2_ARTIFACT }}
+          path: work/bl2
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.BL2_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download N8-5-P3 kernel build artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.N85P3_ARTIFACT }}
+          path: work/n85p3-artifact
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.N85P3_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify immutable inputs and exact P2 environment identity
+        run: |
+          set -euo pipefail
+          cd work/bl2
+          test -s panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+          test -s 3E-TF-IMAGE-MANIFEST.txt
+          test -s SHA256SUMS
+          sha256sum --check SHA256SUMS
+          grep -Fxq 'status=PASS_PREPARE_ONLY' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'startup_baseline=3E-BL-02 read-only' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'source_n8_5_run_id=47337780315' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'n8_5_probe=enabled' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'hardware_boot=not_performed' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'eMMC_access=none' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768' 3E-TF-IMAGE-MANIFEST.txt
+          grep -Fxq 'partition_2=3E_DATA; ext4; remaining_capacity' 3E-TF-IMAGE-MANIFEST.txt
+          gzip -t panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz
+          test "$(awk 'NR==1 {print $1}' tf-image-raw-sha256.txt)" = "$BL2_BASE_IMAGE_SHA256"
+          cd ../..
+
+          mkdir -p work/n85p3
+          test -s work/n85p3-artifact/panther-x2-n8-5-p3-descriptor-completion.zip
+          test -s work/n85p3-artifact/output/ARTIFACT-SHA256.txt
+          test "$(sha256sum work/n85p3-artifact/panther-x2-n8-5-p3-descriptor-completion.zip | awk '{print $1}')" = "$N85P3_INNER_ZIP_SHA256"
+          test "$(awk '{print $1}' work/n85p3-artifact/output/ARTIFACT-SHA256.txt)" = "$N85P3_INNER_ZIP_SHA256"
+          unzip -q work/n85p3-artifact/panther-x2-n8-5-p3-descriptor-completion.zip -d work/n85p3
+          test -s work/n85p3/n8-5-p3/Image
+          test -s work/n85p3/n8-5-p3/System.map
+          test -s work/n85p3/n8-5-p3/kernel-release.txt
+          test -s work/n85p3/n8-5-p3/N8-5-MANIFEST.txt
+          test -s work/n85p3/n8-5-p3/0001-net-stmmac-passive-n85-tx-observation.patch
+          test -s work/n85p3/n8-5-p3/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          (cd work/n85p3/n8-5-p3 && sha256sum --check SHA256SUMS)
+          grep -Fxq 'stage=N8-5-P3' work/n85p3/n8-5-p3/N8-5-MANIFEST.txt
+          grep -Fxq 'status=BUILD_ONLY' work/n85p3/n8-5-p3/N8-5-MANIFEST.txt
+          grep -Fxq 'kernel_release=6.18.63+' work/n85p3/n8-5-p3/N8-5-MANIFEST.txt
+          grep -Fxq 'kernel_config_sha256=aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045' work/n85p3/n8-5-p3/N8-5-MANIFEST.txt
+          test "$(sha256sum work/n85p3/n8-5-p3/Image | awk '{print $1}')" = "$N85P3_IMAGE_SHA256"
+          test "$(cat work/n85p3/n8-5-p3/kernel-release.txt)" = "6.18.63+"
+
+      - name: Expand frozen BL-2 raw image sparsely
+        run: |
+          set -euo pipefail
+          mkdir -p work/output work/boot-mnt work/data-mnt
+          gzip -dc work/bl2/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz | dd of=work/output/panther-x2-n8-5-p3-3e-bl2-SU08G-PREPARE-ONLY.img bs=4M conv=sparse status=none
+          IMAGE=work/output/panther-x2-n8-5-p3-3e-bl2-SU08G-PREPARE-ONLY.img
+          test "$(stat -c %s "$IMAGE")" -eq "$TF_IMAGE_BYTES"
+          test "$((TF_TOTAL_SECTORS * 512))" -eq "$TF_IMAGE_BYTES"
+          test "$(sha256sum "$IMAGE" | awk '{print $1}')" = "$BL2_BASE_IMAGE_SHA256"
+          sgdisk -v "$IMAGE"
+
+      - name: Replace only the kernel and archive N8-5-P3 evidence
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-n8-5-p3-3e-bl2-SU08G-PREPARE-ONLY.img
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup() { sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          test -b "${LOOP}p1"
+          test -b "${LOOP}p2"
+          sudo mount "${LOOP}p1" work/boot-mnt
+          sudo mount "${LOOP}p2" work/data-mnt
+
+          # The P3 kernel must have the exact same config as the frozen P2-tested BL-2 image.
+          test "$(sha256sum work/boot-mnt/kernel.config | awk '{print $1}')" = "$N85P3_CONFIG_SHA256"
+          test "$(sha256sum work/boot-mnt/Image | awk '{print $1}')" = "a9f90aef96071e29f0c361b7711d739fe07421ba28f58b151896700184341ae0"
+          BASE_DTB_SHA="$(sha256sum work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')"
+          BASE_UINITRD_SHA="$(sha256sum work/boot-mnt/uInitrd | awk '{print $1}')"
+          BASE_BOOTSCR_SHA="$(sha256sum work/boot-mnt/boot.scr | awk '{print $1}')"
+          BASE_BOOTCMD_SHA="$(sha256sum work/boot-mnt/boot.cmd | awk '{print $1}')"
+
+          # Prove the mounted data partition is the P2 validation tool environment before changing anything.
+          grep -Fxq 'stage=Project-A-3E-BL-2-N8-5-2' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -Fxq 'n8_5_sender=/usr/local/bin/n85-tx-once' work/data-mnt/3e/3E-MANIFEST.txt
+          grep -Fxq 'uart_file_transfer=/usr/local/bin/uart-file-transfer.py' work/data-mnt/3e/3E-MANIFEST.txt
+          test -x work/data-mnt/usr/local/bin/n85-tx-once
+          test -x work/data-mnt/usr/local/bin/uart-file-transfer.py
+          test -s work/data-mnt/usr/local/share/3e-bl-2/panther-uart-terminal.py
+          test -s work/data-mnt/usr/local/share/3e-bl-2/uart-autoboot-interrupt.py
+          test -s work/data-mnt/3e/BL-2-README.md
+          for tool in /usr/sbin/ip /usr/sbin/ethtool /usr/bin/tcpdump /usr/bin/trace-cmd /usr/bin/strace /usr/bin/iperf3 /usr/bin/dtc /usr/bin/fdtget /usr/bin/fdtput /usr/bin/readelf /usr/bin/objdump /usr/bin/nm /usr/bin/python3; do
+            test -x "work/data-mnt$tool" || { echo "Missing BL-2 tool: $tool"; exit 1; }
+          done
+          grep -Fxq 'runtime_packet_transmission=none' work/data-mnt/3e/3E-MANIFEST.txt
+
+          install -m 0644 work/n85p3/n8-5-p3/Image work/boot-mnt/Image
+          install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/boot-mnt/N8-5-P3-KERNEL-MANIFEST.txt
+          {
+            echo 'package=N8-5-P3 on frozen 3E BL-2'
+            echo 'status=PREPARE_ONLY'
+            echo 'kernel_release=6.18.63+'
+            echo 'kernel_image_sha256=$N85P3_IMAGE_SHA256'
+            echo 'kernel_config_sha256=$N85P3_CONFIG_SHA256'
+            echo 'p2_test_environment=3E-BL-2-N8-5-2'
+            echo 'p2_sender=/usr/local/bin/n85-tx-once'
+            echo 'p2_probe_retest=not_performed'
+            echo 'dtb=upon frozen BL-2 image; unchanged'
+            echo 'uInitrd=unchanged'
+            echo 'boot.scr_and_boot.cmd=unchanged'
+            echo 'physical_media_write=not_performed'
+            echo 'hardware_boot=not_performed'
+            echo 'eMMC_access=none'
+          } > work/boot-mnt/N8-5-P3-BOOT-MANIFEST.txt
+          {
+            echo ''
+            echo 'N8-5-P3 kernel overlay: Linux 6.18.63+'
+            echo 'Kernel Image replaced from the separately verified N8-5-P3 build artifact.'
+            echo 'DTB, U-Boot proper, uInitrd, boot.scr, boot.cmd and 3E_DATA tool environment are retained from the frozen BL-2 base.'
+            echo 'No P2 send test was repeated during packaging.'
+            echo 'This image has not been booted or written to physical media.'
+          } >> work/boot-mnt/TEST-INFO.txt
+
+          install -d -m 0755 work/data-mnt/3e/reference/n8-5-p3
+          install -m 0644 work/n85p3/n8-5-p3/N8-5-MANIFEST.txt work/data-mnt/3e/reference/n8-5-p3/
+          install -m 0644 work/n85p3/n8-5-p3/System.map work/data-mnt/3e/reference/n8-5-p3/
+          install -m 0644 work/n85p3/n8-5-p3/kernel-release.txt work/data-mnt/3e/reference/n8-5-p3/
+          install -m 0644 work/n85p3/n8-5-p3/0001-net-stmmac-passive-n85-tx-observation.patch work/data-mnt/3e/reference/n8-5-p3/
+          install -m 0644 work/n85p3/n8-5-p3/0002-net-stmmac-n85-p3-descriptor-completion.patch work/data-mnt/3e/reference/n8-5-p3/
+          install -m 0644 work/n85p3/n8-5-p3/SHA256SUMS work/data-mnt/3e/reference/n8-5-p3/
+          {
+            echo ''
+            echo 'n8_5_p3_kernel_run_id=47462139578'
+            echo 'n8_5_p3_kernel_artifact=panther-x2-n8-5-p3-descriptor-completion-kernel'
+            echo 'n8_5_p3_kernel_image_sha256=254d411a22825d154a9f2c12c55e449ed63cee35ea0c28ec4177d23c85ba0e0f'
+            echo 'n8_5_p3_kernel_config_sha256=aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045'
+            echo 'n8_5_p3_probe_retest=not_performed'
+            echo 'p2_test_environment=3E-BL-2-N8-5-2; tool_partition_preserved'
+          } >> work/data-mnt/3e/3E-MANIFEST.txt
+          (cd work/data-mnt && find . -type f ! -path './evidence/*' ! -path './archive/*' ! -path './tmp/*' ! -path './3e/SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS)
+          sync
+          sudo umount work/boot-mnt
+          sudo umount work/data-mnt
+          sudo e2fsck -fn "${LOOP}p1"
+          sudo e2fsck -fn "${LOOP}p2"
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+          # The raw U-Boot proper at LBA 16384 must remain byte-identical.
+          UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384*512)) count=1464832 status=none | sha256sum | awk '{print $1}')"
+          test "$UBOOT_READBACK" = "$JP_UBOOT_SHA256"
+          sgdisk -v "$IMAGE"
+
+      - name: Read-only audit of the assembled image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-n8-5-p3-3e-bl2-SU08G-PREPARE-ONLY.img
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup() { sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo mount -o ro,noload "${LOOP}p1" work/boot-mnt
+          sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
+          test "$(sha256sum work/boot-mnt/Image | awk '{print $1}')" = "$N85P3_IMAGE_SHA256"
+          test "$(sha256sum work/boot-mnt/kernel.config | awk '{print $1}')" = "$N85P3_CONFIG_SHA256"
+          test "$(sha256sum work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$BASE_DTB_SHA"
+          test "$(sha256sum work/boot-mnt/uInitrd | awk '{print $1}')" = "$BASE_UINITRD_SHA"
+          test "$(sha256sum work/boot-mnt/boot.scr | awk '{print $1}')" = "$BASE_BOOTSCR_SHA"
+          test "$(sha256sum work/boot-mnt/boot.cmd | awk '{print $1}')" = "$BASE_BOOTCMD_SHA"
+          test -x work/data-mnt/usr/local/bin/n85-tx-once
+          test -x work/data-mnt/usr/local/bin/uart-file-transfer.py
+          test -s work/data-mnt/3e/reference/n8-5-p3/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          grep -Fxq 'n8_5_p3_probe_retest=not_performed' work/data-mnt/3e/3E-MANIFEST.txt
+          (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
+          (cd work/boot-mnt && sha256sum N8-5-P3-KERNEL-MANIFEST.txt N8-5-P3-BOOT-MANIFEST.txt) | tee work/output/BOOT-MANIFEST-SHA256.txt
+          sudo umount work/boot-mnt
+          sudo umount work/data-mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          test "$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')" = "$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          stat -c 'raw_image_bytes=%s' "$IMAGE" | tee work/output/IMAGE-SIZE.txt
+          rm -f "$IMAGE"
+
+      - name: Write final manifest and checksums
+        run: |
+          set -euo pipefail
+          {
+            echo 'status=PASS_PREPARE_ONLY'
+            echo 'deliverable=Etcher-ready compressed raw disk image (.img.gz)'
+            echo 'base_environment=3E BL-2 N8-5-2; P2 validation tool environment'
+            echo "base_bl2_run_id=$BL2_RUN_ID"
+            echo 'base_bl2_artifact=panther-x2-project-a-3e-SU08G-PREPARE-ONLY'
+            echo "n8_5_p3_run_id=$N85P3_RUN_ID"
+            echo "n8_5_p3_artifact=$N85P3_ARTIFACT"
+            echo "n8_5_p3_inner_zip_sha256=$N85P3_INNER_ZIP_SHA256"
+            echo "kernel_release=$(cat work/n85p3/n8-5-p3/kernel-release.txt)"
+            echo "kernel_image_sha256=$N85P3_IMAGE_SHA256"
+            echo "kernel_config_sha256=$N85P3_CONFIG_SHA256"
+            echo 'kernel_update=Image only; exact kernel.config match required and verified'
+            echo 'p2_tools=preserved; no package/tool removals'
+            echo 'p2_send_test=not_repeated'
+            echo 'dtb_uinitrd_bootscr_bootcmd=retained_unchanged_from_BL2'
+            echo "target_media=SU08G TF"
+            echo "target_capacity_bytes=$TF_IMAGE_BYTES"
+            echo "target_total_sectors=$TF_TOTAL_SECTORS"
+            echo 'partition_1=PANTHER_BOOT; ext4; 512MiB; start_LBA=32768'
+            echo 'partition_2=3E_DATA; ext4; remaining_capacity'
+            echo "uboot_proper_sha256=$JP_UBOOT_SHA256"
+            echo 'physical_media_write=not_performed'
+            echo 'device_write=not_performed'
+            echo 'hardware_test=not_performed'
+            echo 'hardware_boot=not_performed'
+            echo 'eMMC_access=none'
+            echo 'flash_authorization=not_granted'
+            cat work/output/tf-image-raw-sha256.txt
+            cat work/output/tf-image-gzip-sha256.txt
+            cat work/output/IMAGE-SIZE.txt
+          } | tee work/output/N8-5-P3-3E-BL2-ETCHER-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS ! -name '*.zip' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+          cd work/output
+          zip -q -9 panther-x2-n8-5-p3-3e-bl2-SU08G-Etcher-PREPARE-ONLY.zip \
+            panther-x2-n8-5-p3-3e-bl2-SU08G-PREPARE-ONLY.img.gz \
+            N8-5-P3-3E-BL2-ETCHER-MANIFEST.txt SHA256SUMS \
+            tf-image-raw-sha256.txt tf-image-gzip-sha256.txt IMAGE-SIZE.txt \
+            BOOT-MANIFEST-SHA256.txt
+
+      - name: Upload PREPARE-ONLY Etcher image and audit
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-n8-5-p3-3e-bl2-SU08G-Etcher-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
