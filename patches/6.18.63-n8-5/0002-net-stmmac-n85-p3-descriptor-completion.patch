@@ -37,7 +37,7 @@ index 000000000000..000000000000 100644
 +		}
  
  		count++;
-@@ -2920,6 +2925,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2920,8 +2925,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
@@ -60,7 +60,7 @@ index 000000000000..000000000000 100644
  
  		/* Just consider the last segment and ...*/
 		if (likely(!(status & tx_not_ls))) {
-@@ -3005,3 +3019,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -3005,3 +3020,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
 +		if (n85_match)
 +			trace_printk("N85 P3_RECLAIM q=%u desc=%u descriptor_released=1 skb_completion_path=1 next_entry=%u\n",
