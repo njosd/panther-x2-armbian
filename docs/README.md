@@ -3,7 +3,7 @@
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据。
 
 ## 当前唯一执行主线：项目 A
-- [N8-2-R STMMAC TX callback→descriptor completion 源码审查（2026-12-03）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)：对照黄金 6.1.65/6.1.116 与 6.18.63，发现 DMA mapping failure 可在丢弃 skb 后仍返回 `NETDEV_TX_OK`；确认 Panther 0x51 DWMAC4 per-packet doorbell 是 TX tail-pointer 写入。N7 有另一帧完整实机证据，N8-2 本帧未形成逐帧 TX completion 证据；未重复测试或操作设备。
+- [N8-6 GMAC / PHY / RGMII 只读运行时配置核查（2026-12-05）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-6-GMAC-RGMII-DT-READONLY-AUDIT-20261205.md)：归档 GMAC/RTL8211F、pinctrl 六组、CRU/PMUCRU 与 125 MHz fixed-clock 设备树引用；区分 DT 声明和实际运行频率/引脚/物理波形，N8-6D 设备树关系解析完成，N8-6E 待做。\n- [N8-2-R STMMAC TX callback→descriptor completion 源码审查（2026-12-03）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)：对照黄金 6.1.65/6.1.116 与 6.18.63，发现 DMA mapping failure 可在丢弃 skb 后仍返回 `NETDEV_TX_OK`；确认 Panther 0x51 DWMAC4 per-packet doorbell 是 TX tail-pointer 写入。N7 有另一帧完整实机证据，N8-2 本帧未形成逐帧 TX completion 证据；未重复测试或操作设备。
 - [RGMII TX 物理观测可行性评估（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)：复核 SoC TX pad 与既有板级资料；Panther X2 专用原理图/netlist/testpoint 未找到，物理测量 BLOCKED，不臆造测点。
 
 - [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过；2026-12-02 TE 接口审查未找到安全窄读取入口，TE 继续橙色未验证。
