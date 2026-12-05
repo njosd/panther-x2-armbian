@@ -1065,3 +1065,12 @@ descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态�
 **证据边界：**以上时钟和 pinctrl 结论均为设备树声明/引用关系，不是 live clock rate、实际 pinmux、IO 电压或物理波形测量。debugfs 未挂载，本轮未挂载它；未写 MDIO/GRF/CRU，未切换 EEE，未发包或改动系统。N8-6D 状态为“设备树时钟关系解析完成，运行时实际时钟状态待验证”。
 
 **下一步：**进入 N8-6E，只读核对 GRF 中 GMAC1 RGMII mode 与 IO-domain 节点/consumer 关系；优先使用设备树和源码，不挂载 debugfs、不写寄存器。完成后再评估是否具备 N8-7 物理信号观测的资料条件。
+
+
+## 2026-12-05 N8-6E：IO-domain 当前运行时 consumer 状态核查完成
+
+N8-6 专项报告已补充 N8-6E-1/2 当前运行时证据。当前 6.18.63 运行 DT 中 `/syscon@fdc20000/io-domains` 为 `status=okay`，九路 supply 属性全部存在；PMUGRF/GRF 节点资源分别为 `0xfdc20000/0x10000` 与 `0xfdc60000/0x10000`。IO-domain platform device 已绑定 `rockchip-iodomain`，sysfs 存在 PMIC I2C 与 regulator supplier links（regulator.14/.15/.19/.9），父设备 `waiting_for_supplier=0`。
+
+结合固定 6.18.63 驱动控制流，成功 driver binding 表示 probe 返回成功，已越过 regulator handle 获取、电压查询、selector callback 调用及 notifier 注册步骤。**但 RK3568 `rk3568_iodomain_write()` 忽略 `regmap_write()` 返回值，故成功 binding 不证明 14 次 selector 写入成功。** SWITCH_REG1 通过 RK809 descriptor `supply_name=vcc9` 和 PMIC DTS `vcc9-supply` 可沿 fixed 3.3V 上游 supply 获得软件电压；此前“index 2 必然查询失败”的判断已由 G4-P1 2026-11-29 正式撤回。软件报告值不是 rail 实测。
+
+N8-6E 状态：运行时 DT、driver binding、supplier links 与等待状态已验证；selector MMIO 写成功、live GRF/PMUGRF 值、VCCIO5 实际电压、live pinmux、clock rate 和 RGMII 波形仍未验证。无 dmesg 匹配输出不作为写入成功/失败证据。G0.4 已完成 GRF RGMII mode/delay 静态审计，不重复。N8-6 全部只读核查完成；下一阶段转 N8-7 准入资料审查，复用 G0.4 125MHz 候选链与物理测量方案，不在无可靠测点或单独授权时进行硬件探测。
