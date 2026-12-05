@@ -1056,3 +1056,12 @@ descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态�
 **N8-5 已将软件 TX 路径推进到 descriptor writeback 与驱动 reclaim 完成，并观察到 MAC TX 统计与单帧一致；当前边界为 MAC 已统计到本次帧，但 MAC→RGMII→PHY 实际物理发射及线路交付尚未验证。** 不从软件描述符完成或 MMC 计数推断物理出线成功。
 
 下一步从 MAC-RGMII-PHY 边界继续，先完成当前只读 DT 节点/PHY 属性检查，再决定最小的后续证据；不重复 N8-5 P2/P3、不重发本帧、不清空 trace。
+
+
+## 2026-12-05 N8-6 GMAC / PHY / RGMII 只读配置核查
+
+新增报告：[N8-6 GMAC / PHY / RGMII 只读运行时配置核查](../2026-12/PANTHER-X2-PROJECT-A-N8-6-GMAC-RGMII-DT-READONLY-AUDIT-20261205.md)。N8-6A 至 N8-6D-5 已完成运行时设备树、sysfs 和内核配置只读核查：GMAC1 DT 节点为 `rockchip,rk3568-gmac` / `snps,dwmac-4.20a`，phy-mode=rgmii、tx_delay=0x30、rx_delay=0x10；RTL8211F PHY ID `0x001cc916`，1000Mbps Full/link yes，EEE enabled-active；六个 GMAC1 M0 pinctrl 组及其 bias/drive-level 配置已解析；CRU phandle `0x0f`、PMUCRU phandle `0x1d` 与 external fixed-clock phandle `0x4b` 均已解析，设备树声明 `gmac1_clkin=125MHz`。CRU/PMUCRU assigned clock cells 已记录。
+
+**证据边界：**以上时钟和 pinctrl 结论均为设备树声明/引用关系，不是 live clock rate、实际 pinmux、IO 电压或物理波形测量。debugfs 未挂载，本轮未挂载它；未写 MDIO/GRF/CRU，未切换 EEE，未发包或改动系统。N8-6D 状态为“设备树时钟关系解析完成，运行时实际时钟状态待验证”。
+
+**下一步：**进入 N8-6E，只读核对 GRF 中 GMAC1 RGMII mode 与 IO-domain 节点/consumer 关系；优先使用设备树和源码，不挂载 debugfs、不写寄存器。完成后再评估是否具备 N8-7 物理信号观测的资料条件。
