@@ -97,6 +97,8 @@ jobs:
           done
           git -C work/linux apply --check "$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch"
           git -C work/linux apply "$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch"
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch"
+          git -C work/linux apply "$GITHUB_WORKSPACE/patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch"
           git -C work/linux diff --check
           git -C work/linux diff --name-only | sort -u > work/changed-files.txt
           grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" work/changed-files.txt
@@ -139,6 +141,7 @@ jobs:
           install -m 0644 work/kernel-out/System.map work/output/n8-5-p3/System.map
           cp work/kernel-release.txt work/output/n8-5-p3/
           cp patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch work/output/n8-5-p3/
+          cp patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch work/output/n8-5-p3/
           {
             echo "stage=N8-5-P3"
             echo "status=BUILD_ONLY"
