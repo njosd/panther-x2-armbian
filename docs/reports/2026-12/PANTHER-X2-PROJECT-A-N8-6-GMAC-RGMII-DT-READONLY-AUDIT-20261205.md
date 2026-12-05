@@ -189,3 +189,75 @@ phandle `0x1d` 已解析为 `/clock-controller@fdd00000`：
 本轮仅执行 sysfs / runtime device-tree / kernel-config 只读读取。未安装软件、未修改内核/驱动/设备树/网络服务、未挂载 debugfs、未写 MDIO/GRF/CRU、未切换 EEE、未发包、未重启、未访问或写入 eMMC/TF 存储介质。
 
 **N8-6D 状态：设备树时钟关系解析完成；运行时实际时钟状态待验证。**
+
+
+## 10. N8-6E：当前运行环境 IO-domain consumer 状态（2026-12-05）
+
+### 10.1 当前运行时 DT
+
+当前设备运行时 DT 的 IO-domain 节点：
+
+- 路径：`/sys/firmware/devicetree/base/syscon@fdc20000/io-domains`
+- compatible：`rockchip,rk3568-pmu-io-voltage-domain`
+- status：`okay`
+- 九路 supply 属性均存在：
+  - `pmuio1-supply` → phandle `0x18`
+  - `pmuio2-supply` → phandle `0x18`
+  - `vccio1-supply` → phandle `0x19`
+  - `vccio2-supply` → phandle `0x1a`
+  - `vccio3-supply` → phandle `0x1b`
+  - `vccio4-supply` → phandle `0x1a`
+  - `vccio5-supply` → phandle `0x19`
+  - `vccio6-supply` → phandle `0x19`
+  - `vccio7-supply` → phandle `0x19`
+
+PMUGRF 节点 `syscon@fdc20000` compatible 为 `rockchip,rk3568-pmugrf`，reg base `0xfdc20000`、size `0x10000`。主 GRF 节点 `syscon@fdc60000` compatible 为 `rockchip,rk3568-grf`，reg base `0xfdc60000`、size `0x10000`。
+
+### 10.2 当前运行时 driver binding / supplier
+
+IO-domain platform device：
+
+`/sys/devices/platform/fdc20000.syscon/fdc20000.syscon:io-domains`
+
+只读观察：
+
+- `driver` symlink 指向 `/sys/bus/platform/drivers/rockchip-iodomain`。
+- uevent 报告 `DRIVER=rockchip-iodomain`，`OF_NAME=io-domains`，compatible 与当前 DT 一致。
+- device links 存在：`supplier:i2c:0-0020`、`supplier:regulator:regulator.14`、`regulator.15`、`regulator.19`、`regulator.9`。
+- 父 platform device 的 `waiting_for_supplier=0`。
+- `dmesg | grep -iE 'io-domain|iodomain|voltage domain|vccio|pmu grf'` 没有匹配输出。
+
+结合本次 DT 九路 supply 全部存在，以及固定 6.18.63 `rockchip_iodomain_probe()` 控制流：**当前 driver binding 证明 probe 已返回成功**；本次 probe 已越过 regulator handle 获取、电压查询、每个适用 domain 的 write callback 调用和 notifier 注册步骤。这里的 regulator voltage 是 regulator framework 的软件报告值（SWITCH_REG1 可经 vcc9 上游 fixed 3.3V supply 传播），不是实际 rail 的电压测量。
+
+### 10.3 关键证据边界与历史结论纠正
+
+必须沿用 G4-P1 2026-11-29 的正式纠正：此前“SWITCH_REG1 无直接 get_voltage，所以 index 2 必然失败”的判断已撤回。RK809 SWITCH_REG1 descriptor 的 `supply_name=vcc9`，PMIC DTS 的 `vcc9-supply` 指向 fixed 3.3V `vcc3v3_sys`，regulator core 可沿 upstream supply fallback 返回软件电压。因此本次成功 binding 与完整 supply mapping 并不矛盾。
+
+但成功 binding **不证明 selector MMIO 写入成功**：RK3568 `rk3568_iodomain_write()` 调用 `regmap_write()` 后忽略返回值并返回 0。probe 因此无法把单笔 selector 写入失败传播为 probe failure；当前 driver binding 不能作为 14 次 selector transaction 全部成功的证据。没有 selector register readback，也没有物理 rail 电压/纹波测量。
+
+本次无 dmesg 匹配输出只是“当前检索没有匹配日志”，不是 selector 写成功或未发生写入的证据。supplier links 证明设备依赖关系建立；`waiting_for_supplier=0` 证明当前没有等待 supplier，不替代电气测量。
+
+### 10.4 N8-6E 状态
+
+| 项目 | 状态 |
+|---|---|
+| 当前 IO-domain DT status 与九路 supply 引用 | **已验证（运行时 DT）** |
+| PMUGRF / GRF 节点身份和资源范围 | **已验证（运行时 DT）** |
+| IO-domain driver binding | **已验证（运行时 sysfs）** |
+| regulator supplier links / waiting state | **已验证（运行时 sysfs）** |
+| probe 越过 regulator 电压查询和 notifier 注册 | **由精确源码控制流 + 成功 binding 支持** |
+| RK3568 selector regmap_write 单笔成功 | **未验证**（驱动忽略返回值） |
+| PMUGRF/GRF selector 实际寄存器值 | **未验证**（未读寄存器） |
+| GMAC1 VCCIO5 实际电压 | **未验证** |
+| GRF RGMII mode 当前寄存器值 | **未验证**；静态定义/软件配置已由 G0.4 审计 |
+| RGMII 物理波形 | **未验证** |
+
+**N8-6E 只读运行时 consumer 状态核查完成。** 不再通过 bind/unbind、debugfs、devmem、regmap 或 PMIC 操作追求 selector readback；这些都超出当前只读边界或可能产生副作用。
+
+## 11. N8-6 总结与下一步
+
+N8-6A 至 N8-6E 已完成软件可安全只读取得的配置/枚举证据：GMAC/PHY、pinctrl DT、CRU/PMUCRU clock DT、IO-domain DT 与 consumer binding。G0.4 已经完成 GRF RGMII mode/delay 的静态寄存器定义审计，因此不重复做该项源码审计。
+
+N8-6 的边界是：**设备树配置与驱动 probe/binding 已验证；selector 实际写入结果、live GRF/PMUGRF 值、时钟实际频率、pinmux live 状态、IO rail 电压和 RGMII 波形仍未验证。**
+
+下一阶段先做 N8-7 准入资料审查：复用 G0.4 已有的 125 MHz 来源候选和外部测量方案，不重复 clock ID/GRF bit 静态计算；确认可用的板级测点/测量条件。没有可靠测点或独立授权，不执行探测、reset、寄存器访问或新发帧。
