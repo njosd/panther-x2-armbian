@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] net: stmmac: add N8-5 P3 descriptor completion evidence
+
+Pinned source: unifreq/linux-6.18.y
+Commit: aee4e352a15d636cbc484f56819c6e59474dfd9
+
+Apply after 0001-net-stmmac-passive-n85-tx-observation.patch.
+
+For the one matched N85T sequence-1 skb, distinguish:
+- DMA still owns the descriptor (P3_DMA_OWN);
+- raw descriptor words and decoded DWMAC4 writeback status after OWN
+  clears and dma_rmb() (P3_DESC);
+- software descriptor release after skb completion (P3_RECLAIM).
+
+The probe reads descriptor memory only after the existing ownership check
+and dma_rmb(). It does not change packet, descriptor, DMA, queue, reclaim,
+retry, or recovery behavior.
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 17 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index 000000000000..000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -2897,3 +2897,4 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 		struct dma_desc *p;
+ 		u8 n85_frame[64];
++		bool n85_match = false;
+ 		int status;
+@@ -2915,4 +2915,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+-		if (unlikely(status & tx_dma_own))
++		if (unlikely(status & tx_dma_own)) {
++			if (skb && stmmac_n85_match(skb, n85_frame))
++				trace_printk("N85 P3_DMA_OWN q=%u desc=%u status=%08x own=1\\n",
++					     queue, entry, (u32)status);
+ 			break;
+ 
+ 		count++;
+@@ -2920,6 +2923,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 		 * the own bit.
+ 		 */
+ 		dma_rmb();
+-		if (skb && stmmac_n85_match(skb, n85_frame))
+-			trace_printk("N85 P3 q=%u desc=%u status=%08x last=%u\\n",
+-				     queue, entry, status, !(status & tx_not_ls));
++		n85_match = skb && stmmac_n85_match(skb, n85_frame);
++		if (n85_match) {
++			u32 des0 = le32_to_cpu(READ_ONCE(p->des0));
++			u32 des1 = le32_to_cpu(READ_ONCE(p->des1));
++			u32 des2 = le32_to_cpu(READ_ONCE(p->des2));
++			u32 des3 = le32_to_cpu(READ_ONCE(p->des3));
++
++			trace_printk("N85 P3_DESC q=%u desc=%u tx_status=%08x des0=%08x des1=%08x des2=%08x des3=%08x own=%u last=%u error_summary=%u tx_err=%u tx_err_bump_tc=%u\\n",
++				     queue, entry, (u32)status, des0, des1, des2,
++				     des3, !!(des3 & BIT(31)), !!(des3 & BIT(28)),
++				     !!(des3 & BIT(15)), !!(status & tx_err),
++				     !!(status & tx_err_bump_tc));
++		}
+ 
+ 		/* Just consider the last segment and ...*/
+@@ -3005,3 +3018,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
++		if (n85_match)
++			trace_printk("N85 P3_RECLAIM q=%u desc=%u descriptor_released=1 skb_completion_path=1 next_entry=%u\\n",
++				     queue, entry,
++				     STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size));
+ 
+ 		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
+-- 
+2.43.0
