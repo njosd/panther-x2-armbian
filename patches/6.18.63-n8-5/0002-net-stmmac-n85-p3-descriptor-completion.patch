@@ -22,12 +22,12 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index 000000000000..000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2897,3 +2897,4 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2896,3 +2896,4 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		struct dma_desc *p;
  		u8 n85_frame[64];
 +		bool n85_match = false;
  		int status;
-@@ -2915,4 +2915,8 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2915,4 +2916,8 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
 -		if (unlikely(status & tx_dma_own))
 +		if (unlikely(status & tx_dma_own)) {
 +			if (skb && stmmac_n85_match(skb, n85_frame))
@@ -37,7 +37,7 @@ index 000000000000..000000000000 100644
 +		}
  
  		count++;
-@@ -2920,6 +2923,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2920,6 +2925,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
@@ -59,7 +59,7 @@ index 000000000000..000000000000 100644
 +		}
  
  		/* Just consider the last segment and ...*/
-@@ -3005,3 +3018,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -3005,3 +3019,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
 +		if (n85_match)
 +			trace_printk("N85 P3_RECLAIM q=%u desc=%u descriptor_released=1 skb_completion_path=1 next_entry=%u\n",
