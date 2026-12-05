@@ -59,6 +59,7 @@ index 000000000000..000000000000 100644
 +		}
  
  		/* Just consider the last segment and ...*/
+		if (likely(!(status & tx_not_ls))) {
 @@ -3005,3 +3019,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
 +		if (n85_match)
