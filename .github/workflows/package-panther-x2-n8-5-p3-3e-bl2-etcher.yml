@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y e2fsprogs gdisk gzip unzip
+          sudo apt-get install -y e2fsprogs gdisk gzip unzip zip
 
       - name: Download frozen 3E BL-2 test environment
         uses: actions/download-artifact@v6
@@ -131,6 +131,12 @@ jobs:
           BASE_UINITRD_SHA="$(sha256sum work/boot-mnt/uInitrd | awk '{print $1}')"
           BASE_BOOTSCR_SHA="$(sha256sum work/boot-mnt/boot.scr | awk '{print $1}')"
           BASE_BOOTCMD_SHA="$(sha256sum work/boot-mnt/boot.cmd | awk '{print $1}')"
+          {
+            echo "dtb_sha256=$BASE_DTB_SHA"
+            echo "uinitrd_sha256=$BASE_UINITRD_SHA"
+            echo "bootscr_sha256=$BASE_BOOTSCR_SHA"
+            echo "bootcmd_sha256=$BASE_BOOTCMD_SHA"
+          } > work/output/BASE-BOOT-SUPPORT-SHA256.txt
 
           # Prove the mounted data partition is the P2 validation tool environment before changing anything.
           grep -Fxq 'stage=Project-A-3E-BL-2-N8-5-2' work/data-mnt/3e/3E-MANIFEST.txt
@@ -152,8 +158,8 @@ jobs:
             echo 'package=N8-5-P3 on frozen 3E BL-2'
             echo 'status=PREPARE_ONLY'
             echo 'kernel_release=6.18.63+'
-            echo 'kernel_image_sha256=$N85P3_IMAGE_SHA256'
-            echo 'kernel_config_sha256=$N85P3_CONFIG_SHA256'
+            echo "kernel_image_sha256=$N85P3_IMAGE_SHA256"
+            echo "kernel_config_sha256=$N85P3_CONFIG_SHA256"
             echo 'p2_test_environment=3E-BL-2-N8-5-2'
             echo 'p2_sender=/usr/local/bin/n85-tx-once'
             echo 'p2_probe_retest=not_performed'
@@ -214,6 +220,11 @@ jobs:
           sleep 2
           sudo mount -o ro,noload "${LOOP}p1" work/boot-mnt
           sudo mount -o ro,noload "${LOOP}p2" work/data-mnt
+          BASE_DTB_SHA="$(awk -F= '$1=="dtb_sha256"{print $2}' work/output/BASE-BOOT-SUPPORT-SHA256.txt)"
+          BASE_UINITRD_SHA="$(awk -F= '$1=="uinitrd_sha256"{print $2}' work/output/BASE-BOOT-SUPPORT-SHA256.txt)"
+          BASE_BOOTSCR_SHA="$(awk -F= '$1=="bootscr_sha256"{print $2}' work/output/BASE-BOOT-SUPPORT-SHA256.txt)"
+          BASE_BOOTCMD_SHA="$(awk -F= '$1=="bootcmd_sha256"{print $2}' work/output/BASE-BOOT-SUPPORT-SHA256.txt)"
+          test -n "$BASE_DTB_SHA" && test -n "$BASE_UINITRD_SHA" && test -n "$BASE_BOOTSCR_SHA" && test -n "$BASE_BOOTCMD_SHA"
           test "$(sha256sum work/boot-mnt/Image | awk '{print $1}')" = "$N85P3_IMAGE_SHA256"
           test "$(sha256sum work/boot-mnt/kernel.config | awk '{print $1}')" = "$N85P3_CONFIG_SHA256"
           test "$(sha256sum work/boot-mnt/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')" = "$BASE_DTB_SHA"
