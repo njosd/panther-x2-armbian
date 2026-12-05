@@ -212,3 +212,125 @@ P0 frame (64 bytes)
 **初始 P2 已有部分有效运行时数据：P0、P1、P2_OWN、P3 命中，P2_DMA、P2_TAIL 无记录；扩展 P2 则针对这两个中间观测缺口补充探针，并形成 13/13 trace 单帧记录。** 扩展结果进一步证明本帧进入 STMMAC TX 路径，记录了 DMA 地址/长度和首描述符，成功写入并回读 TX Tail pointer，Tail callback 返回 0 且队列索引推进。此前容易误判的 `P2_DMA_CB rc=-22` 与 Panther DWMAC4 可选 callback 未注册的已知源码行为一致，不代表 DMA mapping 失败。
 
 **当前证据终点是 TX Tail 提交成功；P3 writeback 语义尚待解码，物理出线和对端接收均未验证。**
+
+
+---
+
+## 11. N8-5 P3 扩展：单帧 descriptor writeback / reclaim 实机闭环（2026-12-05 补录）
+
+> 本节补充并更新第 1、3、7、9、10 节中“P3 仅有原始 status、writeback 尚未闭合”的阶段性结论。此前 P2 报告保留其形成时的历史记录；以下为随后 P3 扩展的新增实机证据。两次记录不可混为同一内核启动或同一帧。
+
+### 11.1 本次运行身份与发送边界
+
+- 设备：Panther X2；内核：`Linux none 6.18.63+ #1 SMP Sat Dec 5 01:52:20 UTC 2026 aarch64 GNU/Linux`。
+- 接口：`eth0`，RTL8211F，1Gbps Full；本次仅发送一帧 64-byte 广播测试帧。
+- 发送工具：`/usr/local/bin/n85-tx-once`；SHA256：`d8791219799cf86a802e80a3a69f8bd8d317d4724ceb3eac76e899035f1cc485`。
+- 帧：目的 MAC `ff:ff:ff:ff:ff:ff`，源 MAC `ea:5c:63:0b:27:ce`，EtherType `0x88b5`，marker `N85T`，sequence `00000001`。
+- 工具 self-test 与 check-only 已通过；self-test 不调用发送接口，check-only 仅验证 AF_PACKET/socket/interface 检查路径。
+- 本轮仅一次 `--send-once`；sendto 接受 64 bytes。没有重发第二帧。
+
+### 11.2 P0—P3 扩展 trace 原始证据
+
+本次帧对应 trace（时间戳与字段按实机输出记录）：
+
+```text
+2338.758465 stmmac_xmit: N85 P0 q=0 len=64 frame=ff ff ff ff ff ff ea 5c 63 0b 27 ce 88 b5 4e 38 35 54 ...
+2338.758483 stmmac_xmit: N85 P1 q=0 dma=0x00000000de607000 len=64
+2338.758489 stmmac_xmit: N85 P2_OWN q=0 first_desc=0
+2338.758491 stmmac_xmit: N85 P2_DMA_CB q=0 rc=-22
+2338.758495 dwmac4_set_tx_tail_ptr: N85 P2_TAIL_MMIO q=0 txctl=00081011 st=1 reg=00001120 value=e0182010 readback=e0182010
+2338.758496 stmmac_set_queue_tx_tail_ptr: N85 P2_TAIL_CB q=0 index=1 tail=e0182010 rc=0
+2338.758497 stmmac_xmit: N85 P2_TAIL q=0 cur_tx=1
+2338.758553 stmmac_tx_clean: N85 P3_DESC q=0 desc=0 tx_status=00000000 des0=de607000 des1=00000000 des2=80000040 des3=30000000 own=0 last=1 error_summary=0 tx_err=0 tx_err_bump_tc=0
+2338.758566 stmmac_tx_clean: N85 P3_RECLAIM q=0 desc=0 descriptor_released=1 skb_completion_path=1 next_entry=1
+```
+
+含义：
+- P0/P1/P2_OWN：帧进入 STMMAC TX，长度 64，DMA 地址被记录，首描述符编号为 0。
+- P2_DMA_CB：`rc=-22` 与既有 N8-2-R 源码审查确认的 Panther DWMAC4 可选 `enable_dma_transmission` callback 未注册语义一致；不是 mapping failure 的证据。每帧 doorbell 是 TX Tail pointer 更新。
+- P2_TAIL_MMIO：TX_END_ADDR 对应 MMIO `reg=0x1120` 写入 `e0182010`，读回一致；P2_TAIL_CB 返回 `rc=0`、index=1，cur_tx=1。
+- P3_DESC：在描述符完成观察点，`own=0`、`last=1`、`error_summary=0`、`tx_err=0`、`tx_err_bump_tc=0`；原始描述符 `des0=de607000`、`des1=00000000`、`des2=80000040`、`des3=30000000`。
+- P3_RECLAIM：驱动释放描述符，`descriptor_released=1`，`skb_completion_path=1`，下一 ring entry 为 1。
+
+**更新后的 P3 判断：** 本次已观察到 DWMAC4 descriptor OWN 清零、LAST 置位、ERROR_SUMMARY 清零，且 TX clean/reclaim 路径完成。按当前 P3 探针所读取的字段及驱动完成路径，本帧的 descriptor writeback / 软件回收闭环已获得实机证据。该结论不等同于 MAC/RGMII/PHY 物理出线或对端接收成功。
+
+### 11.3 MAC 统计与寄存器快照
+
+本次发送后读取的 `ip -s link` 与 `ethtool -S eth0` 关键值：
+
+| 统计项 | 读取值 | 解释边界 |
+|---|---:|---|
+| TX packets / bytes | 1 / 64 | 与单帧测试一致 |
+| TX errors / dropped / carrier | 0 / 0 / 0 | 软件接口统计未报告错误 |
+| `mmc_tx_framecount_gb` | 1 | MAC MMC TX frame 计数与本次单帧相关 |
+| `mmc_tx_octetcount_gb` | 68 | 与 64-byte 帧加 4-byte FCS 的字节数相符 |
+| `tx_pkt_n` / `q0_tx_pkt_n` | 1 / 1 | TX packet 统计与单帧相关 |
+| `tx_normal_irq_n` / `q0_tx_irq_n` | 1 / 1 | 观察到 TX normal IRQ 计数 |
+| `mmc_tx_underflow_error` / `tx_underflow` | 0 / 0 | 未见 underflow 计数 |
+| `mmc_tx_carrier_error` / `tx_carrier` | 0 / 0 | 未见 carrier error 计数 |
+
+以上 ethtool 计数器可能为累计值，测试前未为每项建立完整基线；因此“与本次单帧相关/一致”不应扩写为所有计数均已严格证明由本帧唯一触发。尤其 `mmc_tx_broadcastframe_g` 与若干长度桶为 0，当前没有完成 MMC 控制位及计数器筛选语义审查，不据此推断帧未被 MAC 处理。
+
+本轮 `ethtool -d eth0` 读取的关键寄存器快照（按工具原始 Reg index 保留）：
+
+```text
+GMAC:
+Reg0  0x08072203
+Reg2  0x00000400
+Reg20 0x01000000
+Reg28 0xFFFF0002
+Reg36 0x00000001
+Reg44 0x00040001
+Reg45 0x00001030
+Reg52 0x001B0300
+Reg53 0x03E8001E
+Reg54 0x000F4240
+
+DMA:
+Reg0  0x00010000
+Reg1  0x00081011
+Reg2  0x00080C01
+Reg5  0xE0182000
+Reg7  0xE0180000
+Reg8  0xE0182010
+Reg10 0xE0181C10
+Reg11 0x000001FF
+Reg12 0x000001FF
+Reg13 0x0000D1C1
+Reg14 0x000000A0
+Reg17 0xE0182010
+Reg19 0xE0181C10
+Reg21 0xDE607000
+```
+
+寄存器 dump 的 Reg index 与具体硬件偏移/位定义仍须按本驱动 dump 表映射后再作位级解释；本报告只保留原始读值，不将其单独升级为物理发送证明。
+
+### 11.4 PHY / RGMII / EEE 只读状态
+
+- PHY sysfs 路径：`/sys/devices/platform/fe010000.ethernet/mdio_bus/stmmac-0/stmmac-0:00`。
+- PHY ID：`0x001cc916`；驱动日志识别为 RTL8211F。
+- `phy_interface=rgmii`。
+- `ethtool eth0`：Speed 1000Mb/s，Duplex Full，Auto-negotiation on，Link detected yes。
+- `ethtool --show-eee eth0`：EEE enabled - active；本端与链路伙伴均通告 100/1000baseT Full EEE。
+- 启动日志曾报告 TX delay `0x30`、RX delay `0x10`；PHYCR2 reset 后读回 `0x0023`。
+
+这些信息描述链路和配置状态，不足以证明 PHY 的实际 TX 模拟输出正常或异常。EEE active 目前只是待评估条件，不是已确认故障原因。RGMII DT 属性与 MAC/PHY delay 实际配置归属仍需结合本轮待完成的 DT 只读检查和驱动语义判断。
+
+### 11.5 N8-5 收束边界与后续
+
+**N8-5 本轮边界点：MAC 已统计到本次 TX 帧；descriptor writeback 与软件 reclaim 已观察完成。MAC→RGMII→PHY 的实际物理发射，以及线路上的帧交付，仍未验证。**
+
+| 层级 | 当前结论 |
+|---|---|
+| AF_PACKET / 驱动入口 P0 | 已验证 |
+| DMA map 结果与 P1 地址/长度记录 | 已观察到；本记录不是 DMA 总线读事务分析仪 |
+| descriptor 提交 / Tail doorbell | 已验证写入、读回、callback 成功 |
+| DWMAC4 descriptor writeback | 已观察 OWN=0、LAST=1、ERROR_SUMMARY=0 |
+| TX clean / reclaim | 已验证软件描述符释放与 skb completion path |
+| MAC MMC / TX IRQ 计数 | 有与单帧一致的统计证据；累计计数基线限制保留 |
+| MAC 实际 RGMII TXC/TXD/TX_CTL 波形 | 未验证 |
+| RTL8211F PHY 实际线路发射 | 未验证 |
+| 对端收到完整帧 | 未验证 |
+
+后续应从 MAC-RGMII-PHY 边界继续，先完成当前只读 DT 节点与 PHY 属性检查，再根据实际信息决定下一项最小证据。不得重做 N8-5 已完成的 P2/P3 单帧测试，不再次发送测试帧，不清空既有 trace，不把对端抓包作为已经完成或本阶段必须执行的步骤。所有新发包、硬件改动或配置变更仍须单独说明并取得授权。
+
