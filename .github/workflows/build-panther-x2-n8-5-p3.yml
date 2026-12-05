@@ -136,9 +136,9 @@ jobs:
           test -s work/kernel-out/System.map
           mkdir -p work/output/n8-5-p3
           install -m 0644 work/kernel-out/arch/arm64/boot/Image work/output/n8-5-p3/Image
-          install -m 0644 work/kernel-out/System.map work/output/n8-5/System.map
-          cp work/kernel-release.txt work/output/n8-5/
-          cp patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch work/output/n8-5/
+          install -m 0644 work/kernel-out/System.map work/output/n8-5-p3/System.map
+          cp work/kernel-release.txt work/output/n8-5-p3/
+          cp patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch work/output/n8-5-p3/
           {
             echo "stage=N8-5-P3"
             echo "status=BUILD_ONLY"
@@ -157,18 +157,18 @@ jobs:
             echo "retry_or_recovery_changes=none"
             echo "hardware_test=not_performed"
             echo "device_write=not_performed"
-          } > work/output/n8-5/N8-5-MANIFEST.txt
-          (cd work/output/n8-5 && sha256sum * > SHA256SUMS)
-          (cd work/output && zip -qr ../panther-x2-n8-5-passive-tx-observation.zip n8-5)
+          } > work/output/n8-5-p3/N8-5-MANIFEST.txt
+          (cd work/output/n8-5-p3 && sha256sum * > SHA256SUMS)
+          (cd work/output && zip -qr ../panther-x2-n8-5-passive-tx-observation.zip n8-5-p3)
           sha256sum work/panther-x2-n8-5-p3-descriptor-completion.zip | tee work/output/ARTIFACT-SHA256.txt
-          unzip -t work/panther-x2-n8-5-passive-tx-observation.zip
+          unzip -t work/panther-x2-n8-5-p3-descriptor-completion.zip
 
       - name: Upload N8-5 kernel overlay and evidence
         uses: actions/upload-artifact@v6
         with:
           name: panther-x2-n8-5-p3-descriptor-completion-kernel
           path: |
-            work/panther-x2-n8-5-passive-tx-observation.zip
+            work/panther-x2-n8-5-p3-descriptor-completion.zip
             work/output/ARTIFACT-SHA256.txt
             work/kernel-build.log
           if-no-files-found: error
