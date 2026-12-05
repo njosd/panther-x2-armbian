@@ -1038,17 +1038,21 @@ descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态�
 
 ## 2026-12-05 N8-5：初始 P2 与扩展 P2 实机结果归档
 
-详细报告：[N8-5 初始 P2 与扩展 P2 实机结果](../2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)。
+详细报告：[N8-5 初始 P2、扩展 P2 与 P3 扩展实机结果](../2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)。
 
-### 初始 P2（扩展探针前）
-回溯前序测试记录，初始 P2 并非“没有运行时数据”：P0、P1、P2_OWN、P3 命中；P2_DMA、P2_TAIL 无记录。它证明 TX 路径两端存在观察，但 DMA/Tail 中间环节缺乏有效探针记录。这一缺口直接促成扩展 P2。另一次 G4-P1 / BusyBox PID1 panic 是独立失败尝试，不得与初始 P2 结果混为一谈。
+### 初始 P2 与扩展 P2
+保留原结论：初始 P2 的 P0/P1/P2_OWN/P3 命中，P2_DMA/P2_TAIL 无记录；扩展 P2 通过六类新增探针补齐 DMA callback、start 状态、Tail callback 与 Tail MMIO 观察。扩展 P2 单帧的 Tail MMIO 写入/回读一致，Tail callback rc=0，index=1，cur_tx=1。`P2_DMA_CB rc=-22` 与 N8-2-R 已确认的 Panther DWMAC4 可选 `enable_dma_transmission` callback 未注册语义一致，不是 DMA mapping failure。P2_START_* 早于本帧约 98 秒，不归因于本帧触发。
 
-### 扩展 P2（2026-12-05 单帧）
-Panther X2、6.18.63+，eth0 临时置 UP 后只发送一次 64-byte N85T/sequence 00000001 帧。trace 缓冲区 13/13 条：
-- P0/P1/P2_OWN 命中；P2_DMA_CB 返回 -22；Tail MMIO 写入 e0182010 且回读一致；P2_TAIL_CB rc=0、index=1；cur_tx=1。
-- P2_START_* 记录发生于本帧前约 98 秒，ST=1、TE=1，不能归因成该帧触发 start。
-- P2_DMA_CB -22 与 N8-2-R 已确认的 Panther DWMAC4 可选 enable_dma_transmission callback 未注册语义一致；不能误判为 DMA mapping failure。DWMAC4 per-packet doorbell 是 TX Tail pointer 写入。
-- P3 记录原始 status=00000000 last=1，writeback 位语义尚未闭合；无对端 pcap/RGMII 波形，物理发射与对端接收未验证。
+### P3 扩展（2026-12-05 单帧）
+后续 P3 扩展在 6.18.63+ 上只发送一次 64-byte N85T/sequence 00000001 帧，获得以下逐帧证据：
+- P0/P1/P2_OWN 命中；DMA 地址 `0x00000000de607000`、长度 64。
+- `P2_DMA_CB rc=-22`；Tail MMIO reg `0x1120` 写入并读回 `e0182010`；Tail callback `rc=0`、index=1；`cur_tx=1)。
+- P3 descriptor：`des0=de607000 des1=00000000 des2=80000040 des3=30000000`，`own=0 last=1 error_summary=0 tx_err=0 tx_err_bump_tc=0`。
+- P3 reclaim：`descriptor_released=1 skb_completion_path=1 next_entry=1`。
+- `ip -s link` TX packets/bytes 为 1/64、errors/dropped/carrier 为 0；MMC `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68`；`tx_pkt_n=1`、`q0_tx_pkt_n=1`、`tx_normal_irq_n=1`、`q0_tx_irq_n=1`。计数器基线未逐项采集，按相关性记录，不宣称每项唯一归因。
+- PHY 只读状态：RTL8211F / PHY ID `0x001cc916`、`phy_interface=rgmii`、1000Mbps Full、Link detected yes、EEE enabled-active；启动日志 TX delay `0x30` / RX delay `0x10`，PHYCR2 reset 后读回 `0x0023`。
 
-### 阶段状态
-扩展 P2 已补齐 DMA callback、start 状态、Tail callback 与 Tail MMIO 观察。下一步应先解码 P3 descriptor 状态字段并核对 writeback/reclaim 语义；不重复 P2，不重发本帧。P2 的结论不是“DMA 失败”，而是“Tail 提交已观察成功，descriptor 完成与物理发送仍待证明”。
+### N8-5 阶段边界
+**N8-5 已将软件 TX 路径推进到 descriptor writeback 与驱动 reclaim 完成，并观察到 MAC TX 统计与单帧一致；当前边界为 MAC 已统计到本次帧，但 MAC→RGMII→PHY 实际物理发射及线路交付尚未验证。** 不从软件描述符完成或 MMC 计数推断物理出线成功。
+
+下一步从 MAC-RGMII-PHY 边界继续，先完成当前只读 DT 节点/PHY 属性检查，再决定最小的后续证据；不重复 N8-5 P2/P3、不重发本帧、不清空 trace。
