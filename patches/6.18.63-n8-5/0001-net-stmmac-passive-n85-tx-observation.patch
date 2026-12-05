@@ -15,9 +15,9 @@ ownership remains set, only the generic ownership status is logged.
 
 Patch hunks use pinned-source context; no zero-context insertion is used.
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 62 ++++++++++++++++++++++++++++++++---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 65 +++++++++++++++++++++++++++++++++++++++---
  drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c  | 18 +++++++++-
- 2 files changed, 73 insertions(+), 7 deletions(-)
+ 2 files changed, 65 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index 000000000000..000000000000 100644
@@ -59,7 +59,7 @@ index 000000000000..000000000000 100644
  /**
   * stmmac_tx_clean - to manage the transmission completion
   * @priv: driver private structure
-@@ -2878,6 +2894,8 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2878,5 +2894,7 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		struct sk_buff *skb;
  		struct dma_desc *p;
 +		u8 n85_frame[64];
@@ -67,7 +67,7 @@ index 000000000000..000000000000 100644
  		int status;
  
  		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
-@@ -2903,6 +2921,27 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2903,9 +2921,14 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		p = stmmac_get_tx_desc(priv, tx_q, entry);
  		status = stmmac_tx_status(priv, &priv->xstats, p, priv->ioaddr);
  		/* Check if the descriptor is owned by the DMA */
@@ -83,7 +83,7 @@ index 000000000000..000000000000 100644
  		count++;
  
  		/* Make sure descriptor fields are read after reading
-@@ -2912,9 +2951,20 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2912,9 +2935,18 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 * the own bit.
  		 */
  		dma_rmb();
@@ -105,7 +105,7 @@ index 000000000000..000000000000 100644
  
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
-@@ -2993,6 +3043,10 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+@@ -2993,6 +3025,10 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		}
  
  		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
@@ -116,7 +116,7 @@ index 000000000000..000000000000 100644
  
  		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
  	}
-@@ -4870,7 +4924,12 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4870,6 +4906,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	u32 tx_coal, sdu_len;
  	int entry, first_tx;
  	dma_addr_t dma_addr;
@@ -128,7 +128,7 @@ index 000000000000..000000000000 100644
 +			     queue, skb->len, 64, n85_frame);
  	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
  		stmmac_stop_sw_lpi(priv);
-@@ -4932,7 +4991,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4932,7 +4973,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  		dma_addr = dma_map_single(priv->device, skb->data,
  					  nopaged_len, DMA_TO_DEVICE);
  		if (dma_mapping_error(priv->device, dma_addr))
@@ -138,7 +138,7 @@ index 000000000000..000000000000 100644
  
  		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
  					    nopaged_len, false);
-@@ -5062,8 +5123,14 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -5062,8 +5105,14 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	stmmac_set_tx_owner(priv, first_desc);
 +	if (stmmac_n85_match(skb, n85_frame))
 +		trace_printk("N85 P2_OWN q=%u first_desc=%u\n", queue, first_entry);
