@@ -1035,3 +1035,20 @@ descriptor completion 仍由 DWMAC4 writeback 的 OWN/LAST/ERROR_SUMMARY 状态�
 - N8-2 原始完整 dmesg 若仍保存，优先只读查找 `Tx DMA map failed`、EST/max-SDU drop 和私有统计；不重跑 N8-2。
 - 若历史日志不可恢复且确需新实机证据，另行设计新的独立 run ID 单帧 TX-only 诊断；它不是 N8-2 重跑，也不依赖 RX loopback。新增构建、写卡或发帧前须单独说明风险并取得授权。
 - 阶段顺序仍按用户决定：完成 N8-2-R 静态审查及必要的证据可行性确认后，进入 N8-4；之后再评估 N8-3。当前不执行新帧、不构建、不写卡、不操作设备。
+
+## 2026-12-05 N8-5：初始 P2 与扩展 P2 实机结果归档
+
+详细报告：[N8-5 初始 P2 与扩展 P2 实机结果](../2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)。
+
+### 初始 P2（扩展探针前）
+回溯前序测试记录，初始 P2 并非“没有运行时数据”：P0、P1、P2_OWN、P3 命中；P2_DMA、P2_TAIL 无记录。它证明 TX 路径两端存在观察，但 DMA/Tail 中间环节缺乏有效探针记录。这一缺口直接促成扩展 P2。另一次 G4-P1 / BusyBox PID1 panic 是独立失败尝试，不得与初始 P2 结果混为一谈。
+
+### 扩展 P2（2026-12-05 单帧）
+Panther X2、6.18.63+，eth0 临时置 UP 后只发送一次 64-byte N85T/sequence 00000001 帧。trace 缓冲区 13/13 条：
+- P0/P1/P2_OWN 命中；P2_DMA_CB 返回 -22；Tail MMIO 写入 e0182010 且回读一致；P2_TAIL_CB rc=0、index=1；cur_tx=1。
+- P2_START_* 记录发生于本帧前约 98 秒，ST=1、TE=1，不能归因成该帧触发 start。
+- P2_DMA_CB -22 与 N8-2-R 已确认的 Panther DWMAC4 可选 enable_dma_transmission callback 未注册语义一致；不能误判为 DMA mapping failure。DWMAC4 per-packet doorbell 是 TX Tail pointer 写入。
+- P3 记录原始 status=00000000 last=1，writeback 位语义尚未闭合；无对端 pcap/RGMII 波形，物理发射与对端接收未验证。
+
+### 阶段状态
+扩展 P2 已补齐 DMA callback、start 状态、Tail callback 与 Tail MMIO 观察。下一步应先解码 P3 descriptor 状态字段并核对 writeback/reclaim 语义；不重复 P2，不重发本帧。P2 的结论不是“DMA 失败”，而是“Tail 提交已观察成功，descriptor 完成与物理发送仍待证明”。
