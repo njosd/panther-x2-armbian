@@ -32,6 +32,10 @@ READY means the kernel, DTB, RAM initramfs and offline tools have reached the di
 
 The already verified TX software evidence remains bounded at descriptor writeback/reclaim plus MAC MMC aggregate accounting. N87 does not repeat those tests. The next N8-7 one-shot action remains a separate proposal requiring explicit authorization.
 
+## Runtime write policy
+
+The 3E chroot sets `HOME=/tmp` and disables persistent shell history (`HISTFILE=/dev/null`); `/tmp` is bind-mounted from the RAM initramfs. The root filesystem and `3E_DATA` remain read-only.
+
 ## Validation status
 
 - Package build: pending CI.
