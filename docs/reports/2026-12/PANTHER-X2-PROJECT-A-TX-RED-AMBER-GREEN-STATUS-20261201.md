@@ -267,3 +267,10 @@ N8-5 的 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68` 表明 MAC MMC TX 
 与 6.1.116 黄金基线交叉核对后，`mmc_tx_broadcastframe_g`、地址分类计数和长度桶即使在 1,557 个 good-only TX frames 的情况下也为 0，因此这些零值在 Panther 上没有判别力，不能用来推断 N8-5 帧为 bad。
 
 状态图增加一个证据说明：descriptor completion/reclaim 之后，已有 MAC MMC TX 统计块记账证据；它比单纯软件 descriptor reclaim 更接近 MAC TX accounting，但仍不能证明 GMII/RGMII 引脚输出或 PHY MDI 发射。绿色边界不越过 MAC 物理输出边界，MAC good/bad 分类保持未知。
+
+
+## 2026-12-06 MTL TX 配置源码差分补充
+
+6.18.63 的 `dwmac_is_xmac()` 包含 `DWMAC_CORE_GMAC4`，所以 Panther DWMAC4 仍按 TX channel 数分摊 FIFO；6.1.65 / 6.1.116 的 FIFO 分摊结果在 Panther 核心类型上相同。N8-5 启动日志中的 `TX Checksum insertion supported` 使 TX operation mode 走 Store-and-Forward/TSF 分支；6.1 两个黄金版本在相同条件下也走相同分支。暂未发现 6.18 的 MTL TX FIFO setup 有明确版本回归。
+
+这属于源码条件与启动 capability 的路径推导，不是 MTL queue/TQS 的硬件 readback。实际 active queue count、TQS、qmode 仍 unknown；不把 `numtxqueues=8` 当作 active MTL queue count 证据。
