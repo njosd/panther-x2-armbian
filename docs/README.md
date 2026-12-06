@@ -4,7 +4,7 @@
 
 ## 当前唯一执行主线：项目 A
 
-- [N87 READY/WAIT 基线包（2026-12-06）](reports/2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)：从 BL-2 建立只读启动等待基线；PREPARE-ONLY，未写卡、未启动实机。
+- [N87 READY/WAIT 基线包（2026-12-06）](reports/2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)：从 BL-2 建立只读启动等待基线；PREPARE-ONLY，CI run 47600943507 进行中；未写卡、未启动实机。
 
 - [Project A G5-A2 PHYCR2 只读诊断补丁与对象构建门（2026-11-30）](reports/2026-11/PANTHER-X2-PROJECT-A-G5-A2-PHYCR2-READONLY-DIAGNOSTIC-BUILD-20261130.md)：用户已授权；独立分支的单点 PHYCR2 读取补丁与 baseline/patched 对象构建 workflow 已提交，专用 workflow run #9（46417215449）PASS，baseline/patched ARM64 对象 SHA256 分别为 `e9965b7f…74023fa` / `b1afd19b…2045884`；artifact ZIP、配置及对象哈希已独立核验；完整 ARM64 Image build run #3（46419429461）正在执行，前置输入/补丁/配置检查 PASS；未打包、未实机运行。
 
