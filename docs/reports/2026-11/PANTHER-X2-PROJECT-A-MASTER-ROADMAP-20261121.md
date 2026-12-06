@@ -1197,3 +1197,21 @@ N8-7 §6.11 完成固定 6.18.63、6.1.65、6.1.116 源码对照：
 N8-3 报告的三次裸写 MDIO 尝试均未形成有效 PCS 数据路径测试，必须标为 INVALID / NOT TESTED EFFECTIVELY，而不是 PHY PCS FAIL。当前 link-up/RX 正常证明 PHY link negotiation 与对端→本机 RX 可用，不证明 MAC→RGMII TX frame data 已到达 PHY；同板黄金基线证明板级硬件在 6.1.x 组合下可正常通信，但不把 6.18.63 当前输出路径标为已排除。
 
 帧完整性报告 §3.5 已在 12-06 收窄：发帧数与 MAC MMC 帧数/64-byte 长度一致；对端未报告接收到目标广播；有效广播帧仅 payload 错误的假设受到强烈反证。但 NDIS CRC/error counters 未经坏帧注入验证，FCS 后线路错误、帧头/帧边界错误、NIC 静默丢弃仍未知。不得再使用“信号根本没有到达 PC 网卡物理层”作为已证实结论。
+
+
+### 2026-12-06：N8-7 实施计划 V2 已冻结为当前接续基线
+
+N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制已由用户澄清并更新：用户并未禁止有诊断价值的新测试帧或软件实机验证；避免的是重复、无价值的硬件测试。N8-7 可进行一次人工显式触发的 software one-shot TX，但不做示波器/逻辑分析仪/RGMII/MDI 物理测量，不修改 PHY、MDIO、EEE、时钟或 GRF/CRU 状态。
+
+当前权威实施计划见 [N8-7 软件侧 MAC→PHY 边界诊断计划 §6.20](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#620-n8-7-实施计划-v2单帧-tx-断点定位-2026-12-06当前执行基线)，索引已更新。采用七组逻辑探针：
+- G1 帧身份与 stmmac_xmit 入口；
+- G2 DMA mapping/descriptor/OWN/tail doorbell；
+- G3 descriptor completion/reclaim；
+- G4 q0 MTL FIFO→GMAC TX/GMII 短窗口只读状态（核心新增探针）；
+- G5 MAC MMC 前后差值，严格处理 RESET_ON_READ；
+- G6 复用 N87 PHY link-up/只读状态上下文；
+- G7 iMac 同步抓包匹配唯一 marker。
+
+建议唯一目标帧为 1514-byte（不含 FCS）广播帧，EtherType 0x88b5、payload marker N87M、sequence 1；sender 默认 check-only，只有显式 send-once 触发一次。iMac capture 必须先就绪。禁止自动重试/循环、DHCP/ARP/IP 配置、PHY/EEE/MDIO/时钟写入；仅在 SU08G 测试，不触碰 SN64G/eMMC，不做物理测量。
+
+**后继对话接续点：** 先核对仓库 HEAD/分支与固定 6.18.63 G5-A2 源码补丁基线，再核实 hook、DWMAC4 q0 MTL 地址 helper、GMAC_DEBUG/TPESTS/MTL TX DEBUG 字段及 MMC RESET_ON_READ 语义；之后实现 probe/sender/parser/capture 说明与 CI。CI 成功不等于实机通过。当前仅计划已入仓，尚未声称探针实现、构建、写卡或实机 one-shot 已完成。不要重跑 N7/N8-2/N8-3/N8-5，不要重复 N8-6 DT/pinctrl/clock 审计。
