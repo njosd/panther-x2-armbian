@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 Project <noreply@example.invalid>
+Date: Sun, 6 Dec 2026 11:00:00 +0800
+Subject: [PATCH] net: stmmac: add N8-7 DMA map and post-tail probes
+
+Add marker-only telemetry for the ordinary non-jumbo skb path. Record only
+successfully created DMA mappings, then take a read-only DWMAC4 register
+snapshot after the target skb's tail-pointer flush returns.
+
+No DMA, descriptor, PHY, MAC, queue or link state is modified.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 49 +++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -49,6 +49,8 @@
+ #include "dwmac1000.h"
+ #include "dwxgmac2.h"
+ #include "hwif.h"
++#include "dwmac4.h"
++#include "dwmac4_dma.h"
+ 
+ /* As long as the interface is active, we keep the timestamping counter enabled
+  * with fine resolution and binary rollover. This avoid non-monotonic behavior
+@@ -5001,6 +5003,27 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	/* Only the last descriptor gets to point to the skb. */
+ 	tx_q->tx_skbuff[entry] = skb;
+ 
++	/*
++	 * N8-7 G2: report only mappings known to have succeeded in the
++	 * ordinary non-jumbo path. The DMA ledger is not a descriptor array.
++	 */
++	if (n87_probe && !is_jumbo) {
++		unsigned int map_entry = first_entry;
++		int map_i;
++
++		netdev_info(dev,
++			    "N87 G2 map-summary queue=%u first=%u last=%u maps=%u skb_len=%u\n",
++			    queue, first_entry, entry, nfrags + 1, skb->len);
++		for (map_i = 0; map_i <= nfrags; map_i++) {
++			struct stmmac_tx_info *map = &tx_q->tx_skbuff_dma[map_entry];
++
++			netdev_info(dev,
++				    "N87 G2 map queue=%u slot=%u dma=%pad len=%u page=%u last=%u type=%u\n",
++				    queue, map_entry, &map->buf, map->len,
++				    map->map_as_page, map->last_segment,
++				    map->buf_type);
++			if (map_i < nfrags)
++				map_entry = STMMAC_NEXT_ENTRY(map_entry,
++							      priv->dma_conf.dma_tx_size);
++		}
++		if (map_entry != entry)
++			netdev_warn(dev,
++				    "N87 G2 ledger-index-mismatch queue=%u expected_last=%u actual_last=%u\n",
++				    queue, entry, map_entry);
++	}
++
+ 	/* According to the coalesce parameter the IC bit for the latest
+ 	 * segment is reset and the timer re-started to clean the tx status.
+ 	 * This approach takes care about the fragments: desc is the first
+@@ -5068,6 +5091,22 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
+ 	skb_tx_timestamp(skb);
+ 	stmmac_flush_tx_descriptors(priv, queue);
++	/*
++	 * N8-7 G4: this is a post-submit snapshot after the target skb's
++	 * synchronous tail-pointer update, not proof of DMA completion.
++	 */
++	if (n87_probe && priv->plat->core_type == DWMAC_CORE_GMAC4 &&
++	    priv->plat->dwmac4_addrs) {
++		u32 expected_tail, tail_readback, tx_control;
++		u32 gmac_debug, mtl_tx_debug;
++
++		expected_tail = (u32)(tx_q->dma_tx_phy +
++				     tx_q->cur_tx *
++				     stmmac_get_tx_desc_size(priv, tx_q));
++		tail_readback = readl(priv->ioaddr +
++				      DMA_CHAN_TX_END_ADDR(priv->plat->dwmac4_addrs,
++							   queue));
++		tx_control = readl(priv->ioaddr +
++				   DMA_CHAN_TX_CONTROL(priv->plat->dwmac4_addrs,
++						       queue));
++		gmac_debug = readl(priv->ioaddr + GMAC_DEBUG);
++		mtl_tx_debug = readl(priv->ioaddr +
++				     MTL_CHAN_TX_DEBUG(priv->plat->dwmac4_addrs,
++						       queue));
++		netdev_info(dev,
++			    "N87 G4 post-submit queue=%u expected_tail=%08x readback_tail=%08x tx_control=%08x gmac_debug=%08x mtl_tx_debug=%08x\n",
++			    queue, expected_tail, tail_readback, tx_control,
++			    gmac_debug, mtl_tx_debug);
++	}
+ 	stmmac_tx_timer_arm(priv, queue);
+ 
+ 	return NETDEV_TX_OK;
+-- 
+2.43.0
