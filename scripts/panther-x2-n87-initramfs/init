@@ -14,7 +14,7 @@ fallback_shell() {
 
 echo
 echo "=== Panther X2 N87 READY/WAIT startup ==="
-echo "Policy: read-only checks only; no interface UP, IP, DHCP, ARP, EEE change, PHY/MMIO write, probe trigger, or TX frame."
+echo "Policy: read-only checks only; eth0 administrative UP only after entering the 3E checks; no IP, DHCP, ARP, EEE change, PHY/MMIO write, probe trigger, or TX frame."
 
 mkdir -p /proc /sys /dev /run /mnt/n87
 mount -t proc proc /proc || echo "WARNING: procfs mount failed"
