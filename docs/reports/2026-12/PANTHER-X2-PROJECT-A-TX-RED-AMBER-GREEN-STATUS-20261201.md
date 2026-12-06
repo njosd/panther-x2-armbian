@@ -281,3 +281,12 @@ N8-5 的 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68` 表明 MAC MMC TX 
 N8-5 接口 TX start trace 记录 TE=1；原报告中发送后保存的 `GMAC Reg0=0x08072203` 经固定源码映射为 `GMAC_CONFIG`，其中 TE=1、RE=1。故 TX start 和发送后两个观察点均确认 TE=1。目标帧精确发送窗口内没有同步 TE 读回，仍不能证明帧内每一时刻 TE 恒为 1；但“TE 一直未使能”已不符合现有证据。
 
 此解码使用已有快照，不新增宽范围寄存器读取。GMII TX protocol engine（TPESTS）、MTL FIFO 的目标帧瞬时状态以及 RGMII pin output 仍未验证。
+
+
+## 2026-12-06 GMAC_DEBUG / MTL / EEE / TX clock 状态边界补充
+
+- `GMAC_DEBUG.TPESTS/TFCSTS` 与 `MTL_CHAN_TX_DEBUG` 由 `ethtool -S` 在调用时采样；它们不是硬件逐帧历史计数。N8-5 未保留发送瞬间的这些状态，6.1.116 黄金基线零值也不能用于逐帧排除。
+- EEE enabled/active 只证明链路 EEE 协商状态。6.18 普通 TX 入口仍有软件 LPI exit 路径；没有目标帧发送瞬间的 LPI flags/exit status 证据。EEE/LPI 暂列低优先级 unknown，不做关闭 EEE 的试错。
+- 6.1.65、6.1.116、6.18.63 的 RK3566 1Gbps RGMII speed callback 均将 `clk_mac_speed` 设为 125MHz，且在 MAC enable 前执行；实际运行时频率仍未验证。
+
+本轮没有发现上述路径中足以解释故障的明确 6.18 软件回归。MAC core→GMII TX protocol engine 是否在目标帧期间实际推进，仍是当前最重要的未闭环软件可观测边界。
