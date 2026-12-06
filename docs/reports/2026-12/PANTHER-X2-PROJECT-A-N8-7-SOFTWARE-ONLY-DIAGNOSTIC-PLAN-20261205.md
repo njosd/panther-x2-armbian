@@ -1031,8 +1031,9 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
   - Run 47666998499：固定源码 fetch、冻结 patch lineage 重建、G2/G4 源码契约检查均通过；N8-7 patch apply 因 hunk 行数错误失败。
   - Run 47667089658：同一旧 patch 快照仍因 hunk 行数错误失败。
   - Run 47667143267：N8-7 patch hunk 修正后，冻结定义仓库的三个浅层 commit 连续 fetch 遇到 Git “shallow file has changed since we read it”，尚未进入 G2/G4 或 N8-7 patch 检查。
-- 已将冻结定义仓库的三个 commit fetch 合并为一次 Git fetch；最新 static audit Run 47667345322 已排队，等待执行。该 workflow 只做 patch apply/static source assertions，不编译内核、不生成 Image。
-- 上述失败属于 CI patch/workflow 校验问题，不代表内核 patch apply 已通过，也不构成硬件故障结论。
+- 已将冻结定义仓库的三个 commit fetch 合并为一次 Git fetch。Run 47667345322 中，源码 fetch、冻结 patch lineage、G2/G4 基础检查与 N8-5 overlay 检查全部通过；N8-7 patch 在 stmmac_main.c 约 4878 行处 apply 失败。该失败是补丁上下文不匹配，不是编译错误。
+- 为定位具体失败 hunk，已将 workflow 改为 apply-check 失败时运行 git apply --reject 并打印 .rej；最新 Run 47667576109 正在执行，目前仍处于固定源码 fetch 阶段，尚未到达 reject 诊断步骤。
+- 上述失败属于 CI patch/workflow 校验问题，不构成硬件故障结论；当前不能宣称 N8-7 patch apply 或编译通过。该 workflow 不编译内核、不生成 Image。
 
 #### 当前边界与下一步
 
