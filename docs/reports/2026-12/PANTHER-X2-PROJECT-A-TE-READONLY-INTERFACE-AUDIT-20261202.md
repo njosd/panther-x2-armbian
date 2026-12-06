@@ -109,7 +109,7 @@ R1 的真实构建配置审计（报告：`PANTHER-X2-B2-1-TX-TRACE-OBSERVABILIT
 - [ ] Panther 实机 TE readback：未执行、未授权。
 - [ ] RGMII/PHY 物理发送测量：不属于本轮范围，仍未验证。
 
-**当前决策：TE 保持橙色（未验证），不发起实机读取。** 不使用 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界寄存器 dump 来补图。
+**当前决策：没有可用的 TE 单项安全读取接口；不发起新的实机读取。** 但 N8-5 已有的发送后宽范围 dump 可供事后解码，详见 §9。该证据只覆盖发送后快照，不覆盖目标帧精确发送窗口。不得重复执行 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界寄存器读取。
 
 若后续确实需要 TE 运行态证据，应先单独设计一个由 STMMAC/DWMAC4 驱动拥有、严格限定为单个 `GMAC_CONFIG` 读取并只输出 TE bit 的只读诊断路径；在设计审查、构建验证和明确授权前，不实现、不构建、不部署。即便该路径最终读得 TE=1，也只提升“MAC transmitter enable”这一节点的证据等级，不改变 RGMII、PHY、MDI 和端到端节点状态。
 
@@ -133,3 +133,10 @@ R1 的真实构建配置审计（报告：`PANTHER-X2-B2-1-TX-TRACE-OBSERVABILIT
 
 - [Project A TX 红橙绿状态图（2026-12-01）](PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)
 - [Project A TX 追踪观测能力审计（2026-11-25）](../2026-11/PANTHER-X2-B2-1-TX-TRACE-OBSERVABILITY-AUDIT-20261125.md)
+
+
+## 9. 2026-12-06 对 N8-5 既有 dump 的事后解码（非新增读取）
+
+N8-5 报告 §11.3 保存的发送后 `GMAC Reg0=0x08072203`，按固定 6.18.63 `dwmac4_dump_regs()` 的 `ioaddr+i*4` 映射，Reg0 对应 `GMAC_CONFIG` offset 0。位定义 TE=bit1、RE=bit0，故发送后快照 TE=1、RE=1；DM=1、PS=0/FES=0、LM=0，与 1000Mbps Full、MAC loopback 关闭相符。
+
+与 N8-5 `dwmac4_dma_start_tx` 的 `P2_START_TE=1` trace 合并，接口 TX start 和发送后两个观察点均 TE=1。**目标帧 2338.758465 的精确发送窗口仍无同步 TE 读回**，不能证明帧内每一时刻 TE 恒为 1。该事后解码不改变本报告“无 TE 单项安全读取接口”的结论，也不证明 GMII/RGMII 引脚输出。
