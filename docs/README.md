@@ -3,12 +3,14 @@
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据。
 
 ## 当前唯一执行主线：项目 A
+- [N8-3 RTL8211F PHY PCS Loopback 实机尝试报告（2026-12-04）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)：完整记录三次 BMCR 写入尝试、carrier/TE/RE 状态变化、20 帧发送未进入 MAC、QDISC_BYPASS 返回 ENOBUFS 及最终恢复；结论为测试无效，不能判 PHY PCS PASS/FAIL。
+- [TX 帧完整性判别与 N8-2 结果复核（2026-12-04）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)：两轮广播压力发送（第二轮 593,032 帧）与对端网卡统计对照，排除装帧/打包错误或发送中数据损坏假设；同时重申 N8-2 不重跑、失败点未定位。
 - [N8-6 GMAC / PHY / RGMII 只读运行时配置核查（2026-12-05）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-6-GMAC-RGMII-DT-READONLY-AUDIT-20261205.md)：归档 GMAC/RTL8211F、pinctrl 六组、CRU/PMUCRU 与 125 MHz fixed-clock 设备树引用；区分 DT 声明和实际运行频率/引脚/物理波形，N8-6A 至 N8-6E 只读核查完成：IO-domain 九路 supply、driver binding 与 supplier links 已验证；selector MMIO 成功、live GRF/PMUGRF、实际电压/时钟和 RGMII 波形仍未验证，后续转入 N8-7 软件侧诊断，不做硬件测试。
-- [N8-7 软件侧 MAC→PHY 边界诊断计划（2026-12-05）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)：后续只做软件分析、黄金版本源码差分、N8-3 FAIL 日志重建和受支持的只读软件状态核查；用户决定不再进行任何硬件测试或物理测量。
+- [N8-7 软件侧 MAC→PHY 边界诊断计划（2026-12-05，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)：已吸收 N8-3 实机报告和 TX 帧完整性报告；N8-3 三次裸写 MDIO 尝试均未形成有效数据路径测试（carrier off / TX 未进入 MAC），不得标为 PHY PCS loopback FAIL；后续只做软件分析、黄金版本差分和既有日志重建，不做硬件测试或物理测量。
 - [N8-2-R STMMAC TX callback→descriptor completion 源码审查（2026-12-03）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)：对照黄金 6.1.65/6.1.116 与 6.18.63，发现 DMA mapping failure 可在丢弃 skb 后仍返回 `NETDEV_TX_OK`；确认 Panther 0x51 DWMAC4 per-packet doorbell 是 TX tail-pointer 写入。N7 有另一帧完整实机证据，N8-2 本帧未形成逐帧 TX completion 证据；未重复测试或操作设备。
 - [RGMII TX 物理观测可行性评估（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-RGMII-TX-PHYSICAL-OBSERVABILITY-ASSESSMENT-20261202.md)：复核 SoC TX pad 与既有板级资料；Panther X2 专用原理图/netlist/testpoint 未找到，物理测量 BLOCKED，不臆造测点。
 
-- [TX 红橙绿状态图（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：继承 Project B P1–P4 并合并 Project A N7 证据；绿色止于 DWMAC4 descriptor completion/reclaim，MAC→RGMII→PHY 仍为橙色未验证，对端未捕获目标帧为红色端到端未通过；2026-12-02 TE 接口审查未找到安全窄读取入口，TE 继续橙色未验证。
+- [TX 红橙绿状态图（2026-12-01，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-RED-AMBER-GREEN-STATUS-20261201.md)：绿色止于 DWMAC4 descriptor completion/reclaim；TX 帧完整性实测排除装帧/打包损坏假设；N8-3 PCS loopback 三次尝试均无效、既非 PASS 也非 FAIL；MAC→RGMII→PHY 仍缺直接证据，对端未捕获目标帧仍为端到端未通过。
 
 - [DWMAC4 GMAC_CONFIG.TE 生命周期审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-GMAC-CONFIG-TE-LIFECYCLE-AUDIT-20261202.md)：对照三个固定版本的 TE 生命周期；补充并发审查发现 DWMAC510 RXP 路径存在条件性旧值恢复覆盖风险；N8-2 6.18.63 实机已观察 Synopsys ID 0x51，对应 dwmac510_ops，不提交补丁。
 
