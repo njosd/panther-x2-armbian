@@ -18,7 +18,7 @@
 
 - [DWMAC4 TE 只读接口审计（2026-12-02）](reports/2026-12/PANTHER-X2-PROJECT-A-TE-READONLY-INTERFACE-AUDIT-20261202.md)：确认现有 ethtool register dump 范围过宽、STMMAC debugfs 没有 TE 单项状态文件；6.1.65/6.1.116 同样没有窄接口。N8-5 既有发送后 Reg0 已事后解码为 TE=1/RE=1，但目标帧瞬间仍未知；不做新的宽范围读取。
 
-- [G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：对照 6.1.65、6.1.116 与 6.18.63 的 DWMAC4 writeback、link-up、TX clock 和 MAC enable 顺序；确认 descriptor 状态语义一致，下一项最小缺口为 MAC_CONFIG.TE 运行态只读证据，G6-A reset 证据仍不完整。
+- [G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：对照 6.1.65、6.1.116 与 6.18.63 的 DWMAC4 writeback、link-up、TX clock 和 MAC enable 顺序；确认 descriptor 状态语义一致；N8-5 后续已解码发送后 GMAC_CONFIG TE=1/RE=1，但目标帧瞬间无同步采样，G6-A reset 证据仍不完整。
 
 - [G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](reports/2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)：归档 Run ID C4E91A72 的 sender、iMac pcap、369-event trace 完整性、trace 控制器清理和阶段性结论；明确 Linux 软件发送路径已观察到，但 MAC→PHY 物理发送未验证。
 
