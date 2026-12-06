@@ -148,13 +148,13 @@ N8-7 最终交付：
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
 
-**N8-7 当前状态（2026-12-06）：N8-3 三次 MDIO 尝试均无效、非 PASS/FAIL；TX 帧完整性报告排除装帧/打包错误。6.18.63 启动日志已脱敏归档并与 6.1.116 对照，双方均未见 RXP 启用 marker。N8-5 已验证 descriptor completion/reclaim、MMC TX aggregate 记账 1 frame/68 bytes、TX start TE=1，以及发送后 GMAC_CONFIG TE=1/RE=1、1000Mbps Full、MAC loopback off；good-only MMC 值和帧内同步状态仍未知。MTL Store-and-Forward、EEE/LPI、flow-control、RK3566 clock 源码差分未发现明确 6.18 独有回归。GMII TPESTS、MTL TXPAUSED、LPI/pause 的目标帧同步状态和 RGMII/PHY 输出仍未验证。当前只做软件分析与既有日志回溯，未执行新设备读取或发帧。**
+**N8-7 当前状态（2026-12-06）：N8-3 三次 MDIO 尝试均无效、非 PASS/FAIL；TX 帧完整性报告确认发帧数/帧长与 MAC MMC 计数一致，并强烈反对有效广播帧仅 payload 错误，但 FCS 后线路错误与对端静默丢弃仍未知。6.18.63 启动日志已脱敏归档并与 6.1.116 对照，双方均未见 RXP 启用 marker。N8-5 已验证 descriptor completion/reclaim、MMC TX aggregate 记账 1 frame/68 bytes、TX start TE=1，以及发送后 GMAC_CONFIG TE=1/RE=1、1000Mbps Full、MAC loopback off；good-only MMC 值和帧内同步状态仍未知。MTL Store-and-Forward、EEE/LPI、flow-control、RK3566 clock 源码差分未发现明确 6.18 独有回归。GMII TPESTS、MTL TXPAUSED、LPI/pause 的目标帧同步状态和 RGMII/PHY 输出仍未验证。当前只做软件分析与既有日志回溯，未执行新设备读取或发帧。**
 
 ## 6. 2026-12-06 已纳入的新增实机证据与索引约定
 
 ### 6.1 TX 帧完整性报告已纳入
 
-已读取 [TX 帧完整性判别与 N8-2 既有结果复核（2026-12-04）](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)。两轮 6 秒广播裸帧发送中，第二轮板上 MAC TX 计数增加 593,032，字节增加 37,954,048（64 bytes/frame）；对端 Realtek USB GbE 的广播包增量仅 +27、广播字节 +1,620，与背景流量同量级，ReceivedPacketErrors/Discarded 全程为 0。报告据此排除“装帧/打包错误或发送中数据损坏导致对端收不到”假设。保留报告对 NDIS CRC 错误上报完整性的局限说明；不要把该结论夸大为已经直接观测 RGMII 波形或 PHY MDI 发射。
+已读取 [TX 帧完整性判别与 N8-2 既有结果复核（2026-12-04）](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)。两轮 6 秒广播裸帧发送中，第二轮板上 MAC TX 计数增加 593,032，字节增加 37,954,048（64 bytes/frame）；对端 Realtek USB GbE 的广播包增量仅 +27、广播字节 +1,620，与背景流量同量级，ReceivedPacketErrors/Discarded 全程为 0。报告支持板上发帧数与 MAC MMC 帧数/64-byte 长度一致，并强烈反对“有效广播目的地址与 FCS 均有效、只是 payload 内容错误”的情形。Realtek USB GbE/NDIS CRC/error/discard 计数未做坏帧注入验证，故不能据零值排除 FCS 后 RGMII/PHY/MDI 错误，也不能断言没有信号到达对端 PHY。目标广播未被对端报告接收，但具体故障边界仍未定位。
 
 ### 6.2 N8-3 的准确证据结论
 
