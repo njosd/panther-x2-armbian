@@ -290,3 +290,8 @@ N8-5 接口 TX start trace 记录 TE=1；原报告中发送后保存的 `GMAC Re
 - 6.1.65、6.1.116、6.18.63 的 RK3566 1Gbps RGMII speed callback 均将 `clk_mac_speed` 设为 125MHz，且在 MAC enable 前执行；实际运行时频率仍未验证。
 
 本轮没有发现上述路径中足以解释故障的明确 6.18 软件回归。MAC core→GMII TX protocol engine 是否在目标帧期间实际推进，仍是当前最重要的未闭环软件可观测边界。
+
+
+## 2026-12-06 MTL active TX queue count 证据修正
+
+Panther X2 的 6.18.63 / 6.1.65 / 6.1.116 DTS 均未设置 `snps,tx-queues-to-use`；三版本 STMMAC 平台数据默认 active TX queues=1。驱动为 netdev 预分配 8 个 queue，因此 N8-5 `ip link` 的 `numtxqueues=8` 是 allocation count，不是 active MTL TX queue count。实际 queue count 可被 `ethtool -L` / DWMAC510 mqprio runtime configuration 改变，N8-5 未保存 `ethtool -l` 快照，故实际运行值仍标记为未实测；默认 1 是当前最有根据的预期。
