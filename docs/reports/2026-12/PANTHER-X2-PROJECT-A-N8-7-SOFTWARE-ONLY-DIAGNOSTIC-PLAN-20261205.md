@@ -357,3 +357,31 @@ N8-5 原始报告没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*`
 - **本帧路径：** N8-5 目标帧实际映射 q=0；即使 active queue count >1，本帧也只走 q0。TX FIFO 的实际 q0 TQS/readback 仍未取得。
 
 这使 MTL FIFO 配置分析的默认输入更明确：无运行时 queue override 时为单 TX queue，6.18 与两个 6.1 黄金版本在该条件下分摊结果相同；当前不需要为了 `numtxqueues=8` 重新进行 8-queue FIFO 假设或重测。
+
+
+### 6.13 DWMAC4 MTL TX operation-mode 写入逻辑与硬件 FIFO capability 差分（2026-12-06）
+
+#### A. 目标路径条件
+
+N8-5 启动日志明确出现 `TX Checksum insertion supported`。三版本 `stmmac_dma_operation_mode()` 在 `priv->plat->tx_coe` 为真时均选择 TX Store-and-Forward（`SF_DMA_MODE`）；因此目标 q0 走 SF 分支，而不是 TX cut-through threshold 分支。
+
+#### B. 三版本 MTL TX operation mode 差异
+
+固定源码：
+- 6.18.63：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`
+- 6.1.65：`unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`
+- 6.1.116：`unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`
+
+`dwmac4_dma_tx_chan_op_mode()` 的 SF 分支在三版本均置 `MTL_OP_MODE_TSF`；之后均设置 TXQEN 和 TQS。一个可见差异在非-SF/cut-through 分支：6.18 使用 `mtl_tx_op &= ~MTL_OP_MODE_TTC_MASK`，6.1 两个黄金版本使用 `mtl_tx_op &= MTL_OP_MODE_TTC_MASK`。但 Panther/N8-5 已确认 TX COE capability，目标路径进入 SF 分支，不执行该差异分支；不能把它当作本次故障原因。
+
+三版本 `dwmac4_get_hw_feature()` 对 TX FIFO size 与 TX queue count 的 capability decode 一致：
+- `tx_fifo_size = 128 << ((HW_FEATURE0 & GMAC_HW_TXFIFOSIZE) >> 6)`
+- `number_tx_queues = ((HW_FEATURE1 & GMAC_HW_FEAT_TXQCNT) >> 6) + 1`
+
+N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATURE0/1，也没有 MTL `TXQ_OPERATION_MODE` 或 `MTL_CHAN_TX_DEBUG` 读数。因此真实 `dma_cap.tx_fifo_size`、硬件最大 TX queues、q0 TQS/TXQEN 的实机值仍 unknown；不从 netdev 的 8 个预分配队列推算硬件 capability。
+
+#### C. 当前判断
+
+在 DTS 默认单 active TX queue、TX COE 使 q0 进入 SF mode 的条件下，6.18 与两个 6.1 黄金版本的 MTL TX 配置路径没有发现会阻断 q0 的明确版本差异。N8-5 已证明 q0 descriptor/tail/complete/reclaim 路径执行，但没有 MTL TX operation-mode 的硬件 readback，也没有 TX FIFO 出队状态采样。
+
+**结论：** MTL TX FIFO 仍是 MAC 内部到 GMII 前的未验证硬件状态边界；目前证据不支持将其归因于 6.18 的软件配置回归。下一步若要跨过此边界，需要在目标帧窗口同步观察 q0 MTL TX debug/TQS 状态；现有历史报告无法补回该值。
