@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/n87-initramfs/root work/n87-initramfs/output
           gzip -dc work/g6a-initramfs/initramfs.cpio.gz | (cd work/n87-initramfs/root && sudo cpio -idm --quiet)
-          install -m 0755 ../../scripts/panther-x2-n87-initramfs/init work/n87-initramfs/root/init
+          install -m 0755 scripts/panther-x2-n87-initramfs/init work/n87-initramfs/root/init
           qemu-aarch64-static work/n87-initramfs/root/bin/busybox ash -n work/n87-initramfs/root/init
           (cd work/n87-initramfs/root && find . -print0 | sort -z | cpio --null -o --format=newc) | gzip -n -9 > work/n87-initramfs/output/initramfs.cpio.gz
           mkimage -A arm64 -O linux -T ramdisk -C gzip -n "Panther X2 N87 READY-WAIT RAM initramfs" -d work/n87-initramfs/output/initramfs.cpio.gz work/n87-initramfs/output/uInitrd
@@ -120,8 +120,8 @@ jobs:
           mkimage -l work/n87-initramfs/output/uInitrd | tee work/n87-initramfs/output/uinitrd-header.txt
           grep -qi AArch64 work/n87-initramfs/output/uinitrd-header.txt
           sha256sum work/n87-initramfs/output/initramfs.cpio.gz work/n87-initramfs/output/uInitrd | tee work/n87-initramfs/output/SHA256SUMS
-          grep -Fq 'mount -t ext4 -o ro,noload' ../../scripts/panther-x2-n87-initramfs/init
-          ! grep -Eq 'ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' ../../scripts/panther-x2-n87-initramfs/init
+          grep -Fq 'mount -t ext4 -o ro,noload' scripts/panther-x2-n87-initramfs/init
+          ! grep -Eq 'ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' scripts/panther-x2-n87-initramfs/init
 
       - name: Verify N8-5 kernel overlay and build one-frame sender
         run: |
@@ -323,7 +323,6 @@ jobs:
           sudo install -m 0755 3e/profiles/platform-readonly.sh work/data-mnt/3e/profiles/platform-readonly.sh
           sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
           sudo install -m 0755 3e/boot-n87-ready.sh work/data-mnt/3e/boot-n87-ready.sh
-          sudo install -m 0755 3e/enter-n87.sh work/data-mnt/3e/enter-n87.sh
           sudo install -m 0755 3e/enter-n87.sh work/data-mnt/3e/enter-n87.sh
           sudo install -m 0644 3e/N87-README.md work/data-mnt/3e/N87-README.md
           sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5/sender
