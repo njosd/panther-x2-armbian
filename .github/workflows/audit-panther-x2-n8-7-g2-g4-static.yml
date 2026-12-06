@@ -47,9 +47,10 @@ jobs:
           set -euo pipefail
           git init work/definitions
           git -C work/definitions remote add origin "$PROJECT_DEFINITIONS_REPO"
-          git -C work/definitions fetch --depth=1 origin "$G5A2_DEFINITION_COMMIT"
-          git -C work/definitions fetch --depth=1 origin "$N8_5_DEFINITION_COMMIT"
-          git -C work/definitions fetch --depth=1 origin "$N8_5_P3_DEFINITION_COMMIT"
+          git -C work/definitions fetch --depth=1 origin \
+            "$G5A2_DEFINITION_COMMIT" \
+            "$N8_5_DEFINITION_COMMIT" \
+            "$N8_5_P3_DEFINITION_COMMIT"
 
           mkdir -p work/patches/6.18.63 work/patches/6.18.63-g5-a2 work/patches/6.18.63-n8-5
           for patch in \
