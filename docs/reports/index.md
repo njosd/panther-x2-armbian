@@ -10,6 +10,8 @@
 
 ## 2026-12
 
+- [N87 Debian 诊断用户空间过渡（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)：BusyBox 限定为 RAM 引导/救援层，Debian Bookworm ARM64 使用 util-linux 管理 /run、/tmp；记录最新实机启动中 nosuid 导致诊断入口未执行，以及后续 CI/实机验收边界。
+
 - [N87 READY/WAIT 基线包（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)：从 BL-2 分支建立独立 N87 基线，自动启动到只读 READY/WAIT；3E_DATA 以 `ro,noload` 挂载，不改网络状态、不执行 one-shot、不发帧；PREPARE-ONLY CI run 47601688653（已成功，Artifact ID 15967885180）。
 
 
