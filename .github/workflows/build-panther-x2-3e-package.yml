@@ -179,7 +179,7 @@ jobs:
           grep -qx 'ip' ../g6a-initramfs/busybox-applets.txt
           grep -qx 'test' ../g6a-initramfs/busybox-applets.txt
           grep -qx 'ash' ../g6a-initramfs/busybox-applets.txt
-          cmp ../n87-initramfs/output/initramfs.cpio.gz ../n87-initramfs/output/initramfs.cpio.gz
+          cmp scripts/panther-x2-n87-initramfs/init ../n87-initramfs/root/init
           test -s ../n87-initramfs/output/uInitrd
           grep -Fq 'N87 READY/WAIT' ../n87-initramfs/root/init
           ! grep -Eq 'mount -t ext4 -o rw|ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' ../n87-initramfs/root/init
@@ -283,7 +283,7 @@ jobs:
       - name: Create two-partition SU08G disk image
         run: |
           set -euo pipefail
-          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          IMAGE=work/output/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img
           mkdir -p work/output work/boot-mnt work/data-mnt
           truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
           sgdisk --clear \
@@ -305,8 +305,8 @@ jobs:
             "Panther X2 Project A — N87 READY-WAIT offline diagnostic package; PREPARE-ONLY." \
             "SU08G 7,948,206,080-byte TF image. PANTHER_BOOT 512 MiB ext4; 3E_DATA uses remaining capacity." \
             "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
-            "G6-A contributes only the frozen RAM uInitrd and JP-TvBox U-Boot proper; its old Image and DTB are not used." \
-            "boot.cmd/boot.scr are regenerated from tracked 3E/boot.cmd; only stale G4-P1 labels are corrected, load order and addresses unchanged." \
+            "G6-A contributes the frozen JP-TvBox U-Boot proper and base layout; N87 rebuilds the RAM uInitrd from its verified static BusyBox." \
+            "boot.cmd/boot.scr are regenerated from tracked 3E/boot-n87.cmd; kernel/ramdisk/DTB load addresses are retained." \
             "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; N87 /init mounts SU08G 3E_DATA read-only (ro,noload), enters N87 READY/WAIT; no interface changes, IP/DHCP/ARP, EEE writes, PHY/MMIO writes, probe execution or test frames." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
             "The initramfs starts in RAM, identifies the TF by MMC product name SU08G, and mounts 3E_DATA read-only with noload; no persistent evidence is written. On the verified board SU08G currently maps to /dev/mmcblk1p2; eMMC mmcblk0 is never mounted." \
@@ -330,8 +330,8 @@ jobs:
           sudo cp -a work/n8-5/unpacked/n8-5/. work/data-mnt/3e/reference/n8-5/
           sudo cp -a work/n8-5/sender/. work/data-mnt/3e/reference/n8-5/sender/
           sudo install -m 0644 scripts/panther-x2-n8-5-tx-once/n85-tx-once.c work/data-mnt/3e/reference/n8-5/
-          bash -n 3e/boot-baseline.sh
-          sudo install -m 0755 3e/enter-n87.sh work/data-mnt/3e/enter-n87.sh
+          bash -n 3e/boot-n87-ready.sh
+          sh -n 3e/enter-n87.sh
           sudo install -m 0644 3e/README.md work/data-mnt/3e/README.md
           sudo install -m 0644 3e/N87-README.md work/data-mnt/3e/N87-README.md
           sudo rm -rf work/data-mnt/3e/BOOT-WARNINGS.md
@@ -342,17 +342,18 @@ jobs:
           sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
-          sudo install -m 0644 work/g6a-initramfs/SHA256SUMS work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-SHA256SUMS.txt
-          sudo tee work/data-mnt/3e/reference/G6-A-AUTO-3E-INITRAMFS-MANIFEST.txt >/dev/null <<EOF
+          sudo install -m 0644 work/n87-initramfs/output/SHA256SUMS work/data-mnt/3e/reference/N87-INITRAMFS-SHA256SUMS.txt
+          sudo tee work/data-mnt/3e/reference/N87-INITRAMFS-MANIFEST.txt >/dev/null <<EOF
           status=PASS_PREPARE_ONLY
           source_run_id=${SOURCE_G6A_INITRAMFS_RUN_ID}
           source_commit=${SOURCE_G6A_INITRAMFS_COMMIT}
           artifact_id=${SOURCE_G6A_INITRAMFS_ARTIFACT_ID}
           artifact_zip_sha256=${SOURCE_G6A_INITRAMFS_ZIP_SHA256}
-          uinitrd_sha256=$(sha256sum work/g6a-initramfs/uInitrd | awk '{print $1}')
-          auto_3e_startup=enabled
+          uinitrd_sha256=$(sha256sum work/n87-initramfs/output/uInitrd | awk '{print $1}')
+          startup_mode=N87_READY_WAIT
           auto_su08g_identification=by_mmc_product_name
           auto_3e_data_mount=read_only_noload
+          n87_one_shot=not_built_not_registered_not_triggered
           auto_eth0_up=disabled
           eee_policy=read_only
           required_link=1000Mbps_Full
@@ -514,11 +515,14 @@ jobs:
             echo "green_path_kernel=NET STMMAC DWMAC_ROCKCHIP PHYLIB MDIO REALTEK_PHY built-in"
             echo "non_network_kernel=USB_HOST USB2PHY MMC_BLOCK EMMC_SDHCI DRM_ROCKCHIP VOP VOP2 RGA VDEC SCMI built-in"
             echo "headless_display_policy=VOP and VOP IOMMU DTB nodes remain disabled; no panel/connector route enabled"
-            echo "bootcmd_source_sha256=$(sha256sum 3e/boot.cmd | awk '{print $1}')"
+            echo "bootcmd_source_sha256=$(sha256sum 3e/boot-n87.cmd | awk '{print $1}')"
             echo "bootcmd_image_sha256=$(sha256sum work/boot/boot.cmd | awk '{print $1}')"
             echo "bootscr_sha256=$(sha256sum work/boot/boot.scr | awk '{print $1}')"
             echo "boot_warning_audit=3e/BOOT-WARNINGS.md"
-            echo "automatic_baseline=3e/boot-baseline.sh"
+            echo "automatic_baseline=3e/boot-n87-ready.sh"
+            echo "automatic_probe_execution=none"
+            echo "automatic_tx_frames=none"
+            echo "runtime_data_mount=read_only,noload"
             echo "manual_platform_profile=3e/profiles/platform-readonly.sh"
             echo "evidence_space_minimum_bytes=4294967296"
             echo "physical_media_writes=none"
@@ -528,10 +532,10 @@ jobs:
             test ! -f work/output/CAPACITY-REPORT.txt || cat work/output/CAPACITY-REPORT.txt
             test ! -f work/output/tf-image-raw-sha256.txt || cat work/output/tf-image-raw-sha256.txt
             test ! -f work/output/tf-image-gzip-sha256.txt || cat work/output/tf-image-gzip-sha256.txt
-          } > work/output/3E-TF-IMAGE-MANIFEST.txt
+          } > work/output/N87-TF-IMAGE-MANIFEST.txt
           (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
 
-      - name: Upload 3E PREPARE-ONLY package
+      - name: Upload N87 PREPARE-ONLY package
         if: always()
         uses: actions/upload-artifact@v6
         with:
