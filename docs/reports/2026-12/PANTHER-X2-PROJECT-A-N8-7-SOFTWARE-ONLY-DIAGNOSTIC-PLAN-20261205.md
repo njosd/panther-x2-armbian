@@ -1010,3 +1010,35 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
 - 尚未实现 sender/parser/iMac capture 工具；尚未构建 Image、写 SU08G、启动新内核或发送 N87M 帧。
 
 **后续顺序：** 先执行一次 N8-7 static audit workflow，若 apply/check 失败只修复 patch 后重跑该静态 job；静态验收通过后再做 sender/parser/capture 工具审查，最终只进行一次完整内核构建与 Etcher 包装。
+
+### 6.21.14 N8-7 工具首轮构建与 patch CI 纠错进度（2026-12-06）
+
+#### N87M sender / capture / verifier 工具
+
+- 已新增 scripts/panther-n87-tx/，包含 AArch64 C one-shot sender、macOS tcpdump capture fixture、classic-pcap offline verifier 和操作说明。
+- sender 固定构造 1514-byte Ethernet-II frame（不含 FCS）：广播目的 MAC、当前接口源 MAC、EtherType 0x88b5、N87M、4-byte zero reserved、big-endian sequence 1，以及确定性 filler；仅一次 sendto()，无循环/重试，不修改接口配置。
+- pcap verifier 检查 exactly-one matching frame、完整长度、源/目的 MAC、marker/reserved/sequence、全部 filler bytes，并计算帧 SHA-256；支持 classic pcap，不支持 pcapng。
+- macOS capture 脚本要求显式指定接口和一个不存在的新输出文件；使用与 sender/kernel matcher 一致的 EtherType、marker、reserved、sequence BPF filter；不会自动安装工具或改网络配置。
+- 构建 workflow：Run 47664238854，成功；Artifact 15993547706（panther-x2-project-a-n87-one-shot-tools-static-aarch64）。
+- 已验证 AArch64 static ELF、无 PT_INTERP；sender frame_format_test=PASS、self_test=PASS；verifier synthetic_pcap_test=PASS、frame_corruption_test=PASS、self_test=PASS。
+- 该构建只验证工具与离线数据格式，没有访问 Panther、创建 raw socket、发送帧或修改网络配置。
+
+#### N8-7 kernel patch 与 static audit workflow
+
+- 首版 N8-7 patch 已落盘：patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch。首轮静态检查发现一处 unified-diff hunk 行数不一致，已修正；当前补丁 22 个 hunk 的 old/new 行数均通过本地文本计数校验。
+- 代码审查中发现 post-doorbell stage-5 trace 若继续解引用 skb，可能与快速 TX completion 竞争；已改为该事件只传标量数据、不再访问 skb 指针。
+- Static audit workflow 的阶段结果：
+  - Run 47666998499：固定源码 fetch、冻结 patch lineage 重建、G2/G4 源码契约检查均通过；N8-7 patch apply 因 hunk 行数错误失败。
+  - Run 47667089658：同一旧 patch 快照仍因 hunk 行数错误失败。
+  - Run 47667143267：N8-7 patch hunk 修正后，冻结定义仓库的三个浅层 commit 连续 fetch 遇到 Git “shallow file has changed since we read it”，尚未进入 G2/G4 或 N8-7 patch 检查。
+- 已将冻结定义仓库的三个 commit fetch 合并为一次 Git fetch；最新 static audit Run 47667345322 已排队，等待执行。该 workflow 只做 patch apply/static source assertions，不编译内核、不生成 Image。
+- 上述失败属于 CI patch/workflow 校验问题，不代表内核 patch apply 已通过，也不构成硬件故障结论。
+
+#### 当前边界与下一步
+
+- 已验证：N87M sender/verifier 工具静态构建及离线自测；G5-A2/N8-5 冻结 patch lineage 的 G2/G4 源码契约检查曾通过。
+- 待验证：最新 workflow 的冻结 patch fetch、N8-7 patch git apply --check、完整 apply、git diff --check 与 G1–G4 源码断言；随后才进入一次性 kernel compile/build。
+- 未执行：kernel compile、Image/package build、Etcher 包装、SU08G 写卡、Panther 启动、tracefs 配置、N87M one-shot、iMac 实际抓包。
+- SN64G 与 eMMC 未操作。当前没有任何实机测试帧已发送的结论。
+
+后续动作：等待 Run 47667345322 完成；若通过，再进行 patch 编译审查和一次集成构建，不再单独重复已经通过的工具构建。
