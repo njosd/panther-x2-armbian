@@ -208,7 +208,7 @@ S3 RESTORE carrier=0 BMCR=0x1040 BMSR=0x7989 GCFG=0x08072203
 2. **接受"当前无安全入口"的现状**：把 N8-3 保持为 BLOCKED，转而从内核版本差异（6.1.x→6.18.63）做源码级 A/B 审计，重点看 STMMAC/DWMAC4/RK glue 中 link-up 与 MAC enable 顺序、carrier 管理、以及 PHY 运行态 EEE/PHYCR2 配置差异，寻找"配置相同但行为不同"的回归点。
 3. **N8-2 FAIL 路径只读静态复核（仓库状态图 P0）**：不重跑 N8-2，只用已有源码与归档日志追踪 `rx_seen=0` 停在 which 层（LM 位设置/清除、selftest 入口、silent-drop-success 分支、TX queue 状态、RX/NAPI/回调）。
 
-> **本节后续修正（2026-12-04 下午）**：以上"下一步"清单中不得再包含 **MAC 内部 loopback**——该测试即仓库 N8-2，已于 2026-12-03 单次实机执行并 FAIL（`rx_seen=0`、`-ETIMEDOUT`、失败点未定位），状态图 11.2 明令不重跑；且其与当前 BL-1 跨运行不可互证。另已完成"装帧打包 / 发送中数据错误"假设的实机判别并排除（6 秒 593032 广播帧，PC 侧 CRC 错误/丢弃计数全程 0、广播计数仅背景水平）。详见同日报告 `PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md`，其中给出修正后的完整下一步清单。
+> **本节后续修正（2026-12-04 下午）**：以上"下一步"清单中不得再包含 **MAC 内部 loopback**——该测试即仓库 N8-2，已于 2026-12-03 单次实机执行并 FAIL（`rx_seen=0`、`-ETIMEDOUT`、失败点未定位），状态图 11.2 明令不重跑；且其与当前 BL-1 跨运行不可互证。另已完成帧完整性实机判别；后续 2026-12-06 复核将其结论收窄为：发帧数/帧长与 MAC MMC 计数一致，强烈反对有效广播帧仅 payload 错误，但 NDIS CRC/error 上报未验证，FCS 后线路错误仍未知。详见同日报告 `PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md`，其中给出修正后的完整下一步清单。
 
 ## 10. 附：板上诊断脚本与本地留存
 
