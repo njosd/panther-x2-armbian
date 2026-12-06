@@ -299,15 +299,15 @@ jobs:
           assert "TRACE_EVENT(stmmac_n87_tx" in events
           assert "TRACE_EVENT(stmmac_n87_g4" in events
           assert "trace_printk(" not in diff
-          assert not re.search(r"^\\+.*\\b(?:udelay|ndelay|msleep|usleep_range|kmalloc|kzalloc|queue_work)\\s*\\(", diff, re.M)
+          assert not re.search(r"^\+.*\b(?:udelay|ndelay|msleep|usleep_range|kmalloc|kzalloc|queue_work)\s*\(", diff, re.M)
 
-          matcher = main.split("static bool stmmac_n87_match", 1)[1].split("\\n}", 1)[0]
+          matcher = main.split("static bool stmmac_n87_match", 1)[1].split("\n}", 1)[0]
           for token in ("skb->len != 1514", "skb_copy_bits(skb, 0, header, sizeof(header))",
                         "header + ETH_ALEN", "header[12] != 0x88", "header[13] != 0xb5",
                         '"N87M"', "header[25] != 1"):
               assert token in matcher, token
 
-          xmit = main.split("static netdev_tx_t stmmac_xmit", 1)[1].split("\\nstatic netdev_features_t", 1)[0]
+          xmit = main.split("static netdev_tx_t stmmac_xmit", 1)[1].split("\nstatic netdev_features_t", 1)[0]
           ring_check = xmit.index("stmmac_tx_avail(priv, queue) < nfrags + 1")
           claim = xmit.index("atomic_cmpxchg(&priv->n87_probe_state, 0, 1)")
           first_map = xmit.index("dma_map_single(priv->device, skb->data")
@@ -322,14 +322,15 @@ jobs:
           assert "u64 tx_tail_addr64" in main and "lower_32_bits(tx_tail_addr64)" in main
           assert "static int stmmac_flush_tx_descriptors" in main
           assert "return stmmac_set_queue_tx_tail_ptr" in main
-          assert len(re.findall(r"\\(void\\)stmmac_flush_tx_descriptors\\(priv, queue\\);", main)) == 4
-          assert len(re.findall(r"n87_tail_rc = stmmac_flush_tx_descriptors\\(priv, queue\\);", main)) == 1
+          assert main.count("(void)stmmac_flush_tx_descriptors(priv, queue);") == 4
+          assert main.count("n87_tail_rc = stmmac_flush_tx_descriptors(priv, queue);") == 1
 
-          clean = main.split("static int stmmac_tx_clean", 1)[1].split("\\nstatic ", 1)[0]
+          clean = main.split("static int stmmac_tx_clean", 1)[1].split("\nstatic ", 1)[0]
           assert clean.index("dma_rmb();") < clean.index("stmmac_n87_match") < clean.index("dma_unmap_")
-          assert clean.index("stmmac_release_tx_desc") < clean.index("n87_reclaim")
+          release = clean.index("stmmac_release_tx_desc")
+          assert clean.index("if (n87_reclaim)", release) > release
 
-          g4 = main.split("static void stmmac_n87_sample_g4", 1)[1].split("\\n}", 1)[0]
+          g4 = main.split("static void stmmac_n87_sample_g4", 1)[1].split("\n}", 1)[0]
           for reg in ("GMAC_CONFIG", "DMA_CHAN_TX_CONTROL", "MTL_CHAN_TX_OP_MODE",
                       "MTL_CHAN_TX_DEBUG", "GMAC_DEBUG"):
               assert reg in g4
