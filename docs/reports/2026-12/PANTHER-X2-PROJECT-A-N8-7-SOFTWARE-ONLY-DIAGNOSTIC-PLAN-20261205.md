@@ -337,7 +337,7 @@ N8-5 原始报告没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*`
 下一步继续限定在 TX 实际经过的 MAC core → GMII TX protocol engine 逻辑与其可观测性；不安排新的物理测量、宽寄存器 dump、MMC 重读、EEE 开关试错或新帧发送。
 
 
-### 6.12 MTL active TX queue count：区分 netdev allocation 与实际启用队列（2026-12-06）
+### 6.15 MTL active TX queue count：区分 netdev allocation 与实际启用队列（2026-12-06）
 
 本节补充 N8-7 先前对 `numtxqueues=8` 的保守解释；只用固定 DTS/源码与既有 netlink 输出，不改接口、不读取寄存器。
 
@@ -359,7 +359,7 @@ N8-5 原始报告没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*`
 这使 MTL FIFO 配置分析的默认输入更明确：无运行时 queue override 时为单 TX queue，6.18 与两个 6.1 黄金版本在该条件下分摊结果相同；当前不需要为了 `numtxqueues=8` 重新进行 8-queue FIFO 假设或重测。
 
 
-### 6.13 DWMAC4 MTL TX operation-mode 写入逻辑与硬件 FIFO capability 差分（2026-12-06）
+### 6.16 DWMAC4 MTL TX operation-mode 写入逻辑与硬件 FIFO capability 差分（2026-12-06）
 
 #### A. 目标路径条件
 
@@ -387,7 +387,7 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 **结论：** MTL TX FIFO 仍是 MAC 内部到 GMII 前的未验证硬件状态边界；目前证据不支持将其归因于 6.18 的软件配置回归。下一步若要跨过此边界，需要在目标帧窗口同步观察 q0 MTL TX debug/TQS 状态；现有历史报告无法补回该值。
 
 
-### 6.14 下一项最小化软件观测方案（提案；未授权执行、未构建、未发帧）
+### 6.17 下一项最小化软件观测方案（提案；未授权执行、未构建、未发帧）
 
 当前源码/历史报告审查已把未闭环点收敛到 **q0 MTL TX FIFO → GMAC GMII TX protocol engine**。既有 `ethtool -S` 采样不同步且会消费 MMC RESET_ON_READ，`ethtool -d` 是宽寄存器 dump；因此若继续实机验证，建议用固定版本内核中的窄范围只读观测，而不是重复上述命令。
 
@@ -419,3 +419,55 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 - `TE=1, ST=1`，但 MTL FIFO 状态不推进：聚焦 q0 MTL TX queue/FIFO 配置或 DMA→MTL 交接；
 - MTL TX FIFO 有活动而 `TPESTS` 始终无活动：聚焦 MTL→GMII TX protocol engine；
 - `TPESTS=1` 且 TX control 状态推进，但 iMac 仍未捕获唯一 marker：软件可见 MAC TX engine 已运行，剩余边界收敛到 GMII/RGMII 输出及后续物理路径（不以此单独宣称 PHY MDI 波形已验证）。
+
+
+### 6.18 N8-7 one-shot 探针源码落点与可行性复核（2026-12-06）
+
+本节只审查固定 6.18.63 源码中的插桩位置与寄存器访问路径；未修改源码、未构建、未读取 Panther 设备、未发帧。
+
+#### A. TX 提交后采样点
+
+源码调用顺序已确认：
+1. `stmmac_xmit()` 完成 DMA mapping、descriptor 填充、设置 OWN、更新 `cur_tx`；
+2. 调用 `stmmac_enable_dma_transmission()`；
+3. 调用 `stmmac_flush_tx_descriptors()`；
+4. `stmmac_flush_tx_descriptors()` 执行 `wmb()`，再调用 `stmmac_set_queue_tx_tail_ptr()`；
+5. `stmmac_set_queue_tx_tail_ptr()` 计算 tail DMA 地址并调用 DWMAC4 `set_tx_tail_ptr` callback。
+
+因此，**帧特征匹配后，在 `stmmac_flush_tx_descriptors()` 返回点采样，才是确定 tail-pointer doorbell 已执行后的正确窗口起点**。不能把 OWN 设置或 `stmmac_enable_dma_transmission()` 调用本身当作 tail 已提交。
+
+#### B. descriptor completion 采样点
+
+`stmmac_tx_clean()` 在读取 descriptor status、确认 OWN 已清零后进入 reclaim；单段 AF_PACKET 帧的 skb 指针仍在该 descriptor 的 `tx_skbuff[entry]` 中，且在 `dev_consume_skb_any(skb)` 之前可检查唯一 payload marker。因此可在该处识别同一目标 skb，并在释放 skb 前记录 completion 时的：
+- descriptor status / TX error bits；
+- GMAC_CONFIG.TE；
+- DMA q0 TX_CONTROL.ST；
+- q0 MTL TX operation-mode；
+- q0 MTL TX debug。
+
+该 hook 不需要等待轮询，也不需要新增第二帧。若目标 skb 未到达 `stmmac_tx_clean()`，则应明确记录“没有观察到 descriptor completion hook”，不能伪造 completion 后快照。
+
+#### C. 精确匹配与失败路径
+
+探针必须只对一个明确 marker 的 AF_PACKET skb 生效（EtherType 0x88b5 + payload marker N87M + sequence 1），其余流量完全不采样。还应为目标 skb 保留以下分支结果：
+- `stmmac_xmit()` 入口匹配；
+- DMA mapping / descriptor preparation 成功；
+- OWN handoff；
+- tail-pointer callback 已执行；
+- 若在 `dma_map_err` / max-SDU drop / TX busy 分支退出，记录对应原因；
+- descriptor completion / reclaim（若发生）。
+
+这样才能避免只看到“没有 GMII 活动”却不知道目标帧是否真正到达 DMA/doorbell 的歧义。N8-5 已验证过的帧路径不重复；新探针的价值在于把 GMII/MTL 采样与单帧身份关联。
+
+#### D. 采样可行性与限制
+
+- GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation-mode、MTL q0 TX debug、GMAC_DEBUG 在固定源码中均由驱动通过 `readl()` 读取；本方案只读，不写这些寄存器。
+- MTL channel 地址应使用当前平台 `dwmac4_addrs` / 驱动地址 helper 解析，不在探针中硬编码 `0x0d08`；q0 的默认宏偏移虽为 0x0d08，但 DWMAC510 地址结构可能重映射。
+- 帧窗口内的 1 µs 间隔、最多 20 次采样属于短时 busy-wait instrumentation，仍会增加一次 TX callback 的 CPU 占用/发送延迟；必须只对唯一 marker 启用，不能变成常驻轮询。
+- 1514-byte MAC frame 在 1Gbps 下线速序列化时间约 12.1 µs（不含 preamble/IFG），比 N8-5 的 64-byte 帧提供更长的状态可见窗口；但 1 µs 轮询仍可能错过短暂状态，阴性结果不能绝对证明 TPESTS 从未置位。
+- `TPESTS=1` / MTL FIFO active 只证明 MAC 内部状态机采样时活动，不证明 RGMII pad 上一定出现正确电气波形，也不证明 PHY MDI 发射。
+- completion hook 的快照发生在帧发送完成之后，只能回答“完成后配置是否仍在”，不能替代 tail-pointer 后的短窗口采样。
+
+#### E. 当前决策门
+
+源码落点可行，但该方案仍需独立授权：先批准 one-shot instrumentation 内核准备，再单独批准 SU08G TF 写入/启动，最后在发出唯一一帧前再次确认。当前仍为 **提案 / 未构建 / 未写卡 / 未重启 / 未发帧**；SN64G TF、eMMC 和现有服务均不触碰。
