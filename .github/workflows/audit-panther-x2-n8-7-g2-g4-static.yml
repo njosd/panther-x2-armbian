@@ -290,6 +290,7 @@ jobs:
             git -C work/linux-n87 apply "$GITHUB_WORKSPACE/work/patches/$patch"
           done
 
+          # Keep adjacent stmmac_xmit hunks non-overlapping; validate unified-diff counts before applying.
           if ! git -C work/linux-n87 apply --check "$GITHUB_WORKSPACE/$N87_PATCH"; then
             echo "N8-7 apply-check failed; collecting exact rejected hunk context."
             git -C work/linux-n87 apply --verbose --reject "$GITHUB_WORKSPACE/$N87_PATCH" || true
