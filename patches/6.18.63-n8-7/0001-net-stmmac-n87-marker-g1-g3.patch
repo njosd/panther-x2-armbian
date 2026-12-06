@@ -16,7 +16,6 @@ index d96ab66401ba90535c18674ac69e0c248ac14249..00000000000000000000000000000000
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 @@ -2849,0 +2849,18 @@
--static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
 +/*
 + * N8-7 marker matcher. skb_copy_bits() handles a non-linear skb safely.
 + */
