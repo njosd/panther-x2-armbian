@@ -11,3 +11,6 @@
 ## 2026-12
 
 - [N87 READY/WAIT 基线包（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)：从 BL-2 分支建立独立 N87 基线，自动启动到只读 READY/WAIT；3E_DATA 以 `ro,noload` 挂载，不改网络状态、不执行 one-shot、不发帧；PREPARE-ONLY CI run 47601688653（已成功，Artifact ID 15967885180）。
+
+
+N87 follow-up correction (2026-12-06): startup log review found BusyBox mount --bind incompatibility in 3E entry. Replaced bind mounts with direct devtmpfs/proc/sysfs and RAM tmpfs mounts inside chroot. N87 now requests eth0 administrative UP solely for carrier/link observation; no IP/DHCP/ARP/test frame, EEE/PHY/MMIO write, or one-shot probe. This is a package-definition change only; awaiting CI and hardware verification.
