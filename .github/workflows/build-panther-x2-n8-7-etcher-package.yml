@@ -201,8 +201,6 @@ jobs:
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
           kernel_config_sha256=$KERNEL_CONFIG_SHA256
           g5a2_definition_commit=$G5A2_DEFINITION_COMMIT
-          n8_5_p2_definition_commit=$N8_5_P2_DEFINITION_COMMIT
-          n8_5_p3_definition_commit=$N8_5_P3_DEFINITION_COMMIT
           n8_7_patch_sha256=$N8_7_PATCH_SHA256
           g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_g4
           hardware_test=not_performed
@@ -294,8 +292,6 @@ jobs:
             echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
             echo "kernel_config_sha256=$KERNEL_CONFIG_SHA256"
             echo "g5a2_definition_commit=$G5A2_DEFINITION_COMMIT"
-            echo "n8_5_p2_definition_commit=$N8_5_P2_DEFINITION_COMMIT"
-            echo "n8_5_p3_definition_commit=$N8_5_P3_DEFINITION_COMMIT"
             echo "n8_7_patch_sha256=$N8_7_PATCH_SHA256"
             echo "base_image_run_id=$BASE_IMAGE_RUN_ID"
             echo "base_image_artifact=$BASE_IMAGE_ARTIFACT"
