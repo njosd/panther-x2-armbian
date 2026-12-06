@@ -213,3 +213,26 @@ N8-5 实机只保留 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68`、`mmc
 MMC RESET_ON_READ 已由 setup 路径配置；`ethtool -S` 读取硬件计数器后由驱动累加软件值。N8-5 原始读取已消费该次硬件计数，重读不是独立的发送瞬间快照；不重复读取或补发帧。详细源码对照和黄金数据见 [N8-5 报告 §12](PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md#12-2026-12-06-mmc-tx-计数器语义与黄金基线交叉核对)。
 
 **主线含义：** TX descriptor completion 之后，已有 MAC MMC 统计块记账证据；good/bad 分类缺失，GMII/RGMII 输出仍未验证。继续重点审查 MAC TX core、MTL FIFO 与 GMII TX 状态路径，不从 MMC aggregate counters 直接推断物理出线。
+
+
+### 6.9 MTL TX FIFO / Store-and-Forward 配置路径差分（2026-12-06）
+
+本轮继续核对 6.18.63 与两个黄金版本的 MTL TX 配置路径，重点检查 FIFO size 分配、TXQEN/TQS、store-and-forward 与 scheduler。
+
+**FIFO size 分配：**
+- 6.1.65 / 6.1.116 的 `stmmac_dma_operation_mode()` 对所有核心类型都将 `txfifosz` 除以 `tx_channels_count`。
+- 6.18.63 改为仅在 `dwmac_is_xmac(core_type)` 时除以队列数；固定源码 `common.h` 中 `dwmac_is_xmac()` 明确包含 `DWMAC_CORE_GMAC4` 和 `DWMAC_CORE_XGMAC`。
+- Panther 日志报告 DWMAC4/5、Synopsys ID 0x51，因此 6.18.63 的 Panther GMAC4 路径仍会按 TX channel 数拆分 FIFO。该改动不是 Panther 上“取消 FIFO 分摊”，不能据此认定每队列 TQS 被扩大，也不是已发现的回归。
+
+**Store-and-Forward 条件：**
+- 6.18.63 启动日志明确打印 `TX Checksum insertion supported`。
+- 固定源码中，当 HW TX COE 可用且没有 force-threshold 覆盖时，`stmmac_dma_operation_mode()` 将 `txmode=SF_DMA_MODE`；随后 `dwmac4_dma_tx_chan_op_mode()` 走 SF 分支，设置 `MTL_OP_MODE_TSF`。
+- 6.1.65 / 6.1.116 的相同条件也走 SF 分支。
+- 6.1 版本 threshold/cut-through 分支中 `mtl_tx_op &= MTL_OP_MODE_TTC_MASK` 与 6.18 的 `mtl_tx_op &= ~MTL_OP_MODE_TTC_MASK` 存在差异；但本次启动证据支持 TX COE / SF 路径，threshold/cut-through 分支不是当前目标帧使用的配置路径，不能把这项差异列为本次故障原因。
+
+**TX scheduler：**
+- 6.1 的 `stmmac_mtl_configuration()` 直接使用 `plat->tx_sched_algorithm`；6.18 使用 `xmit_qdisc.algo`，但 probe 初始化时将 `xmit_qdisc.algo` 赋值为 `plat->tx_sched_algorithm`。
+- 只有运行时 mqprio/offload 改写 scheduler 后，两者才可能不同。N8-5 记录的是 `qdisc mq`，未见 `mqprio` 配置证据；不能推断 scheduler 已被改写。
+- `numtxqueues=8` 是 netdev 输出的队列数量信息，不足以单独证明 `plat->tx_queues_to_use=8` 或实际 MTL TX channel 数；本次真实 queue count / per-queue TQS / qmode 的运行时值仍 unknown。
+
+**结论：** 目前没有发现 6.18.63 在 Panther 实际 Store-and-Forward 路径上相对两个黄金版本的明确 MTL TX FIFO 配置回归。该结论是源码路径与启动 capability 的组合判断，不等于 MTL 寄存器运行时 readback。后续不做宽范围寄存器 dump；将重点转回 GMII TX protocol engine 与 MAC→RGMII 边界的现有证据。
