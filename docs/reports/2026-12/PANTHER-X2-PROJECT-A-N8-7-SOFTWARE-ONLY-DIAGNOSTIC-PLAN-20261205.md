@@ -148,7 +148,7 @@ N8-7 最终交付：
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
 
-**N8-7 当前状态（2026-12-06）：N8-3 与 TX 帧完整性两份实机报告已纳入；N8-3 三次尝试均无效、非 PASS/FAIL；装帧/打包错误假设已排除。6.18.63 启动日志已脱敏归档；与 6.1.116 对照均未见 `Enabling HW TC` / `RX Parser`，RXP 运行时触发证据缺失。N8-5 已确认接口 TX start 时 TE=1，且发送后既有 GMAC Reg0 快照解码为 GMAC_CONFIG、TE=1；仅目标帧精确发送窗口内没有同步采样。当前继续 MAC TX→MTL→GMII 软件证据审查，未执行新测试。**
+**N8-7 当前状态（2026-12-06）：N8-3 三次 MDIO 尝试均无效、非 PASS/FAIL；TX 帧完整性报告排除装帧/打包错误。6.18.63 启动日志已脱敏归档并与 6.1.116 对照，双方均未见 RXP 启用 marker。N8-5 已验证 descriptor completion/reclaim、MMC TX aggregate 记账 1 frame/68 bytes、TX start TE=1，以及发送后 GMAC_CONFIG TE=1/RE=1、1000Mbps Full、MAC loopback off；good-only MMC 值和帧内同步状态仍未知。MTL Store-and-Forward、EEE/LPI、flow-control、RK3566 clock 源码差分未发现明确 6.18 独有回归。GMII TPESTS、MTL TXPAUSED、LPI/pause 的目标帧同步状态和 RGMII/PHY 输出仍未验证。当前只做软件分析与既有日志回溯，未执行新设备读取或发帧。**
 
 ## 6. 2026-12-06 已纳入的新增实机证据与索引约定
 
