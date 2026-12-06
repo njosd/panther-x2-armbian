@@ -283,6 +283,7 @@ jobs:
 
           git -C work/linux-n87 apply --check "$GITHUB_WORKSPACE/$N87_PATCH"
           git -C work/linux-n87 apply "$GITHUB_WORKSPACE/$N87_PATCH"
+          git -C work/linux-n87 add -N include/trace/events/stmmac.h
           git -C work/linux-n87 diff --check
           git -C work/linux-n87 diff --unified=0 > work/n8-7-applied.diff
 
