@@ -200,7 +200,6 @@ jobs:
           for item in Image kernel.config uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
             test -s "work/mnt-boot/$item"
           done
-          cp "$OUT_PLACEHOLDER" /dev/null 2>/dev/null || true
           install -m 0644 work/output/build-evidence/Image work/mnt-boot/Image
           install -m 0644 work/output/build-evidence/kernel.config work/mnt-boot/kernel.config
           mkdir -p work/mnt-boot/N8-7
