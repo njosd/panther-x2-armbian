@@ -573,7 +573,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
  		/* Prepare the descriptor and set the own bit too */
  		stmmac_prepare_tx_desc(priv, desc, 0, frag_size, csum_insertion,
  				       priv->descriptor_mode, 1, last_segment,
-@@ -5059,25 +5202,56 @@
+@@ -5059,25 +5202,59 @@
  		u64_stats_inc(&txq_stats->q.tx_set_ic_bit);
  	u64_stats_update_end(&txq_stats->q_syncp);
  
