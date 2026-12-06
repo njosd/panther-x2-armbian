@@ -274,3 +274,10 @@ N8-5 的 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68` 表明 MAC MMC TX 
 6.18.63 的 `dwmac_is_xmac()` 包含 `DWMAC_CORE_GMAC4`，所以 Panther DWMAC4 仍按 TX channel 数分摊 FIFO；6.1.65 / 6.1.116 的 FIFO 分摊结果在 Panther 核心类型上相同。N8-5 启动日志中的 `TX Checksum insertion supported` 使 TX operation mode 走 Store-and-Forward/TSF 分支；6.1 两个黄金版本在相同条件下也走相同分支。暂未发现 6.18 的 MTL TX FIFO setup 有明确版本回归。
 
 这属于源码条件与启动 capability 的路径推导，不是 MTL queue/TQS 的硬件 readback。实际 active queue count、TQS、qmode 仍 unknown；不把 `numtxqueues=8` 当作 active MTL queue count 证据。
+
+
+## 2026-12-06 TE 证据边界更新：N8-5 发送后快照
+
+N8-5 接口 TX start trace 记录 TE=1；原报告中发送后保存的 `GMAC Reg0=0x08072203` 经固定源码映射为 `GMAC_CONFIG`，其中 TE=1、RE=1。故 TX start 和发送后两个观察点均确认 TE=1。目标帧精确发送窗口内没有同步 TE 读回，仍不能证明帧内每一时刻 TE 恒为 1；但“TE 一直未使能”已不符合现有证据。
+
+此解码使用已有快照，不新增宽范围寄存器读取。GMII TX protocol engine（TPESTS）、MTL FIFO 的目标帧瞬时状态以及 RGMII pin output 仍未验证。
