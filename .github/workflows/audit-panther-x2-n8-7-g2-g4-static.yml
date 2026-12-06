@@ -64,6 +64,7 @@ jobs:
           done
           P2=patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch
           P3=patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          mkdir -p "work/patches/$(dirname "$P2")" "work/patches/$(dirname "$P3")"
           git -C work/definitions show "$N8_5_DEFINITION_COMMIT:$P2" > "work/patches/$P2"
           git -C work/definitions show "$N8_5_P3_DEFINITION_COMMIT:$P3" > "work/patches/$P3"
 
