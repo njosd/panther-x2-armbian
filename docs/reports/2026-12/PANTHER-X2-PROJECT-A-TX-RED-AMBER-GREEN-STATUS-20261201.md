@@ -255,7 +255,7 @@ N8-2 的 `dev_direct_xmit()` 没有返回非零错误，只能说明 STMMAC TX c
 本节为本报告中较早 N8-3 计划状态的后续修订，以两份已归档实机报告为准。
 
 1. [N8-3 实机尝试报告](PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)证明三次裸写 MDIO 尝试均未形成有效测试；carrier off 使帧未进入 MAC。N8-3 必须标记为 **INVALID / NOT TESTED EFFECTIVELY（既非 PASS 也非 FAIL）**，而不是 PHY PCS loopback FAIL。最终设备状态已恢复到报告记录的基线。
-2. [TX 帧完整性报告](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)记录第二轮 593,032 帧、37,954,048 字节（64 bytes/frame）；对端广播增量仅背景水平，错误/丢弃计数为零。报告据此排除装帧/打包错误与发送中数据损坏假设。该结果不等于观测到 RGMII 波形或 PHY MDI 发射。
+2. [TX 帧完整性报告](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)记录第二轮 593,032 帧、37,954,048 字节（64 bytes/frame）；对端广播增量仅背景水平，错误/丢弃计数为零。报告确认发帧数/帧长与 MAC MMC 计数一致，并强烈反对有效广播帧仅 payload 错误；但 NDIS CRC/error 上报未验证，FCS 后线路错误、目的地址/帧边界错误及 NIC 静默丢弃仍未知。该结果不等于观测到 RGMII 波形或 PHY MDI 发射。
 3. TX 状态图的绿色证据终点仍是 DWMAC4 descriptor writeback/reclaim；MAC TX 统计及帧长一致性是额外的 MAC 计数层证据，不把橙色 G–K 提升为绿色。对端未捕获目标帧的红色端到端结果不变。
 4. 后续工作回到原始问题：Linux/DWMAC4 软件完成发送，但 MAC 计数之后未观察到对端有效帧。N8-3 只作为 carrier/link 管理导致 TX 未进入 MAC 的状态证据；不以它推断 PCS 物理数据通路。
 
@@ -302,3 +302,8 @@ Panther X2 的 6.18.63 / 6.1.65 / 6.1.116 DTS 均未设置 `snps,tx-queues-to-us
 固定 6.18.63 源码确认 tail-pointer 写入发生在 `stmmac_flush_tx_descriptors()` 内的 `wmb()` 之后；探针的短窗口采样应从该函数返回后开始。descriptor completion 快照应在 `stmmac_tx_clean()` 确认 OWN 清零后、skb 释放前，以唯一 marker 关联目标 skb。q0 MTL debug 地址应使用平台地址 helper，不硬编码寄存器默认偏移。
 
 该方案仍为**待授权提案**，未构建、未写卡、未重启、未发帧。即使采样到 GMII TPESTS/MTL FIFO 活动，也只能证明 MAC 内部状态机活动，不能宣称 RGMII 电气输出或 PHY MDI 发射已验证。详见 [N8-7 计划 §6.18](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#618-n8-7-one-shot-探针源码落点与可行性复核-2026-12-06)。
+
+
+## 2026-12-06 帧完整性报告结论范围修正
+
+Realtek USB GbE 的 NDIS CRC/error/discard 计数没有经过坏帧注入验证，因此零值不能排除 FCS 后 RGMII/PHY/MDI 错误，也不能证明没有电气信号到达对端 PHY。当前只确认：板上 MAC MMC 记录的发帧数量与 64-byte 长度一致；对端没有报告收到目标广播突发；有效广播目的地址与 FCS 下仅 payload 内容错误的假设受到强烈反证。具体 TX 物理输出与对端接收/丢弃边界仍未知。
