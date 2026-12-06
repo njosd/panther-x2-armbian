@@ -514,7 +514,7 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 ### 6.20.3 帧与发送行为
 
 - 单次、人工显式触发 one-shot；工具默认 check-only / 不发送，只有唯一明确的 send-once 参数可发一帧。
-- 建议帧：单个 1514-byte Ethernet frame（不含 FCS），广播目的地址，EtherType 0x88b5，payload 包含固定 N87M marker 和 sequence 00000001；最终格式以 sender、probe matcher、iMac filter 三方一致的帧定义为准。
+- 帧格式固定为单个 1514-byte Ethernet frame（不含 FCS）：bytes 0–5 广播目的地址，6–11 为 eth0 当前源 MAC，12–13 为 EtherType `0x88b5`，14–17 为 ASCII `N87M`，18–21 固定为 `00 00 00 00`，22–25 为 big-endian sequence `00 00 00 01`，26–1513 为确定性填充。sender、内核 matcher、iMac filter 必须使用同一偏移定义。
 - 禁止循环、自动重试、DHCP、ARP、IP 配置和后台自动发送。
 - 发送前检查 eth0 已处于 N87 记录的 1Gbps/Full link-up 状态；若不满足则退出，不主动改变接口/PHY 状态。
 - iMac 必须先开始 capture；capture 未就绪不得触发发送。只允许一次 send call；sendto 返回值、工具退出码、pcap 结果分别记录。
@@ -809,3 +809,86 @@ G5-A2、N8-5 P2、N8-5 P3 artifact 内部 SHA256SUMS 本轮均逐项验证通过
 保留 G5-A2 六个补丁、固定源码 commit、功能配置及独立 DTB 输入，不重建 G5-A2。N8-5 P2/P3 仅作为历史运行证据和 G3 语义参考，不重跑，也不复制旧 trace_printk 插桩。下一步先审查 N8-7 tracepoint event schema、唯一 marker/one-shot 生命周期、TX queue 并发关联、Tail callback 返回值回传及 bounded G4 MMIO burst，再决定最终单次 Image 构建。
 
 本节只完成构建链与旧探针适用边界审计；未构建内核、未运行 Actions、未操作 Panther X2/存储介质、未发送测试帧。
+
+
+### 6.21.10 N8-7 最小 tracepoint 插桩设计审查（2026-12-06）
+
+本节将 N8-5 实际 patch、固定源码调用图和 N8-7 V2 要求合并为实施设计。此处是设计冻结候选，不代表 patch 已实现或编译通过。
+
+#### 1. 事件输出机制
+
+G5-A2 `kernel.config` 已确认：
+- `CONFIG_TRACEPOINTS=y`
+- `CONFIG_TRACING=y`
+- `CONFIG_EVENT_TRACING=y`
+- `CONFIG_FTRACE=y`
+- `CONFIG_DEBUG_FS=y`
+- `CONFIG_FUNCTION_TRACER` 未启用
+
+因此优先新增静态 trace event，不采用 kprobe，也不沿用 N8-5 的 `trace_printk()`。新增 `include/trace/events/stmmac.h`，定义：
+- `stmmac_n87_tx`：G1/G2/G3 阶段、marker、queue、descriptor、DMA、Tail、callback 和 reclaim 字段；
+- `stmmac_n87_g4`：sample index、`ktime_get_ns()` 和五个寄存器原始值。
+
+在 `stmmac_main.c` 创建 tracepoint。仅当对应 event enabled 且 marker 命中时写入 trace ring buffer；不 printk、不动态分配、不 sleep、不 workqueue、不人为 delay。tracefs 每 CPU buffer 的 capacity、entries、overrun、dropped 由采集工具在发送前后读取并归档；发生丢失时，阴性结论为 inconclusive。
+
+#### 2. G1 marker 和 one-shot 生命周期
+
+- matcher 只复制/检查前 26 bytes，不复制整个 1514-byte skb；检查总长 1514、EtherType、N87M 和 sequence 1。
+- matcher 还记录 `skb_headlen`、`data_len`、`nr_frags`、queue；不假设一定是单 descriptor。
+- 在普通 `stmmac_xmit()` 入口识别 candidate；为避免 `NETDEV_TX_BUSY` 重试消耗 one-shot，只有通过 TX ring availability 检查后才用 per-device `atomic_t` claim。EST max-SDU drop 分支单独 claim 并记录 drop reason。
+- G1 timestamp 在入口采集，event 可在 ring availability 检查后写出；mapping failure / max-SDU drop 必须有明确终止事件。
+- 不保存跨越 skb 生命周期的裸指针。G3 在 clean 阶段重新匹配 skb marker。
+
+#### 3. G2 hook 和 callback 结果回传
+
+固定源码中普通 skb 路径的关键位置：
+- head buffer `dma_map_single()` 成功后；
+- 每个 fragment `skb_frag_dma_map()` 成功后（如有）；
+- descriptor 填充和 `stmmac_set_tx_owner()` 后；
+- `stmmac_flush_tx_descriptors()` 返回后。
+
+记录 buffer DMA 地址/长度、head/frags、first/last descriptor index、descriptor ring DMA base、descriptor size、descriptor DMA address、descriptor 原始控制字、OWN handoff、推进后的 `cur_tx`。
+
+为获得实际 Tail callback wrapper 返回值：
+- `stmmac_set_queue_tx_tail_ptr()` 从 `void` 改为返回 `int`，返回 `stmmac_set_tx_tail_ptr()` wrapper 结果；
+- `stmmac_flush_tx_descriptors()` 从 `void` 改为返回该 `int`；
+- 5 个现有调用点全部更新；XSK/TSO/XDP 等非目标调用忽略返回值，普通 skb 目标路径保存并记录。
+- 普通 skb 路径在 flush 返回后、timer arm 前读取 Tail register readback；使用 `DMA_CHAN_TX_END_ADDR(priv->plat->dwmac4_addrs, queue)` helper，不修改 DWMAC4 callback，也不对非目标帧增加 MMIO read。
+
+Tail 地址必须同时记录：
+`dma_addr_t tail_full = dma_tx_phy + (dma_addr_t)index * desc_size`、
+`u32 tail_arg = (u32)tail_full`、`upper_32_bits(tail_full)`、callback rc、Tail register offset 和 readback。mapping failure、EST drop、optional `enable_dma_transmission` callback `-EINVAL`、Tail callback `0/-EINVAL` 必须分别标记，不能混为同一种失败。
+
+#### 4. G4 bounded sample
+
+G4 紧接目标帧的 `stmmac_flush_tx_descriptors()` 返回之后、`stmmac_tx_timer_arm()` 之前开始。最多 20 轮，每轮依次 `readl()`：
+- `GMAC_CONFIG`
+- `DMA_CHAN_TX_CONTROL(addrs, queue)`
+- `MTL_CHAN_TX_OP_MODE(addrs, queue)`
+- `MTL_CHAN_TX_DEBUG(addrs, queue)`
+- `GMAC_DEBUG`
+
+所有地址使用当前 platform helper，记录实际 queue，不硬编码 q0 offset。每轮在读取前记录 `ktime_get_ns()`，parser 计算实际相邻间隔和 burst 总时长。没有 `udelay()`/`ndelay()`；20 轮是上限而非硬性实时保证。若 patch 静态审查或后续一次性运行显示热路径扰动过大，减少样本数/寄存器组，不为满足 1µs 目标强行 busy-wait。
+
+#### 5. G3 completion
+
+复用 N8-5 P3 已验证的生命周期位置：`stmmac_tx_clean()` 中确认 OWN 清零、执行 `dma_rmb()` 后，且在 DMA unmap、skb consume、descriptor release 前重新匹配 N87M。读取并记录原始 `des0–des3`、`stmmac_tx_status()` 返回值、OWN/LAST/ERROR_SUMMARY、descriptor index；在 `stmmac_release_tx_desc()` 后记录 reclaim。若 skb 使用多 descriptor，必须依据实际 last-segment skb 所在 entry 关联，不能默认首 descriptor 持有 skb 指针。
+
+#### 6. Patch 范围与 CI 验收
+
+候选最小 patch 文件范围：
+- 修改 `drivers/net/ethernet/stmicro/stmmac/stmmac_main.c`；
+- 修改 `drivers/net/ethernet/stmicro/stmmac/stmmac.h`（per-device one-shot state）；
+- 新增 `include/trace/events/stmmac.h`；
+- 不修改 DTB、PHY、时钟、EEE、MAC 配置和 DWMAC4 hardware callback。
+
+source-only CI 必须验证：
+1. 基于固定 commit 应用 G5-A2 六个 patch，再应用 N8-7 patch，`git apply --check` 与 `git diff --check` 通过；
+2. trace event 定义、enabled gating 和 per-device one-shot state 存在；
+3. 所有 flush 调用点均适配 int 返回类型；
+4. N87M matcher 的长度/偏移/sequence 与 sender manifest 一致；
+5. 无 `trace_printk`、`printk`、`udelay`、`ndelay`、sleep、workqueue 或热路径动态分配；
+6. G4 只用 helper 宏和 `readl()`，没有硬编码寄存器 offset 或 `writel()`；
+7. G2 full 64-bit Tail 与 u32 参数都记录，mapping failure 和 optional callback 状态区分。
+
+以上设计尚未转成 patch。本轮未触发 Actions、未构建 Image、未操作 Panther X2/存储介质、未发送测试帧。
