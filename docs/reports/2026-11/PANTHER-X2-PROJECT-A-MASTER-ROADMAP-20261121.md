@@ -4,7 +4,7 @@
 - 项目统一名称：**项目 A（Panther X2 最小系统与基础网络验证）**
 - 文档角色：唯一权威总路线图
 - 配套执行文档：[项目 A 分阶段实施计划](PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)
-- 最新状态（2026-12-05）：**N8-5 P2/P3 单帧 TX 证据已归档；N8-6A 至 N8-6E 只读运行时配置核查完成；N8-3 RTL8211F PCS loopback 用户报告结果为 FAIL，详细报告待上传。** 用户已明确决定：以 6.1.65/6.1.116 黄金基线证明板级硬件具备正常工作能力为项目决策依据，后续不安排任何硬件测试或物理测量。当前唯一后续主线为 N8-7 软件侧诊断：先归档 N8-3 FAIL 证据，再对照 6.1.65、6.1.116、6.18.63 的 PHY/phylib、STMMAC TX/RX、link-up/clock/TE 软件路径，并复用已有日志，不重复 N7/N8-2/N8-3/N8-5。详见 [N8-7 软件侧诊断计划](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
+- 最新状态（2026-12-06）：**N8-5 P2/P3 单帧 TX descriptor completion 证据已归档；N8-6A 至 N8-6E 只读运行时配置核查完成；N8-3 报告已归档并判定三次裸写 MDIO 尝试均无效（帧未进入 MAC，既非 PASS 也非 FAIL）；TX 帧完整性报告排除装帧/打包错误与发送中数据损坏假设。** 用户允许必要时脱敏归档启动日志，以便与 6.1.65/6.1.116 黄金基线逐次一对一对照。后续唯一主线为 N8-7 软件侧诊断：回溯既有启动日志，核实 FRPSEL/RXP 初始化实际条件；继续对照 6.1.65、6.1.116、6.18.63 的 PHY/phylib、STMMAC TX/RX、link-up/clock/TE 与 MAC TX 状态路径。复用已有日志和探针，不重复 N7/N8-2/N8-3/N8-5，不进行硬件测量或物理测试。详见 [N8-7 软件侧诊断计划](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
 - 当前阶段（2026-11-29）：**G4-P0 COMPLETE / PASS；G4-P1 首轮 selector source audit COMPLETE，进入 golden-baseline-aligned bounded-design review。** SWITCH_REG1 虽无直接 voltage ops / sysfs microvolts，但 descriptor `supply_name=vcc9`，PMIC 节点 `vcc9-supply` 指向固定 3.3V `vcc3v3_sys`，regulator core 可递归解析上游电压；此前 index 2 必然失败的预测已撤回。6.1.65/6.1.116 的 RK809 regulator、IO-domain、Panther DTS 对应源码 blob 一致；6.18.63 保留相关供电拓扑和 selector 算法。完整映射静态计算为 14 次 selector writes；黄金版本同样忽略 `regmap_write()` 返回值且不回滚此前 selector writes，这属于黄金代码既有行为，不是 6.18 新回归。eMMC `vmmc-supply` 与 GMAC1/IO-domain 共用 SWITCH_REG1。当前最小候选方向是恢复与黄金版本完全一致的 `&pmu_io_domains` 节点（status=okay + 原九路 supply phandle），而不是自创局部映射或固定 regulator alias；候选仍未构建、未启动、未获实机授权。G4-P0 已完成 SU08G RAM 实机 driver binding；未测 selector MMIO、未启用 GMAC/MDIO/PHY、未测 TX。下一步已确认 eMMC `&sdhci` 通过 `vmmc-supply` 使用同一 SWITCH_REG1；黄金 6.1.65/6.1.116 MMC 路径会在 host 电源状态切换时操作 VMMC，且 Rockchip DW-MMC probe 为 asynchronous-preferred，不能以“未挂载”推断 regulator 未被触碰。候选改为评估两节点 DTB delta：恢复黄金 `&pmu_io_domains` 九路映射，同时仅禁用 eMMC `&sdhci` host；TF `&sdmmc0` 必须保持可用。已完成源码级控制器分离审计：Panther Linux aliases 为 mmc0=&sdhci（eMMC，FE310000）、mmc1=&sdmmc0（TF，FE2B0000）、mmc2=&sdmmc1（SDIO）；候选禁用 &sdhci 不改变 &sdmmc0 的独立控制器、TF pinctrl/supply 或既有 U-Boot TF 启动链。Linux TF enumeration 在候选 DTB 下仍待实机验证。候选 DTB 定义为恢复黄金 &pmu_io_domains 九路映射 + 仅禁用 &sdhci，保持 &sdmmc0 okay、&sdmmc1/GMAC1/MDIO1/PHY disabled。下一步先生成并审核 build-only 输入差异及 workflow 约束；候选尚未构建、未写卡、未实机运行。已审查现有 G4-P0 workflow：可复用其 kernel Image/config 与 G3 frozen provider artifact，不必重编内核；但 G3 原始 DTB 的九路 supply phandle 当前尚未被 workflow 逐项断言，下一步先核验 G3 artifact 的九路属性及 phandle 目标，再设计只恢复 `&pmu_io_domains` 的 DTB-only build-only workflow。第一轮保留 eMMC SPL 混合启动链，Linux `&sdhci` 与 TF `&sdmmc0` 均保持 enabled。
 - 2026-11-29 G4-P0 首次实机运行结果：PASS。使用 PREPARE-ONLY artifact `15309568796` 在 SU08G 启动 Linux 6.18.63，进入 RAM initramfs 交互 shell；IO-domain DT 节点 status=okay、PMUGRF syscon 与 IO-domain platform device 存在，`/sys/bus/platform/drivers/rockchip-iodomain/` 下存在指向该设备的 symlink，确认 driver binding。无持久文件系统挂载；本日志未检查 block-device enumeration。无 selector 事务仅为精确源码/DTB 静态预期，未做运行时 MMIO trace；不得升级为运行时证明。GMAC/MDIO/PHY 仍 disabled，未测 TX。G4-P full mapping 仍 NO-GO。详见 [G4-P0 首次实机运行观察报告](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)。
 - 2026-11-29 相关阶段报告：[G4-P0 首次实机观察](PANTHER-X2-G4-P0-FIRST-PHYSICAL-RUNTIME-OBSERVATION-20261129.md)、[G4-P1 电气证据门审查](PANTHER-X2-G4-P1-ELECTRICAL-EVIDENCE-GATE-REVIEW-20261129.md)、[6.18.63 GMAC1 / STMMAC / DWMAC4 补充源码审计](PANTHER-X2-PROJECT-A-6.18.63-GMAC-DMA-SUPPLEMENTAL-SOURCE-AUDIT-20261129.md)。后续按 G4-P1 工作顺序推进；G4-P0 不重复，未获得单独授权不得执行新的硬件操作。
@@ -1090,3 +1090,16 @@ N8-3 RTL8211F PCS loopback 目前登记为 **FAIL（用户提供的初步结论�
 7. N8-7G：如仍有可证伪假设，优先离线源码/KUnit/静态验证；任何目标机状态改变、构建部署或新帧都需另行说明并获授权。
 
 N8-7 不把硬件测量作为验收条件。所有结论标注实机已验证、源码确认、推断或未知。
+### 2026-12-06 N8-3 与 TX 帧完整性报告纳入主线
+
+已读取并核对以下两份 2026-12-04 实机报告：
+- [N8-3 RTL8211F PHY PCS Loopback 实机尝试报告](../2026-12/PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)
+- [TX 帧完整性判别与 N8-2 既有结果复核](../2026-12/PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)
+
+**N8-3 状态纠正：** 三次裸写 MDIO 尝试均未形成有效 PCS loopback 数据路径测试。BMCR=0x4140 后 phylib/link 管理将 carrier 置 off 并清 TE/RE；20 帧未进入 MAC；手动置回 TE/RE 后仍无 TX 增量/outgoing tap，QDISC_BYPASS 返回 ENOBUFS。最终 BMCR、carrier、operstate、TE/RE 均恢复到报告记录的基线。该报告只能证明 loopback 尝试触发了 link/carrier 状态管理问题，不能证明 PCS 回环 PASS 或 FAIL。禁止将 N8-3 标为 PHY PCS FAIL。
+
+**帧完整性结论：** 第二轮 593,032 个广播帧对应 MAC TX 字节增量 37,954,048（64 bytes/frame）；对端广播包增量 +27、广播字节 +1,620，与背景流量同量级，错误/丢弃计数全程为零。报告据此排除装帧/打包错误及发送中数据损坏假设。此证据不证明 RGMII/MDI 物理发送成功。
+
+**启动日志归档约定：** 必要时允许把启动日志脱敏后提交仓库，供黄金基线逐次对照。必须保留内核/build 身份、启动介质、完整 GMAC/STMMAC/PHY probe 与初始化上下文、采集完整性说明及 SHA-256；脱敏 MAC/IP、序列号、设备唯一 ID、主机/用户标识、私人路径及任何凭据/token。片段不得标作完整启动日志。详细字段与操作边界见 N8-7 计划 §6.3。
+
+**下一步：** 不要求用户重复上传已有日志；继续回溯仓库中已存在的 6.18.63 和黄金基线启动日志，逐次核对 FRPSEL、`Enabling HW TC`、RXP 初始化和相关 probe 状态。随后将注意力收回 TX 实际经过的 MAC TX enable、MTL TX FIFO、GMII TX 状态与可用的软件观测证据；不使用宽范围寄存器 dump/devmem，不重复已完成探针或发送测试帧。
