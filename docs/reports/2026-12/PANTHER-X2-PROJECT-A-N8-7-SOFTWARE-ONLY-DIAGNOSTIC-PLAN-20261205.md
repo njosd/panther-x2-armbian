@@ -200,3 +200,16 @@ N8-5 既有 trace 中，接口启动路径记录：
 1. RXP/FRP：保留为低优先级条件性风险，除非后续找到 `frpsel` / `tc_entries` 的正向运行证据，否则不再投入主线。
 2. TE：已证明接口启动时置位；发送瞬间状态仍未知。优先审查启动后到发送前是否存在可能清除 TE 的已知 software writer 及其调用条件，不做寄存器宽 dump。
 3. TX 路径：将源码审查重心放回 DMA engine → MTL TX FIFO → GMII TX protocol engine 的状态推进、FIFO/underflow/paused 条件和对应软件计数/观测点；严格区分“源码支持”“本次启动实测”和“本帧窗口实测”。
+
+
+### 6.8 N8-5 MMC TX 计数器与 6.1.116 黄金基线交叉核对
+
+固定 6.18.63、6.1.65、6.1.116 源码中，`stmmac_mmc_setup()` 都启用 RESET_ON_READ；`dwmac_mmc_read()` 都累计读取 `mmc_tx_framecount_gb` / `mmc_tx_octetcount_gb` 与 good-only `mmc_tx_framecount_g` / `mmc_tx_octetcount_g`，并读取 underflow、late/excess collision、carrier error。三个版本这些关键 TX 聚合计数路径语义一致，没有发现 6.18 独有变化。
+
+6.1.116 黄金日志的完整统计快照：`mmc_tx_framecount_gb=1557` 与 `mmc_tx_framecount_g=1557` 相等；`mmc_tx_octetcount_gb=156359` 与 `mmc_tx_octetcount_g=156359` 相等。与此同时，broadcast/unicast/multicast 分类计数和长度桶均为 0。因此 Panther 设备上这些分类/长度子计数不可用作成功/失败判别；N8-5 的 `mmc_tx_broadcastframe_g=0` 不表示目标帧为 bad。
+
+N8-5 实机只保留 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68`、`mmc_tx_underflow_error=0`、`mmc_tx_carrier_error=0`；没有保留 good-only 聚合计数。准确结论是：**MAC MMC TX 聚合统计块记录了一帧/68 字节，且没有 underflow/carrier error 计数；该帧是否被 good-only 聚合计数认可仍 unknown。** 68 bytes 与 64-byte AF_PACKET 帧加 4-byte FCS 相符，但不证明 GMII/RGMII pin output。
+
+MMC RESET_ON_READ 已由 setup 路径配置；`ethtool -S` 读取硬件计数器后由驱动累加软件值。N8-5 原始读取已消费该次硬件计数，重读不是独立的发送瞬间快照；不重复读取或补发帧。详细源码对照和黄金数据见 [N8-5 报告 §12](PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md#12-2026-12-06-mmc-tx-计数器语义与黄金基线交叉核对)。
+
+**主线含义：** TX descriptor completion 之后，已有 MAC MMC 统计块记账证据；good/bad 分类缺失，GMII/RGMII 输出仍未验证。继续重点审查 MAC TX core、MTL FIFO 与 GMII TX 状态路径，不从 MMC aggregate counters 直接推断物理出线。
