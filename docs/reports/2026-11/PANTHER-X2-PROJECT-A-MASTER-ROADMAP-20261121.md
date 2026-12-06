@@ -1125,3 +1125,14 @@ N8-5 既有 trace 的 `dwmac4_dma_start_tx` 记录 `gmac_config=08078203 te=1`�
 6.1.116 黄金基线完整 `ethtool -S` 快照记录 1,557 个 TX frames，其中 GB 与 good-only frame/byte totals 完全相等；但 broadcast/unicast/multicast 分类计数和长度桶均为 0。因此这些子计数在 Panther 上不可用于判定 N8-5 单帧 good/bad。
 
 N8-5 实机仅记录 GB 聚合计数 1 frame / 68 bytes，以及 underflow=0、carrier error=0；good-only 聚合值未保存。准确边界为：MAC MMC TX accounting block 已记录一帧/68 字节，但该帧是否被归类为 good 仍 unknown；不能据此证明 GMII/RGMII 引脚输出。详细对照见 [N8-5 报告 §12](../2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md#12-2026-12-06-mmc-tx-计数器语义与黄金基线交叉核对) 与 [N8-7 计划 §6.8](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#68-n8-5-mmc-tx-计数器与-61116-黄金基线交叉核对)。
+
+
+### 2026-12-06：MTL TX FIFO / Store-and-Forward 源码差分
+
+完成 6.18.63、6.1.65、6.1.116 的 MTL TX 配置路径对照：
+- 6.18 的 FIFO 分摊条件使用 `dwmac_is_xmac()`；该 helper 包含 GMAC4，因此 Panther DWMAC4 仍按实际 TX channel 数分摊 FIFO，与 6.1 两个黄金版本的结果一致。
+- 6.18 启动日志有 `TX Checksum insertion supported`；源码条件使 TX operation mode 走 Store-and-Forward / TSF 分支。6.1 黄金版本在相同 capability 条件下也走同一分支。threshold/cut-through 分支中的 TTC mask 差异不适用于本次启动条件。
+- 6.18 scheduler 从 `xmit_qdisc.algo` 读取，但该值 probe 时初始化为 `plat->tx_sched_algorithm`；没有 N8-5 runtime mqprio 配置证据。
+- 实际 TX channel 数、每队列 TQS 和 qmode 仍没有运行时窄接口证据；`numtxqueues=8` 不等于已确认 active MTL queue count。
+
+**判断：** 当前没有发现 6.18.63 在 Panther 实际 SF 路径上的明确 MTL TX FIFO 配置回归。后续继续聚焦 GMII TX protocol engine、TE/clock 状态与 MAC→RGMII 输出边界，不扩大到无关 RX 路径或宽范围寄存器读取。
