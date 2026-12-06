@@ -1174,3 +1174,8 @@ N8-7 §6.11 完成固定 6.18.63、6.1.65、6.1.116 源码对照：
 - RK3566 1Gbps RGMII 在三版本都把 `clk_mac_speed` 设为 125MHz，且在 MAC enable 前完成；N8-5 证明 ST/TE 已置位，但真实 clock rate 仍 unknown。
 
 当前没有在 MTL FIFO、GMAC_DEBUG、EEE/LPI、RK3566 1Gbps clock path 中找到足以解释故障的明确 6.18.63 软件回归。下一步继续 MAC core→GMII TX protocol engine 软件路径与状态可观测性，不重复已完成测试、不读取宽寄存器 dump、不重读 MMC、不关闭 EEE、不发新帧。详见 [N8-7 计划 §6.11](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#611-gmac_debug--mtl-tx-状态观测能力与-eee-tx-唤醒路径复核-2026-12-06)。
+
+
+### 2026-12-06：Panther MTL active TX queue count 证据边界修正
+
+固定三版本 Panther DTS 均未提供 `snps,tx-queues-to-use`；STMMAC 三版本默认 active TX queues=1。驱动为 netdev 预分配 8 个 queues，所以 N8-5 `numtxqueues=8` 不能用来推断 8 个 MTL queues active。实际 count 仍可由 `ethtool -L` 或 DWMAC510 mqprio runtime config 改变；N8-5 未保存 `ethtool -l`，故 1 是源码默认预期，不是实机读数。N8-5 帧明确走 q0。详见 [N8-7 §6.12](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#612-mtl-active-tx-queue-count-区分-netdev-allocation-与实际启用队列-2026-12-06)。
