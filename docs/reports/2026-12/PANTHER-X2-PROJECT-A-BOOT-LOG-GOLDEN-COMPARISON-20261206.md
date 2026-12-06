@@ -10,7 +10,7 @@
 
 | 版本/日期 | 证据文件 | 完整性与边界 |
 |---|---|---|
-| 6.1.65-ophub（2026-11-24） | [原版 TF 启动与 Ethernet 基线报告](../2026-11/PANTHER-X2-6.1.65-ORIGINAL-TF-BOOT-ETHERNET-BASELINE-20261124.md) | 报告记录了完整启动日志中的关键 GMAC/PHY/链路结果；当前仓库只有报告摘要，原始完整粘贴日志没有独立文件路径可供重新逐行检索或计算 hash。 |
+| 6.1.65-ophub（2026-11-24） | [完整脱敏串口启动日志](../../evidence/boot/2026-11-24-panther-x2-6.1.65-original-tf-boot-redacted.log)；[基线报告](../2026-11/PANTHER-X2-6.1.65-ORIGINAL-TF-BOOT-ETHERNET-BASELINE-20261124.md) | 完整日志 1,045 行 / 68780 bytes；SHA256 `b12607df1aed27a682d13cc09597965a70c74df741595bc5bb2e9db84d859063`。包含 DDR、SPL/U-Boot、Linux 启动、systemd、GMAC/PHY、链路建立至登录提示。 |
 | 6.1.116-ophub（2026-11-17） | [panther-eth-baseline-redacted.txt](../../evidence/network/panther-eth-baseline-redacted.txt) | 已脱敏的完整基线采集，包含 kernel boot dmesg、GMAC/PHY、ethtool、统计和网络状态。 |
 | 6.18.63（2026-12-03） | [N8-2 kernel boot extract](../../evidence/boot/2026-12-03-panther-x2-6.18.63-n8-2-kernel-boot-redacted.log) | 从 841 行 N8-2 transcript 提取完整 kernel boot dmesg block，从 Booting Linux 到最后记录的 11.586742s 启动消息；后续 N8-2 测试命令和 register dump 未重复归档。SHA256（脱敏 boot block，不含头部）：`1a028b0e8afb0b0868babe7a89afa1bb4c4f4264b214287839372fee303e3acf`。 |
 | 6.18.63（2026-12-04） | [G5-A2 / 3E BL-02 full transcript](../../evidence/boot/2026-12-04-panther-x2-6.18.63-g5-a2-3e-bl02-uart-redacted.log) | 完整提供的启动与 post-boot read-only transcript，行结束符归档时标准化；包含完整 kernel boot/GMAC probe 段。SHA256（脱敏 transcript body，不含头部）：`223bf7a8b4d5e92578a901f14dbe81fe39ee8d31c1ad663b81f94897626779ac`。 |
@@ -57,7 +57,7 @@ stmmac_tc_init()
 | 6.18.63 12/03 boot extract | 有 | 未见 | 未见 |
 | 6.18.63 12/04 full transcript | 有 | 未见 | 未见 |
 | 6.18.63 12/05 full transcript | 有 | 未见 | 未见 |
-| 6.1.65 summary report | 报告未逐行列出 | unknown | unknown |
+| 6.1.65 full boot log | 有 | 未见 | 未见 |
 
 三份独立 6.18.63 完整启动记录均包含完整 GMAC probe 区段和 RFS 行，却没有 HW TC/RX Parser marker；6.1.116 完整黄金日志也相同。由于源码中 `Enabling HW TC` 与 `tc_entries` 分配成功路径相连，这组重复证据强烈表明上述 6.18.63 启动中没有建立 FRP/RXP 配置，也没有证据表明 `dwmac5_rxp_config()` 在这些运行中被调用。
 
@@ -68,7 +68,7 @@ stmmac_tc_init()
 1. 6.18.63 三个独立启动记录与 6.1.116 黄金基线在 GMAC IP、RGMII、TX/RX delay、PHY 识别、DMA/checksum capability、RFS 和 TSO 初始化上高度一致；没有发现启动阶段 GMAC/PHY 初始化配置的明显版本差异。
 2. RFS 与 RXP 是不同功能路径。不能把 RFS 日志当作 RXP 启用证据。
 3. 已有日志不支持“6.18.63 启动时 RXP parser 被配置并覆盖 GMAC_CONFIG.TE”的假设；该候选已降级。
-4. 6.1.65 报告确认相同的 RTL8211F/RGMII/1000Mb/s Full 正常基线，但其原始完整日志当前没有独立仓库文件，不能用于 marker 缺失判定。
+4. 6.1.65 完整启动日志确认相同的 RTL8211F/RGMII/1000Mb/s Full 正常基线；日志中存在 `Enabled RFS Flow TC (entries=10)`，但未找到 `Enabling HW TC` 或 `RX Parser` marker，因此该次启动没有 FRP/HW TC/RX Parser 已配置的日志证据。
 5. 启动配置一致并不能解释 N8-5 对端未捕获帧。当前主线继续聚焦 N8-5 已到达的 MAC TX accounting 之后：GMII TX protocol engine、MTL TXPAUSED / pause 状态、LPI 状态与 RGMII 输出边界。
 
 ## 6. 操作与证据边界
