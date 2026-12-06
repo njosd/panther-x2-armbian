@@ -15,7 +15,7 @@ N87 is the next PREPARE-ONLY startup baseline after BL-2. It boots automatically
 
 ## Automatic startup is strictly read-only
 
-- No `ip link set`; eth0 is not brought UP or DOWN.
+- `eth0` is administratively brought UP for link-state observation only. No IP address, DHCP, ARP, ping, or test packet is configured or sent.
 - No IP address configuration, DHCP, ARP, ping, or test packet.
 - No `ethtool --set-eee` or other EEE change.
 - No MDIO/PHY, GRF, CRU, PMIC, or arbitrary MMIO write.
@@ -24,7 +24,7 @@ N87 is the next PREPARE-ONLY startup baseline after BL-2. It boots automatically
 - No evidence files are created on 3E_DATA; automatic report is console-only.
 - eMMC is never mounted or accessed by the N87 startup script.
 
-The kernel may perform its normal device probe and link-driver initialization. N87 userspace does not administratively change interface state. A missing phydev link while eth0 remains DOWN is reported as unavailable, not treated as a boot failure.
+Bringing `eth0` administratively UP may initiate normal PHY auto-negotiation and link pulses. This is intentional for link observation; it does not configure an IP address or send an Ethernet test frame. `LOWER_UP`/`carrier=1` is still required to confirm carrier.
 
 ## What READY means
 
@@ -34,7 +34,7 @@ The already verified TX software evidence remains bounded at descriptor writebac
 
 ## Runtime write policy
 
-The 3E chroot sets `HOME=/tmp` and disables persistent shell history (`HISTFILE=/dev/null`); `/tmp` is bind-mounted from the RAM initramfs. The root filesystem and `3E_DATA` remain read-only.
+The 3E chroot sets `HOME=/tmp` and disables persistent shell history (`HISTFILE=/dev/null`); `/tmp` and `/run` are fresh tmpfs mounts inside the chroot; `/dev`, `/proc`, and `/sys` are mounted directly there. The 3E_DATA backing filesystem remains read-only; virtual runtime filesystems are RAM-backed.
 
 ## Validation status
 
