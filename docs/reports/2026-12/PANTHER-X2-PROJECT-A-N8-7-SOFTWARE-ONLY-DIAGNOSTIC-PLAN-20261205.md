@@ -4,7 +4,7 @@
 - 阶段：N8-7
 - 类型：软件侧诊断与黄金基线差分
 - 执行边界：**允许必要、受控的软件实机测试与新增测试帧；不进行物理仪器测量或硬件改造**
-- 当前状态（2026-12-06）：已纳入 N8-3 与 TX 帧完整性报告；已回溯并脱敏归档 6.18.63 完整启动会话日志，并与 6.1.116 黄金日志逐项比较；N8-3 三次尝试均无效，RXP 未见实际启用证据
+- 当前状态（2026-12-06）：已纳入 N8-3 与 TX 帧完整性报告；已回溯并脱敏归档 6.18.63 完整启动会话日志，并与 6.1.116 黄金日志逐项比较；N8-3 三次尝试均无效，RXP 未见实际启用证据；N8-7 G1–G4 首版 tracepoint patch 已创建并纳入静态审查 workflow，尚未 apply-check/编译
 
 ## 1. 阶段决策与边界
 
@@ -979,8 +979,34 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
 #### 当前真实进度
 
 - 已完成：N8-3 无效尝试定性；TX 帧完整性报告和启动日志脱敏归档；6.18.63/6.1.116 对照；MTL/EEE/LPI/flow-control/clock 等既有源码审查；N8-7 V2 七组逻辑探针计划；固定源码 hook、descriptor 生命周期、Tail callback 与 G4 register helper 静态落点核验。
-- 未完成：N8-7 tracepoint patch；G1–G4 实现；sender/parser/iMac capture 工具；N8-7 专用静态 CI 完整验收；最终一次性内核构建与 Etcher PREPARE-ONLY 包；SU08G 上的唯一 one-shot 和 iMac 同步抓包；最终根因报告。
+- 未完成：N8-7 patch 的 apply-check/编译验收与静态 workflow 执行；sender/parser/iMac capture 工具；最终一次性内核构建与 Etcher PREPARE-ONLY 包；SU08G 上的唯一 one-shot 和 iMac 同步抓包；最终根因报告。
 - 现有 G2/G4 manual-only workflow 是旧源码契约审查流程，不等于完整 N8-7 patch CI；不应误报为已通过，也不应单独运行它来替代最终一体化验收。
 - 当前尚未触发 Actions、未构建 Image、未写卡/启动/部署、未发送 N8-7 帧。后续按上述步骤推进，不再回退到“仅静态分析”的错误限制。
 
 **本节优先级高于此前报告中所有与其冲突的旧边界描述。** §6.21.8、§6.21.10、§6.21.11 中的设计和 hook 核验继续有效；此前 §6.21.12 的“暂不编写/应用运行时 patch、不发帧”决定作废。
+
+
+### 6.21.13 N8-7 G1–G4 首版 tracepoint patch 落盘（2026-12-06）
+
+**已创建首版独立内核补丁：** `patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch`。补丁针对固定源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9`，不修改 DTB、PHY driver、DWMAC4 callback 实现或 MAC/PHY 配置。
+
+#### 实现内容
+
+- 新增 `include/trace/events/stmmac.h`，提供 `stmmac_n87_tx` 与 `stmmac_n87_g4` 两类 trace event；不使用 `trace_printk`。
+- 在 `stmmac_priv` 增加 per-device `atomic_t n87_probe_state`，probe 初始化为 0；状态约定 0=idle、1=G1 claimed、2=G3 completion、3=terminal/reclaimed。
+- G1 matcher 只在 TX trace event enabled 时工作；只用 `skb_copy_bits()` 读取前 26 bytes，并校验总长 1514、广播目的 MAC、接口源 MAC、EtherType 0x88b5、N87M、保留零字节和 sequence=1。
+- one-shot claim 放在 ring availability 检查之后、首个 DMA mapping 之前；EST max-SDU drop 单独记录，ring full 不消耗 one-shot。
+- G2 记录 head/fragment DMA map、ring DMA base、descriptor size/index、descriptor 原始字、OWN handoff、DMA-start callback rc、64-bit Tail 计算值、u32 Tail 参数、Tail callback rc 与 Tail register readback。
+- `stmmac_set_queue_tx_tail_ptr()` 与 `stmmac_flush_tx_descriptors()` 改为返回 int；普通 skb 路径捕获 Tail rc，XSK/TSO/XDP 四个其他调用点显式忽略返回值，保持原行为。
+- G3 在 OWN clear + `dma_rmb()` 后、DMA unmap/consume 前重新匹配；completion event 记录原始 descriptor 与状态，release 后只用保存的标量记录 reclaim。
+- G4 仅在目标 marker 的普通 skb 路径中、Tail flush 返回后和 timer arm 前运行；最多 20 次只读采样 GMAC_CONFIG、DMA channel TX_CONTROL、MTL TX OP_MODE、MTL TX DEBUG、GMAC_DEBUG，地址使用 helper，时间戳为实际 `ktime_get_ns()`；不写寄存器、不 delay。
+
+#### 静态审查状态
+
+- 已核对补丁中 21 个现有源码 hunk 的旧文本与固定上游源码逐行一致，新增 trace header 的 126 行与 hunk 计数一致。
+- 已核对 G5-A2 六个基础 patch 的文件触及范围；其中 runtime-PM patch 在 `stmmac_main.c` 的 probe 路径有改动，N8-7 probe 初始化 hunk 与其位置相邻但不直接重叠，仍需在 workflow 中以真实 patch stack 执行 `git apply --check` 确认。
+- 已扩展 `.github/workflows/audit-panther-x2-n8-7-g2-g4-static.yml`：在干净 worktree 上依次应用 G5-A2 六个基础补丁，再应用 N8-7 patch，执行 `git diff --check` 和源码契约断言；该 workflow 不编译内核、不生成镜像。
+- **尚未运行该 workflow，尚未得到 git apply / CI PASS，也尚未编译。** 目前不能宣称补丁已通过编译或运行验证。
+- 尚未实现 sender/parser/iMac capture 工具；尚未构建 Image、写 SU08G、启动新内核或发送 N87M 帧。
+
+**后续顺序：** 先执行一次 N8-7 static audit workflow，若 apply/check 失败只修复 patch 后重跑该静态 job；静态验收通过后再做 sender/parser/capture 工具审查，最终只进行一次完整内核构建与 Etcher 包装。
