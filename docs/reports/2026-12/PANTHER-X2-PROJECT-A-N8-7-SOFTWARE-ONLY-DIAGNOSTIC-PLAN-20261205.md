@@ -240,7 +240,7 @@ MMC RESET_ON_READ 已由 setup 路径配置；`ethtool -S` 读取硬件计数器
 
 ### 6.10 对 N8-5 既有 GMAC Reg0 的事后位级解码（2026-12-06）
 
-N8-5 §11.3 已保存的发送后 dump 中，`GMAC Reg0=0x08072203`。固定 6.18.63 源码 `dwmac4_dump_regs()` 按 `ioaddr + i*4` 顺序读取 MAC regs；Reg0 对应偏移 0x0000，`GMAC_CONFIG` 正好位于 0x0000。头文件定义 `GMAC_CONFIG_TE=BIT(1)`、`GMAC_CONFIG_RE=BIT(0)`，故该快照 TE=1、RE=1。
+N8-5 §11.3 已保存的发送后 dump 中，`GMAC Reg0=0x08072203`。固定 6.18.63 源码 `dwmac4_dump_regs()` 按 `ioaddr + i*4` 顺序读取 MAC regs；Reg0 对应偏移 0x0000，`GMAC_CONFIG` 正好位于 0x0000。头文件定义 `GMAC_CONFIG_TE=BIT(1)`、`GMAC_CONFIG_RE=BIT(0)`，故该快照 TE=1、RE=1；同一值还显示 DM=1、PS=0/FES=0、LM=0，与 1000Mbps Full、MAC loopback 关闭相符。
 
 这是一项对既有宽范围 dump 的**事后解码**，不是新增寄存器读取。N8-5 报告将该 dump 明确记录为本次发送后采集，因此证据链现在是：
 - 接口 TX channel start 时 `P2_START_TE=1`；
