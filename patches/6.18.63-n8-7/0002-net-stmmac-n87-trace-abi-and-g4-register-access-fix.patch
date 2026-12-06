@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 Project A <noreply@example.invalid>
+Date: Sun, 6 Dec 2026 22:30:00 +0800
+Subject: [PATCH] net: stmmac: fix N8-7 trace ABI and G4 register access
+
+Keep the N87 TX tracepoint payload in a single typed structure so the
+tracepoint/BPF argument-count helpers do not exceed their supported
+arity. Read the DWMAC4 G4 registers using the platform channel offsets
+without including dwmac4 headers that redeclare legacy dwmac1000 symbols.
+
+This is diagnostic-only. Register reads remain bounded and read-only.
+
+---
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -60,6 +60,4 @@
+ #include <linux/etherdevice.h>
+ #include "dwmac1000.h"
+ #include "dwxgmac2.h"
+ #include "hwif.h"
+-#include "dwmac4.h"
+-#include "dwmac4_dma.h"
+@@ -410,22 +410,38 @@
+static void stmmac_n87_trace_tx(struct stmmac_priv *priv,
+\t\t\t\tconst struct sk_buff *skb, u32 stage,
+\t\t\t\tu32 queue, u32 sequence, u32 desc_idx,
+\t\t\t\tdma_addr_t ring_dma, dma_addr_t buf_dma,
+\t\t\t\tu32 map_len, u32 desc_size,
+\t\t\t\tconst struct dma_desc *desc, u64 tail_dma,
+\t\t\t\tu32 tail_arg, u32 tail_readback,
+\t\t\t\tu32 tx_status, int dma_start_rc, int tail_rc)
+{
+-\tu32 des0 = 0, des1 = 0, des2 = 0, des3 = 0;
++\tstruct stmmac_n87_tx_trace_data data = {
++\t\t.ifindex = priv->dev->ifindex,
++\t\t.stage = stage,
++\t\t.queue = queue,
++\t\t.sequence = sequence,
++\t\t.skb_len = skb ? skb->len : 0,
++\t\t.head_len = skb ? skb_headlen(skb) : 0,
++\t\t.data_len = skb ? skb->data_len : 0,
++\t\t.nr_frags = skb ? skb_shinfo(skb)->nr_frags : 0,
++\t\t.desc_idx = desc_idx,
++\t\t.map_len = map_len,
++\t\t.desc_size = desc_size,
++\t\t.tail_arg = tail_arg,
++\t\t.tail_readback = tail_readback,
++\t\t.tx_status = tx_status,
++\t\t.dma_start_rc = dma_start_rc,
++\t\t.tail_rc = tail_rc,
++\t\t.ring_dma = ring_dma,
++\t\t.buf_dma = buf_dma,
++\t\t.tail_dma = tail_dma,
++\t};
+
+\tif (desc) {
+-\t\tdes0 = le32_to_cpu(READ_ONCE(desc->des0));
+-\t\tdes1 = le32_to_cpu(READ_ONCE(desc->des1));
+-\t\tdes2 = le32_to_cpu(READ_ONCE(desc->des2));
+-\t\tdes3 = le32_to_cpu(READ_ONCE(desc->des3));
++\t\tdata.des0 = le32_to_cpu(READ_ONCE(desc->des0));
++\t\tdata.des1 = le32_to_cpu(READ_ONCE(desc->des1));
++\t\tdata.des2 = le32_to_cpu(READ_ONCE(desc->des2));
++\t\tdata.des3 = le32_to_cpu(READ_ONCE(desc->des3));
+\t}
+
+-\ttrace_stmmac_n87_tx(priv->dev->ifindex, stage, queue, sequence,
+-\t\t\t    skb ? skb->len : 0,
+-\t\t\t    skb ? skb_headlen(skb) : 0,
+-\t\t\t    skb ? skb->data_len : 0,
+-\t\t\t    skb ? skb_shinfo(skb)->nr_frags : 0,
+-\t\t\t    desc_idx, map_len, desc_size, des0, des1, des2, des3,
+-\t\t\t    tail_arg, tail_readback, tx_status,
+-\t\t\t    dma_start_rc, tail_rc, (u64)ring_dma,
+-\t\t\t    (u64)buf_dma, tail_dma);
++\ttrace_stmmac_n87_tx(&data);
+}
+
+static void stmmac_n87_sample_g4(struct stmmac_priv *priv, u32 queue)
+{
+\tconst struct dwmac4_addrs *addrs = priv->plat->dwmac4_addrs;
++\tu32 dma_chan_base, mtl_chan_base;
+\tint sample;
+
+\tif (priv->plat->core_type != DWMAC_CORE_GMAC4 ||
+\t    !trace_stmmac_n87_g4_enabled())
+\t\treturn;
++
++\t/* DWMAC4 register windows; honor platform-specific channel strides. */
++\tdma_chan_base = addrs ? addrs->dma_chan + queue * addrs->dma_chan_offset :
++\t\t\t  0x1100 + queue * 0x80;
++\tmtl_chan_base = addrs ? addrs->mtl_chan + queue * addrs->mtl_chan_offset :
++\t\t\t  0x0d00 + queue * 0x40;
+
+\tfor (sample = 0; sample < 20; sample++) {
+\t\tu32 gmac_config, dma_tx_control, mtl_tx_op_mode;
+\t\tu32 mtl_tx_debug, gmac_debug;
+\t\tu64 timestamp_ns;
+
+\t\ttimestamp_ns = ktime_get_ns();
+-\t\tgmac_config = readl(priv->ioaddr + GMAC_CONFIG);
+-\t\tdma_tx_control = readl(priv->ioaddr +
+-\t\t\t\t\tDMA_CHAN_TX_CONTROL(addrs, queue));
+-\t\tmtl_tx_op_mode = readl(priv->ioaddr +
+-\t\t\t\t\t       MTL_CHAN_TX_OP_MODE(addrs, queue));
+-\t\tmtl_tx_debug = readl(priv->ioaddr +
+-\t\t\t\t\t     MTL_CHAN_TX_DEBUG(addrs, queue));
+-\t\tgmac_debug = readl(priv->ioaddr + GMAC_DEBUG);
++\t\tgmac_config = readl(priv->ioaddr + 0x0000);
++\t\tdma_tx_control = readl(priv->ioaddr + dma_chan_base + 0x4);
++\t\tmtl_tx_op_mode = readl(priv->ioaddr + mtl_chan_base);
++\t\tmtl_tx_debug = readl(priv->ioaddr + mtl_chan_base + 0x8);
++\t\tgmac_debug = readl(priv->ioaddr + 0x0114);
+
+\t\ttrace_stmmac_n87_g4(priv->dev->ifindex, queue, sample,
+\t\t\t\t    timestamp_ns, gmac_config, dma_tx_control,
+\t\t\t\t    mtl_tx_op_mode, mtl_tx_debug, gmac_debug);
+\t}
+}
+diff --git a/include/trace/events/stmmac.h b/include/trace/events/stmmac.h
+--- a/include/trace/events/stmmac.h
++++ b/include/trace/events/stmmac.h
+@@ -1,41 +1,59 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ #undef TRACE_SYSTEM
+ #define TRACE_SYSTEM stmmac
+
+ #if !defined(_TRACE_STMMAC_H) || defined(TRACE_HEADER_MULTI_READ)
+ #define _TRACE_STMMAC_H
+
+ #include <linux/tracepoint.h>
++#include <linux/types.h>
++
++struct stmmac_n87_tx_trace_data {
++\tu32 ifindex;
++\tu32 stage;
++\tu32 queue;
++\tu32 sequence;
++\tu32 skb_len;
++\tu32 head_len;
++\tu32 data_len;
++\tu32 nr_frags;
++\tu32 desc_idx;
++\tu32 map_len;
++\tu32 desc_size;
++\tu32 des0;
++\tu32 des1;
++\tu32 des2;
++\tu32 des3;
++\tu32 tail_arg;
++\tu32 tail_readback;
++\tu32 tx_status;
++\ts32 dma_start_rc;
++\ts32 tail_rc;
++\tu64 ring_dma;
++\tu64 buf_dma;
++\tu64 tail_dma;
++};
+
+ TRACE_EVENT(stmmac_n87_tx,
+-\tTP_PROTO(u32 ifindex, u32 stage, u32 queue, u32 sequence,
+-\t\t u32 skb_len, u32 head_len, u32 data_len, u32 nr_frags,
+-\t\t u32 desc_idx, u32 map_len, u32 desc_size,
+-\t\t u32 des0, u32 des1, u32 des2, u32 des3,
+-\t\t u32 tail_arg, u32 tail_readback, u32 tx_status,
+-\t\t s32 dma_start_rc, s32 tail_rc,
+-\t\t u64 ring_dma, u64 buf_dma, u64 tail_dma),
+-\tTP_ARGS(ifindex, stage, queue, sequence, skb_len, head_len, data_len,
+-\t\tnr_frags, desc_idx, map_len, desc_size, des0, des1, des2, des3,
+-\t\ttail_arg, tail_readback, tx_status, dma_start_rc, tail_rc,
+-\t\tring_dma, buf_dma, tail_dma),
++\tTP_PROTO(const struct stmmac_n87_tx_trace_data *data),
++\tTP_ARGS(data),
+\tTP_STRUCT__entry(
+\t\t__field(u32, ifindex)
+\t\t__field(u32, stage)
+\t\t__field(u32, queue)
+\t\t__field(u32, sequence)
+\t\t__field(u32, skb_len)
+\t\t__field(u32, head_len)
+\t\t__field(u32, data_len)
+\t\t__field(u32, nr_frags)
+\t\t__field(u32, desc_idx)
+\t\t__field(u32, map_len)
+\t\t__field(u32, desc_size)
+\t\t__field(u32, des0)
+\t\t__field(u32, des1)
+\t\t__field(u32, des2)
+\t\t__field(u32, des3)
+\t\t__field(u32, tail_arg)
+\t\t__field(u32, tail_readback)
+\t\t__field(u32, tx_status)
+\t\t__field(s32, dma_start_rc)
+\t\t__field(s32, tail_rc)
+\t\t__field(u64, ring_dma)
+\t\t__field(u64, buf_dma)
+\t\t__field(u64, tail_dma)
+\t),
+\tTP_fast_assign(
+-\t\t__entry->ifindex = ifindex;
+-\t\t__entry->stage = stage;
+-\t\t__entry->queue = queue;
+-\t\t__entry->sequence = sequence;
+-\t\t__entry->skb_len = skb_len;
+-\t\t__entry->head_len = head_len;
+-\t\t__entry->data_len = data_len;
+-\t\t__entry->nr_frags = nr_frags;
+-\t\t__entry->desc_idx = desc_idx;
+-\t\t__entry->map_len = map_len;
+-\t\t__entry->desc_size = desc_size;
+-\t\t__entry->des0 = des0;
+-\t\t__entry->des1 = des1;
+-\t\t__entry->des2 = des2;
+-\t\t__entry->des3 = des3;
+-\t\t__entry->tail_arg = tail_arg;
+-\t\t__entry->tail_readback = tail_readback;
+-\t\t__entry->tx_status = tx_status;
+-\t\t__entry->dma_start_rc = dma_start_rc;
+-\t\t__entry->tail_rc = tail_rc;
+-\t\t__entry->ring_dma = ring_dma;
+-\t\t__entry->buf_dma = buf_dma;
+-\t\t__entry->tail_dma = tail_dma;
++\t\t__entry->ifindex = data->ifindex;
++\t\t__entry->stage = data->stage;
++\t\t__entry->queue = data->queue;
++\t\t__entry->sequence = data->sequence;
++\t\t__entry->skb_len = data->skb_len;
++\t\t__entry->head_len = data->head_len;
++\t\t__entry->data_len = data->data_len;
++\t\t__entry->nr_frags = data->nr_frags;
++\t\t__entry->desc_idx = data->desc_idx;
++\t\t__entry->map_len = data->map_len;
++\t\t__entry->desc_size = data->desc_size;
++\t\t__entry->des0 = data->des0;
++\t\t__entry->des1 = data->des1;
++\t\t__entry->des2 = data->des2;
++\t\t__entry->des3 = data->des3;
++\t\t__entry->tail_arg = data->tail_arg;
++\t\t__entry->tail_readback = data->tail_readback;
++\t\t__entry->tx_status = data->tx_status;
++\t\t__entry->dma_start_rc = data->dma_start_rc;
++\t\t__entry->tail_rc = data->tail_rc;
++\t\t__entry->ring_dma = data->ring_dma;
++\t\t__entry->buf_dma = data->buf_dma;
++\t\t__entry->tail_dma = data->tail_dma;
+\t),
