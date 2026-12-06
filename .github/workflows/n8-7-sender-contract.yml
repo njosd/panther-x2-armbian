@@ -35,6 +35,11 @@ jobs:
           grep -Fxq 'N8-7 frame contract self-test: PASS' output/self-test.txt
           grep -Fxq 'length=1514 ethertype=0x88b5 marker=N87M sequence=00000001' output/self-test.txt
           sha256sum output/n87-tx-once | tee output/SHA256SUMS
+      - name: Validate iMac capture helpers
+        run: |
+          set -euo pipefail
+          bash -n scripts/panther-x2-n8-7-tx-once/imac-capture.sh
+          python3 -m py_compile scripts/panther-x2-n8-7-tx-once/verify-imac-pcap.py
       - name: Upload sender and test evidence
         uses: actions/upload-artifact@v6
         with:
