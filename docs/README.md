@@ -4,6 +4,7 @@
 
 ## 当前唯一执行主线：项目 A
 - [N8-5 P2/P3 单帧 TX 运行时证据与 MMC 统计复核（2026-12-05，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：单帧 descriptor completion/reclaim 已验证；MMC TX 聚合计数记录一帧/68 字节，good-only 值未保留；发送后既有 GMAC Reg0 解码为 GMAC_CONFIG、TE=1/RE=1；与 6.1.116 黄金基线对照后确认广播分类/长度桶零值无判别力。
+- [6.18.63 启动日志与黄金基线逐次对照（2026-12-06）](reports/2026-12/PANTHER-X2-PROJECT-A-BOOT-LOG-GOLDEN-COMPARISON-20261206.md)：6.1.116 完整日志与 6.18.63 三份独立启动记录逐项对照；未见 RXP 启用 marker。6.1.65 目前只有报告摘要，完整原始日志未找到，相关 marker 状态保持 unknown。
 - [6.18.63 G5-A2 / 3E UART 启动日志（2026-12-05，脱敏）](../evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log)：完整用户提供启动会话的脱敏归档，含 SPL/U-Boot、Linux kernel startup 和 BL-02 read-only shell；用于与 6.1.116 黄金日志逐项对照。
 - [N8-3 RTL8211F PHY PCS Loopback 实机尝试报告（2026-12-04）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)：完整记录三次 BMCR 写入尝试、carrier/TE/RE 状态变化、20 帧发送未进入 MAC、QDISC_BYPASS 返回 ENOBUFS 及最终恢复；结论为测试无效，不能判 PHY PCS PASS/FAIL。
 - [TX 帧完整性判别与 N8-2 结果复核（2026-12-04）](reports/2026-12/PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)：两轮广播压力发送（第二轮 593,032 帧）与对端网卡统计对照，排除发帧数/帧长不一致，强烈反对有效广播帧仅 payload 错误；NDIS CRC/error 上报未验证，FCS 后线路错误仍未知；同时重申 N8-2 不重跑、失败点未定位。
