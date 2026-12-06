@@ -1379,7 +1379,7 @@ Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 
 
 ## 2026-12-06 N87 READY/WAIT 基线包
 
-已从 `project-a-3e-bl-2-n8-5-2` 建立独立分支 `project-a-n87-ready-baseline`，不覆盖 BL-2。N87 采用用户确认的方案 1：上电自动进入 N8-7 诊断 READY/WAIT，执行 console-only 只读检查并等待人工指令。SU08G 的 3E_DATA 通过 ext4 `ro,noload` 挂载；/dev、/proc、/sys、/run、/tmp 在 chroot 中使用 RAM bind mount。启动阶段禁止 interface UP/DOWN、IP/DHCP/ARP、EEE 修改、PHY/MDIO/GRF/CRU/PMIC/MMIO 写入、N8-7 one-shot probe 注册/执行及任何 TX 帧。eMMC 不挂载、不访问。
+已从 `project-a-3e-bl-2-n8-5-2` 建立独立分支 `project-a-n87-ready-baseline`，不覆盖 BL-2。N87 采用用户确认的方案 1：上电自动进入 N8-7 诊断 READY/WAIT，执行 console-only 只读检查并等待人工指令。SU08G 的 3E_DATA 通过 ext4 `ro,noload` 挂载。**本段最初的 RAM bind mount 与禁止 interface UP/DOWN 描述已被后续修订取代，不再作为现行策略。** 现行方案见下方 Debian 用户空间过渡记录：BusyBox 仅用于 RAM 引导/救援；Debian util-linux 管理 chroot 内 /run、/tmp；仅在 N87 检查中请求 eth0 administrative UP。仍禁止 IP/DHCP/ARP、EEE 修改、PHY/MDIO/GRF/CRU/PMIC/MMIO 写入、N8-7 one-shot probe 注册/执行及任何 TX 帧。eMMC 不挂载、不访问。
 
 - N87 专项报告：[N87 READY/WAIT 基线包](../2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)。
 - 构建工作流：`.github/workflows/build-panther-x2-3e-package.yml`（N87 分支版本）。
@@ -1394,3 +1394,21 @@ N87 CI 最终结果更新（2026-12-06）：Run 47601688653 已成功，Artifact
 N87 follow-up correction (2026-12-06): startup log review found BusyBox mount --bind incompatibility in 3E entry. Replaced bind mounts with direct devtmpfs/proc/sysfs and RAM tmpfs mounts inside chroot. N87 now requests eth0 administrative UP solely for carrier/link observation; no IP/DHCP/ARP/test frame, EEE/PHY/MMIO write, or one-shot probe. This is a package-definition change only; awaiting CI and hardware verification.
 
 N87 correction and CI acceptance (2026-12-06): the original 3E entry failed because the frozen BusyBox mount parser rejected mount --bind. The corrected branch mounts devtmpfs/procfs/sysfs directly and uses RAM tmpfs for /run and /tmp inside the chroot. N87 requests eth0 administrative UP only after registration, then reports ip link, operstate, carrier, PHY association and read-only ethtool/EEE state. No IP/DHCP/ARP/test frame, EEE/PHY/MDIO/GRF/CRU/PMIC/MMIO write, or N8-7 probe execution. Corrected package CI run 47604530720 passed at commit 31bfab002bafe8b656c4a99dbaa52e3597ad3d3c; artifact 15969120913; ZIP SHA256 4f98a8a5a26073a88f9f7f7f59d4bcb41fd2756bc6d84f57499fe6e36e78382e. PREPARE-ONLY only: image not written to SU08G and not booted; 3E entry, eth0 admin-UP, carrier and PHY/link status are unverified on hardware.
+
+
+## 2026-12-06 N87 Debian 诊断用户空间过渡与 CI 验收
+
+最新实机日志中，Linux 6.18.63、Panther X2 型号识别、4 CPU、SU08G TF、GMAC 驱动及 RTL8211F PHY 均有正向启动证据；3E_DATA 以 ext4 `ro,noload` 成功只读挂载。随后 BusyBox tmpfs mount 拒绝 `nosuid`，导致 N87 Debian 工具入口未执行。因此本次启动没有执行 eth0 admin-UP，也没有 carrier/PHY/EEE 运行态结果。
+
+N87 工具包本来就包含 Debian Bookworm ARM64 完整离线 rootfs（bash、util-linux、iproute2、ethtool 等），无需再造第二套发行版。已完成以下架构调整：
+
+- BusyBox 静态 initramfs 保留为 RAM 早期引导和救援 shell。
+- BusyBox 只执行 devtmpfs、procfs、sysfs 的直接挂载，不使用 bind mount。
+- 进入 Debian chroot 后，由 Debian `/usr/bin/mount` 创建 /run、/tmp 的 RAM tmpfs。
+- Debian rootfs 的 mount 程序和 /run、/tmp 目录纳入 CI 检查。
+- U-Boot banner 与 Linux N87 策略统一：eth0 administrative UP 仅在 N87 诊断阶段执行。
+- 继续保持 3E_DATA `ro,noload`；不启动网络管理服务，不配置 IP/DHCP/ARP，不发测试帧，不执行 N8-7 one-shot，不写 EEE/PHY/MDIO/GRF/CRU/PMIC/MMIO，不访问 eMMC。
+
+CI run [47606277384](https://github.com/njosd/panther-x2-armbian/actions/runs/47606277384)（run #74）于 2026-12-06 SUCCESS，提交 `ec137cbeaf9e7e5efcaaf295f587d2c0e33e9929`。Artifact `panther-x2-project-a-n87-SU08G-PREPARE-ONLY`，ID `15968878621`，ZIP 93,064,315 bytes，GitHub SHA-256 digest `3964876b5d6bb2b01098ca28060bdf70db498d3c7c2ce369c6af9e1afe08201c`，有效期至 2027-01-05 04:12:26 UTC。18 个主要 workflow steps 均成功。
+
+**验收边界：** 目前仅云端构建、包结构及静态检查通过；Debian chroot 在 Panther 实机上的启动、/run 与 /tmp 挂载、eth0 admin-UP、carrier/PHY/EEE 观察仍待实机验证。没有写入 SU08G，也没有触碰 eMMC。Artifact 为 PREPARE-ONLY，任何物理介质写入须另行获得明确授权。详见 [N87 专项报告](../2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)。
