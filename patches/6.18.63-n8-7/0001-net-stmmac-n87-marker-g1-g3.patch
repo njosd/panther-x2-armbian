@@ -8,14 +8,14 @@ last descriptor. No packet, DMA, descriptor ownership, or hardware state
 is modified by these probes.
 
 ---
- drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 40 +++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 30 +++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2849,0 +2849,18 @@
+@@ -2849,0 +2849,17 @@
 +/*
 + * N8-7 marker matcher. skb_copy_bits() handles a non-linear skb safely.
 + */
@@ -49,14 +49,14 @@ index d96ab66401ba90535c18674ac69e0c248ac14249..00000000000000000000000000000000
  		/* Just consider the last segment and ...*/
  		if (likely(!(status & tx_not_ls))) {
  			/* ... verify the status error condition */
-@@ -4869,5 +4895,6 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4869,5 +4894,6 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	int entry, first_tx;
  	dma_addr_t dma_addr;
 +	bool n87_probe = stmmac_n87_match(skb);
  
  	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
  		stmmac_stop_sw_lpi(priv);
-@@ -4875,5 +4902,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+@@ -4875,5 +4900,9 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	if (skb_is_gso(skb))
  		return stmmac_tso_xmit(skb, dev);
  
