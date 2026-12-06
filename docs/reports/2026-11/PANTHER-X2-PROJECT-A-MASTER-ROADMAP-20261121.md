@@ -1143,3 +1143,10 @@ N8-5 实机仅记录 GB 聚合计数 1 frame / 68 bytes，以及 underflow=0、c
 N8-5 §11.3 已有的发送后 dump 记录 `GMAC Reg0=0x08072203`。6.18.63 固定源码 `dwmac4_dump_regs()` 以 Reg index × 4 读取 MAC core，Reg0 对应 `GMAC_CONFIG` offset 0；TE/RE 分别为 bit1/bit0。该快照因此确认发送后 TE=1、RE=1。与接口 start 时的 `P2_START_TE=1` 合并，已排除“接口 TX 一直未使能”的简单假设；但帧内同步状态仍 unknown。仅解码既有快照，不再做宽范围寄存器读取。
 
 当前 TX 证据链进一步延伸为：DMA descriptor 完成/reclaim → MMC TX aggregate frame/byte accounting → 接口 start 与发送后 TE 均为 1。尚未直接观测目标帧瞬间 GMAC_DEBUG TPESTS、MTL FIFO 状态或 RGMII pin output。下一步静态分析重点应放在 GMII TX protocol engine 与 RGMII 边界，不再把“TE 一直为 0”列为主因。
+
+
+### 2026-12-06：EEE/LPI TX 唤醒路径审查
+
+N8-5 记录 EEE enabled-active，但这只证明 EEE 已协商/启用，不证明目标帧发送瞬间处于 LPI。三版本源码对照显示，GMAC4 默认 `eee_timer=1000ms` 对应 `tx_lpi_timer=1,000,000us`，低于 `STMMAC_ET_MAX=0xFFFFF`；6.1.65/6.1.116 使用 GMAC4 硬件 LPI entry timer，6.18.63 phylink callback 也使用同一硬件 timer，未发现默认 TX wakeup 语义回归。Rockchip glue 未设置 TX LPI clock-gating flags，按默认配置不应停止 MAC TX clock。
+
+N8-5 未保留 `irq_tx_path_in_lpi_mode_n` / `irq_tx_path_exit_lpi_mode_n`，也未记录目标帧前后的 LPI state；目标帧约在 link-up 1,119 秒后发送，若期间没有其他 TX，LPI timer 有足够时间进入 LPI，但实际状态 unknown。EEE 保留为次级未验证条件，不提升为根因；不关闭 EEE、不补发帧。
