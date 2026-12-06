@@ -29,6 +29,8 @@ env:
   N87_TOOLS_RUN_ID: "47665570832"
   N87_TOOLS_ARTIFACT: "panther-x2-project-a-n87-one-shot-tools-static-aarch64"
   N8_7_PATCH_SHA256: "2da2348ef08e6c8474624d0bfb8366451b5f00d7db4ab035a467e803c6e7c693"
+  KERNEL_BUILD_REUSE_RUN_ID: "47708736468"
+  KERNEL_BUILD_REUSE_ARTIFACT: "panther-x2-project-a-n8-7-SU08G-Etcher-PREPARE-ONLY"
 
 jobs:
   build-and-package:
@@ -70,6 +72,15 @@ jobs:
           path: work/n87-tools
           repository: njosd/panther-x2-armbian
           run-id: ${{ env.N87_TOOLS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download the single N8-7 kernel build from the preceding run
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.KERNEL_BUILD_REUSE_ARTIFACT }}
+          path: work/reused-build
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.KERNEL_BUILD_REUSE_RUN_ID }}
           github-token: ${{ github.token }}
 
       - name: Verify all frozen inputs
@@ -140,6 +151,7 @@ jobs:
           grep -Fq "stmmac_n87_g4" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 
       - name: Recreate frozen kernel configuration without drift
+        if: false
         run: |
           set -euo pipefail
           SRC="$GITHUB_WORKSPACE/work/linux"
@@ -156,6 +168,7 @@ jobs:
           echo "$RELEASE" > work/kernel-release.txt
 
       - name: Compile N8-7 stmmac object and complete ARM64 kernel image
+        if: false
         run: |
           set -euo pipefail
           SRC="$GITHUB_WORKSPACE/work/linux"
@@ -172,6 +185,17 @@ jobs:
           install -m 0644 "$OUT/.config" work/output/build-evidence/kernel.config
           cp work/kernel-release.txt work/output/build-evidence/
           sha256sum work/output/build-evidence/* > work/output/build-evidence/SHA256SUMS
+
+      - name: Restore the already-built N8-7 kernel evidence (no rebuild)
+        run: |
+          set -euo pipefail
+          test -s work/reused-build/build-evidence/Image
+          test -s work/reused-build/build-evidence/kernel.config
+          test -s work/reused-build/build-evidence/stmmac_main.o
+          (cd work/reused-build/build-evidence && sha256sum --check SHA256SUMS)
+          mkdir -p work/output
+          cp -a work/reused-build/build-evidence work/output/build-evidence
+          cp work/output/build-evidence/kernel-release.txt work/kernel-release.txt
 
       - name: Expand frozen SU08G raw image and inject N8-7 boot payload and tools
         run: |
