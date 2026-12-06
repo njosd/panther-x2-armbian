@@ -200,11 +200,11 @@ jobs:
           for item in Image kernel.config uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
             test -s "work/mnt-boot/$item"
           done
-          install -m 0644 work/output/build-evidence/Image work/mnt-boot/Image
-          install -m 0644 work/output/build-evidence/kernel.config work/mnt-boot/kernel.config
-          mkdir -p work/mnt-boot/N8-7
-          install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-boot/N8-7/
-          cat > work/mnt-boot/N8-7/N8-7-KERNEL-MANIFEST.txt <<EOF
+          sudo install -m 0644 work/output/build-evidence/Image work/mnt-boot/Image
+          sudo install -m 0644 work/output/build-evidence/kernel.config work/mnt-boot/kernel.config
+          sudo mkdir -p work/mnt-boot/N8-7
+          sudo install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-boot/N8-7/
+          sudo tee work/mnt-boot/N8-7/N8-7-KERNEL-MANIFEST.txt >/dev/null <<EOF
           status=PASS_PREPARE_ONLY
           kernel_release=$(cat work/kernel-release.txt)
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
@@ -218,18 +218,18 @@ jobs:
           n87m_frame_tx=not_performed
           physical_media_write=not_performed
           EOF
-          (cd work/mnt-boot/N8-7 && sha256sum 0001-net-stmmac-n87-g1-g4-tracepoints.patch N8-7-KERNEL-MANIFEST.txt > SHA256SUMS)
+          sudo sh -c 'cd work/mnt-boot/N8-7 && sha256sum 0001-net-stmmac-n87-g1-g4-tracepoints.patch N8-7-KERNEL-MANIFEST.txt > SHA256SUMS'
           sudo sync
           sudo umount work/mnt-boot
           sudo mount "${LOOP}p2" work/mnt-data
-          mkdir -p work/mnt-data/3e/n87/source
-          install -m 0755 work/n87-tools/panther-n87-tx-aarch64 work/mnt-data/3e/n87/panther-n87-tx
-          install -m 0644 work/n87-tools/README.md work/mnt-data/3e/n87/
-          install -m 0644 work/n87-tools/verify-n87-pcap.py work/mnt-data/3e/n87/
-          install -m 0644 work/n87-tools/capture-n87-macos.sh work/mnt-data/3e/n87/
-          install -m 0644 work/n87-tools/manifest.txt work/mnt-data/3e/n87/N87M-FRAME-MANIFEST.txt
-          install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-data/3e/n87/source/
-          cat > work/mnt-data/3e/n87/N8-7-TEST-PLAN.txt <<'EOF'
+          sudo mkdir -p work/mnt-data/3e/n87/source
+          sudo install -m 0755 work/n87-tools/panther-n87-tx-aarch64 work/mnt-data/3e/n87/panther-n87-tx
+          sudo install -m 0644 work/n87-tools/README.md work/mnt-data/3e/n87/
+          sudo install -m 0644 work/n87-tools/verify-n87-pcap.py work/mnt-data/3e/n87/
+          sudo install -m 0644 work/n87-tools/capture-n87-macos.sh work/mnt-data/3e/n87/
+          sudo install -m 0644 work/n87-tools/manifest.txt work/mnt-data/3e/n87/N87M-FRAME-MANIFEST.txt
+          sudo install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-data/3e/n87/source/
+          sudo tee work/mnt-data/3e/n87/N8-7-TEST-PLAN.txt >/dev/null <<'EOF'
           N8-7 controlled runtime test — manual one-shot only
 
           1. Boot this PREPARE-ONLY image only after separately authorizing the SU08G hardware test.
@@ -250,7 +250,7 @@ jobs:
           No automatic transmission, retry, DHCP/ARP, IP setup, interface reconfiguration, or repeated test is performed by this image.
           Enable both trace events before the attempt: G1/G2/G3 are in stmmac_n87_tx; G4 samples are in stmmac_n87_g4.
           EOF
-          (cd work/mnt-data && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS)
+          sudo sh -c 'cd work/mnt-data && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
           (cd work/mnt-data && sha256sum --check 3e/SHA256SUMS)
           sudo sync
           sudo umount work/mnt-data
