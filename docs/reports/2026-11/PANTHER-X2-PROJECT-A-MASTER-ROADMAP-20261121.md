@@ -1115,7 +1115,7 @@ N8-7 不把硬件测量作为验收条件。所有结论标注实机已验证、
 - 两者完整 GMAC probe 片段均未见 `Enabling HW TC` / `RX Parser`。这不等于直接读到 `frpsel=0`，但说明当前没有 RXP `tc_entries` 分配/配置调用的正向日志证据；RXP 整寄存器恢复竞态进一步降级，暂不列入主线。
 - 6.1.65 的既有报告确认 RTL8211F、RGMII、1Gbps/Full 与平台驱动绑定；尚未在仓库找到完整原始启动日志，RXP marker 状态继续 unknown。
 
-N8-5 既有 trace 的 `dwmac4_dma_start_tx` 记录 `gmac_config=08078203 te=1`，证明该次接口 TX start 时 TE 已置位。目标帧 P0 与该 start trace 相隔约 1,123 秒，因此不证明目标帧发送瞬间 TE 仍为 1。后续主线集中在 TX 实际经过的 MAC TX enable、MTL TX FIFO 与 GMII TX 状态推进，保持源码结论、启动状态与逐帧窗口状态的证据边界。
+N8-5 既有 trace 的 `dwmac4_dma_start_tx` 记录 `gmac_config=08078203 te=1`；发送后既有 GMAC Reg0=0x08072203 经固定源码映射为 GMAC_CONFIG，确认 TE=1/RE=1、DM=1、1000Mbps Full 编码、LM=0。目标帧精确发送窗口仍无同步 TE 采样。后续主线集中在 TX 实际经过的 MAC core、GMII TX 状态推进与 MTL TX pause 状态，保持源码结论、启动状态、发送后快照与逐帧窗口状态的证据边界。
 
 
 ### 2026-12-06：N8-5 MAC MMC TX 统计边界进一步厘清
