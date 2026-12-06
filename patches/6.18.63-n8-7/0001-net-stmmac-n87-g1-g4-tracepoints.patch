@@ -773,7 +773,7 @@ diff --git a/include/trace/events/stmmac.h b/include/trace/events/stmmac.h
 new file mode 100644
 --- /dev/null
 +++ b/include/trace/events/stmmac.h
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,125 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#undef TRACE_SYSTEM
 +#define TRACE_SYSTEM stmmac
