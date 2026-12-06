@@ -837,7 +837,8 @@ G5-A2 `kernel.config` 已确认：
 - matcher 还记录 `skb_headlen`、`data_len`、`nr_frags`、queue；不假设一定是单 descriptor。
 - 在普通 `stmmac_xmit()` 入口识别 candidate；为避免 `NETDEV_TX_BUSY` 重试消耗 one-shot，只有通过 TX ring availability 检查后才用 per-device `atomic_t` claim。EST max-SDU drop 分支单独 claim 并记录 drop reason。
 - G1 timestamp 在入口采集，event 可在 ring availability 检查后写出；mapping failure / max-SDU drop 必须有明确终止事件。
-- 不保存跨越 skb 生命周期的裸指针。G3 在 clean 阶段重新匹配 skb marker。
+- per-device `atomic_t` 状态机：0=idle，G1 claim 0→1，mapping/drop/tail callback 失败时 1→3 terminal，G3 在 OWN-clear + `dma_rmb()` 后用 1→2 原子 claim completion；reclaim 记录只允许状态 2。这样并发队列或重复 marker 不会产生多个 G1/G3 归属。
+- 不保存跨越 skb 生命周期的裸指针。G3 在 clean 阶段重新匹配 skb marker；只有状态仍为 1 的首个完成 skb 可以推进状态。
 
 #### 3. G2 hook 和 callback 结果回传
 
