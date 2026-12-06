@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/build-panther-x2-n8-7-etcher-package.yml'
       - 'patches/6.18.63-n8-7/**'
+      - 'scripts/panther-n8-7/**'
   workflow_dispatch:
 
 permissions:
