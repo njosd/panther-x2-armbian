@@ -1032,8 +1032,16 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
   - Run 47667089658：同一旧 patch 快照仍因 hunk 行数错误失败。
   - Run 47667143267：N8-7 patch hunk 修正后，冻结定义仓库的三个浅层 commit 连续 fetch 遇到 Git “shallow file has changed since we read it”，尚未进入 G2/G4 或 N8-7 patch 检查。
 - 已将冻结定义仓库的三个 commit fetch 合并为一次 Git fetch。Run 47667345322 中，源码 fetch、冻结 patch lineage、G2/G4 基础检查与 N8-5 overlay 检查全部通过；N8-7 patch 在 stmmac_main.c 约 4878 行处 apply 失败。该失败是补丁上下文不匹配，不是编译错误。
-- 为定位具体失败 hunk，已将 workflow 改为 apply-check 失败时运行 git apply --reject 并打印 .rej；最新 Run 47667576109 正在执行，目前仍处于固定源码 fetch 阶段，尚未到达 reject 诊断步骤。
+- 为定位具体失败 hunk，workflow 已增加 apply-check 失败时运行 git apply --reject 并打印 .rej。Run 47667576109 的 .rej 确认仅 hunk #12 被拒绝；进一步对照发现 hunk #11 与 #12 重复包含 `if (priv->est && priv->est->enable &&` 这一上下文行，导致 unified-diff hunk 边界重叠。
 - 上述失败属于 CI patch/workflow 校验问题，不构成硬件故障结论；当前不能宣称 N8-7 patch apply 或编译通过。该 workflow 不编译内核、不生成 Image。
+
+
+#### N8-7 patch hunk 重叠修正（2026-12-06）
+
+- 已将 `stmmac_xmit()` 入口 hunk #11 收窄到 GSO 分支结束，不再包含 EST 检查首行；hunk #12 保留完整 EST/max_sdu 与 ring availability 改动。
+- hunk #11 行数更新为 `@@ -4864,14 +4978,19 @@`；hunk #12 新位置更新为 `@@ -4878,16 +4996,21 @@`。这样两个 hunk 在旧文件和新文件中的边界均不重叠。
+- 修正提交：`26dc15cc38b794be66c6c7b1f9428b51c017b03b`；workflow 增加 hunk 边界说明并触发新的静态审计：Run `47668961874`。
+- 此次只修补丁文本的 hunk 边界和计数，没有改变 N87M 匹配条件、G1/G2/G3/G4 逻辑、寄存器访问或硬件配置；尚待 CI 证明 apply 和全部静态断言通过。
 
 #### 当前边界与下一步
 
@@ -1042,4 +1050,4 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
 - 未执行：kernel compile、Image/package build、Etcher 包装、SU08G 写卡、Panther 启动、tracefs 配置、N87M one-shot、iMac 实际抓包。
 - SN64G 与 eMMC 未操作。当前没有任何实机测试帧已发送的结论。
 
-后续动作：等待 Run 47667345322 完成；若通过，再进行 patch 编译审查和一次集成构建，不再单独重复已经通过的工具构建。
+后续动作：等待 Run 47668961874 完成；只有静态 apply 与 G1–G4 契约断言全部通过后，才评估一次性 kernel compile/build，不重复工具构建。
