@@ -50,7 +50,7 @@ flowchart TD
     classDef probe fill:#dbeafe,stroke:#2563eb,color:#1e3a8a,stroke-width:1.2px;
 ```
 
-**当前已确认的最后一个绿色节点：DWMAC4 descriptor writeback / skb reclaim。** 从该节点往后的 MAC transmitter enable、RGMII 波形、PHY 线侧发送及对端交付均未形成直接证据闭环。iMac 未捕获目标帧是端到端失败证据，但不能反推故障必然位于 PHY。
+**当前已确认的最后一个绿色证据层：DWMAC4 descriptor writeback / skb reclaim，加上 N8-5 的 MAC MMC TX aggregate accounting。** N8-5 另确认 TX start 时 TE=1、发送后既有快照 TE/RE=1；目标帧精确发送窗口的 TE、MTL FIFO、GMII TPESTS 仍未同步观察。RGMII 波形、PHY 线侧发送及对端交付仍未形成直接证据闭环。
 
 ## 2. 绿色节点的证据
 
@@ -69,7 +69,7 @@ N7 trace 完整性：369/369 entries；overrun、commit overrun、dropped events
 
 | 节点 | 当前状态 | 已有证据 / 缺口 |
 |---|---|---|
-| GMAC transmitter enable（TE） | **未验证** | DWMAC4 `GMAC_CONFIG_TE` 为 bit 1；N7 未记录该位运行时 readback。G6-B open 日志有接口与 link-up 记录，但不能替代 TE 状态。 |
+| GMAC transmitter enable（TE） | **部分观察，帧内未知** | N8-5 TX start trace 的 TE=1；发送后既有 GMAC Reg0 解码为 `GMAC_CONFIG`，TE/RE=1。目标帧精确发送窗口没有同步 readback，不能证明帧内恒为 1。 |
 | MAC → RGMII TXC/TXD/TX_CTL | **未验证** | 无 TX 时钟、数据、控制信号波形或等价直接观测。 |
 | RTL8211F PHY 接收与编码 | **未验证** | 无 MAC-to-PHY 输入侧与 PHY 内部发送处理的直接证据。 |
 | PHY MDI 差分发送 | **未验证** | 无合适线侧仪器测量。 |
@@ -226,10 +226,10 @@ N8-2 的回环点在 RK3566 DWMAC MAC 内部，不经过 RTL8211F 的数据回�
 
 ## 12. 更新后的总判断
 
-截至 2026-12-03：
+截至 2026-12-06（本节为历史快照，后续以本报告末尾 12-06 更新为准）：
 
 - **绿色：** N7 已验证到 DWMAC4 descriptor writeback/reclaim；四个核心探针各自位置与观察结果已明确。
-- **橙色：** TE 运行时值、MAC→RGMII 波形、PHY PCS/编码、MDI 线侧发送、交换机/对端物理接收仍未形成直接证据闭环；N8-1 EEE 受控 A/B 结果不完整；N8-3 PHY PCS loopback 仅有计划、尚未执行。
+- **橙色：** TE 在 TX start 和发送后两个观察点已为 1，但目标帧窗口仍未知；MAC→RGMII 波形、PHY PCS/编码、MDI 线侧发送、交换机/对端物理接收仍未形成直接证据闭环；N8-1 EEE 受控 A/B 结果不完整；N8-3 三次裸写 MDIO 尝试无效，未形成有效 PCS 测试（非 PASS/FAIL）。
 - **独立失败诊断：** N8-2 MAC 内部 loopback 单次 FAIL（rx_seen=0、-ETIMEDOUT），失败环节未定位；不外推为 PHY 或物理链路损坏。
 - **红色：** N7 对端 iMac en0 未捕获目标帧，端到端 TX 交付验收仍未通过。
 
@@ -295,3 +295,10 @@ N8-5 接口 TX start trace 记录 TE=1；原报告中发送后保存的 `GMAC Re
 ## 2026-12-06 MTL active TX queue count 证据修正
 
 Panther X2 的 6.18.63 / 6.1.65 / 6.1.116 DTS 均未设置 `snps,tx-queues-to-use`；三版本 STMMAC 平台数据默认 active TX queues=1。驱动为 netdev 预分配 8 个 queue，因此 N8-5 `ip link` 的 `numtxqueues=8` 是 allocation count，不是 active MTL TX queue count。实际 queue count 可被 `ethtool -L` / DWMAC510 mqprio runtime configuration 改变，N8-5 未保存 `ethtool -l` 快照，故实际运行值仍标记为未实测；默认 1 是当前最有根据的预期。
+
+
+## 2026-12-06 N8-7 one-shot 探针源码落点复核
+
+固定 6.18.63 源码确认 tail-pointer 写入发生在 `stmmac_flush_tx_descriptors()` 内的 `wmb()` 之后；探针的短窗口采样应从该函数返回后开始。descriptor completion 快照应在 `stmmac_tx_clean()` 确认 OWN 清零后、skb 释放前，以唯一 marker 关联目标 skb。q0 MTL debug 地址应使用平台地址 helper，不硬编码寄存器默认偏移。
+
+该方案仍为**待授权提案**，未构建、未写卡、未重启、未发帧。即使采样到 GMII TPESTS/MTL FIFO 活动，也只能证明 MAC 内部状态机活动，不能宣称 RGMII 电气输出或 PHY MDI 发射已验证。详见 [N8-7 计划 §6.18](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#618-n8-7-one-shot-探针源码落点与可行性复核-2026-12-06)。
