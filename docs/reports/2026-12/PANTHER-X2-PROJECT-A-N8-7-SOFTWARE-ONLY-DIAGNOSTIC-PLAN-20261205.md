@@ -385,3 +385,37 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 在 DTS 默认单 active TX queue、TX COE 使 q0 进入 SF mode 的条件下，6.18 与两个 6.1 黄金版本的 MTL TX 配置路径没有发现会阻断 q0 的明确版本差异。N8-5 已证明 q0 descriptor/tail/complete/reclaim 路径执行，但没有 MTL TX operation-mode 的硬件 readback，也没有 TX FIFO 出队状态采样。
 
 **结论：** MTL TX FIFO 仍是 MAC 内部到 GMII 前的未验证硬件状态边界；目前证据不支持将其归因于 6.18 的软件配置回归。下一步若要跨过此边界，需要在目标帧窗口同步观察 q0 MTL TX debug/TQS 状态；现有历史报告无法补回该值。
+
+
+### 6.14 下一项最小化软件观测方案（提案；未授权执行、未构建、未发帧）
+
+当前源码/历史报告审查已把未闭环点收敛到 **q0 MTL TX FIFO → GMAC GMII TX protocol engine**。既有 `ethtool -S` 采样不同步且会消费 MMC RESET_ON_READ，`ethtool -d` 是宽寄存器 dump；因此若继续实机验证，建议用固定版本内核中的窄范围只读观测，而不是重复上述命令。
+
+#### 探针设计
+
+- 基于固定 6.18.63 源码，仅增加 N8-7 one-shot instrumentation；不改 TX queue 配置、DMA 描述符、PHY、EEE、clock、link 或网络参数。
+- 只读寄存器范围：
+  1. `GMAC_CONFIG`：确认发送窗口 TE；
+  2. DMA q0 `TX_CONTROL`：确认 ST；
+  3. `MTL_CHAN_TX_OP_MODE(q0)`：记录 TSF/TXQEN/TQS；
+  4. `MTL_CHAN_TX_DEBUG(q0)`：记录 FIFO full/not-empty、read-controller 与 TXPAUSED；
+  5. `GMAC_DEBUG`：记录 TFCSTS 与 TPESTS。
+- 在目标帧 tail-pointer 提交前读取配置快照；提交后以 1 µs 间隔做最多 20 次 `GMAC_DEBUG` / `MTL_CHAN_TX_DEBUG(q0)` 只读采样；描述符 completion 后再读一次 TE/ST 与 q0 MTL 配置。采样数据先放入内存缓冲区，窗口结束后再输出，避免每个采样点的文本日志开销。
+- 探针只执行 `readl()`，不写寄存器；不使用 `devmem`、不 mount debugfs、不调用 `ethtool -d` 或 `ethtool -S`，不读写 MDIO/PHY/GRF/CRU/PMIC。
+
+#### 唯一测试帧提案
+
+- 恰好 **1 帧**，AF_PACKET raw frame，经 `eth0`、queue 0 发送。
+- Ethernet frame 长度：**1514 bytes（14-byte Ethernet header + 1500-byte payload；不含 FCS）**，标准 MTU 内；较 N8-5 的 64-byte 帧提供约 12 µs 的 1Gbps 线速发送窗口，便于 1 µs 采样。
+- 目的 MAC：broadcast；源 MAC：当次运行接口 MAC；EtherType：`0x88b5`；payload 含唯一 marker `N87M`、sequence=1，其余为固定可复现填充。
+- 不配置 IP，不触发 ARP/DHCP，不建立连接；对局域网的影响仅为一个可被同网段设备看到的广播测试帧。可由 iMac 同步抓取唯一 marker，作为独立外部观察。
+
+#### 安全与执行门槛
+
+此方案目前只是研究提案，**尚未执行、尚未构建探针内核、未烧录 TF、未重启设备、未发送任何新帧**。实际执行前必须由用户明确批准该 one-shot frame 及探针内核准备；后续若需要写入 SU08G TF/重启，还需单独确认操作步骤。SN64G TF、eMMC 和现有服务不触碰。
+
+**预期判别：**
+- `TE=0` 或 `ST=0`：回到 MAC/DMA enable 状态；
+- `TE=1, ST=1`，但 MTL FIFO 状态不推进：聚焦 q0 MTL TX queue/FIFO 配置或 DMA→MTL 交接；
+- MTL TX FIFO 有活动而 `TPESTS` 始终无活动：聚焦 MTL→GMII TX protocol engine；
+- `TPESTS=1` 且 TX control 状态推进，但 iMac 仍未捕获唯一 marker：软件可见 MAC TX engine 已运行，剩余边界收敛到 GMII/RGMII 输出及后续物理路径（不以此单独宣称 PHY MDI 波形已验证）。
