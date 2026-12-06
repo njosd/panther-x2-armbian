@@ -162,3 +162,5 @@ jobs:
             work/kernel-build.log
           if-no-files-found: error
           retention-days: 30
+
+# Re-run after N8-7 patch whitespace correction.
