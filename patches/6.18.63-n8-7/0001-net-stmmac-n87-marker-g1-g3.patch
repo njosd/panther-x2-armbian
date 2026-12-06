@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Panther X2 Project <noreply@example.invalid>
+Date: Sun, 6 Dec 2026 10:00:00 +0800
+Subject: [PATCH] net: stmmac: add conditional N8-7 marker and completion probes
+
+This first probe slice is deliberately limited to marker identity (G1)
+and last-descriptor completion (G3). It does not change packet contents,
+DMA mappings, descriptor ownership, queue selection, or hardware settings.
+
+The probe is silent for all non-matching traffic.
+
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 43 +++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -4850,6 +4850,34 @@ static int stmmac_tso_xmit(struct stmmac_priv *priv, struct sk_buff *skb,
+ 	return ret;
+ }
+ 
++/*
++ * N8-7 uses a private EtherType and fixed marker.  skb_copy_bits() is
++ * intentional: the first 22 bytes need not all be in the linear head.
++ */
++static bool stmmac_n87_match(const struct sk_buff *skb)
++{
++	u8 header[22];
++
++	if (skb->len != 1514)
++		return false;
++
++	if (skb_copy_bits(skb, 0, header, sizeof(header)))
++		return false;
++
++	return header[12] == 0x88 && header[13] == 0xb5 &&
++	       !memcmp(header + 14, "N87M", 4) &&
++	       header[18] == 0x00 && header[19] == 0x00 &&
++	       header[20] == 0x00 && header[21] == 0x01;
++}
++
+ /*
+  *  stmmac_xmit
+  *  Description : this is the tx entry point of the driver.
+@@ -4868,6 +4896,7 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	int entry, first_tx;
+ 	dma_addr_t dma_addr;
++	bool n87_probe = stmmac_n87_match(skb);
+ 
+ 	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
+ 		stmmac_stop_sw_lpi(priv);
+@@ -4877,6 +4906,11 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	if (skb_is_gso(skb))
+ 		return stmmac_tso_xmit(skb, dev);
+ 
++	if (n87_probe)
++		netdev_info(dev, "N87 G1 match len=%u headlen=%u nr_frags=%u queue=%u skb=%p\n",
++			    skb->len, skb_headlen(skb),
++			    skb_shinfo(skb)->nr_frags, queue, skb);
++
+ 	if (priv->est && priv->est->enable &&
+ 	    priv->est->max_sdu[queue]) {
+@@ -2903,6 +2937,13 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 		 */
+ 		dma_rmb();
+ 
++		/* N8-7 skb association exists only on the final descriptor. */
++		if (skb && stmmac_n87_match(skb) && !(status & tx_not_ls))
++			netdev_info(priv->dev,
++				    "N87 G3 complete queue=%u entry=%u len=%u headlen=%u nr_frags=%u status=%08x error=%u\n",
++				    queue, entry, skb->len, skb_headlen(skb),
++				    skb_shinfo(skb)->nr_frags, status,
++				    !!(status & tx_err));
++
+ 		/* Just consider the last segment and ...*/
+ 		if (likely(!(status & tx_not_ls))) {
+ 			/* ... verify the status error condition */
+-- 
+2.43.0
