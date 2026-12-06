@@ -1,0 +1,83 @@
+name: Panther X2 Project-A N87M one-shot tools (build only)
+
+on:
+  push:
+    branches:
+      - project-a-n8-7-g2-g4-static-audit
+    paths:
+      - "scripts/panther-n87-tx/**"
+      - ".github/workflows/build-panther-n87-tools.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-project-a-n87-tools
+  cancel-in-progress: false
+
+jobs:
+  build-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install isolated AArch64 static toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user-static file
+
+      - name: Build sender and run offline validation
+        run: |
+          set -euo pipefail
+          mkdir -p work/output
+          SRC=scripts/panther-n87-tx/panther-n87-tx.c
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 "$SRC" -o work/output/panther-n87-tx-aarch64
+          file work/output/panther-n87-tx-aarch64 | tee work/output/file.txt
+          aarch64-linux-gnu-readelf -h work/output/panther-n87-tx-aarch64 > work/output/elf-header.txt
+          aarch64-linux-gnu-readelf -l work/output/panther-n87-tx-aarch64 > work/output/elf-program-headers.txt
+          grep -q 'AArch64' work/output/elf-header.txt
+          if grep -q 'INTERP' work/output/elf-program-headers.txt; then
+            echo "::error::N87 sender must be statically linked without PT_INTERP"
+            exit 1
+          fi
+
+          qemu-aarch64-static work/output/panther-n87-tx-aarch64 --self-test | tee work/output/sender-self-test.txt
+          grep -qx 'self_test=PASS' work/output/sender-self-test.txt
+          python3 -m py_compile scripts/panther-n87-tx/verify-n87-pcap.py
+          python3 scripts/panther-n87-tx/verify-n87-pcap.py --self-test | tee work/output/pcap-self-test.txt
+          grep -qx 'self_test=PASS' work/output/pcap-self-test.txt
+
+          install -m 0644 "$SRC" work/output/
+          install -m 0644 scripts/panther-n87-tx/verify-n87-pcap.py work/output/
+          install -m 0644 scripts/panther-n87-tx/capture-n87-macos.sh work/output/
+          install -m 0644 scripts/panther-n87-tx/README.md work/output/
+          chmod 0755 work/output/capture-n87-macos.sh
+          {
+            echo "tool=panther-n87-tx"
+            echo "frame_length=1514 bytes excluding FCS"
+            echo "destination=broadcast"
+            echo "ethertype=0x88b5"
+            echo "marker=N87M"
+            echo "reserved_bytes=18-21 all zero"
+            echo "sequence=1 big-endian u32"
+            echo "filler=frame[i]=(i*37+0xa5)&0xff for absolute byte offsets 26..1513"
+            echo "send_policy=one sendto call; no loop; no retry"
+            echo "interface_policy=explicit; must already be UP; loopback rejected"
+            echo "network_configuration=none"
+            echo "hardware_access=none"
+            echo "physical_media_writes=none"
+          } > work/output/manifest.txt
+          sha256sum work/output/panther-n87-tx-aarch64 work/output/panther-n87-tx.c work/output/verify-n87-pcap.py work/output/capture-n87-macos.sh work/output/README.md > work/output/SHA256SUMS
+          stat -c 'sender_size_bytes=%s' work/output/panther-n87-tx-aarch64 | tee work/output/size.txt
+
+      - name: Publish N87M one-shot tools artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-n87-one-shot-tools-static-aarch64
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
