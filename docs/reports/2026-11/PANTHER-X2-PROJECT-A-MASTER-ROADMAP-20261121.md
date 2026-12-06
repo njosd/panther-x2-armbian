@@ -1164,3 +1164,13 @@ N8-5 未保留 `irq_tx_path_in_lpi_mode_n` / `irq_tx_path_exit_lpi_mode_n`，也
 N8-5 发送后既有 GMAC 快照中，Reg28=0xFFFF0002 映射为 q0 `GMAC_QX_TX_FLOW_CTRL`（TFE=1、PT=0xFFFF），Reg36=0x00000001 映射为 `GMAC_RX_FLOW_CTRL`（RFE=1）。即 TX pause generation 与接收/响应 partner pause 的配置均启用。该配置不等于目标帧时实际收到 pause frame 或队列处于 paused。
 
 6.1.116 黄金日志的 pause advertisement 为 Symmetric Receive-only，`mac_tx_in_pause=0`、`mac_tx_frame_ctrl_pause=0`；N8-5 没有保存对应 pause 协商和 `mac_tx_in_pause`/MTL TXPAUSED 样本。三版本 `dwmac4_flow_ctrl()` 配置逻辑未发现 6.18 独有差异。Flow-control pause 状态保留为次级 unknown，不列为根因。
+
+
+### 2026-12-06：GMAC/MTL debug、EEE/LPI 与 TX clock 源码差分
+
+N8-7 §6.11 完成固定 6.18.63、6.1.65、6.1.116 源码对照：
+- `ethtool -S` 只在调用时各采样一次 MTL TX debug 与 GMAC_DEBUG；同时 MMC RESET_ON_READ 会消费硬件计数。N8-5 没有保存目标帧同步的 `TPESTS/TFCSTS/MTL` 状态值，黄金基线的零值也不是逐帧证据。
+- EEE/LPI 从 6.1 PHY 驱动侧初始化迁移到 6.18 phylink callbacks；正常软件 LPI timer 模式下，普通 TX 入口两代代码都会在描述符提交前退出 LPI。未发现明确 6.18 回归，但 N8-5 发送瞬间 LPI runtime flags 未记录。
+- RK3566 1Gbps RGMII 在三版本都把 `clk_mac_speed` 设为 125MHz，且在 MAC enable 前完成；N8-5 证明 ST/TE 已置位，但真实 clock rate 仍 unknown。
+
+当前没有在 MTL FIFO、GMAC_DEBUG、EEE/LPI、RK3566 1Gbps clock path 中找到足以解释故障的明确 6.18.63 软件回归。下一步继续 MAC core→GMII TX protocol engine 软件路径与状态可观测性，不重复已完成测试、不读取宽寄存器 dump、不重读 MMC、不关闭 EEE、不发新帧。详见 [N8-7 计划 §6.11](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#611-gmac_debug--mtl-tx-状态观测能力与-eee-tx-唤醒路径复核-2026-12-06)。
