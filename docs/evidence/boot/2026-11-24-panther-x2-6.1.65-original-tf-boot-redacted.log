@@ -597,7 +597,8 @@ Starting kernel ...
 [    1.565858] Freeing initrd memory: 16464K
 [    1.566298]  mmcblk1: p1 p2
 [    1.567284] mmcblk1boot0: mmc1:0001 DF4032 4.00 MiB 
-[    1.568685] mmcblk1boot1: mmc1:0001 DF4032 4.00 MiB [    1.570120] mmcblk1rpmb: mmc1:0001 DF4032 4.00 MiB, chardev (240:0)
+[    1.568685] mmcblk1boot1: mmc1:0001 DF4032 4.00 MiB 
+[    1.570120] mmcblk1rpmb: mmc1:0001 DF4032 4.00 MiB, chardev (240:0)
 [    1.570749]  mmcblk0: p1 p2
 [    1.578881] mmc_host mmc2: Bus speed (slot 0) = 375000Hz (slot req 400000Hz, actual 375000HZ div = 0)
 [    1.598525] Segment Routing with IPv6
