@@ -23,7 +23,7 @@ for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys" "/run:$ROOT/run
   mount --bind "$src" "$dst"
 done
 
-echo "N87 3E_DATA mount policy: read-only"
+echo "N87 3E_DATA mount policy: read-only; HOME and shell history remain in RAM /tmp"
 echo "Using ARM64 dynamic loader: ${LOADER#"$ROOT"}"
 "$LOADER" --library-path "$ROOT/lib/aarch64-linux-gnu:$ROOT/usr/lib/aarch64-linux-gnu" \
-  "$CHROOT" "$ROOT" /bin/bash -lc "/3e/boot-n87-ready.sh; exec /bin/bash -l"
+  "$CHROOT" "$ROOT" /bin/bash -c "export HOME=/tmp HISTFILE=/dev/null; /3e/boot-n87-ready.sh; exec /bin/bash --noprofile --norc -i"
