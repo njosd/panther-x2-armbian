@@ -39,7 +39,7 @@ flowchart TD
     N82["N8-2 MAC 内部 loopback：FAIL；rx_seen=0；-ETIMEDOUT；不经过 PHY，失败点未定位"]:::amber
     F -. "独立诊断支线" .-> N82
     N81["N8-1 EEE ON/OFF 受控对照：无完整结果"]:::amber
-    N83["N8-3 PHY PCS loopback：计划中，尚未执行"]:::amber
+    N83["N8-3 PHY PCS loopback：三次尝试无效；carrier off，帧未进 MAC；非 PASS/FAIL"]:::amber
     N84["N8-4 TE 只读观察：无合适现成窄接口"]:::amber
     G -.-> N84
     H -.-> N83
@@ -186,15 +186,11 @@ N8-2 的回环点在 RK3566 DWMAC MAC 内部，不经过 RTL8211F 的数据回�
 
 因此 TE 运行时值**未读取，继续橙色未验证**。不使用 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界 MMIO 读取来补证据。任何驱动自有的单寄存器只读诊断设计都必须先单独审查、构建验证并获得授权。
 
-### 10.5 N8-3：RTL8211F PHY PCS loopback 当前状态
+### 10.5 N8-3：RTL8211F PHY PCS loopback 实机尝试结论（2026-12-04 报告归档）
 
-N8-3 已形成设计计划，尚未在设备执行。计划使用受支持的 phylib loopback 路径，验证：
+详细记录见 [N8-3 PHY PCS Loopback 实机尝试报告](PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)。三次裸写 MDIO 尝试均未形成有效 PCS 数据路径测试：第一次 BMCR=0x5040 编码错误并导致 link down；第二次 BMCR=0x4140 后，phylib/link 管理延迟将 carrier 置 off 并清除 TE/RE，20 帧 TX/RX 均无增量；第三次手动置回 TE/RE 后仍无 TX 增量、无 outgoing tap；QDISC_BYPASS 返回 ENOBUFS，帧仍未进入驱动发送路径。最终恢复 BMCR=0x1040、carrier=1、operstate=up、TE/RE=1。
 
-DWMAC TX → RGMII TX → PHY PCS loopback → RGMII RX → DWMAC RX
-
-开始前必须恢复 3E BL-1，并只读核对 PHY 精确变体、PHY ID/驱动绑定、BMCR/BMSR 原状态、phylib 可调用入口及恢复路径。单次测试必须排除 PACKET_OUTGOING 本机 TX tap，只接受真实 RX 路径收到的帧。测试后验证 loopback 关闭、BMCR 与 autoneg/speed/duplex/link 恢复。
-
-即使 N8-3 PASS，也只证明 MAC↔RGMII↔PHY PCS↔RGMII↔MAC 的数字回环，不证明 PHY 模拟 MDI 发送、磁性器件、线缆或对端接收。
+**状态：无效尝试 / 未形成有效测试，既非 PASS 也非 FAIL。** 本轮不能评价 PHY PCS loopback 数据路径是否工作；不得把它作为 PHY/RGMII 故障证据。未知项包括有效 TX 条件下 PCS 是否回环，以及逐帧 DMA/descriptor/RX DMA/NAPI 路径。本报告不授权重跑或新建硬件测试。
 
 ## 11. 橙色区域细化：后续测试项目与优先级
 
@@ -203,7 +199,7 @@ DWMAC TX → RGMII TX → PHY PCS loopback → RGMII RX → DWMAC RX
 | 优先级 | 项目 | 要回答的问题 / 方法 | 当前前置条件与边界 |
 |---|---|---|---|
 | P0 | N8-2 FAIL 路径静态复核 | 只读追踪 selftest 入口、MAC loopback 位设置/清除、测试帧提交、TX descriptor/writeback、RX descriptor/NAPI/接收回调；核对 TX queue 是否 stopped/frozen | 先利用现有源码与日志；不重跑 N8-2，不重发测试帧，不改驱动 |
-| P1 | N8-3 RTL8211F PHY PCS loopback | 单次验证 MAC TX、RGMII TX、PHY PCS、RGMII RX、MAC RX 的数字回环 | 先恢复 3E BL-1并完成 PHY 变体、BMCR/BMSR、phylib 入口及恢复策略只读核验；另行授权后才执行 |
+| P1 | N8-3 既有报告软件路径重建 | 分析 carrier-off、TE/RE 清零与 TX 未进入 MAC 的状态管理路径；不评价 PCS 数据路径 | 三次裸写 MDIO 尝试已归档且均无效；不重跑，不发新帧 |
 | P2 | RGMII TXC/TXD[3:0]/TX_CTL 物理观测 | 同步观察六路信号，确认 MAC→PHY 接口是否存在时钟、控制和数据活动及其时序 | SoC pad 映射已知，但 Panther 专用原理图/netlist/testpoint 未找到；物理接入 BLOCKED，不猜测焊盘或芯片脚 |
 | P3 | PHY MDI 线侧发送观测 | 使用合适的 Ethernet 物理层分析/差分测量设备，确认 PHY 是否产生线侧发送活动 | 需要适当仪器、可靠夹具和安全测量方案；不能用普通抓包结果替代 |
 | P4 | TE 单项只读观察 | 若仍有必要，设计驱动自有、严格只读单个 GMAC_CONFIG 并只输出 TE bit 的诊断接口 | 现成接口不存在；先完成设计审查，不使用全寄存器 dump/devmem |
@@ -253,3 +249,12 @@ N8-2 的 `dev_direct_xmit()` 没有返回非零错误，只能说明 STMMAC TX c
 新增详细审查：[N8-2-R / STMMAC TX callback 至 descriptor completion 边界审查](PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)。固定 6.1.65/6.1.116/6.18.63 源码对照未发现普通线性小帧 TX handoff/completion 的无条件 6.18 回归；DWMAC4 per-packet doorbell 是 tail-pointer 写入。当前 BL-1 没有本次审查直接取得的运行时快照；任何新的单帧 TX-only 诊断都需另行设计与授权。
 
 颜色状态不变：N7 绿色终点仍为 DWMAC4 descriptor writeback/reclaim；MAC→RGMII、PHY/MDI 仍橙色；对端端到端交付仍红色。N8-2 保持独立 FAIL 诊断，不外推为 PHY/RGMII FAIL。
+
+## 2026-12-06 证据状态更新：N8-3 与 TX 帧完整性报告
+
+本节为本报告中较早 N8-3 计划状态的后续修订，以两份已归档实机报告为准。
+
+1. [N8-3 实机尝试报告](PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md)证明三次裸写 MDIO 尝试均未形成有效测试；carrier off 使帧未进入 MAC。N8-3 必须标记为 **INVALID / NOT TESTED EFFECTIVELY（既非 PASS 也非 FAIL）**，而不是 PHY PCS loopback FAIL。最终设备状态已恢复到报告记录的基线。
+2. [TX 帧完整性报告](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)记录第二轮 593,032 帧、37,954,048 字节（64 bytes/frame）；对端广播增量仅背景水平，错误/丢弃计数为零。报告据此排除装帧/打包错误与发送中数据损坏假设。该结果不等于观测到 RGMII 波形或 PHY MDI 发射。
+3. TX 状态图的绿色证据终点仍是 DWMAC4 descriptor writeback/reclaim；MAC TX 统计及帧长一致性是额外的 MAC 计数层证据，不把橙色 G–K 提升为绿色。对端未捕获目标帧的红色端到端结果不变。
+4. 后续工作回到原始问题：Linux/DWMAC4 软件完成发送，但 MAC 计数之后未观察到对端有效帧。N8-3 只作为 carrier/link 管理导致 TX 未进入 MAC 的状态证据；不以它推断 PCS 物理数据通路。
