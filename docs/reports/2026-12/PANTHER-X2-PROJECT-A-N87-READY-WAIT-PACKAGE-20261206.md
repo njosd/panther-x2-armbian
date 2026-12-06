@@ -91,3 +91,19 @@ The corrected package definition:
 Accepted corrected CI run: https://github.com/njosd/panther-x2-armbian/actions/runs/47604530720, commit 31bfab002bafe8b656c4a99dbaa52e3597ad3d3c, conclusion success. Artifact: panther-x2-project-a-n87-SU08G-PREPARE-ONLY, ID 15969120913, ZIP size 88.7 MiB, GitHub artifact ZIP SHA256 4f98a8a5a26073a88f9f7f7f59d4bcb41fd2756bc6d84f57499fe6e36e78382e, expiry 2027-01-05.
 
 **Evidence status:** cloud build and its static/package checks passed. The corrected image has not yet been written to SU08G or booted on Panther X2. The 3E mount correction, actual interactive shell entry, eth0 administrative-UP result, carrier, PHY attachment, link speed/duplex and EEE status therefore remain unverified on hardware. Do not treat the CI result or the READY/WAIT marker as proof of Ethernet link.
+
+
+## Debian diagnostic userspace transition (2026-12-06)
+
+The latest Panther boot log provides these positive platform observations: Linux 6.18.63 reached the Panther X2 model, four CPUs came online, the SU08G TF was identified, the G5-A2 GMAC driver probed, and the RTL8211F PHY was identified. The 3E_DATA ext4 partition mounted read-only with `ro,noload`. The N87 tools entry then stopped because the BusyBox tmpfs mount rejected the `nosuid` option (`tmpfs: Unknown parameter 'nosuid'`). Consequently, the Debian diagnostic script did not run and `ip link set dev eth0 up` was not executed; no eth0 admin-UP, carrier, PHY link-state or EEE runtime result was obtained in this boot.
+
+The repository already builds a Debian Bookworm ARM64 offline rootfs (including bash, util-linux, iproute2, ethtool and other diagnostic tools). Therefore this revision does not introduce a second rootfs or enlarge the package with another distribution. It makes the environment boundary explicit:
+
+- BusyBox remains in the static RAM initramfs for early boot, basic mounts and rescue shell only.
+- BusyBox performs only the simple devtmpfs, procfs and sysfs mounts into the Debian rootfs; no bind mounts are used.
+- After chroot, Debian's `/usr/bin/mount` (util-linux) creates fresh tmpfs mounts for `/run` and `/tmp`, with explicit mode options and no `nosuid,nodev` compatibility dependency.
+- The Debian rootfs is checked in CI for the util-linux mount binary and both mountpoint directories.
+- The U-Boot startup banner now accurately states that eth0 administrative UP is requested only inside the Debian N87 checks. The Linux initramfs banner and N87 README retain the same policy.
+- 3E_DATA remains mounted `ro,noload`; HOME and shell history remain in RAM. No IP, DHCP, ARP, ping, test frame, EEE/PHY/MDIO/GRF/CRU/PMIC/MMIO write, N8-7 probe or eMMC access is introduced.
+
+This is a userspace transition, not a change to the kernel, DTB, N8-5 overlay or network test scope. The next CI build must prove the Debian mount executable and script policy are packaged correctly. CI cannot prove actual Panther chroot/mount operation; that remains pending a separately authorized SU08G write and hardware boot. No physical media was written for this revision.
