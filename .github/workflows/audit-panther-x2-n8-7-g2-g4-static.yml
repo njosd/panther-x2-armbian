@@ -298,7 +298,8 @@ jobs:
             exit 1
           fi
           git -C work/linux-n87 apply "$GITHUB_WORKSPACE/$N87_PATCH"
-          git -C work/linux-n87 add -N include/trace/events/stmmac.h
+          python3 scripts/panther-n8-7/rework-tracepoint-layout.py work/linux-n87
+          git -C work/linux-n87 add -N include/trace/events/stmmac.h drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c
           git -C work/linux-n87 diff --check
           git -C work/linux-n87 diff --unified=0 > work/n8-7-applied.diff
 
@@ -309,11 +310,20 @@ jobs:
           root = Path("work/linux-n87")
           main = (root / "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c").read_text()
           stmmac_h = (root / "drivers/net/ethernet/stmicro/stmmac/stmmac.h").read_text()
+          n87_c = (root / "drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c").read_text()
+          makefile = (root / "drivers/net/ethernet/stmicro/stmmac/Makefile").read_text()
           events = (root / "include/trace/events/stmmac.h").read_text()
           diff = Path("work/n8-7-applied.diff").read_text()
 
           assert "TRACE_EVENT(stmmac_n87_tx" in events
+          assert "TRACE_EVENT(stmmac_n87_tx_dma" in events
           assert "TRACE_EVENT(stmmac_n87_g4" in events
+          assert '#include "dwmac4.h"' not in main
+          assert "stmmac_n87.o" in makefile
+          tx_proto = re.search(r"TRACE_EVENT\(stmmac_n87_tx,\s*TP_PROTO\((.*?)\),\s*TP_ARGS", events, re.S)
+          dma_proto = re.search(r"TRACE_EVENT\(stmmac_n87_tx_dma,\s*TP_PROTO\((.*?)\),\s*TP_ARGS", events, re.S)
+          assert tx_proto and len(tx_proto.group(1).split(",")) == 15
+          assert dma_proto and len(dma_proto.group(1).split(",")) == 12
           assert "trace_printk(" not in diff
           assert not re.search(r"^\+.*\b(?:udelay|ndelay|msleep|usleep_range|kmalloc|kzalloc|queue_work)\s*\(", diff, re.M)
 
@@ -346,7 +356,7 @@ jobs:
           release = clean.index("stmmac_release_tx_desc")
           assert clean.index("if (n87_reclaim)", release) > release
 
-          g4 = main.split("static void stmmac_n87_sample_g4", 1)[1].split("\n}", 1)[0]
+          g4 = n87_c.split("void stmmac_n87_sample_g4", 1)[1].split("\n}", 1)[0]
           for reg in ("GMAC_CONFIG", "DMA_CHAN_TX_CONTROL", "MTL_CHAN_TX_OP_MODE",
                       "MTL_CHAN_TX_DEBUG", "GMAC_DEBUG"):
               assert reg in g4
@@ -355,8 +365,9 @@ jobs:
           assert "ktime_get_ns()" in g4
           assert "atomic_t n87_probe_state" in stmmac_h
 
-          print("N8-7 patch apply + static source contract: PASS")
-          print("G1/G2/G3/G4 hooks present; five flush callsites handled (one captured, four ignored).")
+          print("N8-7 patch apply + tracepoint layout rework + static source contract: PASS")
+          print("G1/G2/G3/G4 hooks present; TX payload split into 15+12 tracepoint arguments; G4 helper isolated.")
+          print("Five flush callsites handled (one captured, four ignored).")
           print("No trace_printk, delay, sleep, allocation, workqueue, or MMIO write added.")
           print("No kernel build or image packaging in this workflow.")
           PY
