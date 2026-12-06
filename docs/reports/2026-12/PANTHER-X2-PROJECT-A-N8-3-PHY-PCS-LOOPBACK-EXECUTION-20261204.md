@@ -215,3 +215,13 @@ S3 RESTORE carrier=0 BMCR=0x1040 BMSR=0x7989 GCFG=0x08072203
 - 板上脚本（均在 `/tmp/`）：`wb_phy_snap.py`（只读 PHY 快照）、`wb_phy_loopback2.py`、`wb_phy_loopback3.py`、`wb_carrier_chk.py`、`wb_qdisc_bypass.py`。
 - 本地 UART 输出：`uart_phy_loopback2.txt`、`uart_phy_loopback3.txt`、`uart_carrier_chk.txt`、`uart_qdisc_bypass.txt`、`uart_dtb_check.txt`、`uart_final_check.txt`（留存在操作者本机，未公开提交）。
 - 相关文档：`docs/reports/2026-12/PANTHER-X2-PROJECT-A-RTL8211F-PHY-PCS-LOOPBACK-PLAN-20261203.md`（设计与单次验证计划）、本仓库 TX 红橙绿状态图（2026-12-01）。
+
+
+## 11. 2026-12-06 当前处置：冻结 N8-3 实机重做建议
+
+本节更新 §9 的历史建议，以用户后续明确的项目边界为准。
+
+- N8-3 三次裸写 MDIO 尝试均无效：帧未进入 MAC，既非 PHY PCS loopback PASS 也非 FAIL。该报告不能用来判断有效 PCS 数据路径是否工作。
+- §9 中“构建 phylib 窄诊断模块并重做 N8-3”是 2026-12-04 当时的历史建议，**现已不再执行**。用户已决定后续只做软件分析、黄金版本源码差分和已有日志重建；不再安排新的硬件测试、PHY loopback、寄存器写入、物理测量或新测试帧。
+- 最终恢复状态以 §8 的 BMCR=0x1040、BMSR=0x79ad、carrier=1、operstate=up、GMAC_CONFIG=0x08072203 为准。
+- 后续主线转至 N8-7：复用 6.18.63 脱敏启动日志、6.1.116 黄金日志、N8-5 既有 trace/统计与固定源码版本差分；不重复 N8-2/N8-3/N8-5。
