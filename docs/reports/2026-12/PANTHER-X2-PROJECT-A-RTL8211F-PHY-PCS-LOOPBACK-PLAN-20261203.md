@@ -1,5 +1,8 @@
 # Panther X2 Project A：RTL8211F PHY PCS Internal Loopback 设计与单次验证计划（2026-12-03）
 
+> **状态更新（2026-12-06）：本文件仅保留为历史设计计划，已由 [N8-3 实机尝试报告](PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md) 取代。三次裸写 MDIO 尝试均未形成有效 PCS 数据路径测试，既非 PASS 也非 FAIL。用户已决定不再安排新的 PHY loopback、硬件测试、寄存器写入或物理测量；不得将下文步骤作为当前执行指令。后续只做 N8-7 软件分析与已有日志/源码差分。**
+
+
 - 日期：2026-12-03
 - 目标板：Panther X2 / RK3566
 - 当前已观测 PHY：Linux PHY driver `RTL8211F Gigabit Ethernet`，MDIO address 0，PHY ID `0x001cc916`
