@@ -185,7 +185,7 @@ N8-5 既有 trace 的接口启动路径记录：
 
 ## 8. 2026-12-06 既有 N8-5 发送后 GMAC_CONFIG 快照解码
 
-N8-5 §11.3 保存的原始值为 `GMAC Reg0=0x08072203`，报告明确说明它在本次发送后读取。固定 6.18.63 源码 `dwmac4_dump_regs()` 以 `ioaddr+i*4` 顺序 dump；Reg0 对应 GMAC_CONFIG offset 0x0000。位定义为 TE=BIT(1)、RE=BIT(0)，所以发送后快照 TE=1、RE=1。
+N8-5 §11.3 保存的原始值为 `GMAC Reg0=0x08072203`，报告明确说明它在本次发送后读取。固定 6.18.63 源码 `dwmac4_dump_regs()` 以 `ioaddr+i*4` 顺序 dump；Reg0 对应 GMAC_CONFIG offset 0x0000。位定义为 TE=BIT(1)、RE=BIT(0)，所以发送后快照 TE=1、RE=1；DM=1、PS=0/FES=0、LM=0，与 1000Mbps Full、MAC loopback 关闭一致。
 
 与 N8-5 `dwmac4_dma_start_tx` trace 的 `P2_START_TE=1` 合并后，已实机确认 TX start 和发送后两个观察点 TE 都为 1。**目标帧实际传输中的同步 TE 状态仍未测得**，但“接口 TX 未使能”不再是有证据支持的主因。此处只解码已存在的 dump，不重复执行 `ethtool -d`，不使用 devmem。
 
