@@ -544,7 +544,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	if (n87_claimed) {
 +		atomic_set(&priv->n87_probe_state, 3);
 +		stmmac_n87_trace_tx(priv, skb, 7, queue, n87_sequence,
-+				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
++				    entry, tx_q->dma_tx_phy, 0, 0,
 +				    stmmac_get_tx_desc_size(priv, tx_q), NULL,
 +				    0, 0, 0, 0, n87_dma_start_rc, n87_tail_rc);
 +	}
