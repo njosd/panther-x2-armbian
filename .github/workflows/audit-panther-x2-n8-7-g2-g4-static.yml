@@ -1,0 +1,159 @@
+name: Panther X2 Project A — N8-7 G2/G4 fixed-source static audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-n8-7-g2-g4-static-audit
+  cancel-in-progress: false
+
+env:
+  KERNEL_SOURCE_REPO: https://github.com/ophub/linux-6.18.y.git
+  KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9
+
+jobs:
+  audit:
+    name: Audit pinned STMMAC TX Tail and DWMAC4 q0 mappings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Fetch exact Linux source commit
+        run: |
+          set -euo pipefail
+          git init work/linux
+          git -C work/linux remote add origin "$KERNEL_SOURCE_REPO"
+          git -C work/linux fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_SOURCE_COMMIT"
+
+      - name: Verify G2 descriptor and Tail calculation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("work/linux")
+          def read(path):
+              return (root / path).read_text()
+
+          main = read("drivers/net/ethernet/stmicro/stmmac/stmmac_main.c")
+          stmmac_h = read("drivers/net/ethernet/stmicro/stmmac/stmmac.h")
+          descs = read("drivers/net/ethernet/stmicro/stmmac/descs.h")
+          hwif = read("drivers/net/ethernet/stmicro/stmmac/hwif.h")
+
+          size_fn = main.split("static size_t stmmac_get_tx_desc_size", 1)[1].split("\n}", 1)[0]
+          assert "sizeof(struct dma_extended_desc)" in size_fn
+          assert "sizeof(struct dma_edesc)" in size_fn
+          assert "sizeof(struct dma_desc)" in size_fn
+
+          tail_fn = main.split("static void stmmac_set_queue_tx_tail_ptr", 1)[1].split("\n}", 1)[0]
+          assert "size_t desc_size;" in tail_fn
+          assert "u32 tx_tail_addr;" in tail_fn
+          assert "desc_size = stmmac_get_tx_desc_size(priv, tx_q);" in tail_fn
+          assert "tx_tail_addr = tx_q->dma_tx_phy + index * desc_size;" in tail_fn
+          assert "stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);" in tail_fn
+          assert "dma_addr_t dma_tx_phy;" in stmmac_h
+
+          basic = descs.split("struct dma_desc {", 1)[1].split("};", 1)[0]
+          extended = descs.split("struct dma_extended_desc {", 1)[1].split("};", 1)[0]
+          tbs = descs.split("struct dma_edesc {", 1)[1].split("};", 1)[0]
+          assert len(re.findall(r"__le32", basic)) == 4
+          assert len(re.findall(r"__le32", extended)) == 4
+          assert "struct dma_desc basic;" in extended
+          assert len(re.findall(r"__le32", tbs)) == 4
+          assert "struct dma_desc basic;" in tbs
+
+          cb = hwif.split("#define stmmac_do_void_callback", 1)[1].split("#define stmmac_do_callback", 1)[0]
+          assert "int __result = -EINVAL;" in cb
+          assert "__result = 0;" in cb
+          assert "void (*set_tx_tail_ptr)" in hwif
+          assert "stmmac_do_void_callback(__priv, dma, set_tx_tail_ptr" in hwif
+
+          flush_fn = main.split("static void stmmac_flush_tx_descriptors", 1)[1].split("\n}", 1)[0]
+          assert "wmb();" in flush_fn
+          assert "stmmac_set_queue_tx_tail_ptr(priv, tx_q, queue, tx_q->cur_tx);" in flush_fn
+          assert flush_fn.index("wmb();") < flush_fn.index("stmmac_set_queue_tx_tail_ptr")
+
+          assert "dma_mapping_error(priv->device, dma_addr)" in main
+          assert "tx_q->cur_tx = entry;" in main
+          print("G2 source contract: PASS")
+          print("  normal descriptor=16 bytes; extended/TBS descriptor=32 bytes")
+          print("  tail = dma_tx_phy + index * desc_size; final callback wrapper returns 0/-EINVAL")
+          print("  flush order = wmb() then TX tail-pointer callback")
+          PY
+
+      - name: Verify G4 platform and q0 register helpers
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("work/linux")
+          def read(path):
+              return (root / path).read_text()
+
+          dma_h = read("drivers/net/ethernet/stmicro/stmmac/dwmac4_dma.h")
+          mtl_h = read("drivers/net/ethernet/stmicro/stmmac/dwmac4.h")
+          lib = read("drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c")
+          core = read("drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c")
+          plat_h = read("include/linux/stmmac.h")
+          main = read("drivers/net/ethernet/stmicro/stmmac/stmmac_main.c")
+          rk = read("drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c")
+
+          assert "#define DMA_CHAN_BASE_ADDR" in dma_h and "0x00001100" in dma_h
+          assert "#define DMA_CHAN_BASE_OFFSET" in dma_h and "0x80" in dma_h
+          assert "#define DMA_CHAN_TX_CONTROL(addrs, x)" in dma_h
+          assert "#define DMA_CHAN_TX_END_ADDR(addrs, x)" in dma_h
+          assert "dma_chanx_base_addr(addrs, x) + 0x4" in dma_h
+          assert "dma_chanx_base_addr(addrs, x) + 0x20" in dma_h
+
+          assert "#define MTL_CHAN_BASE_ADDR" in mtl_h and "0x00000d00" in mtl_h
+          assert "#define MTL_CHAN_BASE_OFFSET" in mtl_h and "0x40" in mtl_h
+          assert "#define MTL_CHAN_TX_OP_MODE(addrs, x)" in mtl_h
+          assert "#define MTL_CHAN_TX_DEBUG(addrs, x)" in mtl_h
+          assert "mtl_chanx_base_addr(addrs, x) + 0x8" in mtl_h
+          assert "#define GMAC_CONFIG" in mtl_h and "0x00000000" in mtl_h
+          assert "#define GMAC_DEBUG" in mtl_h and "0x00000114" in mtl_h
+
+          assert "writel(tail_ptr, ioaddr + DMA_CHAN_TX_END_ADDR(dwmac4_addrs, chan));" in lib
+          assert "struct dwmac4_addrs" in plat_h
+          assert "const struct dwmac4_addrs *dwmac4_addrs;" in plat_h
+          alloc = main.split("struct plat_stmmacenet_data *stmmac_plat_dat_alloc", 1)[1].split("\n}", 1)[0]
+          assert "devm_kzalloc(dev, sizeof(*plat_dat), GFP_KERNEL)" in alloc
+          assert "dwmac4_addrs" not in rk
+
+          assert "readl(ioaddr + MTL_CHAN_TX_DEBUG(dwmac4_addrs, queue))" in core
+          assert "readl(ioaddr + GMAC_DEBUG)" in core
+
+          dma_q0 = 0x1100 + 0 * 0x80
+          mtl_q0 = 0x0d00 + 0 * 0x40
+          values = {
+              "GMAC_CONFIG": 0x0000,
+              "DMA_Q0_TX_CONTROL": dma_q0 + 0x04,
+              "DMA_Q0_TX_END_ADDR": dma_q0 + 0x20,
+              "MTL_Q0_TX_OP_MODE": mtl_q0,
+              "MTL_Q0_TX_DEBUG": mtl_q0 + 0x08,
+              "GMAC_DEBUG": 0x0114,
+          }
+          expected = {
+              "GMAC_CONFIG": 0x0000,
+              "DMA_Q0_TX_CONTROL": 0x1104,
+              "DMA_Q0_TX_END_ADDR": 0x1120,
+              "MTL_Q0_TX_OP_MODE": 0x0d00,
+              "MTL_Q0_TX_DEBUG": 0x0d08,
+              "GMAC_DEBUG": 0x0114,
+          }
+          assert values == expected, (values, expected)
+          print("G4 source contract: PASS")
+          for name, value in values.items():
+              print(f"  {name}=0x{value:04x}")
+          print("  Panther static path: dwmac4_addrs is zero-initialized and not overridden in dwmac-rk.c")
+          print("  Runtime MMIO values and sample timing: NOT TESTED")
+          PY
