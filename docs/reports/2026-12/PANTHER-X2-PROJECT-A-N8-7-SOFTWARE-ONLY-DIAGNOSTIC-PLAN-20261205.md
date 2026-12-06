@@ -4,7 +4,7 @@
 - 阶段：N8-7
 - 类型：软件侧诊断与黄金基线差分
 - 执行边界：**不进行任何硬件测试或物理测量**
-- 当前状态（2026-12-06）：已读取并纳入 N8-3 实机报告和 TX 帧完整性报告；N8-3 三次尝试均未形成有效数据路径测试，N8-7A 首轮重建完成
+- 当前状态（2026-12-06）：已纳入 N8-3 与 TX 帧完整性报告；已回溯并脱敏归档 6.18.63 完整启动会话日志，并与 6.1.116 黄金日志逐项比较；N8-3 三次尝试均无效，RXP 未见实际启用证据
 
 ## 1. 阶段决策与边界
 
@@ -124,7 +124,7 @@ N8-3 正式报告现已归档并读取。**正确状态：三次裸写 MDIO 尝�
 ## 4. 交付物与验收标准
 
 N8-7 最终交付：
-1. N8-3 FAIL 逐阶段证据时间线；
+1. N8-3 三次无效尝试的逐阶段证据时间线；
 2. RTL8211F / phylib / STMMAC 的 6.1.65、6.1.116、6.18.63 差分矩阵；
 3. N8-2、N8-3、N8-5 已有证据统一映射图；
 4. 软件故障候选排序（有证据支撑，不做无依据猜测）；
@@ -147,7 +147,7 @@ N8-7 最终交付：
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
 
-**N8-7 当前状态（2026-12-06）：两份 12 月实机报告已读取并纳入；N8-3 三次尝试均无效、非 PASS/FAIL；TX 装帧/打包错误假设已由实机统计对照排除。当前继续既有日志回溯与软件路径差分，未执行任何新测试。**
+**N8-7 当前状态（2026-12-06）：N8-3 与 TX 帧完整性两份实机报告已纳入；N8-3 三次尝试均无效、非 PASS/FAIL；装帧/打包错误假设已排除。6.18.63 启动日志已脱敏归档；与 6.1.116 对照均未见 `Enabling HW TC` / `RX Parser`，RXP 运行时触发证据缺失。N8-5 另有接口启动时 TE=1 的实机 trace，但没有与发送帧同一时刻的 TE 采样。当前继续 MAC TX→MTL→GMII 软件证据审查，未执行新测试。**
 
 ## 6. 2026-12-06 已纳入的新增实机证据与索引约定
 
@@ -171,3 +171,32 @@ N8-7 最终交付：
 2. 继续回溯仓库已有 6.18.63 与黄金基线启动日志，核对 FRPSEL / `Enabling HW TC` / RXP 初始化是否真实发生；不要求用户重复上传已有材料。
 3. 将 N8-3 仅作为“loopback 管理流程导致 carrier off、TX 未进入 MAC”的状态管理证据，不拿它判定 PCS 数据通路。
 4. 回到原始 TX 故障主线：以 N8-5/N7 证明的 descriptor completion 为边界，重点审查 MAC TX enable/MTL FIFO/GMII TX 状态及既有软件可见证据；不重复已完成探针，不使用宽范围寄存器 dump/devmem。
+
+
+### 6.5 启动日志回溯与黄金基线对照（2026-12-06）
+
+已将用户提供的 2026-12-05 6.18.63 G5-A2 / 3E UART 启动会话脱敏后归档：
+[evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log](../../evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log)
+
+- 原始会话 1,621 行；脱敏归档含说明头，共 1,637 行。覆盖 SPL/U-Boot、Linux kernel startup 和 3E BL-02 shell；不是正常 rootfs/systemd 启动记录。
+- SHA-256：`f7b9571ce0c4bc13f125f94529377fc71cf87c53fee2101b48a7e718394adc45`。
+- 已脱敏设备 MAC、TF 文件系统 UUID、build-runner hostname。保留 kernel build identity、bootargs、GMAC 初始化顺序及状态上下文。
+- 6.18.63 probe 记录：TX/RX delay=`0x30/0x10`、clock input from PHY、RGMII、User ID=`0x30`、Synopsys ID=`0x51`、DWMAC4/5、Active PHY interface=RGMII (1)、RFS Flow TC entries=10、TSO supported/enabled、DMA host/device width=32/32。
+- 该完整启动会话的 BL-02 阶段将 eth0 保持 DOWN；此时 phydev sysfs link 不存在是该只读基线条件下的预期状态，不能当作 PHY probe 失败。随后同一内核 build 的 N8-5 记录显示接口打开后 PHY 绑定、RGMII link mode 配置及 1Gbps/Full link-up。
+- 对该启动会话完整 GMAC probe 段检索，未出现 `Enabling HW TC` 或 `RX Parser`。这表示当前记录没有证明 `tc_entries` 分配及 RXP 配置调用；不能仅凭日志缺失直接断言 `dma_cap.frpsel=0`，其原始 capability 值仍 unknown。
+- 6.1.116 黄金基线 `evidence/network/panther-eth-baseline-redacted.txt`（1,005 行）同样记录 Synopsys ID 0x51、RGMII、TX/RX delay 0x30/0x10、RFS Flow TC entries=10、PHY RTL8211F 绑定及 1Gbps/Full link-up；该完整记录也未出现 `Enabling HW TC` 或 `RX Parser`。
+- 6.1.65 目前在仓库中找到的是 [6.1.65 原始 TF 启动/以太网基线报告](../2026-11/PANTHER-X2-6.1.65-ORIGINAL-TF-BOOT-ETHERNET-BASELINE-20261124.md)，记录驱动绑定、PHY ID、RGMII 和 1Gbps/Full；尚未找到可用于逐行搜索 RXP marker 的完整原始启动日志。因此 6.1.65 的 RXP marker 状态保持 unknown，不得按 6.1.116/6.18.63 的日志缺失类推。
+
+**当前判断：** RXP 整寄存器恢复覆盖是源码层面的条件性风险；6.18.63 与 6.1.116 两份完整 GMAC probe 记录都没有 RXP 实际启用 marker，故该候选进一步降级，不作为当前 TX 主线。没有证据证明它在 N8-5 发送窗口实际执行。
+
+### 6.6 N8-5 TE 运行时证据的精确边界（补充）
+
+N8-5 既有 trace 中，接口启动路径记录：
+`1215.405286 dwmac4_dma_start_tx: N85 P2_START_TE ... gmac_config=08078203 te=1`。
+同一记录中目标帧的 P0 时间为 `2338.758465`，相隔约 1,123 秒。由此可确认 **接口 TX channel start 时 TE=1**；但这不是目标帧发送瞬间的 TE 读回，不能证明该位在之后整个间隔内持续保持为 1。N8-5 的 P3 descriptor completion 结论不变。后续不为补这个字段而使用宽范围寄存器 dump/devmem，也不重复发送测试帧。
+
+### 6.7 下一步优先级调整
+
+1. RXP/FRP：保留为低优先级条件性风险，除非后续找到 `frpsel` / `tc_entries` 的正向运行证据，否则不再投入主线。
+2. TE：已证明接口启动时置位；发送瞬间状态仍未知。优先审查启动后到发送前是否存在可能清除 TE 的已知 software writer 及其调用条件，不做寄存器宽 dump。
+3. TX 路径：将源码审查重心放回 DMA engine → MTL TX FIFO → GMII TX protocol engine 的状态推进、FIFO/underflow/paused 条件和对应软件计数/观测点；严格区分“源码支持”“本次启动实测”和“本帧窗口实测”。
