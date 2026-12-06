@@ -34,7 +34,7 @@ The already verified TX software evidence remains bounded at descriptor writebac
 
 ## Runtime write policy
 
-The 3E chroot sets `HOME=/tmp` and disables persistent shell history (`HISTFILE=/dev/null`); `/tmp` and `/run` are fresh tmpfs mounts inside the chroot; `/dev`, `/proc`, and `/sys` are mounted directly there. The 3E_DATA backing filesystem remains read-only; virtual runtime filesystems are RAM-backed.
+The BusyBox initramfs is retained only as the minimal RAM bootstrap and rescue shell. It mounts `/dev`, `/proc`, and `/sys` directly into the Debian rootfs without bind mounts. After entering the ARM64 Debian Bookworm chroot, Debian's full util-linux `/usr/bin/mount` creates fresh RAM-backed tmpfs mounts for `/run` and `/tmp`. The chroot sets `HOME=/tmp` and disables persistent shell history (`HISTFILE=/dev/null`). The 3E_DATA backing filesystem remains read-only; runtime filesystems are RAM-backed. This deliberately keeps BusyBox out of the normal diagnostic userspace path.
 
 ## Validation status
 
