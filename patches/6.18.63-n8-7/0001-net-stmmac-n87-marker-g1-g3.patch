@@ -15,6 +15,21 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -2903,7 +2922,14 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
+ 		 */
+ 		dma_rmb();
+ 
++		/* The skb is stored only at its final descriptor slot. */
++		if (skb && stmmac_n87_match(skb) && !(status & tx_not_ls))
++			netdev_info(priv->dev,
++				    "N87 G3 complete queue=%u entry=%u len=%u headlen=%u nr_frags=%u status=%08x error=%u\\n",
++				    queue, entry, skb->len, skb_headlen(skb),
++				    skb_shinfo(skb)->nr_frags, status,
++				    !!(status & tx_err));
++
+ 		/* Just consider the last segment and ...*/
+ 		if (likely(!(status & tx_not_ls))) {
+ 			/* ... verify the status error condition */
 @@ -4846,3 +4846,22 @@
  }
  
@@ -56,20 +71,5 @@ index d96ab66401ba90535c18674ac69e0c248ac14249..00000000000000000000000000000000
 +
  	if (priv->est && priv->est->enable &&
  	    priv->est->max_sdu[queue]) {
-@@ -2903,7 +2922,14 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
- 		 */
- 		dma_rmb();
- 
-+		/* The skb is stored only at its final descriptor slot. */
-+		if (skb && stmmac_n87_match(skb) && !(status & tx_not_ls))
-+			netdev_info(priv->dev,
-+				    "N87 G3 complete queue=%u entry=%u len=%u headlen=%u nr_frags=%u status=%08x error=%u\\n",
-+				    queue, entry, skb->len, skb_headlen(skb),
-+				    skb_shinfo(skb)->nr_frags, status,
-+				    !!(status & tx_err));
-+
- 		/* Just consider the last segment and ...*/
- 		if (likely(!(status & tx_not_ls))) {
- 			/* ... verify the status error condition */
 -- 
 2.43.0
