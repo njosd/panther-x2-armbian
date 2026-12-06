@@ -1375,3 +1375,14 @@ Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 
 3E 自动入口与 BL-01 基线门已关闭，不重复执行。后续回到既有 G6/G7/ABCD 顺序：先回读原准入条件与 STOP/回退边界，再设计下一项最小验证。不要跳到 DHCP、ARP 或持续流量；不要把 BL-01 的 link-up 误作 TX 发送证明。任何新的硬件操作仍需遵守项目原有单项授权边界。
 
 详细日志证据、验收表及限制见 [3E BL-01 实机验收报告](../2026-12/PANTHER-X2-PROJECT-A-3E-BL01-INITRAMFS-DEFECT-20261202.md)。
+
+
+## 2026-12-06 N87 READY/WAIT 基线包
+
+已从 `project-a-3e-bl-2-n8-5-2` 建立独立分支 `project-a-n87-ready-baseline`，不覆盖 BL-2。N87 采用用户确认的方案 1：上电自动进入 N8-7 诊断 READY/WAIT，执行 console-only 只读检查并等待人工指令。SU08G 的 3E_DATA 通过 ext4 `ro,noload` 挂载；/dev、/proc、/sys、/run、/tmp 在 chroot 中使用 RAM bind mount。启动阶段禁止 interface UP/DOWN、IP/DHCP/ARP、EEE 修改、PHY/MDIO/GRF/CRU/PMIC/MMIO 写入、N8-7 one-shot probe 注册/执行及任何 TX 帧。eMMC 不挂载、不访问。
+
+- N87 专项报告：[N87 READY/WAIT 基线包](../2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)。
+- 构建工作流：`.github/workflows/build-panther-x2-3e-package.yml`（N87 分支版本）。
+- CI run：47600748784；当前报告写入时仍在运行，最终状态以后续 Actions 结果为准。
+- 已有 N7/P2/P3 descriptor writeback/reclaim 与 N8-5 MAC MMC 计数证据不重复；这些证据仍不证明 RGMII/MDI 物理发送或对端接收。
+- 本次仅构建 PREPARE-ONLY 镜像；没有烧写 SU08G、没有启动 Panther、没有访问 eMMC。
