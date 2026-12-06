@@ -260,4 +260,11 @@ N8-6A 至 N8-6E 已完成软件可安全只读取得的配置/枚举证据：GMA
 
 N8-6 的边界是：**设备树配置与驱动 probe/binding 已验证；selector 实际写入结果、live GRF/PMUGRF 值、时钟实际频率、pinmux live 状态、IO rail 电压和 RGMII 波形仍未验证。**
 
-下一阶段进入 N8-7 软件侧 MAC→PHY 边界诊断。根据用户明确决策，后续不安排任何硬件测试或物理测量；以 6.1.65/6.1.116 黄金基线作为板级硬件可正常工作的依据。N8-7 只做 N8-3 FAIL 报告重建、三版本 PHY/phylib 与 STMMAC 软件路径差分、已有日志关联和必要的离线/只读软件验证。不得重复 N7/N8-2/N8-3/N8-5，不写 PHY/MDIO/GRF/CRU/PMIC 寄存器，不发新测试帧。详见 [N8-7 软件侧诊断计划](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
+下一阶段进入 N8-7 软件侧 MAC→PHY 边界诊断。根据用户明确决策，后续不安排任何硬件测试或物理测量；以 6.1.65/6.1.116 黄金基线作为板级硬件可正常工作的依据。N8-7 只做 N8-3 三次无效尝试报告重建（既非 PASS 也非 FAIL）、三版本 PHY/phylib 与 STMMAC 软件路径差分、脱敏启动日志黄金基线对照和已有运行态证据解码。不得重复 N7/N8-2/N8-3/N8-5，不写 PHY/MDIO/GRF/CRU/PMIC 寄存器，不发新测试帧。详见 [N8-7 软件侧诊断计划](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
+
+
+## 12. 2026-12-06 后续状态补充
+
+N8-3 执行报告已归档：三次裸写 MDIO 尝试均未形成有效 PCS loopback 数据路径测试，帧未进入 MAC，既非 PASS 也非 FAIL；设备恢复到报告记录的基线。N8-7 已完成 6.18.63 启动日志脱敏归档，并与 6.1.116 黄金采集对照；两者均未见 `Enabling HW TC` / `RX Parser`，RXP 实际执行证据缺失。
+
+N8-7 还解码了 N8-5 既有发送后 GMAC Reg0 快照：TE=1/RE=1、1000Mbps Full 编码匹配；并复核 MMC、MTL、EEE/LPI 与 pause 状态。没有新增硬件读取、寄存器写入、物理测量或测试帧。详见 [N8-7 软件侧诊断计划](PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。
