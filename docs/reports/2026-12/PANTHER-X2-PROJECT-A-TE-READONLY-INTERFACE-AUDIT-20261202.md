@@ -106,7 +106,7 @@ R1 的真实构建配置审计（报告：`PANTHER-X2-B2-1-TX-TRACE-OBSERVABILIT
 - [x] 对照 6.1.65 与 6.1.116 黄金基线。
 - [x] 核对已有 R1 构建报告中的 `CONFIG_DEBUG_FS` 状态，并保留其构建范围边界。
 - [x] 确认当前没有合适的现成窄范围 TE 读取接口。
-- [ ] Panther 实机 TE readback：未执行、未授权。
+- [ ] Panther TE 单项/帧内同步 readback：未执行；现有 N8-5 发送后宽 dump 已在 §9 事后解码为 TE=1/RE=1，但不覆盖目标帧瞬间。
 - [ ] RGMII/PHY 物理发送测量：不属于本轮范围，仍未验证。
 
 **当前决策：没有可用的 TE 单项安全读取接口；不发起新的实机读取。** 但 N8-5 已有的发送后宽范围 dump 可供事后解码，详见 §9。该证据只覆盖发送后快照，不覆盖目标帧精确发送窗口。不得重复执行 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界寄存器读取。
