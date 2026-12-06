@@ -6,6 +6,7 @@ on:
       - project-a-n8-7-g2-g4-static-audit
     paths:
       - ".github/workflows/audit-panther-x2-n8-7-g2-g4-static.yml"
+      - "scripts/panther-n8-7/**"
       - "patches/6.18.63-n8-7/**"
   workflow_dispatch:
 
