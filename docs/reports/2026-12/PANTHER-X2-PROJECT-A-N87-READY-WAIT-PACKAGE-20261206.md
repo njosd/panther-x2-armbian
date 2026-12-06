@@ -31,11 +31,11 @@ Artifact source run IDs are pinned in `.github/workflows/build-panther-x2-3e-pac
 6. `3e/boot-n87-ready.sh` prints a console-only snapshot and the terminal marker `N87_STATE=READY_WAIT`.
 7. An interactive shell remains available for explicit operator commands.
 
-The 3E_DATA filesystem remains read-only throughout automatic startup. The chroot binds /dev, /proc, /sys, /run and /tmp from RAM so interactive shell history and temporary files do not write to the TF filesystem.
+The 3E_DATA filesystem remains read-only throughout automatic startup. The chroot mounts devtmpfs, procfs and sysfs directly at its mount points, plus RAM-backed tmpfs for /run and /tmp; it does not use BusyBox mount --bind. Interactive shell history and temporary files remain in RAM.
 
 ## Automatic action prohibitions
 
-- No `ip link set`; no interface administrative state changes.
+- `ip link set dev eth0 up` is requested only after `eth0` is confirmed registered, for administrative-UP/link observation.
 - No IP address assignment, DHCP, ARP, ping, or test packet.
 - No `ethtool --set-eee`; no EEE setting changes.
 - No MDIO/PHY, GRF, CRU, PMIC, or arbitrary MMIO writes.
@@ -44,24 +44,24 @@ The 3E_DATA filesystem remains read-only throughout automatic startup. The chroo
 - No persistent evidence files or filesystem writes.
 - No eMMC mount or access.
 
-Kernel-native device probing and ordinary driver initialization still occur as part of Linux boot; N87 userspace does not alter the network state. If eth0 remains DOWN and phydev sysfs is absent, this is reported as unavailable rather than treated as a failed boot.
+Kernel-native device probing and ordinary driver initialization still occur as part of Linux boot. N87 userspace then requests administrative UP for `eth0` only. It reports the command result, `ip -details link`, sysfs `operstate`/`carrier`/MAC address, PHY association (when exposed), and read-only `ethtool`/EEE queries. A successful administrative-UP request does not prove physical carrier: `LOWER_UP` or `carrier=1` is required. If `eth0` is not registered, or UP fails, that condition is printed; the script still reaches its READY/WAIT marker if the diagnostic script itself continues. Therefore `N87_STATE=READY_WAIT` means the interactive diagnostic environment is available, not that Ethernet link is PASS.
 
 ## Evidence boundary retained
 
-The existing TX evidence is not repeated. N7/P2/P3 evidence establishes the software path through descriptor writeback/reclaim; N8-5 additionally records MAC MMC aggregate TX accounting. These do not establish RGMII electrical output, PHY MDI transmission, or successful peer reception. N87 is only a safe waiting baseline and does not change those evidence classifications.
+The existing TX evidence is not repeated. N7/P2/P3 evidence establishes the software path through descriptor writeback/reclaim; N8-5 additionally records MAC MMC aggregate TX accounting. These do not establish RGMII electrical output, PHY MDI transmission, or successful peer reception. N87 is only a safe waiting baseline with an administrative-UP request for link observation; it does not change those evidence classifications.
 
 The N8-7 one-shot instrumentation remains a separate proposed action. It is not built or triggered by this package.
 
 ## CI and hardware status
 
-- N87 package workflow: `47600943507` (run is in progress; N87 initramfs rebuild and sender self-test have passed, base payload validation is running).
+- Initial N87 package workflow: `47600943507` (superseded; not the accepted package build).
 - Physical TF write: not performed.
 - Panther hardware boot: not performed.
 - eMMC access: none.
 - N8-7 one-shot probe: not built, not registered, not executed.
 - TX test frame: none.
 
-CI success, if obtained, validates package construction and static checks only. It is not hardware boot acceptance.
+CI success validates package construction and static checks only. It is not hardware boot acceptance.
 
 
 ## Final CI artifact verification (2026-12-06)
@@ -76,3 +76,18 @@ CI success, if obtained, validates package construction and static checks only. 
 - Both ext4 filesystems passed `e2fsck -fn`; package internal `SHA256SUMS` passed; gzip integrity passed on the downloaded artifact.
 - Artifact archive was downloaded and independently checked in the ChatGPT runtime; ZIP digest matches GitHub's artifact digest.
 - This validates package construction only. No physical TF write, Panther boot, eMMC access, network frame, or N8-7 one-shot execution occurred.
+
+
+## N87 follow-up correction and accepted CI package (2026-12-06)
+
+The 2026-12-06 startup log showed the original 3E entry failing on BusyBox bind-mount parsing (Unknown parameter 'bind'), followed by failure to mount /tmp and return from the 3E environment. The first READY/WAIT package therefore was not an accepted runtime baseline.
+
+The corrected package definition:
+- Replaces mount --bind with direct devtmpfs/procfs/sysfs mounts and RAM tmpfs mounts for /run and /tmp inside the chroot.
+- Requests ip link set dev eth0 up only if eth0 is registered.
+- Prints eth0_admin_up, detailed link state, sysfs operstate, carrier, MAC address, PHY association if available, and read-only ethtool/EEE status.
+- Does not configure IP, start DHCP, use ARP/ping, send test frames, write EEE/PHY/MDIO/GRF/CRU/PMIC/MMIO settings, or register/execute the N8-7 one-shot probe.
+
+Accepted corrected CI run: https://github.com/njosd/panther-x2-armbian/actions/runs/47604530720, commit 31bfab002bafe8b656c4a99dbaa52e3597ad3d3c, conclusion success. Artifact: panther-x2-project-a-n87-SU08G-PREPARE-ONLY, ID 15969120913, ZIP size 88.7 MiB, GitHub artifact ZIP SHA256 4f98a8a5a26073a88f9f7f7f59d4bcb41fd2756bc6d84f57499fe6e36e78382e, expiry 2027-01-05.
+
+**Evidence status:** cloud build and its static/package checks passed. The corrected image has not yet been written to SU08G or booted on Panther X2. The 3E mount correction, actual interactive shell entry, eth0 administrative-UP result, carrier, PHY attachment, link speed/duplex and EEE status therefore remain unverified on hardware. Do not treat the CI result or the READY/WAIT marker as proof of Ethernet link.
