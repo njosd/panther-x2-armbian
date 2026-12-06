@@ -4,7 +4,7 @@
 
 ## 2026-12
 
-- [Project A N8-7 §6.21.14：N87M 工具构建与 static audit 进度（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#62114-n8-7-工具首轮构建与-patch-ci-纠错进度-2026-12-06)：AArch64 one-shot sender、macOS capture 与 pcap verifier 已构建并离线自测通过；首轮 N8-7 patch apply 暴露 hunk 计数问题并已修正，后续 static audit 正在排队；尚未编译内核、生成镜像或进行实机发送。
+- [Project A N8-7 §6.21.14：N87M 工具构建与 static audit 进度（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#62114-n8-7-工具首轮构建与-patch-ci-纠错进度-2026-12-06)：AArch64 one-shot sender、macOS capture 与 pcap verifier 已构建并离线自测通过；冻结 patch 链及 G2/G4 基础检查通过，但 N8-7 patch 在 stmmac_main.c 约 4878 行处 apply 失败，最新 CI 正收集 .rej 定位上下文；尚未编译内核、生成镜像或进行实机发送。
 - [Project A N8-7 §6.21.13：G1–G4 首版 tracepoint patch 落盘（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#62113-n8-7-g1g4-首版-tracepoint-patch-落盘-2026-12-06)：新增 N87M marker matcher、per-device one-shot state、G1–G4 trace events、Tail callback 状态回传与 20 次只读寄存器采样；静态 workflow 已扩展，尚未执行 apply-check/编译。
 - [Project A N8-7 §6.21.12：总体计划纠偏，恢复必要软件测试授权（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#62112-n8-7-总体计划纠偏恢复必要软件测试授权-2026-12-06)：撤销此前错误的“仅静态分析/禁止新增帧”限制；确认允许 G1–G4 插桩、一次性诊断构建、SU08G 受控软件验证、唯一 N87M one-shot 与 iMac 同步抓包，同时保护 SN64G/eMMC，写卡/启动前确认具体介质和恢复步骤。
 - [Project A N8-7 §6.21.11：tracepoint 插桩精确源码落点复核（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#62111-n8-7-插桩精确源码落点复核-2026-12-06)：按固定 Linux commit 复核 xmit/ring-full/EST drop、DMA start 与 Tail callback 顺序，以及 OWN-clear→dma_rmb→unmap→reclaim 生命周期；明确 callback rc 不等于 MMIO 成功。仅完成源码审查，尚未创建 kernel patch 或构建。
