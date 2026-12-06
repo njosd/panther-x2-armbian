@@ -163,10 +163,4 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-# Re-run after N8-7 patch whitespace correction.
-
-# Re-run after anchoring the matcher hunk to source context.
-
-# Re-run after correcting matcher hunk source line.
-
-# Re-run after correcting matcher hunk context counts.
+# Trigger full validation after all patch hunks were statically checked.
