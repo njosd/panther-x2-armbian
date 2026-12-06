@@ -765,7 +765,7 @@ G4 采样集合为 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation mode、
 
 ### 6.21.8 静态审查工作流与本轮边界
 
-新增手动触发的 N8-7 G2/G4 fixed-source audit workflow。该 workflow 只拉取固定 Linux 源码 commit 并断言上述 G2/G4 源码契约、地址 helper 和 q0 静态结果；不编译内核、不生成镜像、不下载或写入存储介质，也没有 push trigger。工作流尚未手动运行，不能宣称 CI PASS。
+新增手动触发的 N8-7 G2/G4 fixed-source audit workflow。该 workflow 拉取固定 Linux 源码 commit，重建并校验 G5-A2 六个补丁及 N8-5 P2/P3 两个追加补丁的 SHA256，再对冻结 overlay 执行 apply/check，最后分别检查基础源码与 overlay 中的 G2/G4 helper 契约。它不编译内核、不生成镜像、不下载 artifact、不写存储介质，也没有 push trigger。工作流尚未手动运行，不能宣称 CI PASS。
 
 本轮仅更新审查报告与手动审查 workflow 定义；未修改 kernel patch、未构建 Image、未触发 Actions、未操作 Panther X2、未写入 SU08G/eMMC、未发送测试帧。后续在 G1–G6 插桩 patch 完成后，再将 N8-7 kernel overlay 接入单次 Etcher PREPARE-ONLY 打包流程，避免先做一次静态包、再做一次内核包造成重复构建。
 
