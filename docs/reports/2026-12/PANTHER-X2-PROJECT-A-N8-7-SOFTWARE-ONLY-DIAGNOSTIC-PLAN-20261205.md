@@ -268,3 +268,16 @@ N8-5 既有状态记录 EEE enabled-active，PHY 与 link partner 均支持 100/
 - `GMAC_CONFIG TE=1` 的发送后快照不等于 LPI 状态；TE 可以保持置位而 LPI state 另行变化。
 
 **结论：** EEE/LPI 仍是一个实际启用但发送瞬间状态未知的次级条件；三版本源码显示默认 GMAC4 硬件 timer / TX wakeup 机制基本一致，暂未发现 6.18 独有回归。不得把 EEE enabled-active 直接等同于“目标帧时处于 LPI”，也不得仅凭它认定根因。下一步只做现有 LPI IRQ/状态字段的历史材料回溯与 GMAC_DEBUG 语义分析，不更改 EEE、不发送新帧。
+
+
+### 6.12 GMII TX / MTL debug 状态的既有证据缺口（2026-12-06）
+
+固定 6.18.63 源码映射：
+- `GMAC_DEBUG=0x0114`，在 GMAC core dump 中对应 Reg index `0x114/4=69`；`TPESTS=BIT(16)`，`TFCSTS[18:17]` 描述 TX frame-control 状态。
+- `dwmac4_dump_regs()` 读取 `GMAC_REG_NUM=132` 个 MAC core words（offset 0x000–0x20c），所以该宽 dump 范围本来包含 Reg69；但 N8-5 报告只保留 Reg0、2、20、28、36、44、45、52、53、54，没有保留 Reg69/GMAC_DEBUG 的原始值。
+- MTL TX debug register 位于 `MTL_CHAN_BASE_ADDR=0x0d00`，每 channel 间隔 0x40；`MTL_CHAN_TX_DEBUG` 在 channel base +0x8（q0 offset 0x0d08）。它不在上述 0x000–0x20c GMAC core dump 范围内。
+- N8-5 报告没有保留 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_xfer`、`mtl_tx_fifo_not_empty`、`mtl_tx_status_fifo_full`、`mtl_tx_fifo_ctrl_active`、`mtl_tx_paused` 等 `ethtool -S` 采样字段；历史粘贴记录检索也未找到这些字段或 LPI TX IRQ counters。
+
+因此，现有 N8-5 dump 能解码 Reg0 的 TE/RE，但不能恢复目标帧的 GMAC_DEBUG TPESTS/TFCSTS 或 MTL FIFO 状态。即使当时执行过 `ethtool -S`，驱动的 GMAC_DEBUG/MTL debug 统计是调用时采样累计，不是硬件事件历史；未保存的字段不能事后推算。MMC RESET_ON_READ 还使重复 `ethtool -S` 不能作为原发送窗口的独立快照。
+
+**当前边界：** 已证实 descriptor completion/reclaim、MMC TX aggregate 记账、TX start TE=1、发送后 TE/RE=1；尚无目标帧时刻的 GMII TX protocol engine 或 MTL TX FIFO 状态。没有新增设备读取、寄存器 dump 或发送帧。
