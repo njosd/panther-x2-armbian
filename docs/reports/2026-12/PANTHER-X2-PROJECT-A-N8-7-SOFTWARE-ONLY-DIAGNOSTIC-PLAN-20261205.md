@@ -893,3 +893,63 @@ source-only CI 必须验证：
 7. G2 full 64-bit Tail 与 u32 参数都记录，mapping failure 和 optional callback 状态区分。
 
 以上设计尚未转成 patch。本轮未触发 Actions、未构建 Image、未操作 Panther X2/存储介质、未发送测试帧。
+
+
+### 6.21.11 N8-7 插桩精确源码落点复核（2026-12-06）
+
+本节直接读取 ophub/linux-6.18.y 固定 commit aee4e352a15d636cbc484f56819c6e59474dfd9 的实际源码，复核 §6.21.10 的 hook 顺序和状态归属；不是补丁实现或编译结果。
+
+#### 1. 普通 skb TX 入口与 one-shot claim
+
+stmmac_xmit() 的实际顺序为：
+
+1. LPI 软件状态处理；
+2. GSO skb 直接转入 stmmac_tso_xmit()；
+3. EST max-SDU 检查，超限时跳到 max_sdu_err；
+4. TX ring 可用 descriptor 数检查，不足时返回 NETDEV_TX_BUSY；
+5. 分配/映射 head 与 fragments，准备 descriptor；
+6. 将 skb 指针只存入最后一个 descriptor 的 tx_q->tx_skbuff[entry]；
+7. 推进 tx_q->cur_tx；
+8. 更新队列统计、设置首 descriptor OWN；
+9. 调用 stmmac_enable_dma_transmission()；
+10. skb_tx_timestamp()；
+11. stmmac_flush_tx_descriptors()；
+12. stmmac_tx_timer_arm()。
+
+因此 candidate 可在函数入口识别，但 one-shot claim 必须放在 ring availability 检查之后、首次 DMA mapping 之前。EST drop 发生在 ring 检查之前，必须在独立的 drop 分支完成 claim 与终止事件；不得因 NETDEV_TX_BUSY 把 one-shot 状态消耗掉。当前 1514-byte marker 不走 GSO 分支，但 matcher 仍须记录 skb 的 head/data/fragments 形态，不预设它一定是单 descriptor。
+
+#### 2. DMA start callback 与 Tail callback 必须分开记录
+
+普通 skb 路径先调用 stmmac_enable_dma_transmission()，之后才调用 flush 内的 Tail-pointer callback。二者不是同一操作，返回状态必须分开记录：
+
+- DMA start callback：通过 stmmac_enable_dma_transmission() wrapper 记录其返回值（wrapper 在 callback 缺失时返回 -EINVAL，callback 存在时返回 0）；它不等同于 Tail callback。
+- Tail callback：stmmac_set_tx_tail_ptr() 同样经 stmmac_do_void_callback wrapper，返回 0 或 -EINVAL。将 stmmac_set_queue_tx_tail_ptr() 和 stmmac_flush_tx_descriptors() 改为返回 int，可把这个 wrapper 结果回传给普通 skb 目标路径。
+- Tail callback 的 rc 只说明 callback 是否存在并被调用；底层 callback 是 void，rc=0 不代表寄存器写入或 DMA 行为已成功。Tail register readback 是独立证据，不能将 callback rc 解释成硬件成功。
+
+普通 skb 目标路径的 G4 起点仍是 flush 返回后、timer arm 前；非目标路径不增加 Tail MMIO read 或 G4 采样。其余 XSK/TSO/XDP flush 调用点可以忽略 int 返回值，不改变原有行为。
+
+#### 3. G3 completion 与 reclaim 的真实生命周期
+
+stmmac_tx_clean() 对每个 descriptor 的顺序为：
+
+1. 从当前 entry 取得 skb（仅最后一个 segment entry 有 skb 指针）；
+2. 读取 descriptor status 并检查 OWN；
+3. OWN 已清零后执行 dma_rmb()；
+4. 随后处理 LAST/error status；
+5. DMA unmap；
+6. 清理 descriptor 辅助字段并消费 skb；
+7. stmmac_release_tx_desc()；
+8. 推进 dirty entry。
+
+因此 G3 marker re-match 和 raw descriptor 快照应放在第 3 步之后、DMA unmap 之前，并限定 skb != NULL 且该 descriptor 为 LAST。将 G3 completion 状态用 per-device atomic 1→2 claim；在 descriptor release 后用保存的本地字段发 reclaim event。不得跨越 skb 生命周期保存裸指针，也不得把任一非 LAST fragment 的 OWN 清零误记为整帧 completion。
+
+#### 4. 观测结果语义
+
+- G1：marker 已进入普通 STMMAC skb xmit 路径；
+- G2：DMA mapping / descriptor ownership / Tail callback 与 Tail register readback 的软件可见结果；
+- G3：DMA 已归还目标 descriptor，驱动随后 reclaim；这不等同于 GMII 发帧完成；
+- G4：flush 后短窗口内寄存器原始快照；时间戳反映实际读取时间，不保证固定 1µs 周期。
+
+#### 5. 本次边界
+
+本次只完成固定源码的精确 hook 顺序核对和设计语义校正；尚未创建 N8-7 kernel patch，尚未修改 workflow 以应用该 patch，未触发 Actions、未构建 Image、未操作 Panther X2/存储介质、未发送测试帧。下一步才进入 patch 编写，并先做静态 apply/contract 审查。
