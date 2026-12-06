@@ -624,7 +624,8 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +			tail_readback = readl(priv->ioaddr +
 +				DMA_CHAN_TX_END_ADDR(priv->plat->dwmac4_addrs, queue));
 +
-+		stmmac_n87_trace_tx(priv, skb, 5, queue, n87_sequence,
++		/* TX may complete concurrently after the tail doorbell. */
++		stmmac_n87_trace_tx(priv, NULL, 5, queue, n87_sequence,
 +				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
 +				    desc_size, NULL, tail_dma, tail_arg,
 +				    tail_readback, 0, n87_dma_start_rc, n87_tail_rc);
