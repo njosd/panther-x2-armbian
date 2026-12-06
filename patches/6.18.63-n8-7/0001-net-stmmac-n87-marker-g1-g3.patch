@@ -15,9 +15,9 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -4853,3 +4853,26 @@
-  *  and SG feature.
-  */
+@@ -4846,3 +4846,22 @@
+ }
+ 
 +/*
 + * N8-7 uses a private EtherType and fixed marker. skb_copy_bits() is
 + * intentional: the first 22 bytes need not all be in the linear head.
@@ -37,8 +37,7 @@ index d96ab66401ba90535c18674ac69e0c248ac14249..00000000000000000000000000000000
 +	       header[20] == 0x00 && header[21] == 0x01;
 +}
 +
-  */
- static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
+ /**
 @@ -4868,6 +4891,7 @@ static netdev_tx_t stmmac_xmit(struct sk_buff *skb, struct net_device *dev)
  	int entry, first_tx;
  	dma_addr_t dma_addr;
