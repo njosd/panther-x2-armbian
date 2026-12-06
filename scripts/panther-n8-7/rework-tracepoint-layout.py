@@ -203,7 +203,7 @@ TRACE_EVENT(stmmac_n87_g4,
 '''
 header_path.write_text(header)
 
-n87_c = '''// SPDX-License-Identifier: GPL-2.0
+n87_c = ('''// SPDX-License-Identifier: GPL-2.0
 #include <linux/io.h>
 #include <linux/ktime.h>
 
@@ -214,7 +214,7 @@ n87_c = '''// SPDX-License-Identifier: GPL-2.0
 #define CREATE_TRACE_POINTS
 #include <trace/events/stmmac.h>
 
-''' + g4_function + '\n'
+''' + g4_function).rstrip() + "\n"
 n87_c_path.write_text(n87_c)
 
 stmmac_h = stmmac_h_path.read_text()
