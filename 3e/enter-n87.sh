@@ -18,10 +18,14 @@ test -x "$CHROOT" || { echo "Missing chroot utility under $ROOT" >&2; exit 1; }
 test -x "$ROOT/bin/bash" || { echo "Missing ARM64 bash under $ROOT" >&2; exit 1; }
 test -x "$ROOT/3e/boot-n87-ready.sh" || { echo "Missing N87 READY check script" >&2; exit 1; }
 
-for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys" "/run:$ROOT/run" "/tmp:$ROOT/tmp"; do
-  src=${pair%%:*}; dst=${pair#*:}
-  mount --bind "$src" "$dst"
-done
+# Do not use BusyBox mount --bind here: the frozen initramfs BusyBox
+# parses it as a filesystem option on this target. Mount fresh virtual
+# filesystems directly inside the read-only 3E_DATA tree instead.
+mount -t devtmpfs devtmpfs "$ROOT/dev"
+mount -t proc proc "$ROOT/proc"
+mount -t sysfs sysfs "$ROOT/sys"
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$ROOT/run"
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs "$ROOT/tmp"
 
 echo "N87 3E_DATA mount policy: read-only; HOME and shell history remain in RAM /tmp"
 echo "Using ARM64 dynamic loader: ${LOADER#"$ROOT"}"
