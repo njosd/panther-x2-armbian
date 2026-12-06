@@ -1,0 +1,333 @@
+name: Panther X2 Project A — N8-7 Etcher image (single build, PREPARE ONLY)
+
+on:
+  push:
+    branches:
+      - project-a-n8-7-g2-g4-static-audit
+    paths:
+      - '.github/workflows/build-panther-x2-n8-7-etcher-package.yml'
+      - 'patches/6.18.63-n8-7/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-n8-7-etcher-package
+  cancel-in-progress: false
+
+env:
+  G5A2_RUN_ID: "46799140824"
+  G5A2_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
+  G5A2_DEFINITION_COMMIT: "39d4344a9c94b0150cc8c55179cd37989d8cef77"
+  N8_5_P2_DEFINITION_COMMIT: "6d9fdda858fc47518ee89b66bdc65694ec163b33"
+  N8_5_P3_DEFINITION_COMMIT: "5a18a8e553b0e8f0c53a850ddf8694185476c0f5"
+  KERNEL_SOURCE_REPO: "https://github.com/ophub/linux-6.18.y.git"
+  KERNEL_SOURCE_COMMIT: "aee4e352a15d636cbc484f56819c6e59474dfd9f"
+  KERNEL_CONFIG_SHA256: "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+  BASE_IMAGE_RUN_ID: "47606277384"
+  BASE_IMAGE_ARTIFACT: "panther-x2-project-a-n87-SU08G-PREPARE-ONLY"
+  N87_TOOLS_RUN_ID: "47665570832"
+  N87_TOOLS_ARTIFACT: "panther-x2-project-a-n87-one-shot-tools-static-aarch64"
+  N8_7_PATCH_SHA256: "2da2348ef08e6c8474624d0bfb8366451b5f00d7db4ab035a467e803c6e7c693"
+
+jobs:
+  build-and-package:
+    name: Build N8-7 kernel once and assemble Etcher-ready SU08G image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout project definitions
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 kernel and image dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex gcc-aarch64-linux-gnu libelf-dev libssl-dev make perl python3 binutils kmod zstd zip e2fsprogs gdisk gzip util-linux
+
+      - name: Download frozen G5-A2 kernel config evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5A2_ARTIFACT }}
+          path: work/g5a2
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.G5A2_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download N87 READY-WAIT SU08G base image
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.BASE_IMAGE_ARTIFACT }}
+          path: work/base
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.BASE_IMAGE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download already-built N87M sender and capture tools
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.N87_TOOLS_ARTIFACT }}
+          path: work/n87-tools
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.N87_TOOLS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify all frozen inputs
+        run: |
+          set -euo pipefail
+          test -s work/g5a2/output/kernel.config
+          test -s work/g5a2/output/SOURCE-LOCK.txt
+          (cd work/g5a2/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/g5a2/output/kernel.config | awk '{print $1}')" = "$KERNEL_CONFIG_SHA256"
+          grep -Fxq "kernel_source_commit=$KERNEL_SOURCE_COMMIT" work/g5a2/output/BUILD-MANIFEST.txt
+          grep -Fxq "status=IMAGE_BUILT" work/g5a2/output/BUILD-MANIFEST.txt
+          test -s "work/base/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img.gz"
+          gzip -t work/base/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img.gz
+          grep -Fxq "status=PASS_PREPARE_ONLY" work/base/N87-TF-IMAGE-MANIFEST.txt
+          grep -Fxq "kernel_config_sha256=$KERNEL_CONFIG_SHA256" work/base/N87-TF-IMAGE-MANIFEST.txt
+          test -s work/n87-tools/panther-n87-tx-aarch64
+          test -s work/n87-tools/verify-n87-pcap.py
+          test -s work/n87-tools/capture-n87-macos.sh
+          (cd work/n87-tools && sha256sum --check SHA256SUMS)
+          test "$(sha256sum patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch | awk '{print $1}')" = "$N8_7_PATCH_SHA256"
+
+      - name: Fetch pinned Linux source and reconstruct exact G5-A2 plus N8-5 plus N8-7 patch stack
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$G5A2_DEFINITION_COMMIT" "$N8_5_P2_DEFINITION_COMMIT" "$N8_5_P3_DEFINITION_COMMIT"
+          mkdir -p work/frozen-patches/patches/6.18.63 work/frozen-patches/patches/6.18.63-g5-a2 work/frozen-patches/patches/6.18.63-n8-5
+          for patch in \
+            patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch; do
+            git show "$G5A2_DEFINITION_COMMIT:$patch" > "work/frozen-patches/$patch"
+          done
+          P2=patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch
+          P3=patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          git show "$N8_5_P2_DEFINITION_COMMIT:$P2" > "work/frozen-patches/$P2"
+          git show "$N8_5_P3_DEFINITION_COMMIT:$P3" > "work/frozen-patches/$P3"
+          cat > work/frozen-patches/SHA256SUMS <<'EOF'
+          2504e3ab21c21ff28cc069410ea6c26e3f740ad02664a1560b1b2f504ca24772  patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch
+          042c207dc77dfdcfe3765854452dd221ee6bc7aba729a390cd99db447ef744bf  patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch
+          faedaa0cda2e5ba526538aa317aa47786f109bcf920423b444389d533083f9f1  patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch
+          1c90798801230edd9ff6fa9b2c925de900d65fed74896168aa0cff15c66d6552  patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch
+          9fb9d22810bd928a61fead0284db25aacb987ae93d198897a874bf3af1a97d8f  patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch
+          036d2530759c668b4ebb57420ef5383672a5b76f36ea395cd6f55069cf8777b4  patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch
+          fa9065ee87db16750a5072e61e8f78ae00bb63941b91c4cb5c7f3959358a10b2  patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch
+          037e231eed266272b0ee20f53af4e1b91c131fe6047e3eb78c3deadd99f9e02f  patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          EOF
+          (cd work/frozen-patches && sha256sum --check SHA256SUMS)
+          git init work/linux
+          git -C work/linux remote add origin "$KERNEL_SOURCE_REPO"
+          git -C work/linux fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_SOURCE_COMMIT"
+          for patch in \
+            work/frozen-patches/patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            work/frozen-patches/patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            work/frozen-patches/patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            work/frozen-patches/patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            work/frozen-patches/patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            work/frozen-patches/patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch \
+            work/frozen-patches/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch \
+            work/frozen-patches/patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch \
+            patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch; do
+            git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
+          done
+          git -C work/linux diff --check
+          git -C work/linux diff --name-only | sort -u > work/changed-files.txt
+          grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" work/changed-files.txt
+          grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac.h" work/changed-files.txt
+          grep -Fxq "include/trace/events/stmmac.h" work/changed-files.txt
+          grep -Fq "stmmac_n87_tx" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          grep -Fq "stmmac_n87_g4" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+
+      - name: Recreate frozen kernel configuration without drift
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          mkdir -p "$OUT"
+          cp work/g5a2/output/kernel.config "$OUT/.config"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -Ev '^(CONFIG_CC_VERSION_TEXT|CONFIG_RUSTC_VERSION|CONFIG_RUSTC_LLVM_VERSION)=' work/g5a2/output/kernel.config > "$OUT/baseline.config.compare"
+          grep -Ev '^(CONFIG_CC_VERSION_TEXT|CONFIG_RUSTC_VERSION|CONFIG_RUSTC_LLVM_VERSION)=' "$OUT/.config" > "$OUT/current.config.compare"
+          cmp "$OUT/current.config.compare" "$OUT/baseline.config.compare"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+          RELEASE="$(make -s -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          test "$RELEASE" = "6.18.63+"
+          echo "$RELEASE" > work/kernel-release.txt
+
+      - name: Compile N8-7 stmmac object and complete ARM64 kernel image
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 drivers/net/ethernet/stmicro/stmmac/stmmac_main.o 2>&1 | tee work/stmmac-main-build.log
+          test -s "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image 2>&1 | tee work/kernel-build.log
+          test -s "$OUT/arch/arm64/boot/Image"
+          test -s "$OUT/System.map"
+          mkdir -p work/output/build-evidence
+          install -m 0644 "$OUT/arch/arm64/boot/Image" work/output/build-evidence/Image
+          install -m 0644 "$OUT/System.map" work/output/build-evidence/System.map
+          install -m 0644 "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o" work/output/build-evidence/stmmac_main.o
+          install -m 0644 "$OUT/.config" work/output/build-evidence/kernel.config
+          cp work/kernel-release.txt work/output/build-evidence/
+          sha256sum work/output/build-evidence/* > work/output/build-evidence/SHA256SUMS
+
+      - name: Expand frozen SU08G raw image and inject N8-7 boot payload and tools
+        run: |
+          set -euo pipefail
+          IMAGE="$GITHUB_WORKSPACE/work/output/panther-x2-project-a-n8-7-SU08G-PREPARE-ONLY.img"
+          mkdir -p work/mnt-boot work/mnt-data
+          gzip -dc work/base/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img.gz | dd of="$IMAGE" bs=4M conv=sparse status=progress
+          test "$(stat -c %s "$IMAGE")" = "7948206080"
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/mnt-boot 2>/dev/null || true; sudo umount work/mnt-data 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1"
+          sudo e2fsck -fn "${LOOP}p2"
+          sudo mount "${LOOP}p1" work/mnt-boot
+          for item in Image kernel.config uInitrd boot.scr boot.cmd dtb/rockchip/rk3566-panther-x2.dtb TEST-INFO.txt; do
+            test -s "work/mnt-boot/$item"
+          done
+          cp "$OUT_PLACEHOLDER" /dev/null 2>/dev/null || true
+          install -m 0644 work/output/build-evidence/Image work/mnt-boot/Image
+          install -m 0644 work/output/build-evidence/kernel.config work/mnt-boot/kernel.config
+          mkdir -p work/mnt-boot/N8-7
+          install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-boot/N8-7/
+          cat > work/mnt-boot/N8-7/N8-7-KERNEL-MANIFEST.txt <<EOF
+          status=PASS_PREPARE_ONLY
+          kernel_release=$(cat work/kernel-release.txt)
+          kernel_source_commit=$KERNEL_SOURCE_COMMIT
+          kernel_config_sha256=$KERNEL_CONFIG_SHA256
+          g5a2_definition_commit=$G5A2_DEFINITION_COMMIT
+          n8_5_p2_definition_commit=$N8_5_P2_DEFINITION_COMMIT
+          n8_5_p3_definition_commit=$N8_5_P3_DEFINITION_COMMIT
+          n8_7_patch_sha256=$N8_7_PATCH_SHA256
+          g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_g4
+          hardware_test=not_performed
+          n87m_frame_tx=not_performed
+          physical_media_write=not_performed
+          EOF
+          (cd work/mnt-boot/N8-7 && sha256sum 0001-net-stmmac-n87-g1-g4-tracepoints.patch N8-7-KERNEL-MANIFEST.txt > SHA256SUMS)
+          sudo sync
+          sudo umount work/mnt-boot
+          sudo mount "${LOOP}p2" work/mnt-data
+          mkdir -p work/mnt-data/3e/n87/source
+          install -m 0755 work/n87-tools/panther-n87-tx-aarch64 work/mnt-data/3e/n87/panther-n87-tx
+          install -m 0644 work/n87-tools/README.md work/mnt-data/3e/n87/
+          install -m 0644 work/n87-tools/verify-n87-pcap.py work/mnt-data/3e/n87/
+          install -m 0644 work/n87-tools/capture-n87-macos.sh work/mnt-data/3e/n87/
+          install -m 0644 work/n87-tools/manifest.txt work/mnt-data/3e/n87/N87M-FRAME-MANIFEST.txt
+          install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-data/3e/n87/source/
+          cat > work/mnt-data/3e/n87/N8-7-TEST-PLAN.txt <<'EOF'
+          N8-7 controlled runtime test — manual one-shot only
+
+          1. Boot this PREPARE-ONLY image only after separately authorizing the SU08G hardware test.
+          2. Confirm the intended Panther interface is already UP and the baseline link state is correct. Do not alter MAC/IP/routes/EEE/duplex/rate.
+          3. Start the iMac capture first with capture-n87-macos.sh and the explicitly verified iMac Ethernet interface.
+          4. On Panther, enable BOTH events:
+             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx/enable
+             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
+             If tracefs is mounted elsewhere, locate it; do not mount or change services automatically.
+          5. Record trace buffer per-CPU entries/overrun/dropped before the attempt.
+          6. Manually invoke exactly once:
+             sudo /path/to/panther-n87-tx --interface eth0
+          7. Stop iMac capture immediately after the attempt. Save the full trace, sender output, tcpdump summary, pcap and SHA-256.
+          8. Record trace buffer per-CPU entries/overrun/dropped after the attempt.
+          9. Verify the classic pcap offline:
+             python3 verify-n87-pcap.py --pcap <capture.pcap> --source-mac <Panther-eth0-MAC>
+
+          No automatic transmission, retry, DHCP/ARP, IP setup, interface reconfiguration, or repeated test is performed by this image.
+          Enable both trace events before the attempt: G1/G2/G3 are in stmmac_n87_tx; G4 samples are in stmmac_n87_g4.
+          EOF
+          (cd work/mnt-data && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS)
+          (cd work/mnt-data && sha256sum --check 3e/SHA256SUMS)
+          sudo sync
+          sudo umount work/mnt-data
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+      - name: Verify final image, filesystems, boot payload and gzip reproducibility
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-n8-7-SU08G-PREPARE-ONLY.img
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup(){ sudo umount work/mnt-boot 2>/dev/null || true; sudo umount work/mnt-data 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          sudo e2fsck -fn "${LOOP}p1"
+          sudo e2fsck -fn "${LOOP}p2"
+          sudo mount -o ro,noload "${LOOP}p1" work/mnt-boot
+          cmp work/mnt-boot/Image work/output/build-evidence/Image
+          cmp work/mnt-boot/kernel.config work/output/build-evidence/kernel.config
+          test -s work/mnt-boot/N8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch
+          grep -Fxq "status=PASS_PREPARE_ONLY" work/mnt-boot/N8-7/N8-7-KERNEL-MANIFEST.txt
+          sudo umount work/mnt-boot
+          sudo mount -o ro,noload "${LOOP}p2" work/mnt-data
+          test -x work/mnt-data/3e/n87/panther-n87-tx
+          test -s work/mnt-data/3e/n87/verify-n87-pcap.py
+          test -s work/mnt-data/3e/n87/capture-n87-macos.sh
+          test -s work/mnt-data/3e/n87/N8-7-TEST-PLAN.txt
+          (cd work/mnt-data && sha256sum --check 3e/SHA256SUMS)
+          sudo umount work/mnt-data
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sgdisk -v "$IMAGE"
+          sha256sum "$IMAGE" | tee work/output/tf-image-raw-sha256.txt
+          gzip -1 -n -c "$IMAGE" > "$IMAGE.gz"
+          gzip -t "$IMAGE.gz"
+          test "$(gzip -dc "$IMAGE.gz" | sha256sum | awk '{print $1}')" = "$(awk '{print $1}' work/output/tf-image-raw-sha256.txt)"
+          sha256sum "$IMAGE.gz" | tee work/output/tf-image-gzip-sha256.txt
+          rm -f "$IMAGE"
+
+      - name: Write delivery manifest and checksums
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p work/output
+          {
+            echo "status=$([ -s work/output/panther-x2-project-a-n8-7-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
+            echo "deliverable=Etcher-ready compressed raw SU08G image"
+            echo "kernel_release=$(cat work/kernel-release.txt 2>/dev/null || echo unavailable)"
+            echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
+            echo "kernel_config_sha256=$KERNEL_CONFIG_SHA256"
+            echo "g5a2_definition_commit=$G5A2_DEFINITION_COMMIT"
+            echo "n8_5_p2_definition_commit=$N8_5_P2_DEFINITION_COMMIT"
+            echo "n8_5_p3_definition_commit=$N8_5_P3_DEFINITION_COMMIT"
+            echo "n8_7_patch_sha256=$N8_7_PATCH_SHA256"
+            echo "base_image_run_id=$BASE_IMAGE_RUN_ID"
+            echo "base_image_artifact=$BASE_IMAGE_ARTIFACT"
+            echo "base_startup=N87 READY-WAIT baseline; no automatic probe"
+            echo "n87_tools_run_id=$N87_TOOLS_RUN_ID"
+            echo "n87_tools_artifact=$N87_TOOLS_ARTIFACT"
+            echo "trace_events=stmmac_n87_tx,stmmac_n87_g4"
+            echo "n87m_transmission=not_performed"
+            echo "runtime_network_configuration=unchanged"
+            echo "hardware_boot=not_performed"
+            echo "physical_media_write=not_performed"
+            echo "eMMC_access=none"
+            test ! -f work/output/tf-image-raw-sha256.txt || cat work/output/tf-image-raw-sha256.txt
+            test ! -f work/output/tf-image-gzip-sha256.txt || cat work/output/tf-image-gzip-sha256.txt
+          } > work/output/N8-7-ETCHER-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload N8-7 Etcher PREPARE-ONLY image and build evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-n8-7-SU08G-Etcher-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: warn
+          retention-days: 30
