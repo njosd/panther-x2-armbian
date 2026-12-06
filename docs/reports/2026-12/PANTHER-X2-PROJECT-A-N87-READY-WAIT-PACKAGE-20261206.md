@@ -62,3 +62,17 @@ The N8-7 one-shot instrumentation remains a separate proposed action. It is not 
 - TX test frame: none.
 
 CI success, if obtained, validates package construction and static checks only. It is not hardware boot acceptance.
+
+
+## Final CI artifact verification (2026-12-06)
+
+- Successful package run: [47601688653](https://github.com/njosd/panther-x2-armbian/actions/runs/47601688653), commit `d9d7c3cc7fc22d76748d508d2188ef29ea6c05f6`.
+- Artifact: `panther-x2-project-a-n87-SU08G-PREPARE-ONLY`, artifact ID `15967885180`, ZIP size 93,043,977 bytes.
+- GitHub artifact ZIP SHA256: `8112680f5cb099faaa8ff795d36ac837c7e715416202cc97eb9dee42eac3bc34`.
+- Compressed raw image: `panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img.gz`.
+- Compressed image SHA256: `f3e5953ee02b4ae145d3324a65a50dba38c1d167338edc9d12503d00ce3097e1`.
+- Raw image SHA256 (recorded by CI after full decompression comparison): `04927d880ebfa98bd0505c422b4039862085da8981a8c883fb737519c6f0f75e`.
+- 3E_DATA free capacity: `6518611968` bytes (about 6.07 GiB), exceeding the 4 GiB minimum.
+- Both ext4 filesystems passed `e2fsck -fn`; package internal `SHA256SUMS` passed; gzip integrity passed on the downloaded artifact.
+- Artifact archive was downloaded and independently checked in the ChatGPT runtime; ZIP digest matches GitHub's artifact digest.
+- This validates package construction only. No physical TF write, Panther boot, eMMC access, network frame, or N8-7 one-shot execution occurred.
