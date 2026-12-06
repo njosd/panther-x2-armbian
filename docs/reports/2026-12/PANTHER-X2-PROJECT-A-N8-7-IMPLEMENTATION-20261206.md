@@ -52,8 +52,36 @@ The operator has clarified that the test window may pause non-test services and 
 
 - [x] Isolated implementation branch created from the exact N87 READY-WAIT head.
 - [x] Sender source added with fixed 1514-byte frame contract and single-send behavior.
-- [ ] Compile and run host-side frame self-test.
+- [x] Compile and run static ARM64 sender frame self-test under QEMU (CI run 47612117872: success).
 - [ ] Kernel diagnostic patch and build workflow.
-- [ ] iMac capture helper and test instructions.
+- [x] iMac capture helper and exact classic-pcap verifier added.
 - [ ] SU08G package build.
 - [ ] Explicit operator authorization for physical write and one-shot test.
+
+## G7 iMac capture procedure
+
+On the iMac, identify the wired interface with `ifconfig` (commonly `en0`, but do not assume). Start capture before the Panther one-shot send:
+
+```sh
+chmod +x scripts/panther-x2-n8-7-tx-once/imac-capture.sh
+scripts/panther-x2-n8-7-tx-once/imac-capture.sh en0 ./n87-imac-en0.pcap
+```
+
+Stop tcpdump with Ctrl-C after the one-shot attempt. Verify the saved classic pcap:
+
+```sh
+python3 scripts/panther-x2-n8-7-tx-once/verify-imac-pcap.py ./n87-imac-en0.pcap
+shasum -a 256 ./n87-imac-en0.pcap
+```
+
+The verifier requires Ethernet linktype, snaplen >= 1514, exactly one frame matching EtherType `0x88b5`, marker `N87M`, sequence 1, and captured/original frame length 1514. A PASS proves receipt of that exact frame at the iMac capture interface; zero or multiple matches are NOT PROVEN. The capture helper intentionally uses a broad EtherType filter so a malformed marker or sequence remains available for inspection.
+
+## Sender CI evidence
+
+Workflow: https://github.com/njosd/panther-x2-armbian/actions/runs/47612117872
+
+Result: completed / success. The job cross-compiled the static ARM64 sender with warnings-as-errors, checked that no ELF interpreter is required, and ran the sender's no-send self-test under QEMU. This is tool-contract evidence only, not Panther hardware TX evidence.
+
+## Remaining implementation boundary
+
+The N8-7 kernel probe patch and kernel-image build are still pending. Do not flash SU08G or run `--send-once` until the kernel patch/build artifact and matching sender artifact are reviewed together. eMMC and SN64G remain out of scope.
