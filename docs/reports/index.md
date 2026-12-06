@@ -3,6 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+- [Project A N8-7 实施计划 V2：七组探针、单帧 TX 断点定位与后继接续点（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#620-n8-7-实施计划-v2单帧-tx-断点定位-2026-12-06当前执行基线)：明确用户允许有价值的新测试帧与软件实机验证；采用 G1–G7 七组逻辑探针，重点观测 q0 MTL→GMII，单次人工触发并由 iMac 同步抓包；不做物理仪器测量、不改 PHY/EEE/时钟配置。包含实施任务、CI 门禁、根因判定树和后继对话接续点。当前仅为计划，尚未实现/构建/实机执行。
 - [Project A N8-7 §6.17：q0 MTL→GMII TX 窄范围只读探针提案（2026-12-06，未执行）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#617-下一项最小化软件观测方案提案未授权执行未构建未发帧)：拟只读采样 GMAC_CONFIG、DMA ST、q0 MTL TX operation/debug 与 GMAC_DEBUG；测试帧为单个 1514-byte AF_PACKET 广播帧。明确需用户批准；源码落点已复核，当前未构建/烧卡/重启/发帧。
 - [Project A N8-7 §6.16：DWMAC4 MTL TX operation-mode 与 FIFO capability 差分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#616-dwmac4-mtl-tx-operation-mode-写入逻辑与硬件-fifo-capability-差分-2026-12-06)：TX COE 使 N8-5 目标帧走 SF 分支，6.18 与黄金版本该分支一致；非-SF 分支有差异但不命中。硬件 FIFO size/TQS/readback 仍未知。
 - [Project A N8-7 §6.15：MTL active TX queue count 与 netdev allocation 区分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#615-mtl-active-tx-queue-count-区分-netdev-allocation-与实际启用队列-2026-12-06)：三版本 Panther DTS 均未指定 TX queue count，STMMAC 源码默认 active queue=1；`numtxqueues=8` 是最大分配数，不是 MTL active queue 数。N8-5 runtime override 未实测。
