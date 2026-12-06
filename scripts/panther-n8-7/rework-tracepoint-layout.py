@@ -18,8 +18,9 @@ n87_c_path = root / "drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c"
 
 main = main_path.read_text()
 main = main.replace('#include "dwmac4.h"\n', "")
-main = main.replace('#include "dwmac4_dma.h"\n', "")
 main = main.replace("#define CREATE_TRACE_POINTS\n", "")
+if '#include "dwmac4_dma.h"' not in main:
+    main = main.replace('#include "hwif.h"\n', '#include "hwif.h"\n#include "dwmac4_dma.h"\n')
 if '#include <trace/events/stmmac.h>' not in main:
     main = main.replace('#include "hwif.h"\n', '#include "hwif.h"\n#include <trace/events/stmmac.h>\n')
 
@@ -49,7 +50,9 @@ replacement = """\ttrace_stmmac_n87_tx(priv->dev->ifindex, stage, queue, sequenc
 \t\t\t    skb ? skb_headlen(skb) : 0,
 \t\t\t    skb ? skb->data_len : 0,
 \t\t\t    skb ? skb_shinfo(skb)->nr_frags : 0,
-\t\t\t    desc_idx, map_len, desc_size, des0, des1, des2, des3);
+\t\t\t    desc_idx, ((u64)desc_size << 32) | map_len,
+\t\t\t    ((u64)des1 << 32) | des0,
+\t\t\t    ((u64)des3 << 32) | des2);
 \ttrace_stmmac_n87_tx_dma(priv->dev->ifindex, stage, queue, sequence,
 \t\t\t\ttail_arg, tail_readback, tx_status,
 \t\t\t\tdma_start_rc, tail_rc, (u64)ring_dma,
@@ -69,10 +72,10 @@ header = r'''/* SPDX-License-Identifier: GPL-2.0 */
 TRACE_EVENT(stmmac_n87_tx,
 	TP_PROTO(u32 ifindex, u32 stage, u32 queue, u32 sequence,
 		 u32 skb_len, u32 head_len, u32 data_len, u32 nr_frags,
-		 u32 desc_idx, u32 map_len, u32 desc_size,
-		 u32 des0, u32 des1, u32 des2, u32 des3),
+		 u32 desc_idx, u64 map_size, u64 desc_words_01,
+		 u64 desc_words_23),
 	TP_ARGS(ifindex, stage, queue, sequence, skb_len, head_len, data_len,
-		nr_frags, desc_idx, map_len, desc_size, des0, des1, des2, des3),
+		nr_frags, desc_idx, map_size, desc_words_01, desc_words_23),
 	TP_STRUCT__entry(
 		__field(u32, ifindex)
 		__field(u32, stage)
@@ -83,12 +86,9 @@ TRACE_EVENT(stmmac_n87_tx,
 		__field(u32, data_len)
 		__field(u32, nr_frags)
 		__field(u32, desc_idx)
-		__field(u32, map_len)
-		__field(u32, desc_size)
-		__field(u32, des0)
-		__field(u32, des1)
-		__field(u32, des2)
-		__field(u32, des3)
+		__field(u64, map_size)
+		__field(u64, desc_words_01)
+		__field(u64, desc_words_23)
 	),
 	TP_fast_assign(
 		__entry->ifindex = ifindex;
@@ -100,19 +100,16 @@ TRACE_EVENT(stmmac_n87_tx,
 		__entry->data_len = data_len;
 		__entry->nr_frags = nr_frags;
 		__entry->desc_idx = desc_idx;
-		__entry->map_len = map_len;
-		__entry->desc_size = desc_size;
-		__entry->des0 = des0;
-		__entry->des1 = des1;
-		__entry->des2 = des2;
-		__entry->des3 = des3;
+		__entry->map_size = map_size;
+		__entry->desc_words_01 = desc_words_01;
+		__entry->desc_words_23 = desc_words_23;
 	),
-	TP_printk("if=%u stage=%u q=%u seq=%u skb=%u head=%u data=%u frags=%u desc=%u map=%u dsize=%u des=%08x:%08x:%08x:%08x",
+	TP_printk("if=%u stage=%u q=%u seq=%u skb=%u head=%u data=%u frags=%u desc=%u map_size=%016llx des01=%016llx des23=%016llx",
 		  __entry->ifindex, __entry->stage, __entry->queue,
 		  __entry->sequence, __entry->skb_len, __entry->head_len,
 		  __entry->data_len, __entry->nr_frags, __entry->desc_idx,
-		  __entry->map_len, __entry->desc_size, __entry->des0,
-		  __entry->des1, __entry->des2, __entry->des3)
+		  __entry->map_size, __entry->desc_words_01,
+		  __entry->desc_words_23)
 );
 
 TRACE_EVENT(stmmac_n87_tx_dma,
