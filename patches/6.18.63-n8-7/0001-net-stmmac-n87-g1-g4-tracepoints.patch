@@ -899,4 +899,3 @@ new file mode 100644
 +#define TRACE_INCLUDE_FILE stmmac
 +
 +#include <trace/define_trace.h>
-+
