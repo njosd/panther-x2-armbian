@@ -592,3 +592,101 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 - [ ] 生成 N8-7 根因定位报告并更新主路线图。
 
 **后继对话第一任务：** 先读取本节与报告索引，检查仓库最新 HEAD 和当前工作分支，再从 A（源码核验）继续；不要重新讨论是否允许测试帧，不要重跑 N7/N8-2/N8-3/N8-5，不要重复 N8-6 的 DT/pinctrl/clock 审计。当前尚未声称 N8-7 probe 已实现、CI 已通过或实机测试已完成。
+
+
+---
+
+## 6.21 N8-7A：固定 6.18.63 源码 TX hook 与寄存器定义复核（2026-12-06）
+
+### 6.21.1 本次核验基线与证据等级
+
+本次从仓库 G5-A2 PREPARE-ONLY workflow 的 manifest 读取到：
+- kernel source repository：`ophub/linux-6.18.y`
+- kernel source commit：`aee4e352a15d636cbc484f56819c6e59474dfd9f`
+- G5-A2 Image SHA256：`97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`
+- kernel config SHA256：`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`
+- G5-A2 DTB SHA256：`5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0`
+
+本次直接读取并检查了上述固定源码 commit 的：
+- `drivers/net/ethernet/stmicro/stmmac/stmmac_main.c`（blob `d96ab66401ba90535c18674ac69e0c248ac14249`）
+- `drivers/net/ethernet/stmicro/stmmac/dwmac4_descs.c`（blob `c6a8f8d73501504319da30cfe7b9b20f911fd222`）
+- `drivers/net/ethernet/stmicro/stmmac/dwmac4.h`（blob `696846531229570fe301e59e98afea7efb7da782`）
+- `drivers/net/ethernet/stmicro/stmmac/dwmac4_dma.h`（本次读取的固定 commit 文件）
+- `drivers/net/ethernet/stmicro/stmmac/dwmac4_dma.c`（blob `14ac3f0e51f779e63ffcf785e4b2015cde3b8040`）
+- `drivers/net/ethernet/stmicro/stmmac/dwmac4_core.c`（blob `259e2ebed8c14dfdb9318da9be03c5f1dc9b1284`）
+- `drivers/net/ethernet/stmicro/stmmac/stmmac.h`（blob `b76acfe0d958be6ffbca54374dfa9981590a8c14`）
+
+以上是**固定源代码层核验**。尚未把 G5-A2 Image 的完整构建输入、所有额外 patch、最终 .config 与源码树逐项复现；因此不能把这些源码检查误称为独立可复现的完整构建审计。后续实施前仍须从 G5-A2 构建记录/工件核对补丁集合和构建配置。
+
+### 6.21.2 TX 主路径的源码事实
+
+固定版本 `stmmac_xmit()` 的普通线性 skb 路径已确认：
+1. 读取 queue mapping；对普通线性 skb 执行 `dma_map_single(..., DMA_TO_DEVICE)` 并检查 `dma_mapping_error()`；
+2. 将 DMA address/length 写入 TX bookkeeping 和 descriptor；
+3. 设置 descriptor 内容与 LAST 状态；
+4. 将 skb 指针放入 `tx_q->tx_skbuff[entry]`（skb 保存在该帧最后一个 descriptor 对应槽位；单 descriptor 测试帧即该 descriptor）；
+5. 更新 `tx_q->cur_tx` 和提交侧统计；
+6. `stmmac_set_tx_owner(priv, first_desc)`；
+7. `stmmac_enable_dma_transmission()`；
+8. `stmmac_flush_tx_descriptors()`；
+9. 启动 TX clean timer 并返回 `NETDEV_TX_OK`。
+
+两个 silent-drop 分支仍必须由 G1/G2 覆盖：DMA mapping failure 和 EST max-SDU drop 均可释放 skb 并返回 `NETDEV_TX_OK`。不能仅用 netdev callback 返回值判定已提交。
+
+`stmmac_flush_tx_descriptors()` 的实际函数体只有：
+- `wmb()`；
+- `stmmac_set_queue_tx_tail_ptr(priv, tx_q, queue, tx_q->cur_tx)`。
+
+`stmmac_set_queue_tx_tail_ptr()` 以 `tx_q->dma_tx_phy + index * stmmac_get_tx_desc_size()` 计算 tail address，再调用硬件 callback。对 Panther 0x51 / `dwmac410_dma_ops`，N8-2-R 已确认 per-packet doorbell 是 DWMAC4 TX tail-pointer callback；不能把 generic `enable_dma_transmission` 当成独立的第二个 doorbell。
+
+### 6.21.3 Completion 的正确关联位置
+
+固定版本 `stmmac_tx_clean()`：
+- 先从 `tx_q->tx_skbuff[entry]` 取得该 descriptor 关联的 skb；
+- 调用 `stmmac_tx_status()` 读取 descriptor status；
+- OWN 仍置位时退出本轮 clean；
+- OWN 清零后执行 `dma_rmb()`；
+- 再处理 last-segment/error 状态；
+- DMA unmap、descriptor 清理，最后 `dev_consume_skb_any(skb)` 并清空 skb slot。
+
+因此 G3 最可靠的插入点是 **OWN 清零且 `dma_rmb()` 已执行之后、DMA unmap/descriptor 清理和 skb consume 之前**。在该点对仍存活的 skb 重新匹配 marker，可避免跨越 skb 释放生命周期保存裸指针。单 descriptor 的 1514-byte 目标帧是首轮关联条件；若实际 sender 产生非线性 skb/多 descriptor，必须先记录并扩展关联，不能假设单 descriptor。
+
+### 6.21.4 G4 寄存器字段与地址 helper
+
+固定版本源码定义：
+- `GMAC_DEBUG` offset `0x114`；
+- `GMAC_DEBUG_TPESTS` bit 16；
+- `GMAC_DEBUG_TFCSTS_MASK` bits 18:17（IDLE/WAIT/GEN_PAUSE/XFER）；
+- MTL qx TX channel base 由 `mtl_chanx_base_addr(addrs, q)` 计算；有 platform `dwmac4_addrs` 时使用 `addrs->mtl_chan + q * addrs->mtl_chan_offset`，无 platform override 才使用默认常量；
+- `MTL_CHAN_TX_DEBUG(addrs, q)` 为该 channel base + `0x8`；
+- TX debug 的 `MTL_DEBUG_TXFSTS`、`MTL_DEBUG_TRCSTS_MASK`、`MTL_DEBUG_TXPAUSED` 分别表示 FIFO 非空、TX FIFO 控制器状态和队列 pause 状态；
+- q0 DMA TX control 的地址由 `DMA_CHAN_TX_CONTROL(priv->plat->dwmac4_addrs, 0)` 计算，ST 为 bit 0；DMA channel status 位于另一寄存器，不应把中断状态寄存器当普通状态寄存器无条件采样。
+
+`dwmac4_debug()` 既有实现使用 `readl()` 读取各 active TX queue 的 MTL TX DEBUG 和 `GMAC_DEBUG`，并把瞬时状态折算成 ethtool 累计统计。该事实支持这些 debug register 可被驱动只读采样；但它不证明所有寄存器在任意芯片版本均无副作用，也不替代 Panther 运行态地址核对。不得读取/写入 MMC RESET_ON_READ 计数器来填补 G5。
+
+### 6.21.5 对 V2 探针方案的具体修订
+
+1. G1 marker 匹配应在 `stmmac_xmit()` 内完成，建议仅检查 skb 线性头部中 EtherType + 固定 marker/sequence；检查 skb headlen/数据边界，不能无条件解引用 payload。目标 sender 必须保证 marker 位于固定、明确的 payload offset。
+2. G2 记录应覆盖 DMA map 成功/失败、descriptor address/length/control、OWN handoff 和最终 tail address；将 `stmmac_enable_dma_transmission()` 记为调用事实，不把它单列为 Panther doorbell。
+3. G3 marker 应在 `stmmac_tx_clean()` 的 OWN-clear + `dma_rmb()` 后、skb consume 前重新匹配；不要以 skb 指针作为释放后的跨阶段 cookie。
+4. G4 最精确的采样起点是在普通 skb 路径的 `stmmac_flush_tx_descriptors()` 内，**tail-pointer callback 返回后立即**；此时 `wmb()` 与 doorbell 已按源码顺序完成，且尚未启动 clean timer。不要把采样放在 OWN handoff 或 DMA start 后、tail pointer 之前。
+5. G4 只读集合暂定 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation mode、MTL q0 TX DEBUG、GMAC_DEBUG。地址必须来自当前 platform `dwmac4_addrs` helper；禁止硬编码 `0x0d08` 或默认 DMA offset。
+6. G4 20 个样本/约 1µs 的目标仍是待评估设计，不是既定可实现的实时保证。必须测量代码路径自身耗时和实际 sample interval；若 20 轮 MMIO 读取明显延长 `ndo_start_xmit`，应减少寄存器组/样本数或改成可控短 burst，而不是为了满足计划数字强行 busy-wait。首轮不加入 `udelay()` / `ndelay()` 来人为制造间隔。
+7. G5 不通过 `ethtool -S` 重读 RESET_ON_READ MMC 硬件计数器。先评估驱动已经累计的 software stats 与一次性读取的可用性；good-only MMC 若不能无副作用读取，标 UNKNOWN，不得为凑齐探针而消费全局计数。
+8. G6 复用 N87 已确认的 1Gbps/Full link-up 证据，不在 one-shot 热路径读取 PHY/MDIO。
+9. G7 iMac capture 是独立对端证据；capture 先启动，帧只发送一次，未捕获不能推导“PHY 未收到”。
+
+### 6.21.6 当前实施判断
+
+- [x] 已从 G5-A2 workflow manifest 固定上游 kernel source commit、Image/config/DTB SHA256。
+- [x] 已直接核对固定源码的 xmit、flush、tx_clean、descriptor status、GMAC_DEBUG/MTL TX DEBUG 与 DMA address helper。
+- [x] 已明确 G3 的 skb 生命周期安全位置。
+- [x] 已把 G4 采样起点收敛到 tail-pointer callback 返回后，并明确不能硬编码 MTL/DMA 地址。
+- [x] 已发现 G4 20×多寄存器 MMIO burst 的时序扰动需要先量化，不应直接按 1µs busy-wait 实现。
+- [ ] 复核 G5-A2 构建时实际应用的完整 patch set、最终 .config 与当前运行 Image 的一致性。
+- [ ] 取得 `struct dwmac4_addrs` 的平台定义与 Panther DT/driver runtime 实际指针值/offset 证据；源码 helper 已确认，Panther 运行时具体值仍 unknown。
+- [ ] 检查目标内核运行时 kprobe/static symbol 可用性；不假定 static `stmmac_xmit` / `stmmac_tx_clean` 能被按符号名探测。
+- [ ] 完成最小诊断 tracepoint patch 设计审查，再决定是否需要新内核构建。
+- [ ] sender/parser/iMac capture 工具实现与 CI 静态验收。
+
+**结论：** N8-7A 已把固定源码 TX 主链和寄存器定义核对到函数级。当前不应直接用 kprobe 方案强行实现所有组，也不应直接把 20×MMIO 采样写进 TX 热路径。下一步先补齐 G5-A2 构建 patch/config 复现与 Panther platform address mapping 证据，再确定最小 tracepoint 方案。未修改内核源码、未构建新 Image、未操作 Panther、未写 SU08G/eMMC、未发送测试帧。
