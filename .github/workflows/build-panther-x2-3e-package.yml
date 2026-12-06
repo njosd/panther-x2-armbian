@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/n87-initramfs/root work/n87-initramfs/output
           gzip -dc work/g6a-initramfs/initramfs.cpio.gz | (cd work/n87-initramfs/root && sudo cpio -idm --quiet)
-          install -m 0755 scripts/panther-x2-n87-initramfs/init work/n87-initramfs/root/init
+          install -m 0755 ../../scripts/panther-x2-n87-initramfs/init work/n87-initramfs/root/init
           qemu-aarch64-static work/n87-initramfs/root/bin/busybox ash -n work/n87-initramfs/root/init
           (cd work/n87-initramfs/root && find . -print0 | sort -z | cpio --null -o --format=newc) | gzip -n -9 > work/n87-initramfs/output/initramfs.cpio.gz
           mkimage -A arm64 -O linux -T ramdisk -C gzip -n "Panther X2 N87 READY-WAIT RAM initramfs" -d work/n87-initramfs/output/initramfs.cpio.gz work/n87-initramfs/output/uInitrd
@@ -120,8 +120,8 @@ jobs:
           mkimage -l work/n87-initramfs/output/uInitrd | tee work/n87-initramfs/output/uinitrd-header.txt
           grep -qi AArch64 work/n87-initramfs/output/uinitrd-header.txt
           sha256sum work/n87-initramfs/output/initramfs.cpio.gz work/n87-initramfs/output/uInitrd | tee work/n87-initramfs/output/SHA256SUMS
-          grep -Fq 'mount -t ext4 -o ro,noload' scripts/panther-x2-n87-initramfs/init
-          ! grep -Eq 'ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' scripts/panther-x2-n87-initramfs/init
+          grep -Fq 'mount -t ext4 -o ro,noload' ../../scripts/panther-x2-n87-initramfs/init
+          ! grep -Eq 'ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' ../../scripts/panther-x2-n87-initramfs/init
 
       - name: Verify N8-5 kernel overlay and build one-frame sender
         run: |
@@ -179,7 +179,7 @@ jobs:
           grep -qx 'ip' ../g6a-initramfs/busybox-applets.txt
           grep -qx 'test' ../g6a-initramfs/busybox-applets.txt
           grep -qx 'ash' ../g6a-initramfs/busybox-applets.txt
-          cmp scripts/panther-x2-n87-initramfs/init ../n87-initramfs/root/init
+          cmp ../../scripts/panther-x2-n87-initramfs/init ../n87-initramfs/root/init
           test -s ../n87-initramfs/output/uInitrd
           grep -Fq 'N87 READY/WAIT' ../n87-initramfs/root/init
           ! grep -Eq 'mount -t ext4 -o rw|ip link set|ethtool --set-eee|udhcpc|arping|n85-tx-once|N87M' ../n87-initramfs/root/init
@@ -324,7 +324,8 @@ jobs:
           sudo install -m 0644 3e/profiles/README.txt work/data-mnt/3e/profiles/README.txt
           sudo install -m 0755 3e/boot-n87-ready.sh work/data-mnt/3e/boot-n87-ready.sh
           sudo install -m 0755 3e/enter-n87.sh work/data-mnt/3e/enter-n87.sh
-          sudo install -m 0644 3e/BL-2-README.md work/data-mnt/3e/BL-2-README.md
+          sudo install -m 0755 3e/enter-n87.sh work/data-mnt/3e/enter-n87.sh
+          sudo install -m 0644 3e/N87-README.md work/data-mnt/3e/N87-README.md
           sudo mkdir -p work/data-mnt/3e/tools work/data-mnt/3e/reference/n8-5/sender
           sudo cp -a tools/uart/. work/data-mnt/3e/tools/
           sudo cp -a work/n8-5/unpacked/n8-5/. work/data-mnt/3e/reference/n8-5/
@@ -341,7 +342,7 @@ jobs:
           sudo install -m 0644 work/g5a2-kernel/output/BUILD-MANIFEST.txt work/data-mnt/3e/reference/G5-A2-KERNEL-BUILD-MANIFEST.txt
           sudo install -m 0644 work/g5a2-dtb/output/G5-A2-DTB-MANIFEST.txt work/data-mnt/3e/reference/
           sudo install -m 0644 work/g6a/G6-A-TF-IMAGE-MANIFEST.txt work/data-mnt/3e/reference/
-          sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/
+          sudo install -m 0644 work/g6a/G6-A-INITRAMFS-MANIFEST.txt work/data-mnt/3e/reference/G6-A-BUSYBOX-SOURCE-MANIFEST.txt
           sudo install -m 0644 work/n87-initramfs/output/SHA256SUMS work/data-mnt/3e/reference/N87-INITRAMFS-SHA256SUMS.txt
           sudo tee work/data-mnt/3e/reference/N87-INITRAMFS-MANIFEST.txt >/dev/null <<EOF
           status=PASS_PREPARE_ONLY
@@ -414,7 +415,7 @@ jobs:
         run: |
           set -euo pipefail
           trap 'rc=$?; echo "::error::3E verification failed at line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
-          IMAGE=work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img
+          IMAGE=work/output/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img
           LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
           cleanup(){ sudo umount work/boot-mnt 2>/dev/null || true; sudo umount work/data-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
           trap cleanup EXIT
@@ -453,6 +454,9 @@ jobs:
           grep -q 'lsusb' work/data-mnt/3e/TOOL-PATHS.txt
           grep -q 'fdtget' work/data-mnt/3e/TOOL-PATHS.txt
           test -s work/data-mnt/3e/BOOT-WARNINGS.md
+          grep -Fq 'N87_STATE=READY_WAIT' work/data-mnt/3e/boot-n87-ready.sh
+          grep -Fq 'ro,noload' work/data-mnt/3e/N87-README.md
+          ! grep -Eq 'ip link set|ethtool --set-eee|n85-tx-once|N87M' work/data-mnt/3e/boot-n87-ready.sh
           (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
           DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
           echo "data_partition_available_bytes=$DATA_AVAIL" | tee work/output/CAPACITY-REPORT.txt
@@ -482,7 +486,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/output
           {
-            echo "status=$([ -s work/output/panther-x2-project-a-3e-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
+            echo "status=$([ -s work/output/panther-x2-project-a-n87-SU08G-PREPARE-ONLY.img.gz ] && echo PASS_PREPARE_ONLY || echo INCOMPLETE)"
             echo "deliverable=Etcher-ready compressed raw SU08G image"
             echo "source_g6a_run_id=$SOURCE_G6A_RUN_ID"
             echo "source_g6a_auto_initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID"
@@ -539,7 +543,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: panther-x2-project-a-3e-SU08G-PREPARE-ONLY
+          name: panther-x2-project-a-n87-SU08G-PREPARE-ONLY
           path: work/output/
           if-no-files-found: warn
           retention-days: 30
