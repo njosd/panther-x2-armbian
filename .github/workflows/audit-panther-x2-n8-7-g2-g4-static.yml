@@ -13,12 +13,16 @@ concurrency:
 env:
   KERNEL_SOURCE_REPO: https://github.com/ophub/linux-6.18.y.git
   KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9
+  PROJECT_DEFINITIONS_REPO: https://github.com/njosd/panther-x2-armbian.git
+  G5A2_DEFINITION_COMMIT: 39d4344a9c94b0150cc8c55179cd37989d8cef77
+  N8_5_DEFINITION_COMMIT: 6d9fdda858fc47518ee89b66bdc65694ec163b33
+  N8_5_P3_DEFINITION_COMMIT: 5a18a8e553b0e8f0c53a850ddf8694185476c0f5
 
 jobs:
   audit:
     name: Audit pinned STMMAC TX Tail and DWMAC4 q0 mappings
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -31,6 +35,83 @@ jobs:
           git -C work/linux fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
           git -C work/linux checkout --detach FETCH_HEAD
           test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_SOURCE_COMMIT"
+
+      - name: Reconstruct frozen G5-A2 and N8-5 patch stack (no kernel build)
+        run: |
+          set -euo pipefail
+          git init work/definitions
+          git -C work/definitions remote add origin "$PROJECT_DEFINITIONS_REPO"
+          git -C work/definitions fetch --depth=1 origin "$G5A2_DEFINITION_COMMIT"
+          git -C work/definitions fetch --depth=1 origin "$N8_5_DEFINITION_COMMIT"
+          git -C work/definitions fetch --depth=1 origin "$N8_5_P3_DEFINITION_COMMIT"
+
+          mkdir -p work/patches/6.18.63 work/patches/6.18.63-g5-a2 work/patches/6.18.63-n8-5
+          for patch in \
+            patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch; do
+            mkdir -p "work/patches/$(dirname "$patch")"
+            git -C work/definitions show "$G5A2_DEFINITION_COMMIT:$patch" > "work/patches/$patch"
+          done
+          P2=patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch
+          P3=patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          git -C work/definitions show "$N8_5_DEFINITION_COMMIT:$P2" > "work/patches/$P2"
+          git -C work/definitions show "$N8_5_P3_DEFINITION_COMMIT:$P3" > "work/patches/$P3"
+
+          cat > work/patches/SHA256SUMS <<'EOF'
+          2504e3ab21c21ff28cc069410ea6c26e3f740ad02664a1560b1b2f504ca24772  patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch
+          042c207dc77dfdcfe3765854452dd221ee6bc7aba729a390cd99db447ef744bf  patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch
+          faedaa0cda2e5ba526538aa317aa47786f109bcf920423b444389d533083f9f1  patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch
+          1c90798801230edd9ff6fa9b2c925de900d65fed74896168aa0cff15c66d6552  patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch
+          9fb9d22810bd928a61fead0284db25aacb987ae93d198897a874bf3af1a97d8f  patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch
+          036d2530759c668b4ebb57420ef5383672a5b76f36ea395cd6f55069cf8777b4  patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch
+          fa9065ee87db16750a5072e61e8f78ae00bb63941b91c4cb5c7f3959358a10b2  patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch
+          037e231eed266272b0ee20f53af4e1b91c131fe6047e3eb78c3deadd99f9e02f  patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch
+          EOF
+          (cd work/patches && sha256sum --check SHA256SUMS)
+
+          git -C work/linux worktree add --detach work/linux-overlay "$KERNEL_SOURCE_COMMIT"
+          for patch in \
+            patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch \
+            patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch \
+            patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch; do
+            git -C work/linux-overlay apply --check "$GITHUB_WORKSPACE/work/patches/$patch"
+            git -C work/linux-overlay apply "$GITHUB_WORKSPACE/work/patches/$patch"
+          done
+          git -C work/linux-overlay diff --check
+          git -C work/linux-overlay diff --name-only | sort > work/overlay-files.actual
+          cat > work/overlay-files.expected <<'EOF'
+          drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c
+          drivers/net/ethernet/stmicro/stmmac/dwmac4_lib.c
+          drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          drivers/net/phy/realtek/realtek_main.c
+          drivers/phy/phy-core.c
+          EOF
+          diff -u work/overlay-files.expected work/overlay-files.actual
+
+          python3 - <<'PY'
+          from pathlib import Path
+          p2 = Path("work/patches/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch").read_text()
+          p3 = Path("work/patches/patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch").read_text()
+          assert p2.count("trace_printk(") == 11
+          assert p3.count("+") > 0 and p3.count("trace_printk(") == 4
+          assert "N87M" not in p2 + p3
+          assert "MTL_CHAN_TX_DEBUG" not in p2 + p3
+          assert "u32 tx_tail_addr;" in p2
+          assert "if (chan == 0)" in p2
+          assert 'trace_printk("N85 P2_START' in p2
+          assert "dma_rmb();" in p3 and "P3_DESC" in p3 and "P3_RECLAIM" in p3
+          print("Frozen G5-A2 + N8-5 P2/P3 patch lineage: PASS")
+          print("N8-5 is a 64-byte N85T legacy probe; do not reuse its trace_printk hot-path instrumentation for N8-7.")
+          PY
 
       - name: Verify G2 descriptor and Tail calculation
         run: |
@@ -156,4 +237,24 @@ jobs:
               print(f"  {name}=0x{value:04x}")
           print("  Panther static path: dwmac4_addrs is zero-initialized and not overridden in dwmac-rk.c")
           print("  Runtime MMIO values and sample timing: NOT TESTED")
+          PY
+
+
+      - name: Verify G2/G4 contracts survive the frozen N8-5 overlay
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("work/linux-overlay/drivers/net/ethernet/stmicro/stmmac")
+          main = (root / "stmmac_main.c").read_text()
+          lib = (root / "dwmac4_lib.c").read_text()
+          tail_fn = main.split("static void stmmac_set_queue_tx_tail_ptr", 1)[1].split("\\n}", 1)[0]
+          assert "tx_tail_addr = tx_q->dma_tx_phy + index * desc_size;" in tail_fn
+          assert "ret = stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);" in tail_fn
+          flush_fn = main.split("static void stmmac_flush_tx_descriptors", 1)[1].split("\\n}", 1)[0]
+          assert "wmb();" in flush_fn
+          assert flush_fn.index("wmb();") < flush_fn.index("stmmac_set_queue_tx_tail_ptr")
+          assert "DMA_CHAN_TX_END_ADDR(dwmac4_addrs, chan)" in lib
+          print("G2/G4 helper contracts survive frozen G5-A2 + N8-5 patch stack: PASS")
+          print("No G4 sampling implementation is present in the legacy N8-5 overlay.")
           PY
