@@ -251,6 +251,9 @@ jobs:
             --file 3e/Dockerfile \
             --output type=local,dest=work/rootfs .
           test -x work/rootfs/bin/bash
+          test -x work/rootfs/usr/bin/mount
+          test -d work/rootfs/run
+          test -d work/rootfs/tmp
           LOADER_PATH=""
           for candidate in lib/ld-linux-aarch64.so.1 lib/aarch64-linux-gnu/ld-linux-aarch64.so.1 usr/lib/ld-linux-aarch64.so.1 usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1; do
             if test -x "work/rootfs/$candidate"; then LOADER_PATH="$candidate"; break; fi
@@ -354,7 +357,7 @@ jobs:
           auto_su08g_identification=by_mmc_product_name
           auto_3e_data_mount=read_only_noload
           n87_one_shot=not_built_not_registered_not_triggered
-          auto_eth0_up=disabled
+          auto_eth0_up=enabled_admin_only
           eee_policy=read_only
           required_link=1000Mbps_Full
           packet_tx_rx=not_performed
@@ -456,6 +459,9 @@ jobs:
           grep -Fq 'N87_STATE=READY_WAIT' work/data-mnt/3e/boot-n87-ready.sh
           grep -Fq 'ip link set dev eth0 up' work/data-mnt/3e/boot-n87-ready.sh
           ! grep -Fq 'mount --bind' work/data-mnt/3e/enter-n87.sh
+          grep -Fq 'mount -t tmpfs -o mode=0755 tmpfs /run' work/data-mnt/3e/enter-n87.sh
+          grep -Fq 'mount -t tmpfs -o mode=1777 tmpfs /tmp' work/data-mnt/3e/enter-n87.sh
+          grep -Fq 'Debian util-linux' work/data-mnt/3e/enter-n87.sh
           grep -Fq 'ro,noload' work/data-mnt/3e/N87-README.md
           grep -Fq 'HOME=/tmp HISTFILE=/dev/null' work/data-mnt/3e/enter-n87.sh
           grep -Fq -- '--noprofile --norc -i' work/data-mnt/3e/enter-n87.sh
@@ -498,7 +504,7 @@ jobs:
             echo "source_g6a_auto_initramfs_commit=$SOURCE_G6A_INITRAMFS_COMMIT"
             echo "source_g6a_auto_initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ZIP_SHA256"
             echo "startup_baseline=N87 READY-WAIT read-only"
-            echo "auto_eth0_up=disabled"
+            echo "auto_eth0_up=enabled_admin_only"
             echo "eee_policy=read-only; no EEE writes"
             echo "3e_data_mount=ro,noload; no persistent writes"
             echo "packet_tx_rx=not_performed; no DHCP/ARP/IP configuration"
