@@ -54,7 +54,7 @@ The N8-7 one-shot instrumentation remains a separate proposed action. It is not 
 
 ## CI and hardware status
 
-- N87 package workflow: `47600748784` (started; result pending at report creation).
+- N87 package workflow: `47600943507` (run is in progress; N87 initramfs rebuild and sender self-test have passed, base payload validation is running).
 - Physical TF write: not performed.
 - Panther hardware boot: not performed.
 - eMMC access: none.
