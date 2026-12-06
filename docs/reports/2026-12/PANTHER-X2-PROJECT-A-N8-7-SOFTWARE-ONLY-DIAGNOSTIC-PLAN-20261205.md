@@ -141,8 +141,9 @@ N8-7 最终交付：
 
 ## 5. 当前执行顺序
 
-1. N8-7A 已基于仓库报告完成首轮重建；后续仅在字段缺口影响判断时回查附件/原始材料。
-2. 继续已有启动日志的黄金基线一对一对照，尤其 FRPSEL/RXP 初始化实际状态。
+1. N8-7A 已基于仓库报告完成首轮重建；两份 12 月实机报告和 6.18.63 脱敏启动日志已纳入。
+2. 6.18.63 与 6.1.116 完整 GMAC probe 日志已完成对照；6.1.65 完整原始启动日志尚未找到，RXP marker 状态保持 unknown。
+3. 已完成 MMC、MTL SF、EEE/LPI、flow-control、GMAC_CONFIG 与 RK3566 clock 的固定源码/既有运行态复核；当前未发现明确 6.18 独有配置回归。
 3. 优先静态源码差分和现有日志重建，不进行新实机实验。
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
@@ -301,45 +302,36 @@ N8-5 发送后既有 GMAC dump 还保存了：
 **判断：** pause reception enabled 是 N8-5 的真实运行配置；是否在目标帧窗口收到 pause frame / q0 被暂停仍 unknown。将其保留为次级状态候选，但没有证据将其列为根因。不得重复执行宽范围 dump；不发送新帧。
 
 
-### 6.11 GMAC_DEBUG / MTL TX 状态观测能力与 EEE TX 唤醒路径复核（2026-12-06）
+### 6.14 GMAC_DEBUG / MTL 状态采样与 RK3566 TX clock 路径复核（2026-12-06）
 
-本节只审查现有驱动观测语义和 TX 路径源码，不读取设备寄存器、不重读 `ethtool -S`、不发送帧。
+本节只复核现有驱动观测语义和 TX 路径源码，不读取设备寄存器、不重读 `ethtool -S`、不发送帧。
 
-#### A. GMAC_DEBUG / MTL TX 状态采样并非硬件事件历史
+#### 6.14.1 GMAC_DEBUG / MTL TX 状态采样不是硬件事件历史
 
 固定 6.18.63、6.1.65、6.1.116 的 `dwmac4_debug()` 实现，关键 TX 采样字段语义一致：
 - 每次调用读取每个启用 TX queue 的 `MTL_CHAN_TX_DEBUG`，观察 `TXSTSFSTS`、`TXFSTS`、FIFO read-controller 状态和 `TXPAUSED`。
 - 随后读取一次 `GMAC_DEBUG`，按采样瞬间的 `TFCSTS` 状态累加 `mac_tx_frame_ctrl_xfer/pause/wait/idle`；若该瞬间 `TPESTS=1`，累加 `mac_gmii_tx_proto_engine`。
-- 6.18 将寄存器地址通过 `dwmac4_addrs` 结构提供，6.1 使用固定宏地址；没有发现这些 TX 状态位的采样语义发生版本变化。
+- 6.18 将寄存器地址通过 `dwmac4_addrs` 结构提供，6.1 使用固定宏地址；没有发现 TX 状态位的采样语义发生版本变化。
 
-`stmmac_get_ethtool_stats()` 在一次 `ethtool -S` 调用中先读取 MMC 计数器，再调用 `stmmac_mac_debug()` 采样 MTL/GMAC debug 状态。MMC 已配置 RESET_ON_READ，所以该命令并非对硬件完全无副作用的快照；同时 MTL/GMAC debug 只在命令执行时各采样一次，不是连续硬件事件计数器。若发送瞬间没有采样，发送后读到的 idle/zero 不能证明帧内状态机未活动；反过来，某个累计 sample counter 非零也不能直接归因于目标帧。
+`stmmac_get_ethtool_stats()` 在一次 `ethtool -S` 调用中先读取 MMC 计数器，再调用 `stmmac_mac_debug()` 采样 MTL/GMAC debug 状态。MMC 已配置 RESET_ON_READ，所以该命令不是对硬件完全无副作用的快照；MTL/GMAC debug 也只在命令执行时各采样一次，不是连续硬件事件计数器。发送后读到 idle/zero 不能证明帧内状态机未活动；累计 sample counter 非零也不能直接归因于目标帧。
 
-N8-5 原始实机记录没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*` 或 `mtl_tx_*` 的目标帧同步采样值。6.1.116 黄金基线中这些 debug sample 值为零，但同样不是逐帧同步采样。因此目前没有可用证据判定 N8-5 目标帧是否进入 GMII TX protocol engine，亦不能用黄金基线零值排除/证明这一状态。
+N8-5 原始报告没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*` 或 `mtl_tx_*` 的目标帧同步采样值。6.1.116 黄金基线中相关 debug sample 值为零，但同样不是逐帧同步采样。现有资料无法判定 N8-5 目标帧是否进入 GMII TX protocol engine。
 
-**安全结论：** 不重复读取 `ethtool -S`，不做宽范围 `ethtool -d`，不 mount debugfs。当前没有现成的、无 MMC 消费副作用且能对单一 TX 帧同步采样的窄接口。若未来确需该证据，必须另行设计并授权一个明确限定采样窗口的软件探针；当前不实施、不发帧。
+**安全结论：** 不重复读取 `ethtool -S`，不做新的宽范围 `ethtool -d`，不 mount debugfs。当前没有现成的、无 MMC 消费副作用且能对单一 TX 帧同步采样的窄接口。
 
-#### B. 6.18 EEE TX wake-up 路径与黄金版本对照
-
-N8-5 运行记录报告 EEE enabled/active，双方通告 EEE；这是链路协商状态，不代表采样瞬间 MAC 正处于 LPI，也不证明 LPI 唤醒是否发生。
-
-固定源码对照：
-- 6.1.65 / 6.1.116 在 phylink link-up 中调用 `phy_init_eee()`，然后由 `stmmac_eee_init()` 配置 EEE/LPI timer；6.18 将 EEE 协商交由 phylink 的 `mac_enable_tx_lpi` / `mac_disable_tx_lpi` callbacks，enable callback 设置 `eee_active/eee_enabled` 并尝试配置硬件 LPI timer，失败时回退软件 timer。
-- 6.1 普通 TX 入口在 `tx_path_in_lpi_mode && eee_sw_timer_en` 时调用 `stmmac_disable_eee_mode()`；6.18 同一条件调用 `stmmac_stop_sw_lpi()`。两者都在正常 TX 描述符提交前退出软件控制的 LPI 状态，并清除 `tx_path_in_lpi_mode`。
-- TX clean 后重启软件 LPI timer 的条件略有不同：6.1 还检查 `eee_enabled`，6.18 检查 `eee_sw_timer_en` 且不在 LPI。正常 callback 配对下，`mac_disable_tx_lpi` 会清除 `eee_sw_timer_en`；当前没有实机证据显示该状态不一致。
-
-**判断：** EEE/LPI 是 TX path 上真实经过的状态机，N8-5 确认 EEE negotiated，但未记录发送瞬间 `tx_path_in_lpi_mode`、`eee_sw_timer_en`、LPI exit status 或 LPI timer 配置。源码显示 6.18 改用了 phylink LPI callbacks，但 TX 入口仍有显式软件 LPI exit；目前未发现足以解释“descriptor 已完成但 MAC 无物理输出”的明确 6.18 回归。将其保留为**低优先级、运行时状态未验证**候选，不通过关闭 EEE 来做试错。
-
-#### C. RK3566 1Gbps TX clock link-up 顺序对照
+#### 6.14.2 RK3566 1Gbps TX clock link-up 顺序对照
 
 - 6.1.65 / 6.1.116：`stmmac_mac_link_up()` 调用 Rockchip `rk_fix_speed()`，RK3568 ops 最终执行 `clk_set_rate(clk_mac_speed, 125000000)`。
 - 6.18.63：`stmmac_mac_link_up()` 先配置 MAC speed 字段，再调用 `set_clk_tx_rate()`；RK glue 的 `rk_set_clk_tx_rate()` 调用 `rk_set_clk_mac_speed()`，对 1000Mbps 同样设置 `clk_mac_speed=125000000`。RK3568 ops 未配置额外的 RGMII `gmii_clk_sel_mask`，故本路径没有新增的 GRF divider 写入。
 - 三版本均在最终 `stmmac_mac_set(..., true)` 使能 MAC 前完成对应 speed/clock callback；没有发现 6.18 在 Panther RK3566 1Gbps RGMII 的目标时钟值或明显启用顺序回归。
-- N8-5 的 TX start trace 证明 DMA ST=1、TE=1；发送后 GMAC_CONFIG 快照也为 TE=1。它们不提供 `clk_mac_speed` 实际频率证据。N8-6 clock refs 是 DT/clock framework 引用，不是发送窗口 live rate readback。
+- N8-5 的 TX start trace 证明 DMA ST=1、TE=1；发送后 GMAC_CONFIG 快照也为 TE=1、RE=1、1000Mbps Full 编码。它们不提供 `clk_mac_speed` 实际频率证据。N8-6 clock refs 是 DT/clock framework 引用，不是发送窗口 live rate readback。
 
 **判断：** 静态代码差分没有找到明确的 125MHz 配置回归；运行时 `clk_mac_speed` 真实频率仍 unknown。启动日志未出现 speed-clock callback error，但启动阶段接口保持 DOWN，不能将该日志缺失当作 link-up callback 成功证据。
 
-#### 6.11 阶段结论
+#### 6.14.3 阶段结论
 
-本轮没有发现 MTL FIFO、GMAC_DEBUG 采样实现、EEE TX wake-up 或 RK3566 1Gbps clock link-up 路径中足以解释当前现象的明确 6.18.63 回归。已验证到 MAC MMC aggregate accounting 的边界；目标帧是否触发 GMII TX protocol engine、MTL FIFO 是否实际出队、发送窗口 EEE/LPI 状态以及实际 TX clock rate 仍未验证。
+本轮没有发现 MTL FIFO 配置、GMAC_DEBUG 采样实现或 RK3566 1Gbps clock link-up 路径中足以解释当前现象的明确 6.18.63 回归。EEE/LPI 和 flow-control 已分别在 §6.11、§6.13 记录为已启用但发送窗口状态未验证的次级条件。
+
+现有证据链已延伸到：DMA descriptor completion/reclaim → MMC TX aggregate accounting → TX start 与发送后 TE/RE=1。目标帧是否触发 GMII TX protocol engine、MTL FIFO 是否实际出队、发送窗口 LPI/pause 状态及真实 TX clock rate 仍未验证。
 
 下一步继续限定在 TX 实际经过的 MAC core → GMII TX protocol engine 逻辑与其可观测性；不安排新的物理测量、宽寄存器 dump、MMC 重读、EEE 开关试错或新帧发送。
