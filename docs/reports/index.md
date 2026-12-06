@@ -3,6 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+- [Project A N8-5 P2/P3 单帧 TX descriptor 与 MAC MMC 统计记录（2026-12-05，12-06 交叉核对）](2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：归档单帧 DMA descriptor writeback/reclaim、TX Tail、MMC frame/octet 计数；12-06 对照 6.1.116 黄金统计及三版本 MMC 源码，确认 GB 计数只代表 good+bad，good-only 值未保留，广播分类/长度桶零值在黄金基线也存在，不能用来判定本帧 bad。
 - [Project A 6.18.63 G5-A2 / 3E UART 启动日志（2026-12-05，脱敏归档）](../../evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log)：完整用户提供启动会话（SPL/U-Boot、Linux kernel startup、3E BL-02 shell），用于与 6.1.116 黄金日志逐项对照；包含 GMAC ID/RGMII/delay/RFS/TSO probe 记录，未见 Enabling HW TC / RX Parser。
 - [Project A N8-2-R：STMMAC TX callback 至 descriptor completion 边界审查（2026-12-03）](2026-12/PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)：对照 6.1.65、6.1.116 与 6.18.63，确认 `NETDEV_TX_OK` 不能证明 DMA mapping/descriptor handoff；发现 DMA mapping failure（及条件性 EST max-SDU drop）可丢弃 skb 仍返回 `NETDEV_TX_OK`。DWMAC4 per-packet doorbell 是 tail-pointer 写入；N7 已有另一帧完整实机证据，N8-2 本帧仍缺逐帧 completion 记录。
 - [Project A N8-2 MAC Loopback 单次测试可行性复核（2026-12-02）](2026-12/PANTHER-X2-PROJECT-A-N8-2-MAC-LOOPBACK-DESIGN-REVIEW-20261202.md)：对照固定 6.18.63 源码复核现有 STMMAC Loopback、自测试 carrier 门槛、dev_direct_xmit queue/carrier 条件、RX tap 和完整帧长度语义；发现 Panther 既有 Synopsys ID 0x51 映射到 dwmac510_ops；RXP 旧值恢复存在条件性并发风险，是否实际调用待 6.18.63 frpsel 证据确认。设计 HOLD；已完成启动/link 观察但未执行 N8-2 Loopback，不修改驱动、不构建。
