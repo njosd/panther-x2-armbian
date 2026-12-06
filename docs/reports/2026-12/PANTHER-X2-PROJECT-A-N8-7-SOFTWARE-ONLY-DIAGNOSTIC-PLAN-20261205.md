@@ -471,3 +471,14 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 #### E. 当前决策门
 
 源码落点可行，但该方案仍需独立授权：先批准 one-shot instrumentation 内核准备，再单独批准 SU08G TF 写入/启动，最后在发出唯一一帧前再次确认。当前仍为 **提案 / 未构建 / 未写卡 / 未重启 / 未发帧**；SN64G TF、eMMC 和现有服务均不触碰。
+
+
+### 6.19 TX 帧完整性报告的结论范围复核（2026-12-06）
+
+重新逐句审查原始报告后，收窄其 §3.5 的两处过强表述：
+- PC `ReceivedPacketErrors` / `ReceivedDiscardedPackets` 为零，不能证明 FCS 后的 RGMII/PHY/MDI 错误不存在；Realtek USB GbE/NDIS 是否完整上报 CRC 错误未经独立坏帧注入验证。
+- “信号根本没有到达 PC 网卡物理层”不是现有统计能推出的结论。对端只证明没有报告接收到目标广播突发，不能区分 PHY/MAC 丢弃、驱动计数缺失或物理信号未到达。
+- 593,032 frame / 37,954,048 bytes（64 bytes/frame）证明板上 MAC MMC 的帧数/长度计数与发帧数吻合；它不是逐帧 payload hash、good-only 计数或 wire capture。
+- 若错误 payload 仍保留有效广播目的地址与帧边界，且 MAC 对该内容生成有效 FCS，对端应接收并计入广播统计；该特定假设受到强烈反证。但目的地址/长度/边界错误及 FCS 后线路错误仍未排除。
+
+后续引用统一采用修正结论：**对端没有报告收到目标广播帧；板上 MAC MMC 记录了匹配的帧数与长度；MAC 输出至对端接收链路之间的具体故障边界仍未知。**
