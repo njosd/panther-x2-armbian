@@ -15,7 +15,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2850,1 +2850,20 @@
+@@ -2849,0 +2849,18 @@
 -static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
 +/*
 + * N8-7 marker matcher. skb_copy_bits() handles a non-linear skb safely.
@@ -35,7 +35,6 @@ index d96ab66401ba90535c18674ac69e0c248ac14249..00000000000000000000000000000000
 +	       header[20] == 0x00 && header[21] == 0x01;
 +}
 +
-+static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
 @@ -2903,7 +2922,14 @@ static int stmmac_tx_clean(struct stmmac_priv *priv, int budget, u32 queue,
  		 */
  		dma_rmb();
