@@ -18,7 +18,7 @@ test -x "$CHROOT" || { echo "Missing chroot utility under $ROOT" >&2; exit 1; }
 test -x "$ROOT/bin/bash" || { echo "Missing ARM64 bash under $ROOT" >&2; exit 1; }
 test -x "$ROOT/3e/boot-n87-ready.sh" || { echo "Missing N87 READY check script" >&2; exit 1; }
 
-for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys"; do
+for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys" "/run:$ROOT/run" "/tmp:$ROOT/tmp"; do
   src=${pair%%:*}; dst=${pair#*:}
   mount --bind "$src" "$dst"
 done
