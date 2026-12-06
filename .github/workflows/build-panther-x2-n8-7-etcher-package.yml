@@ -213,7 +213,8 @@ jobs:
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
           kernel_config_sha256=$KERNEL_CONFIG_SHA256
           g5a2_definition_commit=$G5A2_DEFINITION_COMMIT
-          n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256\nn8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
+          n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256
+n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
           g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_g4
           hardware_test=not_performed
           n87m_frame_tx=not_performed
@@ -238,7 +239,8 @@ jobs:
           3. Start the iMac capture first with capture-n87-macos.sh and the explicitly verified iMac Ethernet interface.
           4. On Panther, enable BOTH events:
              echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx/enable
-             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx_dma/enable\n             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
+             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx_dma/enable
+             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
              If tracefs is mounted elsewhere, locate it; do not mount or change services automatically.
           5. Record trace buffer per-CPU entries/overrun/dropped before the attempt.
           6. Manually invoke exactly once:
@@ -304,7 +306,8 @@ jobs:
             echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
             echo "kernel_config_sha256=$KERNEL_CONFIG_SHA256"
             echo "g5a2_definition_commit=$G5A2_DEFINITION_COMMIT"
-            echo "n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256"\n            echo "n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256"
+            echo "n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256"
+            echo "n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256"
             echo "base_image_run_id=$BASE_IMAGE_RUN_ID"
             echo "base_image_artifact=$BASE_IMAGE_ARTIFACT"
             echo "base_startup=N87 READY-WAIT baseline; no automatic probe"
