@@ -690,3 +690,59 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 - [ ] sender/parser/iMac capture 工具实现与 CI 静态验收。
 
 **结论：** N8-7A 已把固定源码 TX 主链和寄存器定义核对到函数级。当前不应直接用 kprobe 方案强行实现所有组，也不应直接把 20×MMIO 采样写进 TX 热路径。下一步先补齐 G5-A2 构建 patch/config 复现与 Panther platform address mapping 证据，再确定最小 tracepoint 方案。未修改内核源码、未构建新 Image、未操作 Panther、未写 SU08G/eMMC、未发送测试帧。
+
+
+
+---
+
+## 6.22 N8-7 G1–G4 trace patch：冻结基线静态审查通过（2026-12-06）
+
+### 6.22.1 审查身份
+
+- 项目定义仓库提交：`a3e3711df5d9d968d73adb03f3fa3c63f31d0e2c`
+- 补丁：`patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch`
+- 补丁 SHA-256：`2da2348ef08e6c8474624d0bfb8366451b5f00d7db4ab035a467e803c6e7c693`
+- 冻结上游源码：`ophub/linux-6.18.y`，commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`
+- 静态审查 workflow：`47707025121`（job `146263793951`）
+- 结果：**SUCCESS**
+
+### 6.22.2 实际完成的检查
+
+workflow 在固定 G5-A2/N8-5 patch stack 重建后，依次完成：
+1. G2 descriptor/Tail calculation 基线检查；
+2. G4 platform/q0 register helper 基线检查；
+3. G2/G4 contract 在冻结 N8-5 overlay 后仍成立；
+4. N8-7 补丁对冻结源码成功 `git apply --check` 并应用；
+5. `git diff --check` 通过；
+6. G1–G4 静态源码契约脚本全部断言通过。
+
+脚本核对内容包括：
+- trace event `stmmac_n87_tx` 与 `stmmac_n87_g4` 存在；
+- N87M matcher 检查 1514-byte skb、仅复制固定 26-byte header，并核对 EtherType、marker、sequence 等字段；
+- G1/G2 one-shot 状态、TX ring 可用性、mapping/drop terminal state 与 DMA/Tail callback 返回值路径；
+- G3 在 OWN clear + `dma_rmb()` 后重新匹配 skb，并在释放 descriptor 后输出 reclaim scalar；
+- G4 采样包含 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation mode/debug、GMAC_DEBUG，最多 20 次，只读 `readl()` 并带 `ktime_get_ns()`；
+- 五处 flush 调用点均已处理：一个目标路径捕获返回值，其余四处显式忽略；
+- 新增差分中无 `trace_printk`、delay/sleep、动态分配、workqueue 或 MMIO 写操作。
+
+### 6.22.3 结论等级与边界
+
+**已验证：** 补丁格式正确、可应用于冻结源码/patch stack；静态脚本所定义的 G1–G4 源码结构与约束均通过。
+
+**尚未验证：**
+- 未进行 C 编译、链接、modpost 或运行时 tracepoint 验证；
+- 未测量 G4 多寄存器采样的实际耗时/时序扰动；
+- 未在 Panther X2 加载该内核或采集真实 trace；
+- 未发送 N87M 测试帧，未执行 iMac 同步抓包；
+- 未制作或发布 Etcher 镜像。
+
+因此本次只是**静态补丁审查通过**，不能写作内核构建通过、硬件验证通过或 TX 物理路径已定位。前文 §6.21.6 中“完成最小诊断 tracepoint patch 设计审查”的待办现已由本节静态审查结果更新；其余构建输入复现、运行时地址/时序验证仍须按后续门禁处理。
+
+### 6.22.4 下一步门禁
+
+1. 先做补丁的独立代码审阅，重点复核 atomic 状态转换、G1 ring-full/EST drop 分支、G3 skb/descriptor 生命周期及 G4 采样时序；静态 token/assert 通过不替代人工语义审阅。
+2. 审阅通过后，才允许进入一次诊断内核构建；构建前核实完整冻结 patch stack 与最终 config，不重复运行已通过的静态 workflow。
+3. 构建产物先做离线检查和 PREPARE-ONLY 打包审计；不自动写卡或启动设备。
+4. 后续 Panther 实机验证仍按既有授权边界分阶段执行，单次人工触发 N87M 1514-byte one-shot，并与 iMac capture 对齐；不循环发帧。
+
+本次 workflow 没有执行 kernel build、image packaging、Panther 访问、写卡、重启或发帧。
