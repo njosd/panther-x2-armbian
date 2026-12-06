@@ -255,6 +255,11 @@ jobs:
 
           No automatic transmission, retry, DHCP/ARP, IP setup, interface reconfiguration, or repeated test is performed by this image.
           Enable all three trace events before the attempt: descriptor fields are in stmmac_n87_tx; DMA/tail fields are in stmmac_n87_tx_dma; G4 samples are in stmmac_n87_g4.
+
+          Trace field decoding:
+          - map_size low 32 bits = map_len; high 32 bits = descriptor size
+          - desc_words_01 low 32 bits = des0; high 32 bits = des1
+          - desc_words_23 low 32 bits = des2; high 32 bits = des3
           EOF
           sudo sh -c 'cd work/mnt-data && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
           (cd work/mnt-data && sha256sum --check 3e/SHA256SUMS)
