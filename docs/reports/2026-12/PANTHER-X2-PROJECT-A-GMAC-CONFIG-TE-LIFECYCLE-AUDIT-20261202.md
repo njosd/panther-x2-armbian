@@ -168,3 +168,16 @@ Panther 既有 Synopsys ID `0x51` 强烈指向 `dwmac510_ops`。若 `dma_cap.frp
 - 接口打开后链路最终为 1Gbps/Full、`operstate=up`、`carrier=1`；因此 `dev_direct_xmit()` 的 running/carrier 前置条件已满足。TX queue 是否 stopped/frozen 尚未单独观察。
 - 配置输出有 `CONFIG_STMMAC_ETH=y`、`CONFIG_DEBUG_FS=y`，没有 `CONFIG_STMMAC_SELFTESTS`。固定源码 Kconfig 默认不启用该选项，Makefile 仅在启用时编译 `stmmac_selftests.o`；当前内核不能直接运行上游 STMMAC ethtool selftest。
 - `dma_cap.frpsel` / `tc_entries` 仍未获得运行时证据，故尚不能确认本次 open 是否调用 `dwmac5_rxp_config()`。
+
+
+## 7. 2026-12-06 N8-5 实机 TE 观察补充
+
+N8-5 既有 trace 的接口启动路径记录：
+`1215.405286 dwmac4_dma_start_tx: N85 P2_START_TE ... gmac_config=08078203 te=1`。
+同一启动会话中目标帧 P0 记录为 `2338.758465`，相隔约 1,123 秒。
+
+**可确认：** 在 `dwmac4_dma_start_tx()` 的该次接口/队列启动路径中，GMAC_CONFIG 读值为 `0x08078203`，TE=1。
+
+**不可确认：** 该值不是目标帧发送瞬间的读回；不能证明从接口启动到发送窗口期间 TE 始终保持为 1。不得用 N8-5 的宽范围 `ethtool -d` dump 替代窄状态观测，也不得为此使用 devmem 或重新发送测试帧。
+
+另外，6.18.63 完整 GMAC probe 日志与 6.1.116 黄金基线日志均未出现 `Enabling HW TC` / `RX Parser`。RXP writer 仍是源码层面的条件性覆盖风险，但目前没有 Panther 6.18.63 实际调用证据；它不应被描述为本次 TE 清零的已证实原因。
