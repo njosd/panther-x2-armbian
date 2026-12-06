@@ -3,6 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+- [Project A N8-7 §6.14：q0 MTL→GMII TX 窄范围只读探针提案（2026-12-06，未执行）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#614-下一项最小化软件观测方案提案未授权执行未构建未发帧)：拟只读采样 GMAC_CONFIG、DMA ST、q0 MTL TX operation/debug 与 GMAC_DEBUG；测试帧为单个 1514-byte AF_PACKET 广播帧。明确需用户批准，当前未构建/烧卡/重启/发帧。
 - [Project A N8-7 §6.13：DWMAC4 MTL TX operation-mode 与 FIFO capability 差分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#613-dwmac4-mtl-tx-operation-mode-写入逻辑与硬件-fifo-capability-差分-2026-12-06)：TX COE 使 N8-5 目标帧走 SF 分支，6.18 与黄金版本该分支一致；非-SF 分支有差异但不命中。硬件 FIFO size/TQS/readback 仍未知。
 - [Project A N8-7 §6.12：MTL active TX queue count 与 netdev allocation 区分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#612-mtl-active-tx-queue-count-区分-netdev-allocation-与实际启用队列-2026-12-06)：三版本 Panther DTS 均未指定 TX queue count，STMMAC 源码默认 active queue=1；`numtxqueues=8` 是最大分配数，不是 MTL active queue 数。N8-5 runtime override 未实测。
 - [Project A N8-7 软件侧 TX 边界诊断计划（2026-12-05，12-06 更新）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)：汇总 N8-3 无效尝试、6.18.63/6.1.116 启动日志对照、MMC good/bad 计数边界、GMAC_CONFIG TE/RE/speed/duplex 发送后解码、MTL Store-and-Forward、EEE/LPI、pause flow-control 与 RK3566 clock 源码审查；未发现明确 6.18 独有回归，GMII TPESTS/MTL TXPAUSED/LPI/pause 的目标帧同步状态仍未知。
