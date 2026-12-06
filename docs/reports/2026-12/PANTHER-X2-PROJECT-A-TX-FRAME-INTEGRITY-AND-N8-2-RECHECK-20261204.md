@@ -118,7 +118,7 @@
 | 绿色 A–F（用户态 → skb → stmmac_xmit → DMA mapping → descriptor/OWN/tail → writeback/reclaim） | 仓库 N7 已验证，不动 |
 | MAC MMC TX 计数逐帧精确增长、帧长 64.0 B 恒定、打包长度一致 | 本轮 3E BL-1 实机只读确认 |
 | “帧数/帧长不一致；有效广播帧仅 payload 内容错误” | **本轮排除或强烈反证**；FCS 后线路错误、目的地址/帧边界错误仍未排除 |
-| 物理侧（MDI / 磁性器件 / 网线 / RJ45） | 黄金基线 6.1.65 / 6.1.116 + 当前 link up 1G/Full + RX 正常，已排除 |
+| 板级硬件能力 / 当前 TX 物理路径 | 黄金基线证明同板硬件在 6.1.x 组合下可端到端工作；当前 link up/RX 证明 PHY 协商与 RX 方向可用，但 6.18.63 MAC→RGMII→PHY TX 数据路径仍未知 |
 | DTB `tx_delay` / `rx_delay` / `phy-mode` / `clock_in_out` | 与黄金完全一致，已排除 |
 | 速率特异性（1000M RGMII 时序） | 100M 下 ARP reply 同为 0，已排除 |
 | PHY 变体识别（RTL8211F 后缀） | 丝印 `RTL8211F 7M78H2` 标准商用款，已排除 |
