@@ -1,0 +1,774 @@
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -16,7 +16,8 @@
+-
+-#include <linux/circ_buf.h>
+-#include <linux/clk.h>
+-#include <linux/kernel.h>
+-#include <linux/interrupt.h>
+-#include <linux/ip.h>
+-#include <linux/tcp.h>
++
++#include <linux/circ_buf.h>
++#include <linux/clk.h>
++#include <linux/kernel.h>
++#include <linux/ktime.h>
++#include <linux/interrupt.h>
++#include <linux/ip.h>
++#include <linux/tcp.h>
+@@ -55,7 +56,12 @@
+-#include <linux/of_mdio.h>
+-#include "dwmac1000.h"
+-#include "dwxgmac2.h"
+-#include "hwif.h"
+-
+-/* As long as the interface is active, we keep the timestamping counter enabled
+- * with fine resolution and binary rollover. This avoid non-monotonic behavior
++#include <linux/of_mdio.h>
++#include "dwmac1000.h"
++#include "dwxgmac2.h"
++#include "hwif.h"
++#include "dwmac4.h"
++#include "dwmac4_dma.h"
++
++#define CREATE_TRACE_POINTS
++#include <trace/events/stmmac.h>
++
++/* As long as the interface is active, we keep the timestamping counter enabled
++ * with fine resolution and binary rollover. This avoid non-monotonic behavior
+@@ -155,7 +161,7 @@
+-static void stmmac_reset_tx_queue(struct stmmac_priv *priv, u32 queue);
+-static void stmmac_reset_queues_param(struct stmmac_priv *priv);
+-static void stmmac_tx_timer_arm(struct stmmac_priv *priv, u32 queue);
+-static void stmmac_flush_tx_descriptors(struct stmmac_priv *priv, int queue);
+-static void stmmac_set_dma_operation_mode(struct stmmac_priv *priv, u32 txmode,
+-					  u32 rxmode, u32 chan);
+-static void stmmac_vlan_restore(struct stmmac_priv *priv);
++static void stmmac_reset_tx_queue(struct stmmac_priv *priv, u32 queue);
++static void stmmac_reset_queues_param(struct stmmac_priv *priv);
++static void stmmac_tx_timer_arm(struct stmmac_priv *priv, u32 queue);
++static int stmmac_flush_tx_descriptors(struct stmmac_priv *priv, int queue);
++static void stmmac_set_dma_operation_mode(struct stmmac_priv *priv, u32 txmode,
++					  u32 rxmode, u32 chan);
++static void stmmac_vlan_restore(struct stmmac_priv *priv);
+@@ -374,30 +380,112 @@
+-		return sizeof(struct dma_desc);
+-}
+-
+-static struct dma_desc *stmmac_get_tx_desc(struct stmmac_priv *priv,
+-					   struct stmmac_tx_queue *tx_q,
+-					   unsigned int index)
+-{
+-	if (priv->extend_desc)
+-		return &tx_q->dma_etx[index].basic;
+-	else if (tx_q->tbs & STMMAC_TBS_AVAIL)
+-		return &tx_q->dma_entx[index].basic;
+-	else
+-		return &tx_q->dma_tx[index];
+-}
+-
+-static void stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
+-					 struct stmmac_tx_queue *tx_q,
+-					 unsigned int chan, unsigned int index)
+-{
+-	size_t desc_size;
+-	u32 tx_tail_addr;
+-
+-	desc_size = stmmac_get_tx_desc_size(priv, tx_q);
+-
+-	tx_tail_addr = tx_q->dma_tx_phy + index * desc_size;
+-	stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);
+-}
+-
+-static size_t stmmac_get_rx_desc_size(struct stmmac_priv *priv)
+-{
++		return sizeof(struct dma_desc);
++}
++
++static struct dma_desc *stmmac_get_tx_desc(struct stmmac_priv *priv,
++					   struct stmmac_tx_queue *tx_q,
++					   unsigned int index)
++{
++	if (priv->extend_desc)
++		return &tx_q->dma_etx[index].basic;
++	else if (tx_q->tbs & STMMAC_TBS_AVAIL)
++		return &tx_q->dma_entx[index].basic;
++	else
++		return &tx_q->dma_tx[index];
++}
++
++static bool stmmac_n87_match(struct sk_buff *skb, struct net_device *dev,
++			       u32 *sequence)
++{
++	u8 header[26];
++
++	if (!trace_stmmac_n87_tx_enabled() || skb->len != 1514 ||
++	    skb_copy_bits(skb, 0, header, sizeof(header)))
++		return false;
++
++	if (!is_broadcast_ether_addr(header) ||
++	    !ether_addr_equal(header + ETH_ALEN, dev->dev_addr) ||
++	    header[12] != 0x88 || header[13] != 0xb5 ||
++	    memcmp(header + 14, "N87M", 4) ||
++	    header[18] || header[19] || header[20] || header[21] ||
++	    header[22] || header[23] || header[24] || header[25] != 1)
++		return false;
++
++	*sequence = 1;
++	return true;
++}
++
++static void stmmac_n87_trace_tx(struct stmmac_priv *priv,
++				const struct sk_buff *skb, u32 stage,
++				u32 queue, u32 sequence, u32 desc_idx,
++				dma_addr_t ring_dma, dma_addr_t buf_dma,
++				u32 map_len, u32 desc_size,
++				const struct dma_desc *desc, u64 tail_dma,
++				u32 tail_arg, u32 tail_readback,
++				u32 tx_status, int dma_start_rc, int tail_rc)
++{
++	u32 des0 = 0, des1 = 0, des2 = 0, des3 = 0;
++
++	if (desc) {
++		des0 = le32_to_cpu(READ_ONCE(desc->des0));
++		des1 = le32_to_cpu(READ_ONCE(desc->des1));
++		des2 = le32_to_cpu(READ_ONCE(desc->des2));
++		des3 = le32_to_cpu(READ_ONCE(desc->des3));
++	}
++
++	trace_stmmac_n87_tx(priv->dev->ifindex, stage, queue, sequence,
++			    skb ? skb->len : 0,
++			    skb ? skb_headlen(skb) : 0,
++			    skb ? skb->data_len : 0,
++			    skb ? skb_shinfo(skb)->nr_frags : 0,
++			    desc_idx, map_len, desc_size, des0, des1, des2, des3,
++			    tail_arg, tail_readback, tx_status,
++			    dma_start_rc, tail_rc, (u64)ring_dma,
++			    (u64)buf_dma, tail_dma);
++}
++
++static void stmmac_n87_sample_g4(struct stmmac_priv *priv, u32 queue)
++{
++	const struct dwmac4_addrs *addrs = priv->plat->dwmac4_addrs;
++	int sample;
++
++	if (priv->plat->core_type != DWMAC_CORE_GMAC4 ||
++	    !trace_stmmac_n87_g4_enabled())
++		return;
++
++	for (sample = 0; sample < 20; sample++) {
++		u32 gmac_config, dma_tx_control, mtl_tx_op_mode;
++		u32 mtl_tx_debug, gmac_debug;
++		u64 timestamp_ns;
++
++		gmac_config = readl(priv->ioaddr + GMAC_CONFIG);
++		dma_tx_control = readl(priv->ioaddr +
++					DMA_CHAN_TX_CONTROL(addrs, queue));
++		mtl_tx_op_mode = readl(priv->ioaddr +
++				       MTL_CHAN_TX_OP_MODE(addrs, queue));
++		mtl_tx_debug = readl(priv->ioaddr +
++				     MTL_CHAN_TX_DEBUG(addrs, queue));
++		gmac_debug = readl(priv->ioaddr + GMAC_DEBUG);
++		timestamp_ns = ktime_get_ns();
++
++		trace_stmmac_n87_g4(priv->dev->ifindex, queue, sample,
++				    timestamp_ns, gmac_config, dma_tx_control,
++				    mtl_tx_op_mode, mtl_tx_debug, gmac_debug);
++	}
++}
++
++static int stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
++					struct stmmac_tx_queue *tx_q,
++					unsigned int chan, unsigned int index)
++{
++	size_t desc_size;
++	u64 tx_tail_addr64;
++	u32 tx_tail_addr;
++
++	desc_size = stmmac_get_tx_desc_size(priv, tx_q);
++	tx_tail_addr64 = (u64)tx_q->dma_tx_phy + (u64)index * desc_size;
++	tx_tail_addr = lower_32_bits(tx_tail_addr64);
++
++	return stmmac_set_tx_tail_ptr(priv, priv->ioaddr, tx_tail_addr, chan);
++}
++
++static size_t stmmac_get_rx_desc_size(struct stmmac_priv *priv)
++{
+@@ -2819,8 +2907,8 @@
+-	u64_stats_update_end(&txq_stats->napi_syncp);
+-
+-	if (tx_desc) {
+-		stmmac_flush_tx_descriptors(priv, queue);
+-		xsk_tx_release(pool);
+-	}
+-
+-	/* Return true if all of the 3 conditions are met
++	u64_stats_update_end(&txq_stats->napi_syncp);
++
++	if (tx_desc) {
++		(void)stmmac_flush_tx_descriptors(priv, queue);
++		xsk_tx_release(pool);
++	}
++
++	/* Return true if all of the 3 conditions are met
+@@ -2877,8 +2965,12 @@
+-	while ((entry != tx_q->cur_tx) && count < priv->dma_conf.dma_tx_size) {
+-		struct xdp_frame *xdpf;
+-		struct sk_buff *skb;
+-		struct dma_desc *p;
+-		int status;
+-
+-		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
+-		    tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_NDO) {
++	while ((entry != tx_q->cur_tx) && count < priv->dma_conf.dma_tx_size) {
++		struct xdp_frame *xdpf;
++		struct sk_buff *skb;
++		struct dma_desc *p;
++		int status;
++		bool n87_reclaim = false;
++		u32 n87_sequence = 0;
++		u32 n87_desc_idx = entry;
++		u32 n87_tx_status = 0;
++
++		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
++		    tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_NDO) {
+@@ -2903,9 +2995,22 @@
+-		/* Make sure descriptor fields are read after reading
+-		 * the own bit.
+-		 */
+-		dma_rmb();
+-
+-		/* Just consider the last segment and ...*/
+-		if (likely(!(status & tx_not_ls))) {
+-			/* ... verify the status error condition */
+-			if (unlikely(status & tx_err)) {
++		/* Make sure descriptor fields are read after reading
++		 * the own bit.
++		 */
++		dma_rmb();
++
++		if (skb && !(status & tx_not_ls) &&
++		    atomic_read(&priv->n87_probe_state) == 1 &&
++		    stmmac_n87_match(skb, priv->dev, &n87_sequence) &&
++		    atomic_cmpxchg(&priv->n87_probe_state, 1, 2) == 1) {
++			n87_reclaim = true;
++			n87_tx_status = status;
++			stmmac_n87_trace_tx(priv, skb, 8, queue, n87_sequence,
++					    entry, tx_q->dma_tx_phy,
++					    tx_q->tx_skbuff_dma[entry].buf, 0,
++					    stmmac_get_tx_desc_size(priv, tx_q), p,
++					    0, 0, 0, status, 0, 0);
++		}
++
++		/* Just consider the last segment and ...*/
++		if (likely(!(status & tx_not_ls))) {
++			/* ... verify the status error condition */
++			if (unlikely(status & tx_err)) {
+@@ -2982,9 +3087,17 @@
+-			}
+-		}
+-
+-		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
+-
+-		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
+-	}
+-	tx_q->dirty_tx = entry;
+-
++			}
++		}
++
++		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
++
++		if (n87_reclaim) {
++			atomic_cmpxchg(&priv->n87_probe_state, 2, 3);
++			stmmac_n87_trace_tx(priv, NULL, 9, queue, n87_sequence,
++					    n87_desc_idx, tx_q->dma_tx_phy, 0, 0,
++					    stmmac_get_tx_desc_size(priv, tx_q), NULL,
++					    0, 0, 0, n87_tx_status, 0, 0);
++		}
++
++		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
++	}
++	tx_q->dirty_tx = entry;
++
+@@ -4434,18 +4547,18 @@
+-	}
+-}
+-
+-static void stmmac_flush_tx_descriptors(struct stmmac_priv *priv, int queue)
+-{
+-	struct stmmac_tx_queue *tx_q = &priv->dma_conf.tx_queue[queue];
+-
+-	/* The own bit must be the latest setting done when prepare the
+-	 * descriptor and then barrier is needed to make sure that
+-	 * all is coherent before granting the DMA engine.
+-	 */
+-	wmb();
+-
+-	stmmac_set_queue_tx_tail_ptr(priv, tx_q, queue, tx_q->cur_tx);
+-}
+-
+-static void stmmac_set_gso_features(struct net_device *ndev)
+-{
++	}
++}
++
++static int stmmac_flush_tx_descriptors(struct stmmac_priv *priv, int queue)
++{
++	struct stmmac_tx_queue *tx_q = &priv->dma_conf.tx_queue[queue];
++
++	/* The own bit must be the latest setting done when prepare the
++	 * descriptor and then barrier is needed to make sure that
++	 * all is coherent before granting the DMA engine.
++	 */
++	wmb();
++
++	return stmmac_set_queue_tx_tail_ptr(priv, tx_q, queue, tx_q->cur_tx);
++}
++
++static void stmmac_set_gso_features(struct net_device *ndev)
++{
+@@ -4789,8 +4902,8 @@
+-	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
+-	skb_tx_timestamp(skb);
+-
+-	stmmac_flush_tx_descriptors(priv, queue);
+-	stmmac_tx_timer_arm(priv, queue);
+-
+-	return NETDEV_TX_OK;
+-
++	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
++	skb_tx_timestamp(skb);
++
++	(void)stmmac_flush_tx_descriptors(priv, queue);
++	stmmac_tx_timer_arm(priv, queue);
++
++	return NETDEV_TX_OK;
++
+@@ -4867,9 +4980,14 @@
+-	int i, csum_insertion = 0;
+-	u32 tx_coal, sdu_len;
+-	int entry, first_tx;
+-	dma_addr_t dma_addr;
+-
+-	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
+-		stmmac_stop_sw_lpi(priv);
+-
+-	if (skb_is_gso(skb))
++	int i, csum_insertion = 0;
++	u32 tx_coal, sdu_len;
++	int entry, first_tx;
++	dma_addr_t dma_addr;
++	bool n87_candidate, n87_claimed = false;
++	u32 n87_sequence = 0;
++	int n87_dma_start_rc = -EINVAL, n87_tail_rc = -EINVAL;
++
++	n87_candidate = stmmac_n87_match(skb, dev, &n87_sequence);
++
++	if (priv->tx_path_in_lpi_mode && priv->eee_sw_timer_en)
++		stmmac_stop_sw_lpi(priv);
++
++	if (skb_is_gso(skb))
+@@ -4881,10 +4999,15 @@
+-		/* Add VLAN tag length if VLAN tag insertion offload is requested */
+-		if (priv->dma_cap.vlins && skb_vlan_tag_present(skb))
+-			sdu_len += VLAN_HLEN;
+-		if (sdu_len > priv->est->max_sdu[queue]) {
+-			priv->xstats.max_sdu_txq_drop[queue]++;
+-			goto max_sdu_err;
+-		}
+-	}
+-
+-	if (unlikely(stmmac_tx_avail(priv, queue) < nfrags + 1)) {
++		/* Add VLAN tag length if VLAN tag insertion offload is requested */
++		if (priv->dma_cap.vlins && skb_vlan_tag_present(skb))
++			sdu_len += VLAN_HLEN;
++		if (sdu_len > priv->est->max_sdu[queue]) {
++			priv->xstats.max_sdu_txq_drop[queue]++;
++			if (n87_candidate &&
++			    atomic_cmpxchg(&priv->n87_probe_state, 0, 3) == 0)
++				stmmac_n87_trace_tx(priv, skb, 6, queue,
++						    n87_sequence, 0, 0, 0, 0, 0,
++						    NULL, 0, 0, 0, 0, -EINVAL, -EINVAL);
++			goto max_sdu_err;
++		}
++	}
++
++	if (unlikely(stmmac_tx_avail(priv, queue) < nfrags + 1)) {
+@@ -4899,8 +5022,17 @@
+-		return NETDEV_TX_BUSY;
+-	}
+-
+-	tx_q = &priv->dma_conf.tx_queue[queue];
+-	first_tx = tx_q->cur_tx;
+-
+-	/* Check if VLAN can be inserted by HW */
+-	has_vlan = stmmac_vlan_insert(priv, skb, tx_q);
++		return NETDEV_TX_BUSY;
++	}
++
++	tx_q = &priv->dma_conf.tx_queue[queue];
++	first_tx = tx_q->cur_tx;
++
++	if (n87_candidate &&
++	    atomic_cmpxchg(&priv->n87_probe_state, 0, 1) == 0) {
++		n87_claimed = true;
++		stmmac_n87_trace_tx(priv, skb, 1, queue, n87_sequence,
++				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
++				    stmmac_get_tx_desc_size(priv, tx_q), NULL,
++				    0, 0, 0, 0, -EINVAL, -EINVAL);
++	}
++
++	/* Check if VLAN can be inserted by HW */
++	has_vlan = stmmac_vlan_insert(priv, skb, tx_q);
+@@ -4929,12 +5061,17 @@
+-	} else {
+-		bool last_segment = (nfrags == 0);
+-
+-		dma_addr = dma_map_single(priv->device, skb->data,
+-					  nopaged_len, DMA_TO_DEVICE);
+-		if (dma_mapping_error(priv->device, dma_addr))
+-			goto dma_map_err;
+-
+-		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
+-					    nopaged_len, false);
+-
+-		stmmac_set_desc_addr(priv, first_desc, dma_addr);
++	} else {
++		bool last_segment = (nfrags == 0);
++
++		dma_addr = dma_map_single(priv->device, skb->data,
++					  nopaged_len, DMA_TO_DEVICE);
++		if (dma_mapping_error(priv->device, dma_addr))
++			goto dma_map_err;
++		if (n87_claimed)
++			stmmac_n87_trace_tx(priv, skb, 2, queue, n87_sequence,
++					    first_entry, tx_q->dma_tx_phy, dma_addr,
++					    nopaged_len, stmmac_get_tx_desc_size(priv, tx_q),
++					    NULL, 0, 0, 0, 0, -EINVAL, -EINVAL);
++
++		stmmac_set_tx_skb_dma_entry(tx_q, first_entry, dma_addr,
++					    nopaged_len, false);
++
++		stmmac_set_desc_addr(priv, first_desc, dma_addr);
+@@ -4980,12 +5117,17 @@
+-
+-		desc = stmmac_get_tx_desc(priv, tx_q, entry);
+-
+-		dma_addr = skb_frag_dma_map(priv->device, frag, 0, frag_size,
+-					    DMA_TO_DEVICE);
+-		if (dma_mapping_error(priv->device, dma_addr))
+-			goto dma_map_err; /* should reuse desc w/o issues */
+-
+-		stmmac_set_tx_skb_dma_entry(tx_q, entry, dma_addr, frag_size,
+-					    true);
+-		stmmac_set_desc_addr(priv, desc, dma_addr);
+-
++
++		desc = stmmac_get_tx_desc(priv, tx_q, entry);
++
++		dma_addr = skb_frag_dma_map(priv->device, frag, 0, frag_size,
++					    DMA_TO_DEVICE);
++		if (dma_mapping_error(priv->device, dma_addr))
++			goto dma_map_err; /* should reuse desc w/o issues */
++		if (n87_claimed)
++			stmmac_n87_trace_tx(priv, skb, 3, queue, n87_sequence,
++					    entry, tx_q->dma_tx_phy, dma_addr,
++					    frag_size, stmmac_get_tx_desc_size(priv, tx_q),
++					    NULL, 0, 0, 0, 0, -EINVAL, -EINVAL);
++
++		stmmac_set_tx_skb_dma_entry(tx_q, entry, dma_addr, frag_size,
++					    true);
++		stmmac_set_desc_addr(priv, desc, dma_addr);
++
+@@ -5062,19 +5204,50 @@
+-	/* Set the OWN bit on the first descriptor now that all descriptors
+-	 * for this skb are populated.
+-	 */
+-	stmmac_set_tx_owner(priv, first_desc);
+-
+-	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
+-
+-	stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
+-	skb_tx_timestamp(skb);
+-	stmmac_flush_tx_descriptors(priv, queue);
+-	stmmac_tx_timer_arm(priv, queue);
+-
+-	return NETDEV_TX_OK;
+-
+-dma_map_err:
+-	netdev_err(priv->dev, "Tx DMA map failed\n");
+-max_sdu_err:
+-	dev_kfree_skb(skb);
+-	priv->xstats.tx_dropped++;
++	/* Set the OWN bit on the first descriptor now that all descriptors
++	 * for this skb are populated.
++	 */
++	stmmac_set_tx_owner(priv, first_desc);
++
++	if (n87_claimed)
++		stmmac_n87_trace_tx(priv, skb, 4, queue, n87_sequence,
++				    first_entry, tx_q->dma_tx_phy,
++				    tx_q->tx_skbuff_dma[first_entry].buf, 0,
++				    stmmac_get_tx_desc_size(priv, tx_q), first_desc,
++				    0, 0, 0, 0, -EINVAL, -EINVAL);
++
++	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
++
++	n87_dma_start_rc = stmmac_enable_dma_transmission(priv, priv->ioaddr, queue);
++	skb_tx_timestamp(skb);
++	n87_tail_rc = stmmac_flush_tx_descriptors(priv, queue);
++	if (n87_claimed) {
++		u32 desc_size = stmmac_get_tx_desc_size(priv, tx_q);
++		u64 tail_dma = (u64)tx_q->dma_tx_phy +
++			       (u64)tx_q->cur_tx * desc_size;
++		u32 tail_arg = lower_32_bits(tail_dma);
++		u32 tail_readback = 0;
++
++		if (priv->plat->core_type == DWMAC_CORE_GMAC4)
++			tail_readback = readl(priv->ioaddr +
++				DMA_CHAN_TX_END_ADDR(priv->plat->dwmac4_addrs, queue));
++
++		stmmac_n87_trace_tx(priv, skb, 5, queue, n87_sequence,
++				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
++				    desc_size, NULL, tail_dma, tail_arg,
++				    tail_readback, 0, n87_dma_start_rc, n87_tail_rc);
++		stmmac_n87_sample_g4(priv, queue);
++	}
++	stmmac_tx_timer_arm(priv, queue);
++
++	return NETDEV_TX_OK;
++
++dma_map_err:
++	if (n87_claimed) {
++		atomic_set(&priv->n87_probe_state, 3);
++		stmmac_n87_trace_tx(priv, skb, 7, queue, n87_sequence,
++				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
++				    stmmac_get_tx_desc_size(priv, tx_q), NULL,
++				    0, 0, 0, 0, n87_dma_start_rc, n87_tail_rc);
++	}
++	netdev_err(priv->dev, "Tx DMA map failed\n");
++max_sdu_err:
++	dev_kfree_skb(skb);
++	priv->xstats.tx_dropped++;
+@@ -5456,8 +5629,8 @@
+-	/* For zero copy XDP_TX action, dma_map is true */
+-	res = stmmac_xdp_xmit_xdpf(priv, queue, xdpf, zc);
+-	if (res == STMMAC_XDP_TX) {
+-		stmmac_flush_tx_descriptors(priv, queue);
+-	} else if (res == STMMAC_XDP_CONSUMED && zc) {
+-		/* xdp has been freed by xdp_convert_buff_to_frame(),
+-		 * no need to call xsk_buff_free() again, so return
+-		 * STMMAC_XSK_CONSUMED.
++	/* For zero copy XDP_TX action, dma_map is true */
++	res = stmmac_xdp_xmit_xdpf(priv, queue, xdpf, zc);
++	if (res == STMMAC_XDP_TX) {
++		(void)stmmac_flush_tx_descriptors(priv, queue);
++	} else if (res == STMMAC_XDP_CONSUMED && zc) {
++		/* xdp has been freed by xdp_convert_buff_to_frame(),
++		 * no need to call xsk_buff_free() again, so return
++		 * STMMAC_XSK_CONSUMED.
+@@ -7166,8 +7339,8 @@
+-		nxmit++;
+-	}
+-
+-	if (flags & XDP_XMIT_FLUSH) {
+-		stmmac_flush_tx_descriptors(priv, queue);
+-		stmmac_tx_timer_arm(priv, queue);
+-	}
+-
++		nxmit++;
++	}
++
++	if (flags & XDP_XMIT_FLUSH) {
++		(void)stmmac_flush_tx_descriptors(priv, queue);
++		stmmac_tx_timer_arm(priv, queue);
++	}
++
+@@ -8035,8 +8208,9 @@
+-
+-	SET_NETDEV_DEV(ndev, device);
+-
+-	priv = netdev_priv(ndev);
+-	priv->device = device;
+-	priv->dev = ndev;
+-
+-	for (i = 0; i < MTL_MAX_RX_QUEUES; i++)
++
++	SET_NETDEV_DEV(ndev, device);
++
++	priv = netdev_priv(ndev);
++	atomic_set(&priv->n87_probe_state, 0);
++	priv->device = device;
++	priv->dev = ndev;
++
++	for (i = 0; i < MTL_MAX_RX_QUEUES; i++)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac.h
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+@@ -11,7 +11,8 @@
+-
+-#define STMMAC_RESOURCE_NAME   "stmmaceth"
+-
+-#include <linux/clk.h>
+-#include <linux/hrtimer.h>
+-#include <linux/if_vlan.h>
+-#include <linux/stmmac.h>
++
++#define STMMAC_RESOURCE_NAME   "stmmaceth"
++
++#include <linux/atomic.h>
++#include <linux/clk.h>
++#include <linux/hrtimer.h>
++#include <linux/if_vlan.h>
++#include <linux/stmmac.h>
+@@ -282,7 +283,8 @@
+-	int (*hwif_quirks)(struct stmmac_priv *priv);
+-	struct mutex lock;
+-
+-	struct stmmac_dma_conf dma_conf;
+-
+-	/* Generic channel for NAPI */
+-	struct stmmac_channel channel[STMMAC_CH_MAX];
++	int (*hwif_quirks)(struct stmmac_priv *priv);
++	struct mutex lock;
++
++	struct stmmac_dma_conf dma_conf;
++	atomic_t n87_probe_state;
++
++	/* Generic channel for NAPI */
++	struct stmmac_channel channel[STMMAC_CH_MAX];
+
+diff --git a/include/trace/events/stmmac.h b/include/trace/events/stmmac.h
+new file mode 100644
+--- /dev/null
++++ b/include/trace/events/stmmac.h
+@@ -0,0 +1,126 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#undef TRACE_SYSTEM
++#define TRACE_SYSTEM stmmac
++
++#if !defined(_TRACE_STMMAC_H) || defined(TRACE_HEADER_MULTI_READ)
++#define _TRACE_STMMAC_H
++
++#include <linux/tracepoint.h>
++
++TRACE_EVENT(stmmac_n87_tx,
++	TP_PROTO(u32 ifindex, u32 stage, u32 queue, u32 sequence,
++		 u32 skb_len, u32 head_len, u32 data_len, u32 nr_frags,
++		 u32 desc_idx, u32 map_len, u32 desc_size,
++		 u32 des0, u32 des1, u32 des2, u32 des3,
++		 u32 tail_arg, u32 tail_readback, u32 tx_status,
++		 s32 dma_start_rc, s32 tail_rc,
++		 u64 ring_dma, u64 buf_dma, u64 tail_dma),
++	TP_ARGS(ifindex, stage, queue, sequence, skb_len, head_len, data_len,
++		nr_frags, desc_idx, map_len, desc_size, des0, des1, des2, des3,
++		tail_arg, tail_readback, tx_status, dma_start_rc, tail_rc,
++		ring_dma, buf_dma, tail_dma),
++	TP_STRUCT__entry(
++		__field(u32, ifindex)
++		__field(u32, stage)
++		__field(u32, queue)
++		__field(u32, sequence)
++		__field(u32, skb_len)
++		__field(u32, head_len)
++		__field(u32, data_len)
++		__field(u32, nr_frags)
++		__field(u32, desc_idx)
++		__field(u32, map_len)
++		__field(u32, desc_size)
++		__field(u32, des0)
++		__field(u32, des1)
++		__field(u32, des2)
++		__field(u32, des3)
++		__field(u32, tail_arg)
++		__field(u32, tail_readback)
++		__field(u32, tx_status)
++		__field(s32, dma_start_rc)
++		__field(s32, tail_rc)
++		__field(u64, ring_dma)
++		__field(u64, buf_dma)
++		__field(u64, tail_dma)
++	),
++	TP_fast_assign(
++		__entry->ifindex = ifindex;
++		__entry->stage = stage;
++		__entry->queue = queue;
++		__entry->sequence = sequence;
++		__entry->skb_len = skb_len;
++		__entry->head_len = head_len;
++		__entry->data_len = data_len;
++		__entry->nr_frags = nr_frags;
++		__entry->desc_idx = desc_idx;
++		__entry->map_len = map_len;
++		__entry->desc_size = desc_size;
++		__entry->des0 = des0;
++		__entry->des1 = des1;
++		__entry->des2 = des2;
++		__entry->des3 = des3;
++		__entry->tail_arg = tail_arg;
++		__entry->tail_readback = tail_readback;
++		__entry->tx_status = tx_status;
++		__entry->dma_start_rc = dma_start_rc;
++		__entry->tail_rc = tail_rc;
++		__entry->ring_dma = ring_dma;
++		__entry->buf_dma = buf_dma;
++		__entry->tail_dma = tail_dma;
++	),
++	TP_printk("if=%u stage=%u q=%u seq=%u skb=%u head=%u data=%u frags=%u desc=%u map=%u dsize=%u desc=%08x:%08x:%08x:%08x tail64=%016llx tail32=%08x readback=%08x status=%08x dma_start=%d tail_rc=%d ring=%016llx buf=%016llx",
++		  __entry->ifindex, __entry->stage, __entry->queue,
++		  __entry->sequence, __entry->skb_len, __entry->head_len,
++		  __entry->data_len, __entry->nr_frags, __entry->desc_idx,
++		  __entry->map_len, __entry->desc_size, __entry->des0,
++		  __entry->des1, __entry->des2, __entry->des3,
++		  __entry->tail_dma, __entry->tail_arg, __entry->tail_readback,
++		  __entry->tx_status, __entry->dma_start_rc, __entry->tail_rc,
++		  __entry->ring_dma, __entry->buf_dma)
++);
++
++TRACE_EVENT(stmmac_n87_g4,
++	TP_PROTO(u32 ifindex, u32 queue, u32 sample, u64 timestamp_ns,
++		 u32 gmac_config, u32 dma_tx_control, u32 mtl_tx_op_mode,
++		 u32 mtl_tx_debug, u32 gmac_debug),
++	TP_ARGS(ifindex, queue, sample, timestamp_ns, gmac_config,
++		dma_tx_control, mtl_tx_op_mode, mtl_tx_debug, gmac_debug),
++	TP_STRUCT__entry(
++		__field(u32, ifindex)
++		__field(u32, queue)
++		__field(u32, sample)
++		__field(u64, timestamp_ns)
++		__field(u32, gmac_config)
++		__field(u32, dma_tx_control)
++		__field(u32, mtl_tx_op_mode)
++		__field(u32, mtl_tx_debug)
++		__field(u32, gmac_debug)
++	),
++	TP_fast_assign(
++		__entry->ifindex = ifindex;
++		__entry->queue = queue;
++		__entry->sample = sample;
++		__entry->timestamp_ns = timestamp_ns;
++		__entry->gmac_config = gmac_config;
++		__entry->dma_tx_control = dma_tx_control;
++		__entry->mtl_tx_op_mode = mtl_tx_op_mode;
++		__entry->mtl_tx_debug = mtl_tx_debug;
++		__entry->gmac_debug = gmac_debug;
++	),
++	TP_printk("if=%u q=%u sample=%u ts_ns=%llu gmac_config=%08x dma_tx_control=%08x mtl_tx_op_mode=%08x mtl_tx_debug=%08x gmac_debug=%08x",
++		  __entry->ifindex, __entry->queue, __entry->sample,
++		  __entry->timestamp_ns, __entry->gmac_config,
++		  __entry->dma_tx_control, __entry->mtl_tx_op_mode,
++		  __entry->mtl_tx_debug, __entry->gmac_debug)
++);
++
++#endif /* _TRACE_STMMAC_H */
++
++#undef TRACE_INCLUDE_PATH
++#define TRACE_INCLUDE_PATH trace/events
++#undef TRACE_INCLUDE_FILE
++#define TRACE_INCLUDE_FILE stmmac
++
++#include <trace/define_trace.h>
++
