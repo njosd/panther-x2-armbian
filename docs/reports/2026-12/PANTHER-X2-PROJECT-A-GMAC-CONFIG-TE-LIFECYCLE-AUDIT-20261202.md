@@ -181,3 +181,12 @@ N8-5 既有 trace 的接口启动路径记录：
 **不可确认：** 该值不是目标帧发送瞬间的读回；不能证明从接口启动到发送窗口期间 TE 始终保持为 1。不得用 N8-5 的宽范围 `ethtool -d` dump 替代窄状态观测，也不得为此使用 devmem 或重新发送测试帧。
 
 另外，6.18.63 完整 GMAC probe 日志与 6.1.116 黄金基线日志均未出现 `Enabling HW TC` / `RX Parser`。RXP writer 仍是源码层面的条件性覆盖风险，但目前没有 Panther 6.18.63 实际调用证据；它不应被描述为本次 TE 清零的已证实原因。
+
+
+## 8. 2026-12-06 既有 N8-5 发送后 GMAC_CONFIG 快照解码
+
+N8-5 §11.3 保存的原始值为 `GMAC Reg0=0x08072203`，报告明确说明它在本次发送后读取。固定 6.18.63 源码 `dwmac4_dump_regs()` 以 `ioaddr+i*4` 顺序 dump；Reg0 对应 GMAC_CONFIG offset 0x0000。位定义为 TE=BIT(1)、RE=BIT(0)，所以发送后快照 TE=1、RE=1。
+
+与 N8-5 `dwmac4_dma_start_tx` trace 的 `P2_START_TE=1` 合并后，已实机确认 TX start 和发送后两个观察点 TE 都为 1。**目标帧实际传输中的同步 TE 状态仍未测得**，但“接口 TX 未使能”不再是有证据支持的主因。此处只解码已存在的 dump，不重复执行 `ethtool -d`，不使用 devmem。
+
+该快照仍不包含可供本报告确认的 GMAC_DEBUG TPESTS/MTL TX FIFO 逐帧状态，也不证明 RGMII 引脚输出。
