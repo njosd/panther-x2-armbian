@@ -290,7 +290,12 @@ jobs:
             git -C work/linux-n87 apply "$GITHUB_WORKSPACE/work/patches/$patch"
           done
 
-          git -C work/linux-n87 apply --check "$GITHUB_WORKSPACE/$N87_PATCH"
+          if ! git -C work/linux-n87 apply --check "$GITHUB_WORKSPACE/$N87_PATCH"; then
+            echo "N8-7 apply-check failed; collecting exact rejected hunk context."
+            git -C work/linux-n87 apply --verbose --reject "$GITHUB_WORKSPACE/$N87_PATCH" || true
+            find work/linux-n87 -name '*.rej' -type f -print -exec cat {} \;
+            exit 1
+          fi
           git -C work/linux-n87 apply "$GITHUB_WORKSPACE/$N87_PATCH"
           git -C work/linux-n87 add -N include/trace/events/stmmac.h
           git -C work/linux-n87 diff --check
