@@ -4,7 +4,7 @@
 - 阶段：N8-7
 - 类型：软件侧诊断与黄金基线差分
 - 执行边界：**不进行任何硬件测试或物理测量**
-- 当前状态：计划归纳完成；等待用户上传 N8-3 详细测试报告后，按证据调整优先级
+- 当前状态（2026-12-06）：已读取并纳入 N8-3 实机报告和 TX 帧完整性报告；N8-3 三次尝试均未形成有效数据路径测试，N8-7A 首轮重建完成
 
 ## 1. 阶段决策与边界
 
@@ -18,7 +18,7 @@
 - 新发送测试帧、重跑 N7/N8-2/N8-3/N8-5，或重复已经完成的 DMA/descriptor/tail-pointer 探针；
 - 未经单独授权的构建、写卡、重启、部署或系统配置变更。
 
-N8-3 的结论目前按用户提供的摘要登记为 **FAIL**；完整日志、具体失败阶段、BMCR 前后状态和恢复记录尚待用户上传。不得在报告到达前猜测失败原因，也不得把 FAIL 自动解释为 RGMII 电气故障。
+N8-3 正式报告现已归档并读取。**正确状态：三次裸写 MDIO 尝试均无效，既非 PASS 也非 FAIL。** 第二、三次虽设置 BMCR=0x4140，但 phylib 状态机随后将 carrier 置为 off 并清除 TE/RE；20 帧未进入 MAC。第三次手动置回 TE/RE 后，TX 仍为 0，outgoing tap 也未见帧；QDISC_BYPASS 仍因 carrier=0 在驱动层返回 ENOBUFS。报告记录最终恢复 BMCR=0x1040、carrier=1、operstate=up、TE/RE=1。禁止把这组无效尝试写成 PHY PCS loopback FAIL，也不得据此判断 PCS 数据路径失败。详见 N8-3 执行报告。
 
 ## 2. 已有证据与排重规则
 
@@ -28,7 +28,7 @@ N8-3 的结论目前按用户提供的摘要登记为 **FAIL**；完整日志、
 - N8-5 P2/P3：目标单帧完成 DMA 地址/长度、Tail MMIO 写入与回读、descriptor OWN 清零、无 error summary、驱动 reclaim；不重复。
 - N8-6：GMAC/RTL8211F 运行时 DT、pinctrl 六组、CRU/PMUCRU 时钟引用、IO-domain DT 与 driver binding/supplier links 已核查；不重复读取已完成项目。
 - N8-2 MAC internal loopback：FAIL，`rx_seen=0`、`-ETIMEDOUT`；不重跑。
-- N8-3 RTL8211F PCS loopback：用户报告 FAIL；完整报告待归档，不重跑。
+- N8-3 RTL8211F PCS loopback：三次裸写 MDIO 尝试均无效；carrier off 导致帧未进入 MAC，既非 PASS 也非 FAIL；设备已恢复基线。不得重跑既有尝试。
 
 ### 2.2 黄金基线决策
 
@@ -36,9 +36,9 @@ N8-3 的结论目前按用户提供的摘要登记为 **FAIL**；完整日志、
 
 ## 3. N8-7 软件工作包
 
-### N8-7A：N8-3 FAIL 报告归档与失败点重建
+### N8-7A：N8-3 无效尝试报告归档与执行路径重建
 
-**输入：** 用户随后上传的 N8-3 完整报告。
+**输入：** `PANTHER-X2-PROJECT-A-N8-3-PHY-PCS-LOOPBACK-EXECUTION-20261204.md`（已在仓库读取）。
 
 提取并对齐：
 - 实际测试内核、DTB、PHY ID/型号、MDIO 地址、driver；
@@ -49,7 +49,7 @@ N8-3 的结论目前按用户提供的摘要登记为 **FAIL**；完整日志、
 - RX DMA/IRQ/NAPI/packet handler 是否观察到目标帧；
 - timeout、错误码、测试后 BMCR 和链路恢复情况。
 
-产出逐阶段时间线和失败点分类。缺失字段明确标记 unknown，不补猜。
+报告已给出三次写入尝试、BMCR/BMSR、TE/RE、carrier/operstate、TX/RX 计数、outgoing tap、ENOBUFS 与恢复状态。首轮时间线已重建：第一次 0x5040 写法错误；第二次 0x4140 后 carrier 延迟转 off、TE/RE 清零，20 帧 TX/RX 增量均为 0；第三次手动恢复 TE/RE 后仍无 TX 计数/outgoing tap；QDISC_BYPASS 无法绕过驱动层 carrier 检查。最终状态恢复到基线。缺少的逐帧 descriptor/DMA/IRQ/RX 路径字段继续标记 unknown，不补猜。
 
 ### N8-7B：RTL8211F phylib / PHY driver 黄金源码差分
 
@@ -61,7 +61,7 @@ N8-3 的结论目前按用户提供的摘要登记为 **FAIL**；完整日志、
 - 检查失败/timeout/cleanup 分支是否保证 loopback 清除及状态恢复；
 - 区分上游通用 phylib 行为、Realtek vendor driver 行为和 Panther DTS/平台 glue 行为。
 
-### N8-7C：N8-3 运行日志的软件路径关联
+### N8-7C：N8-3 / N8-5 既有日志的软件路径关联
 
 仅使用 N8-3 已保存的日志/trace，不新增帧：
 - 将 N8-3 测试帧（若报告中有唯一标记）与 N8-5 已有 TX 探针字段对齐；
@@ -141,10 +141,33 @@ N8-7 最终交付：
 
 ## 5. 当前执行顺序
 
-1. 等待用户上传 N8-3 完整测试报告。
-2. 先完成 N8-7A，按实际失败点调整 N8-7B 至 N8-7F 的优先级。
+1. N8-7A 已基于仓库报告完成首轮重建；后续仅在字段缺口影响判断时回查附件/原始材料。
+2. 继续已有启动日志的黄金基线一对一对照，尤其 FRPSEL/RXP 初始化实际状态。
 3. 优先静态源码差分和现有日志重建，不进行新实机实验。
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
 
-**N8-7 当前状态：计划建立；N8-3 FAIL 为用户初步结论，详细证据待上传；未执行任何新测试。**
+**N8-7 当前状态（2026-12-06）：两份 12 月实机报告已读取并纳入；N8-3 三次尝试均无效、非 PASS/FAIL；TX 装帧/打包错误假设已由实机统计对照排除。当前继续既有日志回溯与软件路径差分，未执行任何新测试。**
+
+## 6. 2026-12-06 已纳入的新增实机证据与索引约定
+
+### 6.1 TX 帧完整性报告已纳入
+
+已读取 [TX 帧完整性判别与 N8-2 既有结果复核（2026-12-04）](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)。两轮 6 秒广播裸帧发送中，第二轮板上 MAC TX 计数增加 593,032，字节增加 37,954,048（64 bytes/frame）；对端 Realtek USB GbE 的广播包增量仅 +27、广播字节 +1,620，与背景流量同量级，ReceivedPacketErrors/Discarded 全程为 0。报告据此排除“装帧/打包错误或发送中数据损坏导致对端收不到”假设。保留报告对 NDIS CRC 错误上报完整性的局限说明；不要把该结论夸大为已经直接观测 RGMII 波形或 PHY MDI 发射。
+
+### 6.2 N8-3 的准确证据结论
+
+- **已验证（报告记录的实机结果）：** BMCR 初始值 0x1040；正确 loopback 编码尝试 0x4140；phylib/link 管理使 carrier 转 off 并清 TE/RE；手动置回 TE/RE 后仍无 TX 增量、无 outgoing tap；QDISC_BYPASS 返回 ENOBUFS；最终恢复 BMCR 0x1040、carrier=1、operstate=up、TE/RE=1。
+- **结论：** 本轮没有有效帧进入 MAC，故不能评价 PHY PCS loopback 数据路径。状态必须写作“无效尝试 / 未形成有效测试”，不能写作 PCS loopback FAIL。
+- **未知：** PCS 在有效 TX 条件下是否能回环；本报告没有逐帧 DMA mapping、descriptor、tail-pointer、writeback 或 RX DMA/NAPI 证据。
+
+### 6.3 启动日志脱敏归档规则
+
+为支持与 6.1.65 / 6.1.116 黄金基线逐次对照，必要时可将启动日志脱敏后提交仓库。上传前至少移除或一致性替换：MAC 地址、IP/公网地址、序列号、设备唯一 ID、用户/主机名、路径中个人标识、Wi-Fi/蓝牙凭据及任何 token/key。保留内核版本与 build timestamp、Machine model、启动参数（脱敏敏感值）、完整 GMAC/STMMAC/PHY probe 与 link-up 初始化段、clock/regulator/IO-domain 相关日志及上下文顺序。每份日志注明运行镜像/内核、启动介质、测试日期、是否完整（从 boot 起始到登录提示或采集结束）、截取/脱敏说明和 SHA-256；不得将 `dmesg | tail` 片段标作完整启动日志。黄金基线与 6.18 记录按同一字段表一对一比较，缺失字段保持 unknown。
+
+### 6.4 后续顺序调整
+
+1. 先用这两份报告修正证据索引与 N8-3 状态（本次已完成）。
+2. 继续回溯仓库已有 6.18.63 与黄金基线启动日志，核对 FRPSEL / `Enabling HW TC` / RXP 初始化是否真实发生；不要求用户重复上传已有材料。
+3. 将 N8-3 仅作为“loopback 管理流程导致 carrier off、TX 未进入 MAC”的状态管理证据，不拿它判定 PCS 数据通路。
+4. 回到原始 TX 故障主线：以 N8-5/N7 证明的 descriptor completion 为边界，重点审查 MAC TX enable/MTL FIFO/GMII TX 状态及既有软件可见证据；不重复已完成探针，不使用宽范围寄存器 dump/devmem。
