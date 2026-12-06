@@ -184,6 +184,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		u32 mtl_tx_debug, gmac_debug;
 +		u64 timestamp_ns;
 +
++		timestamp_ns = ktime_get_ns();
 +		gmac_config = readl(priv->ioaddr + GMAC_CONFIG);
 +		dma_tx_control = readl(priv->ioaddr +
 +					DMA_CHAN_TX_CONTROL(addrs, queue));
@@ -192,7 +193,6 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		mtl_tx_debug = readl(priv->ioaddr +
 +				     MTL_CHAN_TX_DEBUG(addrs, queue));
 +		gmac_debug = readl(priv->ioaddr + GMAC_DEBUG);
-+		timestamp_ns = ktime_get_ns();
 +
 +		trace_stmmac_n87_g4(priv->dev->ifindex, queue, sample,
 +				    timestamp_ns, gmac_config, dma_tx_control,
@@ -628,6 +628,8 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +				    tx_q->cur_tx, tx_q->dma_tx_phy, 0, 0,
 +				    desc_size, NULL, tail_dma, tail_arg,
 +				    tail_readback, 0, n87_dma_start_rc, n87_tail_rc);
++		if (n87_tail_rc)
++			atomic_cmpxchg(&priv->n87_probe_state, 1, 3);
 +		stmmac_n87_sample_g4(priv, queue);
 +	}
 +	stmmac_tx_timer_arm(priv, queue);
