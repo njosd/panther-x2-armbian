@@ -3,6 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+- [Project A N8-7 §6.13：DWMAC4 MTL TX operation-mode 与 FIFO capability 差分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#613-dwmac4-mtl-tx-operation-mode-写入逻辑与硬件-fifo-capability-差分-2026-12-06)：TX COE 使 N8-5 目标帧走 SF 分支，6.18 与黄金版本该分支一致；非-SF 分支有差异但不命中。硬件 FIFO size/TQS/readback 仍未知。
 - [Project A N8-7 §6.12：MTL active TX queue count 与 netdev allocation 区分（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#612-mtl-active-tx-queue-count-区分-netdev-allocation-与实际启用队列-2026-12-06)：三版本 Panther DTS 均未指定 TX queue count，STMMAC 源码默认 active queue=1；`numtxqueues=8` 是最大分配数，不是 MTL active queue 数。N8-5 runtime override 未实测。
 - [Project A N8-7 软件侧 TX 边界诊断计划（2026-12-05，12-06 更新）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)：汇总 N8-3 无效尝试、6.18.63/6.1.116 启动日志对照、MMC good/bad 计数边界、GMAC_CONFIG TE/RE/speed/duplex 发送后解码、MTL Store-and-Forward、EEE/LPI、pause flow-control 与 RK3566 clock 源码审查；未发现明确 6.18 独有回归，GMII TPESTS/MTL TXPAUSED/LPI/pause 的目标帧同步状态仍未知。
 - [Project A N8-5 P2/P3 单帧 TX descriptor 与 MAC MMC 统计记录（2026-12-05，12-06 交叉核对）](2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：归档单帧 DMA descriptor writeback/reclaim、TX Tail、MMC frame/octet 计数；12-06 对照 6.1.116 黄金统计及三版本 MMC 源码，确认 GB 计数只代表 good+bad，good-only 值未保留，广播分类/长度桶零值在黄金基线也存在，不能用来判定本帧 bad；发送后既有 GMAC Reg0 解码为 GMAC_CONFIG、TE=1/RE=1。
