@@ -92,3 +92,16 @@ A fixed-commit source audit has been recorded at:
 `docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-7-KERNEL-PROBE-SOURCE-AUDIT-20261206.md`
 
 The audit confirms the exact G1/G2/G3 insertion points and descriptor lifecycle, including the skb pointer residing only on the final descriptor. It also confirms that the DW MAC4 tail-pointer callback is void and performs a direct MMIO write; no callback return value is available. G4 implementation must therefore use an explicit target-packet association and must not rely on a global one-shot flag that could be consumed by another queue or concurrent packet.
+
+## First kernel patch slice
+
+Added `patches/6.18.63-n8-7/0001-net-stmmac-n87-marker-g1-g3.patch`.
+
+This is intentionally a first slice, not the complete N8-7 diagnostic:
+- G1 conditionally identifies only the exact 1514-byte marker frame, using `skb_copy_bits()`.
+- G3 logs completion only when the matching skb is associated with the last descriptor, after OWN is clear and `dma_rmb()` has run.
+- Non-matching traffic is silent; no descriptor, DMA, PHY, MAC, queue, or register state is modified.
+- G2 detailed DMA/descriptor telemetry and G4 post-tail register snapshot are not yet implemented.
+- G5 remains software-counter/UNKNOWN only; G6 reuses existing link evidence; G7 helper is implemented.
+
+The sender workflow now also checks that this patch applies to the pinned Linux commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`. This is a patch-application gate, not a kernel compile. Wait for the workflow result before treating the patch as validated.
