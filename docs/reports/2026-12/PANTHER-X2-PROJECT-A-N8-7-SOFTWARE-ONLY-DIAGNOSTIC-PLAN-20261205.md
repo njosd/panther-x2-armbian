@@ -483,3 +483,112 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 - 若错误 payload 仍保留有效广播目的地址与帧边界，且 MAC 对该内容生成有效 FCS，对端应接收并计入广播统计；该特定假设受到强烈反证。但目的地址/长度/边界错误及 FCS 后线路错误仍未排除。
 
 后续引用统一采用修正结论：**对端没有报告收到目标广播帧；板上 MAC MMC 记录了匹配的帧数与长度；MAC 输出至对端接收链路之间的具体故障边界仍未知。**
+
+
+---
+
+## 6.20 N8-7 实施计划 V2：单帧 TX 断点定位（2026-12-06，当前执行基线）
+
+> **本节取代 §1、§3.7、§4、§5 中“不得新增测试帧 / 不构建 / 不部署”的旧阶段限制。** 用户已澄清：并未禁止有价值的新测试帧或软件实机验证；限制对象是没有必要、黄金基线已能排除的重复硬件测试。N8-7 可以在不做物理仪器测量、不改 PHY/时钟/EEE/寄存器配置的前提下，进行一次有明确诊断价值的软件 one-shot TX。旧文字保留为历史决策，不再作为当前 N8-7 的执行禁令。
+
+### 6.20.1 目标
+
+N8-7 的完成标准不是“探针运行成功”，而是确定目标帧在 TX 路径上**最后一个有正向证据的边界**，以及下一个边界是否有证据接收/推进。路径边界为：驱动入口 → DMA mapping/descriptor/OWN → q0 tail doorbell → descriptor completion/reclaim → q0 MTL TX FIFO → GMAC TX protocol engine/GMII 状态 → MMC 统计 → PHY 只读状态上下文 → iMac 对端抓包。
+
+N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚合记账和 PHY link-up 证据必须作为历史证据引用，不能伪装成 N8-7 同一帧的同步观测。N8-7 新帧数据单独编号、独立记录。
+
+### 6.20.2 七组逻辑探针 V2
+
+| 组 | 位置/数据 | 实施要求 | 要回答的问题 |
+|---|---|---|---|
+| G1 帧身份 | stmmac_xmit() 入口匹配 EtherType 0x88b5、payload marker N87M、sequence；记录 skb/queue/len/time | 唯一帧关联；不能仅按长度或广播地址匹配 | 目标帧是否进入驱动 |
+| G2 提交/doorbell | descriptor DMA addr/len/status、OWN handoff、q0 TX tail pointer 写入及 readback、DMA channel ST/状态 | 复用已审查 hook；区分 optional enable_dma_transmission callback 的 -EINVAL 与 mapping failure | DMA 是否接管目标帧、doorbell 是否提交 |
+| G3 completion/reclaim | stmmac_tx_clean() 中 marker 对应 descriptor writeback、OWN/LAST/ERROR_SUMMARY、skb reclaim | 按固定版本 descriptor 定义解码并保留原始值；OWN 清零不等于 GMII 发帧成功 | DMA 是否完成并归还该帧 buffer |
+| G4 MTL→GMII 时间窗 | tail-pointer 写入后采样 q0 MTL_TX_OPERATION_MODE、MTL_CHAN_TX_DEBUG、GMAC_DEBUG、必要的 GMAC_CONFIG/DMA q0 状态 | 最多 20 个样本、目标约 1µs；记录真实 monotonic 时间戳和实际间隔；预分配内存缓冲；MTL 地址经平台 helper 获取，禁止硬编码 | FIFO 是否推进、GMAC TX protocol engine 是否出现活动/停滞 |
+| G5 MAC MMC | TX good+bad/good-only frames、octets、underflow/carrier 等可用计数的前后差值 | 纳入 MMC RESET_ON_READ；不得在 hot path 随意读硬件计数器或重复调用造成计数消费；优先使用驱动已累计统计并串行化唯一快照 | MAC 统计将帧计入何种类别 |
+| G6 PHY 状态上下文 | 复用 N87 已有 1Gbps/Full、carrier/link-up 记录；必要时只用现有受支持只读接口 | 不写 MDIO/PHY/vendor page selector，不 reset、不切换 EEE/速率/双工；无安全接口则不采集 | PHY 状态是否变化；link-up 不等于收到目标帧 |
+| G7 对端抓包 | iMac 同步抓取唯一 N87M marker、sequence、EtherType、长度和源/目的地址 | 发送前启动 capture，发送后停止；记录接口、过滤器、capture drop/统计和 pcap SHA256 | 目标帧是否抵达对端抓包点 |
+
+七组是逻辑证据组，不是源码插桩点数量。G4 为核心新增探针；G1/G2/G3 复用并补强现有 N7/N8-5 的关联语义。G6 以既有 N87 link-up 证据为主，不为凑组数重复读取 PHY。
+
+### 6.20.3 帧与发送行为
+
+- 单次、人工显式触发 one-shot；工具默认 check-only / 不发送，只有唯一明确的 send-once 参数可发一帧。
+- 建议帧：单个 1514-byte Ethernet frame（不含 FCS），广播目的地址，EtherType 0x88b5，payload 包含固定 N87M marker 和 sequence 00000001；最终格式以 sender、probe matcher、iMac filter 三方一致的帧定义为准。
+- 禁止循环、自动重试、DHCP、ARP、IP 配置和后台自动发送。
+- 发送前检查 eth0 已处于 N87 记录的 1Gbps/Full link-up 状态；若不满足则退出，不主动改变接口/PHY 状态。
+- iMac 必须先开始 capture；capture 未就绪不得触发发送。只允许一次 send call；sendto 返回值、工具退出码、pcap 结果分别记录。
+- 不做示波器、逻辑分析仪、RGMII/MDI 波形或电气测量；不触碰 SN64G/eMMC，不修改现有服务。
+
+### 6.20.4 时间关联与探针抗扰动
+
+- 所有软件事件使用同一 monotonic clock 域，输出 ns/us 时间戳、CPU、queue、descriptor index、skb/marker 关联键。
+- G4 在实际 tail-pointer doorbell 返回后立即开始；completion 独立记录，不假设一定落在 20µs 窗口内。
+- 热路径只做 marker 判断、固定长度结构写入预分配 per-queue 缓冲；禁止 printk、动态分配、sleep、workqueue 调度和用户态读取。
+- 处理并发：目标 marker 仅一个；关联状态需有明确生命周期与并发保护；不能仅用 skb 指针跨越释放后引用。
+- 记录 buffer capacity/written/overrun/dropped；若有丢失，阴性结论降为 inconclusive。
+- 1µs 是目标采样间隔而非保证值；以实际时间戳为准。没有观察到 TPESTS/FIFO 活动不能单独证明硬件从未活动。
+
+### 6.20.5 根因分支判定
+
+| 观测组合 | 优先定位 |
+|---|---|
+| G1 命中，G2 mapping/OWN/doorbell 不完整 | STMMAC skb/DMA mapping/descriptor 提交路径 |
+| G2 完整，G3 未完成或出现 writeback error | DMA fetch/completion/descriptor 状态路径 |
+| G3 completion/reclaim 正常，G4 FIFO 无推进证据 | DMA→MTL 交付、MTL queue/FIFO 条件 |
+| G4 FIFO 有活动但 GMAC TPESTS/GMII 状态无推进，且采样完整 | MTL→GMAC TX protocol engine 软件可见边界；不能直接推断电气故障 |
+| G4 有 TX engine 活动、G5 good-only 增加但 G7 未收到 | MAC 统计之后至对端捕获点之间；PHY link-up 不足以进一步细分 |
+| G5 仅 GB 增加、good-only 未增加或错误计数变化 | 先核实 MMC 累计/RESET_ON_READ 语义，再判断 MAC frame classification/error |
+| G7 收到完全匹配帧 | 本次 TX 路径端到端通过；再比较原故障条件，不宣布历史问题自动解决 |
+
+任何单一寄存器、descriptor OWN 清零、MMC aggregate 增长或对端未捕获，都不能独自给出超出其观测边界的结论。
+
+### 6.20.6 仓库实施任务
+
+**A. 源码核验（先做）**
+- 固定 6.18.63 G5-A2 实际源码/补丁基线，定位 stmmac_xmit()、stmmac_flush_tx_descriptors()、stmmac_tx_clean() 和 DWMAC4 MTL address helper。
+- 核对 GMAC_DEBUG/TPESTS、MTL TX DEBUG/operation mode、DMA TX_CONTROL 位定义与访问副作用。
+- 复核 G4 q0 地址计算、寄存器访问和时序。
+- 检查 MMC RESET_ON_READ 与驱动累计统计调用路径，禁止破坏现有统计。
+
+**B. 实现**
+- 新增 N8-7 one-shot probe patch/source，严格 marker gating。
+- 新增 one-shot sender（check-only 默认、显式 send-once）。
+- 新增 trace/log parser：按 marker/queue/descriptor/time 关联 G1–G6。
+- 新增 iMac capture/filter/结果核验说明（仓库只存脚本/命令和脱敏摘要，不存私人原始 pcap，除非另行确认）。
+- 新增 manifest：kernel/source identity、DTB identity、probe version、frame definition、probe groups、safety policy、artifact checksum。
+
+**C. CI 静态验收**
+- 验证 patch 只作用于目标 STMMAC/DWMAC4 路径。
+- 验证唯一 marker gating、固定容量 buffer、无 printk/sleep/动态分配/循环发送。
+- 验证默认不发送，只有显式 send-once 路径。
+- 验证无 DHCP/ARP/IP 配置、PHY/MDIO/EEE/GRF/CRU/PMIC/IO-domain 写操作、无 devmem。
+- 验证 sender、probe matcher、iMac filter 的 EtherType/marker/sequence/长度一致。
+- 验证 manifest、checksums、包内 README 和 artifact 内容。
+- CI PASS 只代表构建/静态检查通过，不代表 Panther 实机测试通过。
+
+**D. 实机执行**
+- 先在 iMac 启动 capture；确认过滤器和接口正确。
+- 在 SU08G N87 Debian 环境人工执行 check-only，再由操作人员显式执行一次 send-once。
+- 采集 sender stdout/stderr、probe trace、前后统计和 pcap；不重启、不写 eMMC、不修改 PHY/EEE/时钟。
+- 若探针要求启动新内核，必须在测试说明中单列影响；不自动写卡或部署。
+
+**E. 结论交付**
+- N8-7 单帧完整时间线；
+- 每组探针 PASS/FAIL/UNKNOWN/INCONCLUSIVE；
+- 最后一个正向证据边界和第一个缺失/异常边界；
+- 根因候选按证据强度排序；
+- 若仍无法区分 GMAC 输出与 PHY 输入，明确软件观测边界，不以软件状态冒充物理测量。
+
+### 6.20.7 当前状态与后继对话接续点
+
+- [x] 用户澄清：允许有价值的新测试帧和软件实机验证；不安排重复硬件/物理测量。
+- [x] N8-7 V2 七组探针逻辑与单帧判定树已形成。
+- [ ] 固定源码树、补丁基线和仓库当前分支/HEAD。
+- [ ] 完成寄存器 helper/字段/副作用二次核验。
+- [ ] 完成 G1–G6 插桩与 sender/parser/capture 协作工具。
+- [ ] 完成 CI 静态安全检查与 PREPARE-ONLY artifact。
+- [ ] 人工触发 SU08G 上唯一 one-shot，并由 iMac 同步抓包。
+- [ ] 生成 N8-7 根因定位报告并更新主路线图。
+
+**后继对话第一任务：** 先读取本节与报告索引，检查仓库最新 HEAD 和当前工作分支，再从 A（源码核验）继续；不要重新讨论是否允许测试帧，不要重跑 N7/N8-2/N8-3/N8-5，不要重复 N8-6 的 DT/pinctrl/clock 审计。当前尚未声称 N8-7 probe 已实现、CI 已通过或实机测试已完成。
