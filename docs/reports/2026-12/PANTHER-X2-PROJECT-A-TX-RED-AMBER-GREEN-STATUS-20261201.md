@@ -184,7 +184,7 @@ N8-2 的回环点在 RK3566 DWMAC MAC 内部，不经过 RTL8211F 的数据回�
 
 主机侧源码审计已完成：固定 6.18.63 与黄金 6.1.65/6.1.116 均未发现现成的 TE 单寄存器窄读取接口。标准 ethtool get_regs 会读取整段 MAC 与 DMA registers；STMMAC debugfs 只有 descriptors_status、dma_cap，没有 TE 项。
 
-因此 TE 运行时值**未读取，继续橙色未验证**。不使用 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界 MMIO 读取来补证据。任何驱动自有的单寄存器只读诊断设计都必须先单独审查、构建验证并获得授权。
+因此当时没有 TE 单项安全读取入口，不能为补证据使用 ethtool 全寄存器 dump、devmem、dummy-syscon debugfs 或无边界 MMIO。2026-12-06 对 N8-5 已有发送后 GMAC Reg0 dump 作事后解码，确认发送后 TE=1/RE=1；该结果不覆盖目标帧瞬间。详见本报告末尾 2026-12-06 TE 证据边界更新。
 
 ### 10.5 N8-3：RTL8211F PHY PCS loopback 实机尝试结论（2026-12-04 报告归档）
 
