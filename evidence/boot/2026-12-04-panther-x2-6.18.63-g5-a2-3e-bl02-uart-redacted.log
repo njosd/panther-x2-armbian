@@ -3,7 +3,7 @@
 # Capture date: 2026-12-04
 # Kernel: Linux 6.18.63+ #1 SMP Fri Dec 4 01:56:16 UTC 2026
 # Platform: Panther X2; G5-A2 patched-kernel test boot; 3E BL-02 diagnostic environment
-# Completeness: complete 1619-line transcript as provided; includes full kernel boot/GMAC probe section and post-boot read-only checks. It is not a bare dmesg tail.
+# Completeness: complete supplied transcript; line endings normalized during archival. Includes full kernel boot/GMAC probe section and post-boot read-only checks. It is not a bare dmesg tail.
 # Redactions: unique MAC address, mounted filesystem UUID, and CI runner hostname replaced. No IPv4 addresses found in source.
 # SHA256 (redacted content, excluding this header): 223bf7a8b4d5e92578a901f14dbe81fe39ee8d31c1ad663b81f94897626779ac
 
