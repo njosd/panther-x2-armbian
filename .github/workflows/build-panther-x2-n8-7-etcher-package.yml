@@ -214,8 +214,8 @@ jobs:
           kernel_config_sha256=$KERNEL_CONFIG_SHA256
           g5a2_definition_commit=$G5A2_DEFINITION_COMMIT
           n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256
-n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
-          g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_g4
+          n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
+          g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_tx_dma,stmmac_n87_g4
           hardware_test=not_performed
           n87m_frame_tx=not_performed
           physical_media_write=not_performed
@@ -237,7 +237,7 @@ n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
           1. Boot this PREPARE-ONLY image only after separately authorizing the SU08G hardware test.
           2. Confirm the intended Panther interface is already UP and the baseline link state is correct. Do not alter MAC/IP/routes/EEE/duplex/rate.
           3. Start the iMac capture first with capture-n87-macos.sh and the explicitly verified iMac Ethernet interface.
-          4. On Panther, enable BOTH events:
+          4. On Panther, enable all THREE events:
              echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx/enable
              echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx_dma/enable
              echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
