@@ -281,3 +281,21 @@ N8-5 既有状态记录 EEE enabled-active，PHY 与 link partner 均支持 100/
 因此，现有 N8-5 dump 能解码 Reg0 的 TE/RE，但不能恢复目标帧的 GMAC_DEBUG TPESTS/TFCSTS 或 MTL FIFO 状态。即使当时执行过 `ethtool -S`，驱动的 GMAC_DEBUG/MTL debug 统计是调用时采样累计，不是硬件事件历史；未保存的字段不能事后推算。MMC RESET_ON_READ 还使重复 `ethtool -S` 不能作为原发送窗口的独立快照。
 
 **当前边界：** 已证实 descriptor completion/reclaim、MMC TX aggregate 记账、TX start TE=1、发送后 TE/RE=1；尚无目标帧时刻的 GMII TX protocol engine 或 MTL TX FIFO 状态。没有新增设备读取、寄存器 dump 或发送帧。
+
+
+### 6.13 Flow Control / Pause 状态：N8-5 既有寄存器快照补充（2026-12-06）
+
+N8-5 发送后既有 GMAC dump 还保存了：
+- `GMAC Reg28=0xFFFF0002`，Reg28 对应 offset `0x70`，源码定义为 `GMAC_QX_TX_FLOW_CTRL(0)`；`TFE=BIT(1)`，`PT[31:16]`。因此 q0 的 TX pause-frame generation 已使能，pause time 字段为 `0xFFFF`。
+- `GMAC Reg36=0x00000001`，Reg36 对应 offset `0x90`，源码定义为 `GMAC_RX_FLOW_CTRL`；`RFE=BIT(0)`。因此 MAC 接收并响应 link partner pause frames 的功能已使能。
+
+这证明的是 **flow-control configuration enabled**，不是本帧发送时实际收到 pause frame，也不是 queue 当时确实 paused。实际 pause 状态应看 MTL q0 `MTL_CHAN_TX_DEBUG`（offset 0x0d08）的 `TXPAUSED=BIT(0)`；N8-5 没有保存该寄存器/对应 `ethtool -S` 的 `mac_tx_in_pause` 样本。
+
+对照 6.1.116 黄金日志：
+- ethtool 记录本端与 link partner 的 pause advertisement 为 `Symmetric Receive-only`；
+- `mac_tx_in_pause=0`、`mac_tx_frame_ctrl_pause=0`，未采样到 TX paused 或 MAC pause-frame-control 活动。
+- 6.18.63 N8-5 没有保存对应 pause negotiation / pause sample，不能与黄金基线作同窗口比较。
+
+6.1.65 / 6.1.116 / 6.18.63 的 `dwmac4_flow_ctrl()` 对 RFE/TFE 的配置逻辑一致；6.18 phylink link-up 传入协商得到的 `flow_ctrl`，6.1 link-up 则保存到 `priv->flow_ctrl` 后调用同一核心配置路径。未发现 6.18 独有 flow-control 配置回归。
+
+**判断：** pause reception enabled 是 N8-5 的真实运行配置；是否在目标帧窗口收到 pause frame / q0 被暂停仍 unknown。将其保留为次级状态候选，但没有证据将其列为根因。不得重复执行宽范围 dump；不发送新帧。
