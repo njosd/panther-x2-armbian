@@ -3,6 +3,7 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+- [Project A N8-7 G1–G4 trace patch：冻结基线静态审查通过（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#622-n8-7-g1g4-trace-patch冻结基线静态审查通过-2026-12-06)：固定 Linux commit `aee4e352` 与 G5-A2/N8-5 patch stack；N8-7 补丁成功应用，`git diff --check` 及 G1–G4 静态源码契约通过。仅静态审查，不代表编译/运行时/实机通过；未构建、未打包、未写卡、未发帧。
 - [Project A N8-7A：6.18.63 固定源码 TX hook / GMAC_DEBUG / MTL TX DEBUG 函数级核验（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#621-n8-7a-固定-61863-源码-tx-hook-与寄存器定义复核-2026-12-06)：固定 G5-A2 上游源码 commit `aee4e352`；直接核对 xmit/flush/tx_clean、OWN 与 skb 生命周期、MTL 地址 helper、TPESTS/TFCSTS 及 DMA q0 TX_CONTROL。明确 G4 起点为 tail-pointer callback 返回后；20×MMIO burst 需先量化扰动，不能机械 busy-wait；G5 避免 RESET_ON_READ MMC。尚未实现补丁/构建/实机发送。
 - [Project A N8-7 实施计划 V2：七组探针、单帧 TX 断点定位与后继接续点（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#620-n8-7-实施计划-v2单帧-tx-断点定位-2026-12-06当前执行基线)：明确用户允许有价值的新测试帧与软件实机验证；采用 G1–G7 七组逻辑探针，重点观测 q0 MTL→GMII，单次人工触发并由 iMac 同步抓包；不做物理仪器测量、不改 PHY/EEE/时钟配置。包含实施任务、CI 门禁、根因判定树和后继对话接续点。当前仅为计划，尚未实现/构建/实机执行。
 - [Project A N8-7 §6.17：q0 MTL→GMII TX 窄范围只读探针提案（2026-12-06，未执行）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#617-下一项最小化软件观测方案提案未授权执行未构建未发帧)：拟只读采样 GMAC_CONFIG、DMA ST、q0 MTL TX operation/debug 与 GMAC_DEBUG；测试帧为单个 1514-byte AF_PACKET 广播帧。明确需用户批准；源码落点已复核，当前未构建/烧卡/重启/发帧。
