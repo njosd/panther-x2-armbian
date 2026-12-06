@@ -19,7 +19,7 @@
 
 - [Project A G6-B N7 ABCD-TX 发送路径与外部观测归档（2026-12-01）](2026-12/PANTHER-X2-PROJECT-A-G6B-N7-ABCD-TX-TRACE-ARCHIVE-20261201.md)：记录单次 64-byte 测试帧、sender 返回值、iMac 未捕获目标帧、369/369 trace 完整性、控制器 stop/capture 状态问题、清理结果及 MAC→PHY 未验证边界。原始 trace/pcap 保留在用户本机，不公开提交未脱敏原件。
 
-- [Project A G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：比较 DWMAC4 writeback 与 link-up/MAC enable 顺序；descriptor 完成状态无新版本回归，MAC_CONFIG.TE 运行态未读回；G6-A reset 证据状态为 INCOMPLETE。
+- [Project A G6-B N7 MAC→PHY 边界源码审计（2026-12-01）](2026-12/PANTHER-X2-PROJECT-A-G6B-N7-MAC-PHY-BOUNDARY-SOURCE-REVIEW-20261201.md)：比较 DWMAC4 writeback 与 link-up/MAC enable 顺序；descriptor 完成状态无新版本回归；N8-5 后续已解码发送后 GMAC_CONFIG TE=1/RE=1，但目标帧瞬间无同步采样；G6-A reset 证据状态为 INCOMPLETE。
 
 ## 2026-11
 
