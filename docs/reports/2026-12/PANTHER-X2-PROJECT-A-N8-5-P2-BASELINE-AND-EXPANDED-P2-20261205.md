@@ -378,3 +378,22 @@ Reg21 0xDE607000
 三个固定版本均在 MMC setup 时启用 RESET_ON_READ，并由驱动软件累计读数。N8-5 的原始 `ethtool -S` 读取已消费对应硬件计数器并更新软件累计值；不能把再次读取当作原测试瞬间的独立快照，也不为追补缺失的 good-only 值而重复操作设备。
 
 **结论：** N8-5 证据比 descriptor completion 更进一步，已观察 MAC MMC TX 聚合计数块记录目标测试窗口内一帧/68 字节；但 good-only 聚合值缺失，故不能把“MAC 记账到一帧”升级为“MAC 明确判定 good frame”，更不能升级为 RGMII/PHY 物理发射成功。
+
+
+## 13. 2026-12-06 对 N8-5 既有 GMAC Reg0 快照的位级解码
+
+本节只重新解释 §11.3 已经采集并归档的 `ethtool -d eth0` 结果；**没有重新读取寄存器，也不建议重复执行宽范围 dump**。
+
+原始记录为 `GMAC Reg0 = 0x08072203`。固定 6.18.63 源码映射：
+- `dwmac4_dump_regs()` 从 `ioaddr + i * 4` 顺序读取 MAC core registers，因此 `Reg0` 对应偏移 `0x0000`。
+- `dwmac4.h` 定义 `GMAC_CONFIG = 0x00000000`，故该值对应 `GMAC_CONFIG`。
+- `GMAC_CONFIG_TE = BIT(1)`，`GMAC_CONFIG_RE = BIT(0)`。
+
+`0x08072203 & BIT(1) != 0` 且 `0x08072203 & BIT(0) != 0`，因此该快照时刻 **TE=1、RE=1**。
+
+§11.3 明确将该 dump 记录为“本次发送后读取”，所以这是一项目标帧发送完成之后的实机状态证据。结合 P2_START_TE trace（接口 TX start 时 TE=1），目前已知：
+1. 接口 TX channel start 时 TE=1；
+2. 目标帧完成、发送后 dump 时 TE=1；
+3. 目标帧 2338.758465 的精确发送窗口内没有 TE 的同步读回。
+
+**修正后的判断：** “TE 持续为 0 / 接口启动后一直未使能 TX”已与现有实机证据不符；短暂的发送窗口内 TE 状态变化仍未被直接排除。该既有宽 dump 只用于事后解码，不将其当作今后单项读取接口，也不重复 dump。该 Reg0 值不证明 GMII/RGMII 引脚输出或 PHY MDI 发射。
