@@ -18,16 +18,17 @@ test -x "$CHROOT" || { echo "Missing chroot utility under $ROOT" >&2; exit 1; }
 test -x "$ROOT/bin/bash" || { echo "Missing ARM64 bash under $ROOT" >&2; exit 1; }
 test -x "$ROOT/3e/boot-n87-ready.sh" || { echo "Missing N87 READY check script" >&2; exit 1; }
 
-# Do not use BusyBox mount --bind here: the frozen initramfs BusyBox
-# parses it as a filesystem option on this target. Mount fresh virtual
-# filesystems directly inside the read-only 3E_DATA tree instead.
+# BusyBox is retained only for the earliest RAM-stage mounts and rescue shell.
+# Do not use mount --bind. The full Debian util-linux mount runs after chroot.
 mount -t devtmpfs devtmpfs "$ROOT/dev"
 mount -t proc proc "$ROOT/proc"
 mount -t sysfs sysfs "$ROOT/sys"
-mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$ROOT/run"
-mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs "$ROOT/tmp"
 
-echo "N87 3E_DATA mount policy: read-only; HOME and shell history remain in RAM /tmp"
+test -d "$ROOT/run" || { echo "Missing Debian /run mountpoint" >&2; exit 1; }
+test -d "$ROOT/tmp" || { echo "Missing Debian /tmp mountpoint" >&2; exit 1; }
+test -x "$ROOT/usr/bin/mount" || { echo "Missing Debian util-linux mount" >&2; exit 1; }
+
+echo "N87 3E_DATA mount policy: read-only; Debian util-linux owns /run and /tmp; HOME and shell history remain in RAM."
 echo "Using ARM64 dynamic loader: ${LOADER#"$ROOT"}"
 "$LOADER" --library-path "$ROOT/lib/aarch64-linux-gnu:$ROOT/usr/lib/aarch64-linux-gnu" \
-  "$CHROOT" "$ROOT" /bin/bash -c "export HOME=/tmp HISTFILE=/dev/null; /3e/boot-n87-ready.sh; exec /bin/bash --noprofile --norc -i"
+  "$CHROOT" "$ROOT" /bin/bash -c "export HOME=/tmp HISTFILE=/dev/null; /usr/bin/mount -t tmpfs -o mode=0755 tmpfs /run || exit 41; /usr/bin/mount -t tmpfs -o mode=1777 tmpfs /tmp || exit 42; /3e/boot-n87-ready.sh; exec /bin/bash --noprofile --norc -i"
