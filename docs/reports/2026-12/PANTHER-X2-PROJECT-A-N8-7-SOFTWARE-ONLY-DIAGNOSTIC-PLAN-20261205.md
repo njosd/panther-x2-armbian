@@ -335,3 +335,25 @@ N8-5 原始报告没有保存 `mac_gmii_tx_proto_engine`、`mac_tx_frame_ctrl_*`
 现有证据链已延伸到：DMA descriptor completion/reclaim → MMC TX aggregate accounting → TX start 与发送后 TE/RE=1。目标帧是否触发 GMII TX protocol engine、MTL FIFO 是否实际出队、发送窗口 LPI/pause 状态及真实 TX clock rate 仍未验证。
 
 下一步继续限定在 TX 实际经过的 MAC core → GMII TX protocol engine 逻辑与其可观测性；不安排新的物理测量、宽寄存器 dump、MMC 重读、EEE 开关试错或新帧发送。
+
+
+### 6.12 MTL active TX queue count：区分 netdev allocation 与实际启用队列（2026-12-06）
+
+本节补充 N8-7 先前对 `numtxqueues=8` 的保守解释；只用固定 DTS/源码与既有 netlink 输出，不改接口、不读取寄存器。
+
+#### 源码确认
+
+- Panther X2 6.18.63、6.1.65、6.1.116 三份 `rk3566-panther-x2.dts` 的 GMAC 节点都没有 `snps,tx-queues-to-use` 或 `snps,tx-queues-config` 属性。
+- 6.18.63 `stmmac_plat_dat_alloc()` 默认 `tx_queues_to_use=1`；6.1.65 / 6.1.116 `stmmac_platform.c` 的平台数据初始化也默认设为 1。只有 DT 明确提供 `snps,tx-queues-to-use` 才会覆盖该值；Panther DTS 没有提供。
+- 三版本 STMMAC 都把 netdev 最大 TX queue allocation 设为 `MTL_MAX_TX_QUEUES`（8），但 open/setup 时通过 `netif_set_real_num_tx_queues()` 设置实际队列数：6.18 取 `priv->xmit_qdisc.num_tx_queues`，其默认值来自 `plat->tx_queues_to_use`；6.1 直接使用 `plat->tx_queues_to_use`。
+- Linux rtnetlink 的 `IFLA_NUM_TX_QUEUES`（即 `ip link` 输出的 `numtxqueues`）读取的是 `dev->num_tx_queues`，即分配上限，不是 `real_num_tx_queues`。因此 N8-5 `numtxqueues=8` 和 `qdisc mq` 不能证明 8 个 MTL TX queues 实际启用。
+- 运行时仍可通过 ethtool `set_channels`（`ethtool -L`）调用 `stmmac_reinit_queues()` 修改队列数；DWMAC510 也提供 mqprio queue mapping/offload 路径。现有 N8-5 记录没有 `ethtool -l` / `ethtool -L` / mqprio 配置快照，故不能排除测试前存在运行时 override。
+
+#### 当前结论等级
+
+- **源码默认值已确认：** Panther DTS 未配置队列数，STMMAC 默认 active TX queue count 为 1。
+- **netdev allocation 已确认：** `numtxqueues=8` 是驱动预分配的最大队列数，不等于 active MTL queue count。
+- **N8-5 实机 active count：** 仍未直接读取 `ethtool -l eth0`，运行时 override 是否发生未知；但现有材料没有任何 override 证据，故默认 1 是当前最有根据的预期值，不写成已实测值。
+- **本帧路径：** N8-5 目标帧实际映射 q=0；即使 active queue count >1，本帧也只走 q0。TX FIFO 的实际 q0 TQS/readback 仍未取得。
+
+这使 MTL FIFO 配置分析的默认输入更明确：无运行时 queue override 时为单 TX queue，6.18 与两个 6.1 黄金版本在该条件下分摊结果相同；当前不需要为了 `numtxqueues=8` 重新进行 8-queue FIFO 假设或重测。
