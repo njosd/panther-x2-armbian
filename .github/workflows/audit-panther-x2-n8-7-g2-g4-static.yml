@@ -320,10 +320,11 @@ jobs:
           assert "TRACE_EVENT(stmmac_n87_tx_dma" in events
           assert "TRACE_EVENT(stmmac_n87_g4" in events
           assert '#include "dwmac4.h"' not in main
+          assert '#include "dwmac4_dma.h"' in main
           assert "stmmac_n87.o" in makefile
           tx_proto = re.search(r"TRACE_EVENT\(stmmac_n87_tx,\s*TP_PROTO\((.*?)\),\s*TP_ARGS", events, re.S)
           dma_proto = re.search(r"TRACE_EVENT\(stmmac_n87_tx_dma,\s*TP_PROTO\((.*?)\),\s*TP_ARGS", events, re.S)
-          assert tx_proto and len(tx_proto.group(1).split(",")) == 15
+          assert tx_proto and len(tx_proto.group(1).split(",")) == 12
           assert dma_proto and len(dma_proto.group(1).split(",")) == 12
           assert "trace_printk(" not in diff
           assert not re.search(r"^\+.*\b(?:udelay|ndelay|msleep|usleep_range|kmalloc|kzalloc|queue_work)\s*\(", diff, re.M)
@@ -367,7 +368,7 @@ jobs:
           assert "atomic_t n87_probe_state" in stmmac_h
 
           print("N8-7 patch apply + tracepoint layout rework + static source contract: PASS")
-          print("G1/G2/G3/G4 hooks present; TX payload split into 15+12 tracepoint arguments; G4 helper isolated.")
+          print("G1/G2/G3/G4 hooks present; TX payload split into 12+12 tracepoint arguments; G4 helper isolated.")
           print("Five flush callsites handled (one captured, four ignored).")
           print("No trace_printk, delay, sleep, allocation, workqueue, or MMIO write added.")
           print("No kernel build or image packaging in this workflow.")
