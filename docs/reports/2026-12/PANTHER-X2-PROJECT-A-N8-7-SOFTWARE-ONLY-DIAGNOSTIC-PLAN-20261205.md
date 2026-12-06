@@ -692,7 +692,7 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 - [ ] 完成最小诊断 tracepoint patch 设计审查，再决定是否需要新内核构建。
 - [ ] sender/parser/iMac capture 工具实现与 CI 静态验收。
 
-**结论：** N8-7A 已把固定源码 TX 主链和寄存器定义核对到函数级。当前不应直接用 kprobe 方案强行实现所有组，也不应直接把 20×MMIO 采样写进 TX 热路径。下一步先补齐 G5-A2 构建 patch/config 复现与 Panther platform address mapping 证据，再确定最小 tracepoint 方案。未修改内核源码、未构建新 Image、未操作 Panther、未写 SU08G/eMMC、未发送测试帧。
+**结论：** N8-7A 已把固定源码 TX 主链、寄存器 helper 和 G5-A2/N8-5 构建输入链核对到函数与 artifact 级。G5-A2 六个补丁、功能配置及 N8-5 P2/P3 两代 Image 已建立可追溯关系；Panther 运行时地址值与 MMIO 读数仍 unknown。当前不应直接用 kprobe 方案强行实现所有组，也不应直接把 20×MMIO 采样写进 TX 热路径。下一步审查最小 tracepoint 事件、marker 生命周期、队列并发和 bounded G4 采样设计。未修改内核源码、未构建新 Image、未操作 Panther、未写 SU08G/eMMC、未发送测试帧。
 
 
 ### 6.21.7 G2 / G4 Tail 地址与寄存器映射静态审查（2026-12-06）
