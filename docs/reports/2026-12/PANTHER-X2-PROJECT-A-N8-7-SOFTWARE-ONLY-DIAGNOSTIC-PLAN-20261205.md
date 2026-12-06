@@ -198,7 +198,7 @@ N8-5 既有 trace 中，接口启动路径记录：
 ### 6.7 下一步优先级调整
 
 1. RXP/FRP：保留为低优先级条件性风险，除非后续找到 `frpsel` / `tc_entries` 的正向运行证据，否则不再投入主线。
-2. TE：已证明接口启动时置位；发送瞬间状态仍未知。优先审查启动后到发送前是否存在可能清除 TE 的已知 software writer 及其调用条件，不做寄存器宽 dump。
+2. TE：已证明接口启动时及发送后快照时均置位；目标帧精确发送瞬间状态仍未知。只审查启动后到发送前是否存在可能清除 TE 的已知 software writer 及其调用条件，不做寄存器宽 dump。
 3. TX 路径：将源码审查重心放回 DMA engine → MTL TX FIFO → GMII TX protocol engine 的状态推进、FIFO/underflow/paused 条件和对应软件计数/观测点；严格区分“源码支持”“本次启动实测”和“本帧窗口实测”。
 
 
