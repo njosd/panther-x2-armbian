@@ -1,0 +1,164 @@
+name: Panther X2 Project A — N8-7 kernel build
+
+on:
+  push:
+    branches:
+      - project-a-n87-n8-7-diagnostic
+    paths:
+      - 'patches/6.18.63-n8-7/**'
+      - '.github/workflows/n8-7-kernel-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-n8-7-kernel-build
+  cancel-in-progress: false
+
+env:
+  G5A2_RUN_ID: "46799140824"
+  G5A2_ARTIFACT: "panther-x2-g5-a2-phycr2-full-kernel-build-evidence"
+  G5A2_DEFINITION_COMMIT: "39d4344a9c94b0150cc8c55179cd37989d8cef77"
+  KERNEL_SOURCE_REPO: "https://github.com/unifreq/linux-6.18.y.git"
+  KERNEL_SOURCE_COMMIT: "aee4e352a15d636cbc484f56819c6e59474dfd9f"
+  KERNEL_CONFIG_SHA256: "aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex gcc-aarch64-linux-gnu libelf-dev libssl-dev make perl python3 binutils kmod zstd zip
+
+      - name: Download frozen G5-A2 kernel evidence
+        uses: actions/download-artifact@v6
+        with:
+          name: ${{ env.G5A2_ARTIFACT }}
+          path: work/g5a2
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.G5A2_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen kernel inputs
+        run: |
+          set -euo pipefail
+          test -s work/g5a2/output/Image
+          test -s work/g5a2/output/kernel.config
+          test -s work/g5a2/output/SOURCE-LOCK.txt
+          (cd work/g5a2/output && sha256sum --check SHA256SUMS)
+          test "$(sha256sum work/g5a2/output/kernel.config | awk '{print $1}')" = "$KERNEL_CONFIG_SHA256"
+          grep -Fxq "kernel_source_commit=$KERNEL_SOURCE_COMMIT" work/g5a2/output/BUILD-MANIFEST.txt
+          grep -Fxq "status=IMAGE_BUILT" work/g5a2/output/BUILD-MANIFEST.txt
+
+      - name: Retrieve and verify frozen G5-A2 source patches
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$G5A2_DEFINITION_COMMIT"
+          mkdir -p work/frozen-patches/patches/6.18.63 work/frozen-patches/patches/6.18.63-g5-a2
+          for patch in \
+            patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch; do
+            git show "$G5A2_DEFINITION_COMMIT:$patch" > "work/frozen-patches/$patch"
+          done
+          grep -E '^[0-9a-f]{64}  ' work/g5a2/output/SOURCE-LOCK.txt > work/frozen-patches/SOURCE-LOCK-SHA256SUMS
+          (cd work/frozen-patches && sha256sum --check SOURCE-LOCK-SHA256SUMS)
+
+      - name: Fetch pinned kernel source and apply G5-A2 plus N8-7 patch
+        run: |
+          set -euo pipefail
+          git init work/linux
+          git -C work/linux remote add origin "$KERNEL_SOURCE_REPO"
+          git -C work/linux fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_SOURCE_COMMIT"
+          for patch in \
+            work/frozen-patches/patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
+            work/frozen-patches/patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            work/frozen-patches/patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
+            work/frozen-patches/patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
+            work/frozen-patches/patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
+            work/frozen-patches/patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch \
+            patches/6.18.63-n8-7/0001-net-stmmac-n87-marker-g1-g3.patch; do
+            git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
+          done
+          git -C work/linux diff --check
+          git -C work/linux diff --name-only | sort -u > work/changed-files.txt
+          grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" work/changed-files.txt
+          grep -Fq 'N87 G1' work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          grep -Fq 'N87 G3 complete' work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+
+      - name: Recreate frozen kernel configuration
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          mkdir -p "$OUT"
+          cp work/g5a2/output/kernel.config "$OUT/.config"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -Ev '^(CONFIG_CC_VERSION_TEXT|CONFIG_RUSTC_VERSION|CONFIG_RUSTC_LLVM_VERSION)=' work/g5a2/output/kernel.config > "$OUT/baseline.config.compare"
+          grep -Ev '^(CONFIG_CC_VERSION_TEXT|CONFIG_RUSTC_VERSION|CONFIG_RUSTC_LLVM_VERSION)=' "$OUT/.config" > "$OUT/current.config.compare"
+          cmp "$OUT/current.config.compare" "$OUT/baseline.config.compare"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+          RELEASE="$(make -s -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          test "$RELEASE" = "6.18.63+"
+          echo "$RELEASE" > work/kernel-release.txt
+
+      - name: Compile instrumented stmmac object and kernel image
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 drivers/net/ethernet/stmicro/stmmac/stmmac_main.o 2>&1 | tee work/stmmac-main-build.log
+          test -s "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image 2>&1 | tee work/kernel-build.log
+          test -s "$OUT/arch/arm64/boot/Image"
+          test -s "$OUT/System.map"
+          mkdir -p work/output/n8-7
+          install -m 0644 "$OUT/arch/arm64/boot/Image" work/output/n8-7/Image
+          install -m 0644 "$OUT/System.map" work/output/n8-7/System.map
+          install -m 0644 "$OUT/drivers/net/ethernet/stmicro/stmmac/stmmac_main.o" work/output/n8-7/stmmac_main.o
+          cp work/kernel-release.txt work/output/n8-7/
+          cp patches/6.18.63-n8-7/0001-net-stmmac-n87-marker-g1-g3.patch work/output/n8-7/
+          {
+            echo "stage=N8-7"
+            echo "status=BUILD_ONLY"
+            echo "kernel_release=$(cat work/kernel-release.txt)"
+            echo "kernel_source_repo=$KERNEL_SOURCE_REPO"
+            echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
+            echo "kernel_config_sha256=$KERNEL_CONFIG_SHA256"
+            echo "g5a2_definition_commit=$G5A2_DEFINITION_COMMIT"
+            echo "probe_scope=G1 exact marker match at ordinary stmmac_xmit entry; G3 matching skb completion after OWN clear and dma_rmb"
+            echo "hardware_test=not_performed"
+            echo "device_write=not_performed"
+            echo "tx_send=not_performed"
+          } > work/output/n8-7/N8-7-BUILD-MANIFEST.txt
+          (cd work/output/n8-7 && sha256sum * > SHA256SUMS)
+          (cd work/output && zip -qr ../panther-x2-n8-7-kernel-build.zip n8-7)
+          sha256sum work/panther-x2-n8-7-kernel-build.zip | tee work/output/ARTIFACT-SHA256.txt
+          unzip -t work/panther-x2-n8-7-kernel-build.zip
+
+      - name: Upload N8-7 kernel and build evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-n8-7-kernel-build
+          path: |
+            work/panther-x2-n8-7-kernel-build.zip
+            work/output/ARTIFACT-SHA256.txt
+            work/stmmac-main-build.log
+            work/kernel-build.log
+          if-no-files-found: error
+          retention-days: 30
