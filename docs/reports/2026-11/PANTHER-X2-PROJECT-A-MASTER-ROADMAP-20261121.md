@@ -1383,6 +1383,6 @@ Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 
 
 - N87 专项报告：[N87 READY/WAIT 基线包](../2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)。
 - 构建工作流：`.github/workflows/build-panther-x2-3e-package.yml`（N87 分支版本）。
-- CI run：47600748784；当前报告写入时仍在运行，最终状态以后续 Actions 结果为准。
+- CI run：47600943507；当前报告写入时仍在运行，最终状态以后续 Actions 结果为准。
 - 已有 N7/P2/P3 descriptor writeback/reclaim 与 N8-5 MAC MMC 计数证据不重复；这些证据仍不证明 RGMII/MDI 物理发送或对端接收。
 - 本次仅构建 PREPARE-ONLY 镜像；没有烧写 SU08G、没有启动 Panther、没有访问 eMMC。
