@@ -249,3 +249,14 @@ N8-2 归档没有保存与本次测试帧对应的完整 dmesg、mapping/drop �
 详细固定源码对照、黄金版本差异、DWMAC4 tail-pointer doorbell 语义和后续最小化观察方案见：[N8-2-R / STMMAC TX callback 至 descriptor completion 边界审查](PANTHER-X2-PROJECT-A-N8-2-R-TX-DESCRIPTOR-COMPLETION-GAP-REVIEW-20261203.md)。
 
 **修正后的 N8-2 结论：** direct-xmit/ndo_start_xmit 层没有向测试返回提交错误；TX DMA mapping 与 descriptor handoff/completion 仍未验证；RX handler 未观察到目标帧；故障仍未定位。N8-2 原测试保持关闭，不重跑、不修补原包。
+
+
+## 2026-12-06 启动日志证据补充
+
+已归档 6.18.63 G5-A2 / 3E 完整启动会话脱敏日志：
+`../../evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log`。
+该日志记录 Synopsys ID 0x51、DWMAC4/5、Active PHY interface RGMII (1)、TX/RX delay 0x30/0x10、RFS Flow TC entries=10 与 TSO；完整 GMAC probe 段未见 `Enabling HW TC` / `RX Parser`。6.1.116 黄金基线的完整脱敏采集 `evidence/network/panther-eth-baseline-redacted.txt` 也未见这两个 marker。该证据使 RXP 实际调用候选进一步降级，但不能从日志缺失反推 frpsel 原始 bit 必为 0；6.1.65 完整原始启动日志尚未在仓库找到。
+
+同一 6.18.63 启动记录中，BL-02 阶段 eth0 按只读测试策略保持 DOWN，故 phydev sysfs link 不存在不代表 PHY probe 失败。随后 N8-5 记录同一 kernel build 下接口打开、RTL8211F 绑定并 link-up。
+
+N8-5 trace 还提供了此前摘要未突出的一项运行时事实：`dwmac4_dma_start_tx` 在 1215.405286 记录 `gmac_config=08078203 te=1`。目标帧 P0 则发生在 2338.758465，二者相隔约 1,123 秒。因此 TE 在接口 TX start 时已置位，但并非目标帧发送瞬间的读回；不把它扩大为发送窗口内持续置位的证明。
