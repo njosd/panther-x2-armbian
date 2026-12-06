@@ -1383,6 +1383,9 @@ Workflow 创建提交 `e134dd8c5d854ec8afb0b7d0aa6fbe2963437e37`；修正 G5-A2 
 
 - N87 专项报告：[N87 READY/WAIT 基线包](../2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md)。
 - 构建工作流：`.github/workflows/build-panther-x2-3e-package.yml`（N87 分支版本）。
-- CI run：47600943507；当前报告写入时仍在运行，最终状态以后续 Actions 结果为准。
+- CI run：47601688653；当前报告写入时仍在运行，最终状态以后续 Actions 结果为准。
 - 已有 N7/P2/P3 descriptor writeback/reclaim 与 N8-5 MAC MMC 计数证据不重复；这些证据仍不证明 RGMII/MDI 物理发送或对端接收。
 - 本次仅构建 PREPARE-ONLY 镜像；没有烧写 SU08G、没有启动 Panther、没有访问 eMMC。
+
+
+N87 CI 最终结果更新（2026-12-06）：Run 47601688653 已成功，Artifact ID 15967885180，Artifact ZIP SHA256 为 `8112680f5cb099faaa8ff795d36ac837c7e715416202cc97eb9dee42eac3bc34`；压缩 raw 镜像 SHA256 为 `f3e5953ee02b4ae145d3324a65a50dba38c1d167338edc9d12503d00ce3097e1`；3E_DATA 可用容量 6,518,611,968 bytes。e2fsck、内部 SHA256SUMS、gzip 完整性检查均通过。报告详见 `docs/reports/2026-12/PANTHER-X2-PROJECT-A-N87-READY-WAIT-PACKAGE-20261206.md`。本结论只代表云端包构建通过，尚无实机启动验收。
