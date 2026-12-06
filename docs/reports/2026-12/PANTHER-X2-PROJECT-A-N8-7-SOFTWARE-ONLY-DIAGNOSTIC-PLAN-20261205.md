@@ -375,7 +375,7 @@ N8-5 启动日志明确出现 `TX Checksum insertion supported`。三版本 `stm
 #### B. 三版本 MTL TX operation mode 差异
 
 固定源码：
-- 6.18.63：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`
+- 6.18.63：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f`
 - 6.1.65：`unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`
 - 6.1.116：`unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`
 
@@ -609,7 +609,7 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 
 本次从仓库 G5-A2 PREPARE-ONLY workflow 的 manifest 读取到：
 - kernel source repository：`ophub/linux-6.18.y`
-- kernel source commit：`aee4e352a15d636cbc484f56819c6e59474dfd9f`
+- kernel source commit：`aee4e352a15d636cbc484f56819c6e59474dfd9ff`
 - G5-A2 Image SHA256：`97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`
 - kernel config SHA256：`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`
 - G5-A2 DTB SHA256：`5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0`
@@ -704,7 +704,7 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 
 ### 6.21.7 G2 / G4 Tail 地址与寄存器映射静态审查（2026-12-06）
 
-本节仅依据固定源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9` 和仓库已有 N8-5 记录进行静态复核；不代表本轮重新发送数据帧或读取 Panther 寄存器。
+本节仅依据固定源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9f` 和仓库已有 N8-5 记录进行静态复核；不代表本轮重新发送数据帧或读取 Panther 寄存器。
 
 #### G2：descriptor ring 与 Tail 地址计算
 
@@ -783,7 +783,7 @@ G4 采样集合为 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation mode、
 
 #### G5-A2 冻结构建
 - Run `46799140824`，success；definition commit `39d4344a9c94b0150cc8c55179cd37989d8cef77`；artifact ID `15567506004`。
-- Source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`，kernel `6.18.63`。
+- Source commit `aee4e352a15d636cbc484f56819c6e59474dfd9ff`，kernel `6.18.63`。
 - G5-A1 baseline Image SHA256：`97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`。
 - G5-A2 diagnostic Image SHA256：`1aaae7756db1c2ae821c2cfcdab524b03c31e5db3c9a6ab09100730f63351696`。
 - kernel.config SHA256：`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`，与 G5-A1 verified config 相同。
@@ -904,7 +904,7 @@ source-only CI 必须验证：
 
 ### 6.21.11 N8-7 插桩精确源码落点复核（2026-12-06）
 
-本节直接读取 ophub/linux-6.18.y 固定 commit aee4e352a15d636cbc484f56819c6e59474dfd9 的实际源码，复核 §6.21.10 的 hook 顺序和状态归属；不是补丁实现或编译结果。
+本节直接读取 ophub/linux-6.18.y 固定 commit aee4e352a15d636cbc484f56819c6e59474dfd9f 的实际源码，复核 §6.21.10 的 hook 顺序和状态归属；不是补丁实现或编译结果。
 
 #### 1. 普通 skb TX 入口与 one-shot claim
 
@@ -988,7 +988,7 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
 
 ### 6.21.13 N8-7 G1–G4 首版 tracepoint patch 落盘（2026-12-06）
 
-**已创建首版独立内核补丁：** `patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch`。补丁针对固定源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9`，不修改 DTB、PHY driver、DWMAC4 callback 实现或 MAC/PHY 配置。
+**已创建首版独立内核补丁：** `patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch`。补丁针对固定源码 commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`，不修改 DTB、PHY driver、DWMAC4 callback 实现或 MAC/PHY 配置。
 
 #### 实现内容
 
