@@ -18,7 +18,7 @@ concurrency:
 
 env:
   KERNEL_SOURCE_REPO: https://github.com/ophub/linux-6.18.y.git
-  KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9
+  KERNEL_SOURCE_COMMIT: aee4e352a15d636cbc484f56819c6e59474dfd9f
   PROJECT_DEFINITIONS_REPO: https://github.com/njosd/panther-x2-armbian.git
   G5A2_DEFINITION_COMMIT: 39d4344a9c94b0150cc8c55179cd37989d8cef77
   N8_5_DEFINITION_COMMIT: 6d9fdda858fc47518ee89b66bdc65694ec163b33
