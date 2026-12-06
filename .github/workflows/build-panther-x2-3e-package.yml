@@ -307,10 +307,10 @@ jobs:
             "Linux 6.18.63 patched Image and kernel.config come from the G5-A2 full build; active Panther DTB comes from the separately audited G5-A2 DTB artifact." \
             "G6-A contributes the frozen JP-TvBox U-Boot proper and base layout; N87 rebuilds the RAM uInitrd from its verified static BusyBox." \
             "boot.cmd/boot.scr are regenerated from tracked 3E/boot-n87.cmd; kernel/ramdisk/DTB load addresses are retained." \
-            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; N87 /init mounts SU08G 3E_DATA read-only (ro,noload), enters N87 READY/WAIT; no interface changes, IP/DHCP/ARP, EEE writes, PHY/MMIO writes, probe execution or test frames." \
+            "Green path: GMAC1, MDIO and RTL8211F PHY are enabled in G5-A2 DTB; N87 /init mounts SU08G 3E_DATA read-only (ro,noload), enters N87 READY/WAIT; eth0 admin-UP only for carrier observation, no IP/DHCP/ARP, EEE writes, PHY/MMIO writes, probe execution or test frames." \
             "No G6-B ABCD sender or G6-B trace controller is included." \
             "The initramfs starts in RAM, identifies the TF by MMC product name SU08G, and mounts 3E_DATA read-only with noload; no persistent evidence is written. On the verified board SU08G currently maps to /dev/mmcblk1p2; eMMC mmcblk0 is never mounted." \
-            "N87 READY/WAIT runs console-only read-only checks of eth0, carrier, PHY, link and EEE; eth0 remains untouched and no one-shot probe runs. No packet transmission, DHCP, ARP, IP configuration, PHY/MMIO write or probe registration." \
+            "N87 READY/WAIT brings eth0 admin-UP for carrier observation, then runs console-only status checks of eth0, carrier, PHY, link and EEE; no packet transmission, DHCP, ARP, IP configuration, EEE/PHY/MMIO write or probe registration." \
             "PREPARE-ONLY: no physical TF write, Panther access, hardware boot or eMMC access." \
             | sudo tee work/boot-mnt/TEST-INFO.txt >/dev/null
           sudo umount work/boot-mnt
@@ -454,6 +454,8 @@ jobs:
           grep -q 'fdtget' work/data-mnt/3e/TOOL-PATHS.txt
           test -s work/data-mnt/3e/BOOT-WARNINGS.md
           grep -Fq 'N87_STATE=READY_WAIT' work/data-mnt/3e/boot-n87-ready.sh
+          grep -Fq 'ip link set dev eth0 up' work/data-mnt/3e/boot-n87-ready.sh
+          ! grep -Fq 'mount --bind' work/data-mnt/3e/enter-n87.sh
           grep -Fq 'ro,noload' work/data-mnt/3e/N87-README.md
           grep -Fq 'HOME=/tmp HISTFILE=/dev/null' work/data-mnt/3e/enter-n87.sh
           grep -Fq -- '--noprofile --norc -i' work/data-mnt/3e/enter-n87.sh
