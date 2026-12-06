@@ -34,7 +34,7 @@ Build artifact: panther-x2-project-a-n87-one-shot-tools-static-aarch64 (AArch64 
 
 Usage on the already-configured Panther interface:
 
-    sudo ./panther-n87-tx --interface eth0
+    sudo ./panther-n87-tx-aarch64 --interface eth0
 
 Run --self-test for offline frame-format validation. It does not open a socket or transmit.
 
