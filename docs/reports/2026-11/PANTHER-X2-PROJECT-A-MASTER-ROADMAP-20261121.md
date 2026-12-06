@@ -1157,3 +1157,10 @@ N8-5 未保留 `irq_tx_path_in_lpi_mode_n` / `irq_tx_path_exit_lpi_mode_n`，也
 6.18.63 源码确认 `GMAC_DEBUG` 位于 offset 0x114（GMAC dump Reg69），TPESTS 为 bit16；MTL channel TX debug 位于 0x0d08 起的 MTL channel register window，不在 GMAC core 0x000–0x20c dump 中。N8-5 报告只保存 Reg0 等少数 GMAC indices，没有 Reg69；也没有保存 ethtool 统计中的 GMII TPESTS、TFCSTS、MTL FIFO/paused 字段或 LPI TX IRQ counters。历史附件检索未找到这些原始值。
 
 所以目前不能事后恢复目标帧瞬间 GMII TX protocol engine 或 MTL FIFO 状态；重复读取 `ethtool -S` 也不能重建原发送窗口。后续若不获授权，不进行新的设备读取、寄存器 dump 或发帧；当前继续基于已有证据和固定源码完成 MAC→GMII/RGMII 软件路径审查。
+
+
+### 2026-12-06：N8-5 Flow Control 配置状态补充
+
+N8-5 发送后既有 GMAC 快照中，Reg28=0xFFFF0002 映射为 q0 `GMAC_QX_TX_FLOW_CTRL`（TFE=1、PT=0xFFFF），Reg36=0x00000001 映射为 `GMAC_RX_FLOW_CTRL`（RFE=1）。即 TX pause generation 与接收/响应 partner pause 的配置均启用。该配置不等于目标帧时实际收到 pause frame 或队列处于 paused。
+
+6.1.116 黄金日志的 pause advertisement 为 Symmetric Receive-only，`mac_tx_in_pause=0`、`mac_tx_frame_ctrl_pause=0`；N8-5 没有保存对应 pause 协商和 `mac_tx_in_pause`/MTL TXPAUSED 样本。三版本 `dwmac4_flow_ctrl()` 配置逻辑未发现 6.18 独有差异。Flow-control pause 状态保留为次级 unknown，不列为根因。
