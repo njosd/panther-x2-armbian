@@ -258,3 +258,12 @@ N8-2 的 `dev_direct_xmit()` 没有返回非零错误，只能说明 STMMAC TX c
 2. [TX 帧完整性报告](PANTHER-X2-PROJECT-A-TX-FRAME-INTEGRITY-AND-N8-2-RECHECK-20261204.md)记录第二轮 593,032 帧、37,954,048 字节（64 bytes/frame）；对端广播增量仅背景水平，错误/丢弃计数为零。报告据此排除装帧/打包错误与发送中数据损坏假设。该结果不等于观测到 RGMII 波形或 PHY MDI 发射。
 3. TX 状态图的绿色证据终点仍是 DWMAC4 descriptor writeback/reclaim；MAC TX 统计及帧长一致性是额外的 MAC 计数层证据，不把橙色 G–K 提升为绿色。对端未捕获目标帧的红色端到端结果不变。
 4. 后续工作回到原始问题：Linux/DWMAC4 软件完成发送，但 MAC 计数之后未观察到对端有效帧。N8-3 只作为 carrier/link 管理导致 TX 未进入 MAC 的状态证据；不以它推断 PCS 物理数据通路。
+
+
+## 2026-12-06 N8-5 MMC TX 聚合计数解释补充
+
+N8-5 的 `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68` 表明 MAC MMC TX 聚合统计块记录了一帧/68 字节；underflow/carrier error 计数为 0。由于 N8-5 未保留 `mmc_tx_framecount_g` / `mmc_tx_octetcount_g`，无法判断该帧是否被 good-only 计数认可。
+
+与 6.1.116 黄金基线交叉核对后，`mmc_tx_broadcastframe_g`、地址分类计数和长度桶即使在 1,557 个 good-only TX frames 的情况下也为 0，因此这些零值在 Panther 上没有判别力，不能用来推断 N8-5 帧为 bad。
+
+状态图增加一个证据说明：descriptor completion/reclaim 之后，已有 MAC MMC TX 统计块记账证据；它比单纯软件 descriptor reclaim 更接近 MAC TX accounting，但仍不能证明 GMII/RGMII 引脚输出或 PHY MDI 发射。绿色边界不越过 MAC 物理输出边界，MAC good/bad 分类保持未知。
