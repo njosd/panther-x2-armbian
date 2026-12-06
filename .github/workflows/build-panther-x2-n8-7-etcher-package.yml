@@ -137,6 +137,7 @@ jobs:
             work/frozen-patches/patches/6.18.63-n8-5/0001-net-stmmac-passive-n85-tx-observation.patch \
             work/frozen-patches/patches/6.18.63-n8-5/0002-net-stmmac-n85-p3-descriptor-completion.patch \
             patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch; do
+            echo "APPLYING_PATCH=$patch"
             git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
             git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
           done
