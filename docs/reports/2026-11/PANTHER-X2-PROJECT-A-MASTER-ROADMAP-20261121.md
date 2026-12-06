@@ -1215,3 +1215,18 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 建议唯一目标帧为 1514-byte（不含 FCS）广播帧，EtherType 0x88b5、payload marker N87M、sequence 1；sender 默认 check-only，只有显式 send-once 触发一次。iMac capture 必须先就绪。禁止自动重试/循环、DHCP/ARP/IP 配置、PHY/EEE/MDIO/时钟写入；仅在 SU08G 测试，不触碰 SN64G/eMMC，不做物理测量。
 
 **后继对话接续点：** 先核对仓库 HEAD/分支与固定 6.18.63 G5-A2 源码补丁基线，再核实 hook、DWMAC4 q0 MTL 地址 helper、GMAC_DEBUG/TPESTS/MTL TX DEBUG 字段及 MMC RESET_ON_READ 语义；之后实现 probe/sender/parser/capture 说明与 CI。CI 成功不等于实机通过。当前仅计划已入仓，尚未声称探针实现、构建、写卡或实机 one-shot 已完成。不要重跑 N7/N8-2/N8-3/N8-5，不要重复 N8-6 DT/pinctrl/clock 审计。
+
+
+### 2026-12-06：N8-7A 固定源码 TX hook 核验完成，探针实现前置条件收敛
+
+已直接核对 G5-A2 manifest 固定的 `ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f` 源码，包括 STMMAC `stmmac_xmit()`、`stmmac_flush_tx_descriptors()`、`stmmac_tx_clean()`，DWMAC4 descriptor writeback、GMAC_DEBUG/MTL TX DEBUG 定义及 DMA channel address helper。专项细节见 [N8-7 计划 §6.21](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#621-n8-7a-固定-61863-源码-tx-hook-与寄存器定义复核-2026-12-06)。
+
+本次确认：
+- 普通 skb 发送中 mapping、descriptor 填充、skb slot 关联、OWN handoff、DMA enable callback、flush/tail pointer 的真实顺序；mapping failure / EST max-SDU drop 均可能释放 skb 但返回 `NETDEV_TX_OK`。
+- `stmmac_flush_tx_descriptors()` 实际为 `wmb()` 后调用 `stmmac_set_queue_tx_tail_ptr()`；G4 的正确起点应在 tail-pointer callback 返回后，而不是 OWN 或 DMA start 后。
+- `stmmac_tx_clean()` 的 G3 marker 关联应放在 OWN 清零并执行 `dma_rmb()` 后、DMA unmap / skb consume 前；这样不跨越 skb 释放生命周期。
+- `GMAC_DEBUG=0x114`，TPESTS bit16，TFCSTS bits18:17；MTL q0 TX DEBUG 地址应由 platform `dwmac4_addrs` helper 计算，不能硬编码默认偏移。
+- 20 轮、多寄存器 MMIO burst 可能明显延长 ndo_start_xmit；不直接加入 udelay/ndelay，不机械追求 1µs。先量化扰动并裁剪样本。
+- MMC RESET_ON_READ 计数器不得被 G5 采样反复消费；无法无副作用读取 good-only 值时保持 unknown。
+
+**下一步：** 补齐 G5-A2 实际构建 patch set / 最终 config 复现，以及 Panther platform `dwmac4_addrs` 定义与运行时映射证据；检查 static 函数符号可探测性后，再决定最小 tracepoint patch。当前仅完成固定源码审查；未修改内核源码、未构建新 Image、未操作 Panther/TF/eMMC、未发帧。
