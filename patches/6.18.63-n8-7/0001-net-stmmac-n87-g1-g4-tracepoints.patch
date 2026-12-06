@@ -1,7 +1,10 @@
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -16,7 +16,8 @@
+@@ -13,13 +13,14 @@
+   Support available at:
+ 	https://bugzilla.stlinux.com/
+ *******************************************************************************/
 -
 -#include <linux/circ_buf.h>
 -#include <linux/clk.h>
@@ -17,7 +20,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +#include <linux/interrupt.h>
 +#include <linux/ip.h>
 +#include <linux/tcp.h>
-@@ -55,7 +56,13 @@
+ #include <linux/skbuff.h>
+ #include <linux/ethtool.h>
+ #include <linux/if_ether.h>
+@@ -52,13 +53,19 @@
+ #include "stmmac_pcs.h"
+ #include "stmmac_xdp.h"
+ #include <linux/reset.h>
 -#include <linux/of_mdio.h>
 -#include "dwmac1000.h"
 -#include "dwxgmac2.h"
@@ -38,7 +47,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +/* As long as the interface is active, we keep the timestamping counter enabled
 + * with fine resolution and binary rollover. This avoid non-monotonic behavior
-@@ -155,7 +162,7 @@
+  * (clock jumps) when changing timestamping settings at runtime.
+  */
+ #define STMMAC_HWTS_ACTIVE	(PTP_TCR_TSENA | PTP_TCR_TSCTRLSSR)
+@@ -152,13 +159,13 @@
+ static irqreturn_t stmmac_msi_intr_tx(int irq, void *data);
+ static irqreturn_t stmmac_msi_intr_rx(int irq, void *data);
+ static void stmmac_reset_rx_queue(struct stmmac_priv *priv, u32 queue);
 -static void stmmac_reset_tx_queue(struct stmmac_priv *priv, u32 queue);
 -static void stmmac_reset_queues_param(struct stmmac_priv *priv);
 -static void stmmac_tx_timer_arm(struct stmmac_priv *priv, u32 queue);
@@ -53,7 +68,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +static void stmmac_set_dma_operation_mode(struct stmmac_priv *priv, u32 txmode,
 +					  u32 rxmode, u32 chan);
 +static void stmmac_vlan_restore(struct stmmac_priv *priv);
-@@ -374,30 +381,112 @@
+ 
+ #ifdef CONFIG_DEBUG_FS
+ static const struct net_device_ops stmmac_netdev_ops;
+@@ -371,36 +378,118 @@
+ 	else if (tx_q->tbs & STMMAC_TBS_AVAIL)
+ 		return sizeof(struct dma_edesc);
+ 	else
 -		return sizeof(struct dma_desc);
 -}
 -
@@ -196,7 +217,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +static size_t stmmac_get_rx_desc_size(struct stmmac_priv *priv)
 +{
-@@ -2819,8 +2908,8 @@
+ 	if (priv->extend_desc)
+ 		return sizeof(struct dma_extended_desc);
+ 	else
+@@ -2816,14 +2905,14 @@
+ 	}
+ 	u64_stats_update_begin(&txq_stats->napi_syncp);
+ 	u64_stats_add(&txq_stats->napi.tx_set_ic_bit, tx_set_ic_bit);
 -	u64_stats_update_end(&txq_stats->napi_syncp);
 -
 -	if (tx_desc) {
@@ -213,7 +240,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	}
 +
 +	/* Return true if all of the 3 conditions are met
-@@ -2877,8 +2966,12 @@
+ 	 *  a) TX Budget is still available
+ 	 *  b) work_done = true when XSK TX desc peek is empty (no more
+ 	 *     pending XSK TX for transmission)
+@@ -2874,14 +2963,18 @@
+ 	entry = tx_q->dirty_tx;
+ 
+ 	/* Try to clean all TX complete frame in 1 shot */
 -	while ((entry != tx_q->cur_tx) && count < priv->dma_conf.dma_tx_size) {
 -		struct xdp_frame *xdpf;
 -		struct sk_buff *skb;
@@ -234,7 +267,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
 +		    tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_NDO) {
-@@ -2903,9 +2996,22 @@
+ 			xdpf = tx_q->xdpf[entry];
+ 			skb = NULL;
+ 		} else if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_SKB) {
+@@ -2900,15 +2993,28 @@
+ 
+ 		count++;
+ 
 -		/* Make sure descriptor fields are read after reading
 -		 * the own bit.
 -		 */
@@ -266,7 +305,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		if (likely(!(status & tx_not_ls))) {
 +			/* ... verify the status error condition */
 +			if (unlikely(status & tx_err)) {
-@@ -2982,9 +3088,17 @@
+ 				tx_errors++;
+ 				if (unlikely(status & tx_err_bump_tc))
+ 					stmmac_bump_dma_threshold(priv, queue);
+@@ -2979,15 +3085,23 @@
+ 				bytes_compl += skb->len;
+ 				dev_consume_skb_any(skb);
+ 				tx_q->tx_skbuff[entry] = NULL;
 -			}
 -		}
 -
@@ -293,7 +338,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	}
 +	tx_q->dirty_tx = entry;
 +
-@@ -4434,18 +4548,18 @@
+ 	netdev_tx_completed_queue(netdev_get_tx_queue(priv->dev, queue),
+ 				  pkts_compl, bytes_compl);
+ 
+@@ -4431,24 +4545,24 @@
+ 				0, 0);
+ 
+ 		tmp_len -= TSO_MAX_BUFF_SIZE;
 -	}
 -}
 -
@@ -330,7 +381,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +static void stmmac_set_gso_features(struct net_device *ndev)
 +{
-@@ -4789,8 +4903,8 @@
+ 	struct stmmac_priv *priv = netdev_priv(ndev);
+ 	const struct stmmac_dma_cfg *dma_cfg;
+ 	int txpbl;
+@@ -4786,14 +4900,14 @@
+ 		print_pkt(skb->data, skb_headlen(skb));
+ 	}
+ 
 -	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
 -	skb_tx_timestamp(skb);
 -
@@ -347,7 +404,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +	return NETDEV_TX_OK;
 +
-@@ -4867,9 +4981,14 @@
+ error_dma_unmap:
+ 	for (;;) {
+ 		desc = stmmac_get_tx_desc(priv, tx_q, first_entry);
+@@ -4864,15 +4978,20 @@
+ 	struct stmmac_txq_stats *txq_stats;
+ 	struct dma_desc *desc, *first_desc;
+ 	struct stmmac_tx_queue *tx_q;
 -	int i, csum_insertion = 0;
 -	u32 tx_coal, sdu_len;
 -	int entry, first_tx;
@@ -371,7 +434,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		stmmac_stop_sw_lpi(priv);
 +
 +	if (skb_is_gso(skb))
-@@ -4881,10 +5000,15 @@
+ 		return stmmac_tso_xmit(skb, dev);
+ 
+ 	if (priv->est && priv->est->enable &&
+@@ -4878,16 +4997,21 @@
+ 	if (priv->est && priv->est->enable &&
+ 	    priv->est->max_sdu[queue]) {
+ 		sdu_len = skb->len;
 -		/* Add VLAN tag length if VLAN tag insertion offload is requested */
 -		if (priv->dma_cap.vlins && skb_vlan_tag_present(skb))
 -			sdu_len += VLAN_HLEN;
@@ -397,7 +466,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	}
 +
 +	if (unlikely(stmmac_tx_avail(priv, queue) < nfrags + 1)) {
-@@ -4899,8 +5023,17 @@
+ 		if (!netif_tx_queue_stopped(netdev_get_tx_queue(dev, queue))) {
+ 			netif_tx_stop_queue(netdev_get_tx_queue(priv->dev,
+ 								queue));
+@@ -4896,14 +5020,23 @@
+ 				   "%s: Tx Ring full when queue awake\n",
+ 				   __func__);
+ 		}
 -		return NETDEV_TX_BUSY;
 -	}
 -
@@ -423,7 +498,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +
 +	/* Check if VLAN can be inserted by HW */
 +	has_vlan = stmmac_vlan_insert(priv, skb, tx_q);
-@@ -4929,12 +5062,17 @@
+ 
+ 	entry = tx_q->cur_tx;
+ 	first_entry = entry;
+@@ -4926,18 +5059,23 @@
+ 		entry = stmmac_jumbo_frm(priv, tx_q, skb, csum_insertion);
+ 		if (unlikely(entry < 0) && (entry != -EINVAL))
+ 			goto dma_map_err;
 -	} else {
 -		bool last_segment = (nfrags == 0);
 -
@@ -453,7 +534,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +					    nopaged_len, false);
 +
 +		stmmac_set_desc_addr(priv, first_desc, dma_addr);
-@@ -4980,12 +5118,17 @@
+ 
+ 		if (last_segment)
+ 			stmmac_set_tx_dma_last_segment(tx_q, first_entry);
+@@ -4977,18 +5115,23 @@
+ 
+ 		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
+ 		WARN_ON(tx_q->tx_skbuff[entry]);
 -
 -		desc = stmmac_get_tx_desc(priv, tx_q, entry);
 -
@@ -483,7 +570,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +					    true);
 +		stmmac_set_desc_addr(priv, desc, dma_addr);
 +
-@@ -5062,19 +5205,50 @@
+ 		/* Prepare the descriptor and set the own bit too */
+ 		stmmac_prepare_tx_desc(priv, desc, 0, frag_size, csum_insertion,
+ 				       priv->descriptor_mode, 1, last_segment,
+@@ -5059,25 +5202,56 @@
+ 		u64_stats_inc(&txq_stats->q.tx_set_ic_bit);
+ 	u64_stats_update_end(&txq_stats->q_syncp);
+ 
 -	/* Set the OWN bit on the first descriptor now that all descriptors
 -	 * for this skb are populated.
 -	 */
@@ -553,7 +646,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +max_sdu_err:
 +	dev_kfree_skb(skb);
 +	priv->xstats.tx_dropped++;
-@@ -5456,8 +5630,8 @@
+ 	return NETDEV_TX_OK;
+ }
+ 
+@@ -5453,14 +5627,14 @@
+ 	/* Avoids TX time-out as we are sharing with slow path */
+ 	txq_trans_cond_update(nq);
+ 
 -	/* For zero copy XDP_TX action, dma_map is true */
 -	res = stmmac_xdp_xmit_xdpf(priv, queue, xdpf, zc);
 -	if (res == STMMAC_XDP_TX) {
@@ -570,7 +669,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		/* xdp has been freed by xdp_convert_buff_to_frame(),
 +		 * no need to call xsk_buff_free() again, so return
 +		 * STMMAC_XSK_CONSUMED.
-@@ -7166,8 +7340,8 @@
+ 		 */
+ 		res = STMMAC_XSK_CONSUMED;
+ 		xdp_return_frame(xdpf);
+@@ -7163,14 +7337,14 @@
+ 		if (res == STMMAC_XDP_CONSUMED)
+ 			break;
+ 
 -		nxmit++;
 -	}
 -
@@ -587,7 +692,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +		stmmac_tx_timer_arm(priv, queue);
 +	}
 +
-@@ -8035,8 +8209,9 @@
+ 	__netif_tx_unlock(nq);
+ 
+ 	return nxmit;
+@@ -8032,14 +8206,15 @@
+ 
+ 	if (devname)
+ 		strscpy(ndev->name, devname, IFNAMSIZ);
 -
 -	SET_NETDEV_DEV(ndev, device);
 -
@@ -605,11 +716,17 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 +	priv->dev = ndev;
 +
 +	for (i = 0; i < MTL_MAX_RX_QUEUES; i++)
+ 		u64_stats_init(&priv->xstats.rxq_stats[i].napi_syncp);
+ 	for (i = 0; i < MTL_MAX_TX_QUEUES; i++) {
+ 		u64_stats_init(&priv->xstats.txq_stats[i].q_syncp);
 
 diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac.h
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
-@@ -11,7 +11,8 @@
+@@ -8,13 +8,14 @@
+ 
+ #ifndef __STMMAC_H__
+ #define __STMMAC_H__
 -
 -#define STMMAC_RESOURCE_NAME   "stmmaceth"
 -
@@ -625,7 +742,13 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet
 +#include <linux/hrtimer.h>
 +#include <linux/if_vlan.h>
 +#include <linux/stmmac.h>
-@@ -282,7 +283,8 @@
+ #include <linux/phylink.h>
+ #include <linux/pci.h>
+ #include "common.h"
+@@ -279,13 +280,14 @@
+ 	struct net_device *dev;
+ 	struct device *device;
+ 	struct mac_device_info *hw;
 -	int (*hwif_quirks)(struct stmmac_priv *priv);
 -	struct mutex lock;
 -
@@ -641,6 +764,9 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet
 +
 +	/* Generic channel for NAPI */
 +	struct stmmac_channel channel[STMMAC_CH_MAX];
+ 
+ 	unsigned int pause_time;
+ 	struct mii_bus *mii;
 
 diff --git a/include/trace/events/stmmac.h b/include/trace/events/stmmac.h
 new file mode 100644
