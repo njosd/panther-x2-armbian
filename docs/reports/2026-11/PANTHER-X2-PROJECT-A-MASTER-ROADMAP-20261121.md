@@ -1140,7 +1140,7 @@ N8-5 实机仅记录 GB 聚合计数 1 frame / 68 bytes，以及 underflow=0、c
 
 ### 2026-12-06：N8-5 发送后 GMAC_CONFIG 状态解码
 
-N8-5 §11.3 已有的发送后 dump 记录 `GMAC Reg0=0x08072203`。6.18.63 固定源码 `dwmac4_dump_regs()` 以 Reg index × 4 读取 MAC core，Reg0 对应 `GMAC_CONFIG` offset 0；TE/RE 分别为 bit1/bit0。该快照因此确认发送后 TE=1、RE=1。与接口 start 时的 `P2_START_TE=1` 合并，已排除“接口 TX 一直未使能”的简单假设；但帧内同步状态仍 unknown。仅解码既有快照，不再做宽范围寄存器读取。
+N8-5 §11.3 已有的发送后 dump 记录 `GMAC Reg0=0x08072203`。6.18.63 固定源码 `dwmac4_dump_regs()` 以 Reg index × 4 读取 MAC core，Reg0 对应 `GMAC_CONFIG` offset 0；TE/RE 分别为 bit1/bit0。该快照因此确认发送后 TE=1、RE=1；DM=1、PS=0/FES=0、LM=0，与 1000Mbps Full、MAC loopback 关闭一致。与接口 start 时的 `P2_START_TE=1` 合并，已排除“接口 TX 一直未使能”的简单假设；但帧内同步状态仍 unknown。仅解码既有快照，不再做宽范围寄存器读取。
 
 当前 TX 证据链进一步延伸为：DMA descriptor 完成/reclaim → MMC TX aggregate frame/byte accounting → 接口 start 与发送后 TE 均为 1。尚未直接观测目标帧瞬间 GMAC_DEBUG TPESTS、MTL FIFO 状态或 RGMII pin output。下一步静态分析重点应放在 GMII TX protocol engine 与 RGMII 边界，不再把“TE 一直为 0”列为主因。
 
