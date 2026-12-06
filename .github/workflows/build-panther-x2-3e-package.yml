@@ -455,6 +455,8 @@ jobs:
           test -s work/data-mnt/3e/BOOT-WARNINGS.md
           grep -Fq 'N87_STATE=READY_WAIT' work/data-mnt/3e/boot-n87-ready.sh
           grep -Fq 'ro,noload' work/data-mnt/3e/N87-README.md
+          grep -Fq 'HOME=/tmp HISTFILE=/dev/null' work/data-mnt/3e/enter-n87.sh
+          grep -Fq -- '--noprofile --norc -i' work/data-mnt/3e/enter-n87.sh
           ! grep -Eq 'ip link set|ethtool --set-eee|n85-tx-once|N87M' work/data-mnt/3e/boot-n87-ready.sh
           (cd work/data-mnt && sha256sum --check 3e/SHA256SUMS)
           DATA_AVAIL="$(df --output=avail -B1 work/data-mnt | tail -n1 | tr -d ' ')"
