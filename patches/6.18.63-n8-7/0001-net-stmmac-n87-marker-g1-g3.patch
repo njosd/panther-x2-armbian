@@ -15,7 +15,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
 index d96ab66401ba90535c18674ac69e0c248ac14249..0000000000000000000000000000000000000000 100644
 --- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
 +++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-@@ -2845,6 +2845,24 @@
+@@ -2845,7 +2845,25 @@
  	else
  		stmmac_set_dma_operation_mode(priv, thresh, SF_DMA_MODE, chan);
  
