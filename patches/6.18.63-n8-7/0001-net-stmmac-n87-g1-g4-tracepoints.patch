@@ -407,7 +407,7 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
  error_dma_unmap:
  	for (;;) {
  		desc = stmmac_get_tx_desc(priv, tx_q, first_entry);
-@@ -4864,15 +4978,20 @@
+@@ -4864,14 +4978,19 @@
  	struct stmmac_txq_stats *txq_stats;
  	struct dma_desc *desc, *first_desc;
  	struct stmmac_tx_queue *tx_q;
