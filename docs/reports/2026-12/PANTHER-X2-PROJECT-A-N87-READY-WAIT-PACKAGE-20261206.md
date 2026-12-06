@@ -107,3 +107,21 @@ The repository already builds a Debian Bookworm ARM64 offline rootfs (including 
 - 3E_DATA remains mounted `ro,noload`; HOME and shell history remain in RAM. No IP, DHCP, ARP, ping, test frame, EEE/PHY/MDIO/GRF/CRU/PMIC/MMIO write, N8-7 probe or eMMC access is introduced.
 
 This is a userspace transition, not a change to the kernel, DTB, N8-5 overlay or network test scope. The next CI build must prove the Debian mount executable and script policy are packaged correctly. CI cannot prove actual Panther chroot/mount operation; that remains pending a separately authorized SU08G write and hardware boot. No physical media was written for this revision.
+
+
+### Debian userspace transition — CI acceptance
+
+The updated package build completed successfully:
+
+- GitHub Actions run: [47606277384](https://github.com/njosd/panther-x2-armbian/actions/runs/47606277384)
+- Run number: 74; conclusion: `success`
+- Build commit: `ec137cbeaf9e7e5efcaaf295f587d2c0e33e9929`
+- Artifact: `panther-x2-project-a-n87-SU08G-PREPARE-ONLY`
+- Artifact ID: `15968878621`
+- ZIP size: 93,064,315 bytes
+- GitHub artifact SHA-256 digest: `3964876b5d6bb2b01098ca28060bdf70db498d3c7c2ce369c6af9e1afe08201c`
+- Artifact expiry: 2027-01-05 04:12:26 UTC
+
+All 18 substantive workflow steps completed successfully, including the Debian ARM64 offline rootfs build, package assembly, filesystem/payload verification, manifest/checksum generation and artifact upload. The CI checks establish that the Debian util-linux mount executable and /run and /tmp mountpoints are present, and that the N87 entry script uses Debian util-linux for those tmpfs mounts without BusyBox bind-mount or nosuid/nodev dependence.
+
+Acceptance boundary: this is a successful cloud build and static/package verification only. It does not establish that the Debian chroot and runtime mounts work on Panther X2 hardware, nor that eth0 admin-UP/carrier/PHY/EEE observations succeed. No TF/eMMC media was written by this work. The artifact is PREPARE-ONLY and must be explicitly authorized before any physical media write.
