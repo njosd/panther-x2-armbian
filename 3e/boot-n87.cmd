@@ -6,7 +6,7 @@ setenv bootargs 'console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel prin
 
 echo "Panther X2 Project-A N87 READY/WAIT (PREPARE-ONLY)"
 echo "Payload: Linux 6.18.63 + G5-A2 DTB + N87 read-only RAM initramfs."
-echo "Startup policy: no interface changes, no IP/DHCP/ARP, no EEE/PHY/MMIO writes."
+echo "Startup policy: eth0 administrative UP only inside Debian N87 checks; no IP/DHCP/ARP, no EEE/PHY/MMIO writes."
 echo "No N8-7 one-shot probe and no test frame are started automatically."
 echo "Selecting verified SU08G TF device: mmc 1"
 
