@@ -85,3 +85,10 @@ Result: completed / success. The job cross-compiled the static ARM64 sender with
 ## Remaining implementation boundary
 
 The N8-7 kernel probe patch and kernel-image build are still pending. Do not flash SU08G or run `--send-once` until the kernel patch/build artifact and matching sender artifact are reviewed together. eMMC and SN64G remain out of scope.
+
+## Kernel source audit follow-up
+
+A fixed-commit source audit has been recorded at:
+`docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-7-KERNEL-PROBE-SOURCE-AUDIT-20261206.md`
+
+The audit confirms the exact G1/G2/G3 insertion points and descriptor lifecycle, including the skb pointer residing only on the final descriptor. It also confirms that the DW MAC4 tail-pointer callback is void and performs a direct MMIO write; no callback return value is available. G4 implementation must therefore use an explicit target-packet association and must not rely on a global one-shot flag that could be consumed by another queue or concurrent packet.
