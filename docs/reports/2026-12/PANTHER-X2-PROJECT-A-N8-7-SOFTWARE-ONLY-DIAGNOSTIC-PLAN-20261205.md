@@ -683,7 +683,9 @@ N7/N8-5 已有的 descriptor、tail-pointer、completion/reclaim、TE、MMC 聚�
 - [x] 已明确 G3 的 skb 生命周期安全位置。
 - [x] 已把 G4 采样起点收敛到 tail-pointer callback 返回后，并明确不能硬编码 MTL/DMA 地址。
 - [x] 已发现 G4 20×多寄存器 MMIO burst 的时序扰动需要先量化，不应直接按 1µs busy-wait 实现。
-- [ ] 复核 G5-A2 构建时实际应用的完整 patch set、最终 .config 与当前运行 Image 的一致性。
+- [x] 已核对 G5-A2 六个基础/诊断补丁、N8-5 P2/P3 追加补丁、最终 `.config` 与两代 instrumented Image 的构建链；P2/P3 运行证据按各自 Image 分开归档。
+- [ ] 评估运行时 tracepoint 可用性与 trace buffer 配置；不以 `System.map` 中存在 local symbol 推断 kprobe 一定可用。
+- [ ] 完成最小 N8-7 tracepoint patch 设计审查，再决定唯一一次完整内核构建。
 - [x] 已核对 `struct dwmac4_addrs` 定义、`stmmac_plat_dat_alloc()` 的零初始化，以及 Panther `dwmac-rk.c` 未赋值该字段；固定源码静态路径为 NULL/default helper 分支。
 - [ ] Panther 运行时指针值与 MMIO 实际读取结果仍未采集；本轮不做硬件寄存器读取。
 - [ ] 检查目标内核运行时 kprobe/static symbol 可用性；不假定 static `stmmac_xmit` / `stmmac_tx_clean` 能被按符号名探测。
@@ -766,3 +768,44 @@ G4 采样集合为 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation mode、
 新增手动触发的 N8-7 G2/G4 fixed-source audit workflow。该 workflow 只拉取固定 Linux 源码 commit 并断言上述 G2/G4 源码契约、地址 helper 和 q0 静态结果；不编译内核、不生成镜像、不下载或写入存储介质，也没有 push trigger。工作流尚未手动运行，不能宣称 CI PASS。
 
 本轮仅更新审查报告与手动审查 workflow 定义；未修改 kernel patch、未构建 Image、未触发 Actions、未操作 Panther X2、未写入 SU08G/eMMC、未发送测试帧。后续在 G1–G6 插桩 patch 完成后，再将 N8-7 kernel overlay 接入单次 Etcher PREPARE-ONLY 打包流程，避免先做一次静态包、再做一次内核包造成重复构建。
+
+
+### 6.21.9 G5-A2 / N8-5 构建输入闭环与旧探针可复用性审计（2026-12-06）
+
+本节核对 G5-A2、N8-5 P2、N8-5 P3 三段构建定义及已保存 artifact；未重新构建 Image。
+
+#### G5-A2 冻结构建
+- Run `46799140824`，success；definition commit `39d4344a9c94b0150cc8c55179cd37989d8cef77`；artifact ID `15567506004`。
+- Source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f`，kernel `6.18.63`。
+- G5-A1 baseline Image SHA256：`97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7`。
+- G5-A2 diagnostic Image SHA256：`1aaae7756db1c2ae821c2cfcdab524b03c31e5db3c9a6ab09100730f63351696`。
+- kernel.config SHA256：`aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045`，与 G5-A1 verified config 相同。
+- G5-A2 source lock 固定 4 个 6.18.63 baseline patch + 2 个 G5-A2 patch。N8-5 P2/P3 workflow 从 definition commit 取回这 6 个 patch，并按 G5-A2 artifact 的 SOURCE-LOCK SHA256 校验后应用。
+- G5-A2 artifact 内部 SHA256SUMS 本轮逐项验证通过。其冻结 G4-P1 DTB（SHA256 `f61ec7417c7443ecea01af726859d6f5fa225a6bfdc053549a3b3e10ed90816c`）不是后续独立 G5-A2 MDIO/PHY DTB；PREPARE-ONLY packaging 使用的独立候选 DTB SHA256 为 `5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0`。
+
+#### N8-5 P2 overlay
+- Run `47337780315`，success；definition commit `6d9fdda858fc47518ee89b66bdc65694ec163b33`；artifact ID `15843492798`。
+- manifest 固定相同 source commit、相同 kernel.config SHA256，kernel release `6.18.63+`。
+- P2 Image SHA256：`a9f90aef96071e29f0c361b7711d739fe07421ba28f58b151896700184341ae0`；内层 package SHA256：`aa2e3e929032f668ef1aaac61a0ce1c25d753558389242472ff47e9a61668731`。
+- 已有 P2 runtime report 对应 build timestamp `Fri Dec 4 13:07:39 UTC 2026`。64-byte N85T 单帧记录已包含 DMA mapping、OWN handoff、optional DMA callback `-22`、Tail callback `rc=0`、TX_END_ADDR 写入/读回一致和 `cur_tx=1`；不重测。
+
+#### N8-5 P3 overlay
+- Run `47462139578`，success；definition commit `5a18a8e553b0e8f0c53a850ddf8694185476c0f5`；artifact ID `15908796916`。
+- 在 N8-5 P2 patch 后再应用 P3 descriptor completion patch；source commit/config SHA256 仍与 G5-A2 相同。
+- P3 Image SHA256：`254d411a22825d154a9f2c12c55e449ed63cee35ea0c28ec4177d23c85ba0e0f`；内层 package SHA256：`b113af9866d864f431278f7b3b017d084d5dd80e03f572aacd67dc8fff6a9a0d`。
+- P3 runtime report 对应另一 build timestamp `Sat Dec 5 01:52:20 UTC 2026`，不能与 P2 Image SHA 混为同一 Image。既有 P3 trace 已观察 OWN clear、LAST=1、ERROR_SUMMARY=0、descriptor words 和 reclaim；不重复 N8-5。
+
+G5-A2、N8-5 P2、N8-5 P3 artifact 内部 SHA256SUMS 本轮均逐项验证通过。
+
+#### 旧探针不能原样复用
+1. N8-5 matcher 只识别 64-byte N85T sequence 1；N8-7 目标为 1514-byte N87M sequence 1。
+2. P2 patch 有 11 个 `trace_printk()` 调用点；P3 patch 删除旧 P3 单行事件、增加 DMA-owned / descriptor / reclaim 三个事件，最终 P3 源码共 13 个 `trace_printk()` 调用点。与 N8-7 禁止 TX 热路径 printk 的要求冲突。
+3. Tail callback/MMIO 记录以 q0 为条件，不以目标 marker 为条件；DMA start 记录也不是 marker-gated。
+4. 旧 patch 没有同时输出完整 64-bit `dma_tx_phy + index * desc_size`、ring DMA base 和 descriptor size；仅有最终 u32 Tail 参数。N8-7 必须显式检查高位截断。
+5. N8-5 已观察 Tail MMIO write/readback 和 ST/TE，但没有 MTL TX operation mode、MTL TX DEBUG、GMAC_DEBUG 的 G4 时间窗采样。
+6. P3 的 OWN-clear + `dma_rmb()` 后 descriptor 读取位置可作为 G3 语义参考，但 N8-7 必须改为 N87M marker 和非 printk 事件输出。
+
+#### 下一步
+保留 G5-A2 六个补丁、固定源码 commit、功能配置及独立 DTB 输入，不重建 G5-A2。N8-5 P2/P3 仅作为历史运行证据和 G3 语义参考，不重跑，也不复制旧 trace_printk 插桩。下一步先审查 N8-7 tracepoint event schema、唯一 marker/one-shot 生命周期、TX queue 并发关联、Tail callback 返回值回传及 bounded G4 MMIO burst，再决定最终单次 Image 构建。
+
+本节只完成构建链与旧探针适用边界审计；未构建内核、未运行 Actions、未操作 Panther X2/存储介质、未发送测试帧。
