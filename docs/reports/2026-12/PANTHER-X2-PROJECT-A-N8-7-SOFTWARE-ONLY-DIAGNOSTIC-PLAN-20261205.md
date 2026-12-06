@@ -147,7 +147,7 @@ N8-7 最终交付：
 4. 只有出现明确、可证伪的软件假设，才提出最小软件验证方案。
 5. N8-7 完成后给出软件侧可排除范围、剩余不确定性和最终软件修复/版本选择建议。
 
-**N8-7 当前状态（2026-12-06）：N8-3 与 TX 帧完整性两份实机报告已纳入；N8-3 三次尝试均无效、非 PASS/FAIL；装帧/打包错误假设已排除。6.18.63 启动日志已脱敏归档；与 6.1.116 对照均未见 `Enabling HW TC` / `RX Parser`，RXP 运行时触发证据缺失。N8-5 另有接口启动时 TE=1 的实机 trace，但没有与发送帧同一时刻的 TE 采样。当前继续 MAC TX→MTL→GMII 软件证据审查，未执行新测试。**
+**N8-7 当前状态（2026-12-06）：N8-3 与 TX 帧完整性两份实机报告已纳入；N8-3 三次尝试均无效、非 PASS/FAIL；装帧/打包错误假设已排除。6.18.63 启动日志已脱敏归档；与 6.1.116 对照均未见 `Enabling HW TC` / `RX Parser`，RXP 运行时触发证据缺失。N8-5 已确认接口 TX start 时 TE=1，且发送后既有 GMAC Reg0 快照解码为 GMAC_CONFIG、TE=1；仅目标帧精确发送窗口内没有同步采样。当前继续 MAC TX→MTL→GMII 软件证据审查，未执行新测试。**
 
 ## 6. 2026-12-06 已纳入的新增实机证据与索引约定
 
@@ -236,3 +236,15 @@ MMC RESET_ON_READ 已由 setup 路径配置；`ethtool -S` 读取硬件计数器
 - `numtxqueues=8` 是 netdev 输出的队列数量信息，不足以单独证明 `plat->tx_queues_to_use=8` 或实际 MTL TX channel 数；本次真实 queue count / per-queue TQS / qmode 的运行时值仍 unknown。
 
 **结论：** 目前没有发现 6.18.63 在 Panther 实际 Store-and-Forward 路径上相对两个黄金版本的明确 MTL TX FIFO 配置回归。该结论是源码路径与启动 capability 的组合判断，不等于 MTL 寄存器运行时 readback。后续不做宽范围寄存器 dump；将重点转回 GMII TX protocol engine 与 MAC→RGMII 边界的现有证据。
+
+
+### 6.10 对 N8-5 既有 GMAC Reg0 的事后位级解码（2026-12-06）
+
+N8-5 §11.3 已保存的发送后 dump 中，`GMAC Reg0=0x08072203`。固定 6.18.63 源码 `dwmac4_dump_regs()` 按 `ioaddr + i*4` 顺序读取 MAC regs；Reg0 对应偏移 0x0000，`GMAC_CONFIG` 正好位于 0x0000。头文件定义 `GMAC_CONFIG_TE=BIT(1)`、`GMAC_CONFIG_RE=BIT(0)`，故该快照 TE=1、RE=1。
+
+这是一项对既有宽范围 dump 的**事后解码**，不是新增寄存器读取。N8-5 报告将该 dump 明确记录为本次发送后采集，因此证据链现在是：
+- 接口 TX channel start 时 `P2_START_TE=1`；
+- 目标帧完成后、发送后 GMAC_CONFIG 快照 `TE=1/RE=1`；
+- 目标帧发送瞬间没有同步 TE readback。
+
+因此，“TE 一直未使能”或“发送后 TE 仍为 0”已可排除；短暂的帧内 TE 状态变化仍 unknown。不要将既有宽 dump 变成重复读取方案，也不要把 TE=1 扩大为 GMII/RGMII 物理输出成功。
