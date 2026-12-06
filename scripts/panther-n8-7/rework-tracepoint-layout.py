@@ -7,6 +7,7 @@ limit and isolates DWMAC4-only register helpers from dwmac1000.h.
 """
 from pathlib import Path
 import sys
+import sys
 
 root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
 main_path = root / "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c"
