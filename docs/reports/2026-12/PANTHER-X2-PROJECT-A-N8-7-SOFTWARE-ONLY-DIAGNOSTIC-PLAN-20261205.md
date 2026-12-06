@@ -1032,21 +1032,21 @@ stmmac_tx_clean() 对每个 descriptor 的顺序为：
   - Run 47667089658：同一旧 patch 快照仍因 hunk 行数错误失败。
   - Run 47667143267：N8-7 patch hunk 修正后，冻结定义仓库的三个浅层 commit 连续 fetch 遇到 Git “shallow file has changed since we read it”，尚未进入 G2/G4 或 N8-7 patch 检查。
 - 已将冻结定义仓库的三个 commit fetch 合并为一次 Git fetch。Run 47667345322 中，源码 fetch、冻结 patch lineage、G2/G4 基础检查与 N8-5 overlay 检查全部通过；N8-7 patch 在 stmmac_main.c 约 4878 行处 apply 失败。该失败是补丁上下文不匹配，不是编译错误。
-- 为定位具体失败 hunk，workflow 已增加 apply-check 失败时运行 git apply --reject 并打印 .rej。Run 47667576109 的 .rej 确认仅 hunk #12 被拒绝；进一步对照发现 hunk #11 与 #12 重复包含 `if (priv->est && priv->est->enable &&` 这一上下文行，导致 unified-diff hunk 边界重叠。
+- 为定位具体失败 hunk，workflow 已增加 apply-check 失败时运行 git apply --reject 并打印 .rej。Run 47667576109 显示 hunk #12 被拒绝；第一次收窄后 Run 47668961874 显示 hunk #11 被拒绝、hunk #12 已通过。检查 `.rej` 发现上次文本编辑残留一行带前导空格的旧 hunk 标题，被 Git 误当作源码上下文；这不是源文件差异。
 - 上述失败属于 CI patch/workflow 校验问题，不构成硬件故障结论；当前不能宣称 N8-7 patch apply 或编译通过。该 workflow 不编译内核、不生成 Image。
 
 
 #### N8-7 patch hunk 重叠修正（2026-12-06）
 
 - 已将 `stmmac_xmit()` 入口 hunk #11 收窄到 GSO 分支结束，不再包含 EST 检查首行；hunk #12 保留完整 EST/max_sdu 与 ring availability 改动。
-- hunk #11 行数更新为 `@@ -4864,14 +4978,19 @@`；hunk #12 新位置更新为 `@@ -4878,16 +4996,21 @@`。这样两个 hunk 在旧文件和新文件中的边界均不重叠。
-- 修正提交：`26dc15cc38b794be66c6c7b1f9428b51c017b03b`；workflow 增加 hunk 边界说明并触发新的静态审计：Run `47668961874`。
-- 此次只修补丁文本的 hunk 边界和计数，没有改变 N87M 匹配条件、G1/G2/G3/G4 逻辑、寄存器访问或硬件配置；尚待 CI 证明 apply 和全部静态断言通过。
+- 已删除残留的 ` @@ -4864,14 +4978,19 @@` 伪上下文行，并将 hunk #11 的真实计数校正为 `@@ -4864,13 +4978,18 @@`；hunk #12 保持 `@@ -4878,16 +4996,21 @@`。
+- 第二次修正提交：`50e84f5686ac25a72c98ade00db0d55dc413f0ce`。本地统一 diff 解析器复核 22 个 hunk 的 old/new 行数全部匹配；新的 Run `47706601794` 已触发，目前执行中。
+- 两次修正均只涉及补丁格式/上下文，不改变 N87M 匹配条件、G1/G2/G3/G4 逻辑、寄存器访问或硬件配置。Run `47668961874` 仍失败，因此不能将 patch apply 或静态断言标记为通过。
 
 #### 当前边界与下一步
 
 - 已验证：N87M sender/verifier 工具静态构建及离线自测；G5-A2/N8-5 冻结 patch lineage 的 G2/G4 源码契约检查曾通过。
-- 待验证：最新 workflow 的冻结 patch fetch、N8-7 patch git apply --check、完整 apply、git diff --check 与 G1–G4 源码断言；随后才进入一次性 kernel compile/build。
+- 待验证：Run `47706601794` 的冻结 patch fetch、N8-7 patch git apply --check、完整 apply、git diff --check 与 G1–G4 源码断言；只有全部通过后才进入一次性 kernel compile/build。
 - 未执行：kernel compile、Image/package build、Etcher 包装、SU08G 写卡、Panther 启动、tracefs 配置、N87M one-shot、iMac 实际抓包。
 - SN64G 与 eMMC 未操作。当前没有任何实机测试帧已发送的结论。
 
