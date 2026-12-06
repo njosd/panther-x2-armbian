@@ -334,3 +334,47 @@ Reg21 0xDE607000
 
 后续应从 MAC-RGMII-PHY 边界继续，先完成当前只读 DT 节点与 PHY 属性检查，再根据实际信息决定下一项最小证据。不得重做 N8-5 已完成的 P2/P3 单帧测试，不再次发送测试帧，不清空既有 trace，不把对端抓包作为已经完成或本阶段必须执行的步骤。所有新发包、硬件改动或配置变更仍须单独说明并取得授权。
 
+
+
+---
+
+## 12. 2026-12-06 MMC TX 计数器语义与黄金基线交叉核对
+
+本节补充第 11.3 节中 MMC 统计的解释边界；不修改原始实机数值。
+
+### 12.1 固定源码语义（6.18.63 / 6.1.65 / 6.1.116）
+
+对照以下固定源码：
+- 6.18.63：`ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`
+- 6.1.65：`unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`
+- 6.1.116：`unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`
+
+三个版本的 `stmmac_mmc_setup()` 均启用相同 MMC 控制模式：
+`MMC_CNTRL_RESET_ON_READ | MMC_CNTRL_COUNTER_RESET | MMC_CNTRL_PRESET | MMC_CNTRL_FULL_HALF_PRESET`。
+三个版本的 `dwmac_mmc_read()` 均读取 TX good+bad 聚合计数、good-only 聚合计数、underflow、late/excess collision、carrier error 等字段，并累加到驱动软件统计。相关 TX 聚合字段读取路径没有发现 6.18.63 独有语义变化；6.18.63 另外增加 oversize/LPI 等统计字段。
+
+`mmc.h` 源码注释明确：`_GB` 表示 good and bad frames，`_G` 表示 good frames only。故 `mmc_tx_framecount_gb` / `mmc_tx_octetcount_gb` 只证明 MAC MMC TX 统计块记录了帧及字节数，不单独证明它们被归类为 good。
+
+### 12.2 6.1.116 黄金基线说明哪些零值不可用
+
+黄金基线 `evidence/network/panther-eth-baseline-redacted.txt` 的完整 `ethtool -S eth0` 记录显示：
+- `mmc_tx_framecount_gb=1557`，`mmc_tx_framecount_g=1557`；
+- `mmc_tx_octetcount_gb=156359`，`mmc_tx_octetcount_g=156359`；
+- 同时 `mmc_tx_broadcastframe_g=0`、`mmc_tx_broadcast_gb=0`、`mmc_tx_unicast_gb=0`、`mmc_tx_multicast_gb=0`，各长度桶也均为 0；
+- underflow、late/excess collision、carrier error 均为 0。
+
+因此，Panther 这套硬件/驱动组合下，广播/单播/组播分类计数和长度桶即使在 1,557 个 TX 帧已被 good-only 总计数确认的情况下仍为零。它们在该设备上没有可用的判别力（可能是硬件实现未提供/未更新这些子计数，不能仅凭软件字段名称推断其实际功能）。特别是 N8-5 的 `mmc_tx_broadcastframe_g=0` 与长度桶为零，**不能**解释为 N8-5 目标帧被 MAC 判为 bad。
+
+### 12.3 N8-5 当前能证明到哪里
+
+- **已观察：** `mmc_tx_framecount_gb=1`、`mmc_tx_octetcount_gb=68`，与一次 64-byte AF_PACKET 帧加 4-byte FCS 相符；MAC MMC TX 聚合统计块记录了一帧/68 字节。
+- **已观察：** `mmc_tx_underflow_error=0`、`mmc_tx_carrier_error=0`；未见这两类 MMC abort 计数。
+- **未记录：** `mmc_tx_framecount_g`、`mmc_tx_octetcount_g`。这两个 good-only 总计数在 6.1.116 黄金基线中可用且有值，但 N8-5 原始报告未保留其值。
+- **未知：** N8-5 目标帧是否被 MMC good-only 聚合计数归类为 good；其他 MAC abort 类别是否发生；GMII/RGMII 引脚是否实际输出波形。
+- **不可补猜：** `mmc_tx_broadcastframe_g=0` 和长度桶为零不构成 bad-frame 证据，因黄金基线中这些字段对 1,557 个 good TX 帧同样为零。
+
+### 12.4 读取副作用与排重
+
+三个固定版本均在 MMC setup 时启用 RESET_ON_READ，并由驱动软件累计读数。N8-5 的原始 `ethtool -S` 读取已消费对应硬件计数器并更新软件累计值；不能把再次读取当作原测试瞬间的独立快照，也不为追补缺失的 good-only 值而重复操作设备。
+
+**结论：** N8-5 证据比 descriptor completion 更进一步，已观察 MAC MMC TX 聚合计数块记录目标测试窗口内一帧/68 字节；但 good-only 聚合值缺失，故不能把“MAC 记账到一帧”升级为“MAC 明确判定 good frame”，更不能升级为 RGMII/PHY 物理发射成功。
