@@ -1150,3 +1150,10 @@ N8-5 §11.3 已有的发送后 dump 记录 `GMAC Reg0=0x08072203`。6.18.63 固�
 N8-5 记录 EEE enabled-active，但这只证明 EEE 已协商/启用，不证明目标帧发送瞬间处于 LPI。三版本源码对照显示，GMAC4 默认 `eee_timer=1000ms` 对应 `tx_lpi_timer=1,000,000us`，低于 `STMMAC_ET_MAX=0xFFFFF`；6.1.65/6.1.116 使用 GMAC4 硬件 LPI entry timer，6.18.63 phylink callback 也使用同一硬件 timer，未发现默认 TX wakeup 语义回归。Rockchip glue 未设置 TX LPI clock-gating flags，按默认配置不应停止 MAC TX clock。
 
 N8-5 未保留 `irq_tx_path_in_lpi_mode_n` / `irq_tx_path_exit_lpi_mode_n`，也未记录目标帧前后的 LPI state；目标帧约在 link-up 1,119 秒后发送，若期间没有其他 TX，LPI timer 有足够时间进入 LPI，但实际状态 unknown。EEE 保留为次级未验证条件，不提升为根因；不关闭 EEE、不补发帧。
+
+
+### 2026-12-06：GMII TX / MTL debug 既有数据缺口
+
+6.18.63 源码确认 `GMAC_DEBUG` 位于 offset 0x114（GMAC dump Reg69），TPESTS 为 bit16；MTL channel TX debug 位于 0x0d08 起的 MTL channel register window，不在 GMAC core 0x000–0x20c dump 中。N8-5 报告只保存 Reg0 等少数 GMAC indices，没有 Reg69；也没有保存 ethtool 统计中的 GMII TPESTS、TFCSTS、MTL FIFO/paused 字段或 LPI TX IRQ counters。历史附件检索未找到这些原始值。
+
+所以目前不能事后恢复目标帧瞬间 GMII TX protocol engine 或 MTL FIFO 状态；重复读取 `ethtool -S` 也不能重建原发送窗口。后续若不获授权，不进行新的设备读取、寄存器 dump 或发帧；当前继续基于已有证据和固定源码完成 MAC→GMII/RGMII 软件路径审查。
