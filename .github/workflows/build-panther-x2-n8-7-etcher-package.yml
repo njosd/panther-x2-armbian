@@ -28,7 +28,7 @@ env:
   BASE_IMAGE_ARTIFACT: "panther-x2-project-a-n87-SU08G-PREPARE-ONLY"
   N87_TOOLS_RUN_ID: "47665570832"
   N87_TOOLS_ARTIFACT: "panther-x2-project-a-n87-one-shot-tools-static-aarch64"
-  N8_7_PATCH_SHA256: "2da2348ef08e6c8474624d0bfb8366451b5f00d7db4ab035a467e803c6e7c693"
+  N8_7_DRAFT_PATCH_SHA256: "2da2348ef08e6c8474624d0bfb8366451b5f00d7db4ab035a467e803c6e7c693"
 
 jobs:
   build-and-package:
@@ -89,7 +89,7 @@ jobs:
           test -s work/n87-tools/verify-n87-pcap.py
           test -s work/n87-tools/capture-n87-macos.sh
           (cd work/n87-tools && sed 's#work/output/##' SHA256SUMS | sha256sum --check)
-          test "$(sha256sum patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch | awk '{print $1}')" = "$N8_7_PATCH_SHA256"
+          test "$(sha256sum patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch | awk '{print $1}')" = "$N8_7_DRAFT_PATCH_SHA256"
 
       - name: Fetch pinned Linux source and apply frozen G5-A2 plus final N8-7 patch stack
         run: |
@@ -121,24 +121,35 @@ jobs:
           test "$(git -C work/linux rev-parse HEAD)" = "$KERNEL_SOURCE_COMMIT"
           for patch in \
             work/frozen-patches/patches/6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch \
-            work/frozen-patches/patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch \
+            work/frozen-patches/patches/6.18.63/0002-net-stmmac-rockchip-check-rk3568-grf.patch \
             work/frozen-patches/patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch \
             work/frozen-patches/patches/6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch \
             work/frozen-patches/patches/6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch \
-            work/frozen-patches/patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch \
-            patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch; do
-            echo "APPLYING_PATCH=$patch"
+            work/frozen-patches/patches/6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch; do
+            echo "APPLYING_G5A2_PATCH=$patch"
             git -C work/linux apply --check "$GITHUB_WORKSPACE/$patch"
             git -C work/linux apply "$GITHUB_WORKSPACE/$patch"
           done
-          git -C work/linux add -N include/trace/events/stmmac.h
+          git -C work/linux -c user.name="Panther X2 CI" -c user.email="panther-ci@users.noreply.github.com" add -A
+          git -C work/linux -c user.name="Panther X2 CI" -c user.email="panther-ci@users.noreply.github.com" commit -m "Frozen G5-A2 kernel baseline"
+          N87_DRAFT=patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch
+          git -C work/linux apply --check "$GITHUB_WORKSPACE/$N87_DRAFT"
+          git -C work/linux apply "$GITHUB_WORKSPACE/$N87_DRAFT"
+          python3 scripts/panther-n8-7/rework-tracepoint-layout.py work/linux
+          git -C work/linux add -N include/trace/events/stmmac.h drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c
           git -C work/linux diff --check
           git -C work/linux diff --name-only | sort -u > work/changed-files.txt
           grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_main.c" work/changed-files.txt
           grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac.h" work/changed-files.txt
+          grep -Fxq "drivers/net/ethernet/stmicro/stmmac/Makefile" work/changed-files.txt
+          grep -Fxq "drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c" work/changed-files.txt
           grep -Fxq "include/trace/events/stmmac.h" work/changed-files.txt
-          grep -Fq "stmmac_n87_tx" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
-          grep -Fq "stmmac_n87_g4" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          grep -Fq "stmmac_n87_tx_dma" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+          grep -Fq "stmmac_n87_g4" work/linux/drivers/net/ethernet/stmicro/stmmac/stmmac_n87.c
+          git -C work/linux diff --binary HEAD > work/n8-7-final.patch
+          test -s work/n8-7-final.patch
+          N8_7_FINAL_PATCH_SHA256="$(sha256sum work/n8-7-final.patch | awk '{print $1}')"
+          echo "N8_7_FINAL_PATCH_SHA256=$N8_7_FINAL_PATCH_SHA256" >> "$GITHUB_ENV"
 
       - name: Recreate frozen kernel configuration without drift
         run: |
@@ -195,20 +206,20 @@ jobs:
           sudo install -m 0644 work/output/build-evidence/Image work/mnt-boot/Image
           sudo install -m 0644 work/output/build-evidence/kernel.config work/mnt-boot/kernel.config
           sudo mkdir -p work/mnt-boot/N8-7
-          sudo install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-boot/N8-7/
+          sudo install -m 0644 work/n8-7-final.patch work/mnt-boot/N8-7/N8-7-G1-G4-FINAL.patch
           sudo tee work/mnt-boot/N8-7/N8-7-KERNEL-MANIFEST.txt >/dev/null <<EOF
           status=PASS_PREPARE_ONLY
           kernel_release=$(cat work/kernel-release.txt)
           kernel_source_commit=$KERNEL_SOURCE_COMMIT
           kernel_config_sha256=$KERNEL_CONFIG_SHA256
           g5a2_definition_commit=$G5A2_DEFINITION_COMMIT
-          n8_7_patch_sha256=$N8_7_PATCH_SHA256
+          n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256\nn8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256
           g1_g4_trace_events=stmmac_n87_tx,stmmac_n87_g4
           hardware_test=not_performed
           n87m_frame_tx=not_performed
           physical_media_write=not_performed
           EOF
-          sudo sh -c 'cd work/mnt-boot/N8-7 && sha256sum 0001-net-stmmac-n87-g1-g4-tracepoints.patch N8-7-KERNEL-MANIFEST.txt > SHA256SUMS'
+          sudo sh -c 'cd work/mnt-boot/N8-7 && sha256sum N8-7-G1-G4-FINAL.patch N8-7-KERNEL-MANIFEST.txt > SHA256SUMS'
           sudo sync
           sudo umount work/mnt-boot
           sudo mount "${LOOP}p2" work/mnt-data
@@ -218,7 +229,7 @@ jobs:
           sudo install -m 0644 work/n87-tools/verify-n87-pcap.py work/mnt-data/3e/n87/
           sudo install -m 0644 work/n87-tools/capture-n87-macos.sh work/mnt-data/3e/n87/
           sudo install -m 0644 work/n87-tools/manifest.txt work/mnt-data/3e/n87/N87M-FRAME-MANIFEST.txt
-          sudo install -m 0644 patches/6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch work/mnt-data/3e/n87/source/
+          sudo install -m 0644 work/n8-7-final.patch work/mnt-data/3e/n87/source/N8-7-G1-G4-FINAL.patch
           sudo tee work/mnt-data/3e/n87/N8-7-TEST-PLAN.txt >/dev/null <<'EOF'
           N8-7 controlled runtime test — manual one-shot only
 
@@ -227,7 +238,7 @@ jobs:
           3. Start the iMac capture first with capture-n87-macos.sh and the explicitly verified iMac Ethernet interface.
           4. On Panther, enable BOTH events:
              echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx/enable
-             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
+             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_tx_dma/enable\n             echo 1 > /sys/kernel/tracing/events/stmmac/stmmac_n87_g4/enable
              If tracefs is mounted elsewhere, locate it; do not mount or change services automatically.
           5. Record trace buffer per-CPU entries/overrun/dropped before the attempt.
           6. Manually invoke exactly once:
@@ -238,7 +249,7 @@ jobs:
              python3 verify-n87-pcap.py --pcap <capture.pcap> --source-mac <Panther-eth0-MAC>
 
           No automatic transmission, retry, DHCP/ARP, IP setup, interface reconfiguration, or repeated test is performed by this image.
-          Enable both trace events before the attempt: G1/G2/G3 are in stmmac_n87_tx; G4 samples are in stmmac_n87_g4.
+          Enable all three trace events before the attempt: descriptor fields are in stmmac_n87_tx; DMA/tail fields are in stmmac_n87_tx_dma; G4 samples are in stmmac_n87_g4.
           EOF
           sudo sh -c 'cd work/mnt-data && find . -type f ! -path "./evidence/*" ! -path "./archive/*" ! -path "./tmp/*" ! -path "./3e/SHA256SUMS" -print0 | sort -z | xargs -0 sha256sum > 3e/SHA256SUMS'
           (cd work/mnt-data && sha256sum --check 3e/SHA256SUMS)
@@ -293,7 +304,7 @@ jobs:
             echo "kernel_source_commit=$KERNEL_SOURCE_COMMIT"
             echo "kernel_config_sha256=$KERNEL_CONFIG_SHA256"
             echo "g5a2_definition_commit=$G5A2_DEFINITION_COMMIT"
-            echo "n8_7_patch_sha256=$N8_7_PATCH_SHA256"
+            echo "n8_7_patch_sha256=$N8_7_FINAL_PATCH_SHA256"\n            echo "n8_7_draft_patch_sha256=$N8_7_DRAFT_PATCH_SHA256"
             echo "base_image_run_id=$BASE_IMAGE_RUN_ID"
             echo "base_image_artifact=$BASE_IMAGE_ARTIFACT"
             echo "base_startup=N87 READY-WAIT baseline; no automatic probe"
