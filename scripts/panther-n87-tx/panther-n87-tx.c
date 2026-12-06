@@ -5,6 +5,7 @@
  * flags, addresses, routes, or services, and it never retries sendto().
  */
 #define _GNU_SOURCE
+#include <arpa/inet.h>
 #include <errno.h>
 #include <linux/if_ether.h>
 #include <linux/if_packet.h>
