@@ -1,0 +1,46 @@
+name: Panther X2 N8-7 sender contract check
+
+on:
+  push:
+    branches:
+      - project-a-n87-n8-7-diagnostic
+    paths:
+      - 'scripts/panther-x2-n8-7-tx-once/**'
+      - '.github/workflows/n8-7-sender-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sender:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install ARM64 cross compiler and emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user-static binutils-aarch64-linux-gnu
+      - name: Build static ARM64 sender
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
+            -D_FORTIFY_SOURCE=2 \
+            scripts/panther-x2-n8-7-tx-once/n87-tx-once.c \
+            -o output/n87-tx-once
+          ! aarch64-linux-gnu-readelf -l output/n87-tx-once | grep -Eq '^[[:space:]]*INTERP[[:space:]]'
+          qemu-aarch64-static output/n87-tx-once --self-test | tee output/self-test.txt
+          grep -Fxq 'N8-7 frame contract self-test: PASS' output/self-test.txt
+          grep -Fxq 'length=1514 ethertype=0x88b5 marker=N87M sequence=00000001' output/self-test.txt
+          sha256sum output/n87-tx-once | tee output/SHA256SUMS
+      - name: Upload sender and test evidence
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-n8-7-sender-contract
+          path: |
+            output/n87-tx-once
+            output/self-test.txt
+            output/SHA256SUMS
+          if-no-files-found: error
