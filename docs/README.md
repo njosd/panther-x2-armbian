@@ -67,3 +67,6 @@
 4. 原始证据只追加，不覆盖；分析结论另存报告。
 5. 不因目录整理删除旧文件；历史路径保留或提供映射。
 6. 大型镜像和构建产物不直接提交 Git；使用 Actions Artifacts/Releases，并记录 Run、Artifact、SHA-256。
+
+
+N87 follow-up correction (2026-12-06): startup log review found BusyBox mount --bind incompatibility in 3E entry. Replaced bind mounts with direct devtmpfs/proc/sysfs and RAM tmpfs mounts inside chroot. N87 now requests eth0 administrative UP solely for carrier/link observation; no IP/DHCP/ARP/test frame, EEE/PHY/MMIO write, or one-shot probe. This is a package-definition change only; awaiting CI and hardware verification.
