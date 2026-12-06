@@ -445,7 +445,7 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 - q0 MTL TX operation-mode；
 - q0 MTL TX debug。
 
-该 hook 不需要等待轮询，也不需要新增第二帧。若目标 skb 未到达 `stmmac_tx_clean()`，则应明确记录“没有观察到 descriptor completion hook”，不能伪造 completion 后快照。
+该 hook 不需要等待轮询，也不需要新增第二帧。这里的 descriptor completion 只表示 DMA 已归还 descriptor/buffer 使用权，不等于 GMII/RGMII 已完成整帧发送。若目标 skb 未到达 `stmmac_tx_clean()`，则应明确记录“没有观察到 descriptor completion hook”，不能伪造 completion 后快照。
 
 #### C. 精确匹配与失败路径
 
@@ -463,9 +463,10 @@ N8-5 保存的 `ethtool -d` GMAC dump 截止于 Reg54，未包含 GMAC HW_FEATUR
 
 - GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation-mode、MTL q0 TX debug、GMAC_DEBUG 在固定源码中均由驱动通过 `readl()` 读取；本方案只读，不写这些寄存器。
 - MTL channel 地址应使用当前平台 `dwmac4_addrs` / 驱动地址 helper 解析，不在探针中硬编码 `0x0d08`；q0 的默认宏偏移虽为 0x0d08，但 DWMAC510 地址结构可能重映射。
-- 帧窗口内的 1 µs 间隔、最多 20 次采样属于短时 busy-wait instrumentation，仍会增加一次 TX callback 的 CPU 占用/发送延迟；必须只对唯一 marker 启用，不能变成常驻轮询。
+- 帧窗口内的目标节奏为约 1 µs、最多 20 次采样，属于短时 busy-wait instrumentation，仍会增加一次 TX callback 的 CPU 占用/发送延迟；必须只对唯一 marker 启用，不能变成常驻轮询。每个样本必须同时记录 `ktime_get_ns()` 时间戳和真实相邻采样间隔，不能假定调度/中断干扰下仍严格每 1 µs 执行。
 - 1514-byte MAC frame 在 1Gbps 下线速序列化时间约 12.1 µs（不含 preamble/IFG），比 N8-5 的 64-byte 帧提供更长的状态可见窗口；但 1 µs 轮询仍可能错过短暂状态，阴性结果不能绝对证明 TPESTS 从未置位。
-- `TPESTS=1` / MTL FIFO active 只证明 MAC 内部状态机采样时活动，不证明 RGMII pad 上一定出现正确电气波形，也不证明 PHY MDI 发射。
+- `stmmac_xmit()` 与 NAPI `stmmac_tx_clean()` 可能在不同 CPU 上并行运行；目标 skb marker、queue/descriptor identity 与 one-shot state 必须用原子状态或受保护的 per-queue 记录关联，避免重复/错配快照。采样循环不应在每个样本上 printk，先写入有界内存缓冲区，窗口结束后再输出。
+- `TPESTS=1` / MTL FIFO active 只证明 MAC 内部状态机采样时活动，不证明 RGMII pad 上一定出现正确电气波形，也不证明 PHY MDI 发射。反之，20 µs 内未采到活动也不能单独证明引擎从未活动，需结合每样本时间戳、MTL FIFO 状态、TXPAUSED 和 descriptor status 解读。
 - completion hook 的快照发生在帧发送完成之后，只能回答“完成后配置是否仍在”，不能替代 tail-pointer 后的短窗口采样。
 
 #### E. 当前决策门
