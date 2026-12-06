@@ -1080,7 +1080,7 @@ N8-6E 状态：运行时 DT、driver binding、supplier links 与等待状态已
 
 新增执行计划：[N8-7 软件侧 MAC→PHY 边界诊断计划](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md)。用户明确决定，黄金基线 6.1.65/6.1.116 已证明 Panther X2 板级硬件具备正常工作的能力，因此 N8-7 不安排示波器/逻辑分析仪/探头/测点/电压/波形等任何硬件测试；也不执行 PHY reset、MDIO/寄存器写入、loopback 再执行、EEE/速率切换、新测试帧或重复旧探针。
 
-N8-3 RTL8211F PCS loopback 目前登记为 **FAIL（用户提供的初步结论）**，完整报告待上传，尚不推断失败原因。N8-7 顺序为：
+历史初稿曾把 N8-3 登记为 FAIL；该状态已被 2026-12-04 完整实机报告纠正：三次裸写 MDIO 尝试均未让帧进入 MAC，故为 **INVALID / NOT TESTED EFFECTIVELY（既非 PASS 也非 FAIL）**。完整执行报告已归档并纳入 N8-7。N8-7 顺序为：
 1. N8-7A：归档 N8-3 报告，重建 loopback 设置、TX、RX、timeout 和 cleanup 的逐阶段证据。
 2. N8-7B：对照 6.1.65/6.1.116/6.18.63 的 RTL8211F driver、phylib loopback callback 与状态机。
 3. N8-7C：只用已有日志/trace 关联 N8-3 与 N8-5 的 TX/RX 路径，不新增测试帧。
@@ -1179,3 +1179,14 @@ N8-7 §6.11 完成固定 6.18.63、6.1.65、6.1.116 源码对照：
 ### 2026-12-06：Panther MTL active TX queue count 证据边界修正
 
 固定三版本 Panther DTS 均未提供 `snps,tx-queues-to-use`；STMMAC 三版本默认 active TX queues=1。驱动为 netdev 预分配 8 个 queues，所以 N8-5 `numtxqueues=8` 不能用来推断 8 个 MTL queues active。实际 count 仍可由 `ethtool -L` 或 DWMAC510 mqprio runtime config 改变；N8-5 未保存 `ethtool -l`，故 1 是源码默认预期，不是实机读数。N8-5 帧明确走 q0。详见 [N8-7 §6.12](../2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#612-mtl-active-tx-queue-count-区分-netdev-allocation-与实际启用队列-2026-12-06)。
+
+
+### 2026-12-06：N8-7 q0 MTL→GMII one-shot 探针源码落点复核
+
+已完成固定 6.18.63 源码的插桩位置审查（未改源码、未构建、未访问 Panther、未发帧）：
+- TX 提交顺序为 `stmmac_xmit()` 完成 descriptor/OWN 后调用 DMA transmission start，再进入 `stmmac_flush_tx_descriptors()`；后者执行 `wmb()` 并写 TX tail pointer。因此 tail-pointer 后状态采样应放在 `stmmac_flush_tx_descriptors()` 返回后，而不是仅放在 OWN handoff 或 DMA start 后。
+- completion 采样应放在 `stmmac_tx_clean()` 确认 OWN 清零后、`dev_consume_skb_any()` 释放 skb 前，通过唯一 payload marker 关联目标 skb；同时记录 descriptor status/error bits。
+- q0 MTL 地址应经平台 `dwmac4_addrs` helper 解析，不硬编码默认 0x0d08；1µs/最多20次采样仅限唯一 marker，存在短时 CPU 延迟且阴性结果不能证明 TPESTS 从未活动。
+- 探针只读 GMAC_CONFIG、DMA q0 TX_CONTROL、MTL q0 TX operation/debug、GMAC_DEBUG；TPESTS/MTL active 仍不等于 RGMII 电气波形或 PHY MDI 发射。
+
+当前该方案只是源码已审查的提案，**尚未获准构建、写入 SU08G、重启或发送唯一测试帧**。任何下一阶段均需分别取得明确授权；SN64G TF、eMMC 和现有服务不触碰。
