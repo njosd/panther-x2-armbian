@@ -1,0 +1,85 @@
+name: G6-B trace controller shell validation (no device)
+
+on:
+  push:
+    branches:
+      - project-g6-b-tx-diagnostics
+    paths:
+      - 'scripts/panther-x2-g6-b-trace/**'
+      - '.github/workflows/test-panther-x2-g6-b-trace.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-g6-b-trace-shell-test
+  cancel-in-progress: false
+
+jobs:
+  shell-validation:
+    name: BusyBox ash syntax and safe-command smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install host-only BusyBox
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y busybox-static
+
+      - name: Validate ash syntax and read-only command paths
+        run: |
+          set -euo pipefail
+          SCRIPT=scripts/panther-x2-g6-b-trace/g6b-trace.sh
+          busybox ash -n "$SCRIPT"
+          grep -Fq 'trace_session_started' "$SCRIPT"
+          grep -Fq 'run capture before cleanup/unmount' "$SCRIPT"
+          grep -Fq 'refusing to adopt/unmount' "$SCRIPT"
+          grep -Fq 'global tracing is active but not owned' "$SCRIPT"
+          grep -Fq 'global tracing/event state is not idle' "$SCRIPT"
+          grep -Fq 'read_tracing() {' "$SCRIPT"
+          grep -Fq 'tracing_on did not become 0 before event setup' "$SCRIPT"
+          grep -Fq 'expected original' "$SCRIPT"
+          grep -Fq 'tracing_baseline' "$SCRIPT"
+          grep -Fq 'expected original' "$SCRIPT"
+          grep -Fq 'current_tracer' "$SCRIPT"
+          grep -Fq 'original tracing_on' "$SCRIPT"
+          grep -Fq 'ownership ledger retained' "$SCRIPT"
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("scripts/panther-x2-g6-b-trace/g6b-trace.sh").read_text()
+          ledger = source.split("no_resources() {", 1)[1].split("\n}", 1)[0]
+          assert "return 0" in ledger, "clean ledger must return success"
+          assert "trace_session_started" in ledger, "active trace session must block re-registration"
+          start = source.split("do_start() {", 1)[1].split("\ndo_stop() {", 1)[0]
+          stop = source.split("do_stop() {", 1)[1].split("\nstat_value() {", 1)[0]
+          cleanup = source.split("do_cleanup() {", 1)[1].split("\ncase ", 1)[0]
+          assert 'printf \'0\\n\' > "$TRACEFS/tracing_on"' in start, "start must quiesce tracing before enabling events"
+          assert start.index('printf \'0\\n\' > "$TRACEFS/tracing_on"') < start.index('enable_event net/net_dev_queue'), "tracepoints must be enabled only while tracing is quiesced"
+          assert 'enable_probe stmmac_xmit enabled_probe_stmmac_xmit' in start, "stmmac_xmit kprobe must be enabled"
+          assert 'enable_probe tx_owner enabled_probe_tx_owner' in start, "tx_owner kprobe must be enabled"
+          assert 'enable_probe tail_ptr enabled_probe_tail_ptr' in start, "tail_ptr kprobe must be enabled"
+          assert 'enable_probe wb_status enabled_probe_wb_status' in start, "wb_status kprobe must be enabled"
+          assert 'printf \'%s\\n\' "$BASELINE_TRACING" > "$TRACEFS/tracing_on"' in stop, "stop must restore the recorded baseline"
+          assert stop.index('printf \'0\\n\' > "$TRACEFS/tracing_on"') < stop.index('disable_our_events') < stop.index('printf \'%s\\n\' "$BASELINE_TRACING" > "$TRACEFS/tracing_on"'), "stop must quiesce, disable events/probes, then restore baseline"
+          assert 'tracing_baseline' in start and 'tracing_baseline' in cleanup, "baseline must be persisted and honored through cleanup"
+          PY
+          busybox ash "$SCRIPT" > /tmp/g6b-default-help.txt
+          grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-default-help.txt
+          busybox ash "$SCRIPT" help > /tmp/g6b-help.txt
+          grep -Fq 'G6-B phased RAM-only trace controller' /tmp/g6b-help.txt
+          busybox ash "$SCRIPT" status > /tmp/g6b-status.txt
+          grep -Fq 'G6-B trace status (read-only)' /tmp/g6b-status.txt
+          set +e
+          busybox ash "$SCRIPT" invalid-command > /tmp/g6b-invalid.out 2>&1
+          rc=$?
+          set -e
+          test "$rc" -eq 2
+          grep -Fq 'unknown command: invalid-command' /tmp/g6b-invalid.out
+          echo 'G6-B trace controller ash validation: PASS'
+          echo 'Executed commands: default-help, help, status, invalid-command only'
+          echo 'No tracefs mount, event/probe registration, tracing enable, interface change, or packet send was performed.'

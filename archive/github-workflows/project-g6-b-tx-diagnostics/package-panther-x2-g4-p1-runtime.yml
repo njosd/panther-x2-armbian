@@ -1,0 +1,293 @@
+name: Panther X2 Project A G4-P1 runtime (PREPARE ONLY)
+
+on:
+  workflow_dispatch:
+    inputs:
+      g4_p1_run_id:
+        description: "Successful G4-P1 build-only Actions run ID"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-g4-p1-runtime-package
+  cancel-in-progress: false
+
+env:
+  G4_P1_RUN_ID: ${{ inputs.g4_p1_run_id }}
+  B1_RUN_ID: "45328201244"
+  B1_ARTIFACT_ID: "14890817693"
+  B1_BUSYBOX_SHA256: "2d77cb64f5ab5ca33efae040083abe31912ab02677dd21c1b79ade6ed0e98b15"
+  JP_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+
+jobs:
+  package-g4-p1-runtime:
+    name: Assemble and audit G4-P1 RAM runtime; no hardware access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact project revision
+        uses: actions/checkout@v6
+
+      - name: Install packaging and verification tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y binutils cpio device-tree-compiler e2fsprogs file gdisk gzip qemu-user-static u-boot-tools zstd
+
+      - name: Download G4-P1 build-only artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g4-p1-mixed-boot-dtb-only-build
+          path: work/g4
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G4_P1_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download frozen B1 boot-support artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-b1-clean-ram-prepare-only
+          path: work/b1
+          repository: ${{ github.repository }}
+          run-id: ${{ env.B1_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify immutable inputs and G4-P1 boundaries
+        run: |
+          set -euo pipefail
+          for f in work/g4/output/Image work/g4/output/kernel.config \
+                   work/g4/output/dtb/rockchip/rk3566-panther-x2.dtb \
+                   work/g4/output/G4-P1-BUILD-MANIFEST.txt work/g4/output/SHA256SUMS \
+                   work/b1/output/busybox work/b1/output/JP-TvBox-u-boot.itb \
+                   work/b1/output/SHA256SUMS; do
+            test -s "$f" || { echo "::error::Missing input: $f"; exit 1; }
+          done
+          (cd work/g4/output && sha256sum --check SHA256SUMS)
+          (cd work/b1/output && sha256sum --check SHA256SUMS)
+          grep -Fxq "candidate=G4-P1-mixed-boot-DTB-only" work/g4/output/G4-P1-BUILD-MANIFEST.txt
+          grep -Fxq "base_g4_p0_run_id=46257195677" work/g4/output/G4-P1-BUILD-MANIFEST.txt
+          grep -Fxq "g3_run_id=45984035650" work/g4/output/G4-P1-BUILD-MANIFEST.txt
+          test "$(sha256sum work/b1/output/busybox | cut -c1-64)" = "$B1_BUSYBOX_SHA256"
+          test "$(sha256sum work/b1/output/JP-TvBox-u-boot.itb | cut -c1-64)" = "$JP_UBOOT_SHA256"
+
+          CONFIG=work/g4/output/kernel.config
+          for key in CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN \
+                     CONFIG_REGULATOR CONFIG_REGULATOR_RK808 CONFIG_MFD_RK8XX_I2C \
+                     CONFIG_RTC_DRV_RK808 CONFIG_INPUT_RK805_PWRKEY \
+                     CONFIG_TTY CONFIG_SERIAL_8250 CONFIG_SERIAL_8250_CONSOLE \
+                     CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT; do
+            grep -qx "$key=y" "$CONFIG" || { echo "::error::Required config missing: $key"; exit 1; }
+          done
+          for key in CONFIG_STMMAC_ETH CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB \
+                     CONFIG_REALTEK_PHY CONFIG_BT CONFIG_WIRELESS CONFIG_WLAN CONFIG_CFG80211 \
+                     CONFIG_MAC80211 CONFIG_RFKILL; do
+            if grep -Eq "^$key=[ym]$" "$CONFIG"; then
+              echo "::error::Forbidden config enabled: $key"; exit 1
+            fi
+          done
+
+          DTB=work/g4/output/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" / model)" = "Panther X2"
+          NODE=/syscon@fdc20000/io-domains
+          test "$(fdtget -t s "$DTB" "$NODE" status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe310000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe2b0000 status)" = "okay"
+          test "$(fdtget -t s "$DTB" /mmc@fe2c0000 status)" = "disabled"
+          for prop in pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply \
+                      vccio4-supply vccio5-supply vccio6-supply vccio7-supply; do
+            fdtget -t x "$DTB" "$NODE" "$prop" >/dev/null
+          done
+          test "$(fdtget -t s "$DTB" /ethernet@fe010000 status)" = "disabled"
+
+          mkdir -p work/boot/dtb/rockchip work/initramfs work/output
+          cp work/g4/output/Image work/boot/Image
+          cp "$DTB" work/boot/dtb/rockchip/rk3566-panther-x2.dtb
+          cp "$CONFIG" work/output/kernel.config
+          cp work/g4/output/G4-P1-BUILD-MANIFEST.txt work/output/G4-P1-BUILD-MANIFEST.txt
+          cp work/b1/output/busybox work/initramfs/busybox
+          cp work/b1/output/busybox work/output/busybox
+          cp work/b1/output/JP-TvBox-u-boot.itb work/output/JP-TvBox-u-boot.itb
+
+          {
+            echo "g4_p1_build_run_id=$G4_P1_RUN_ID"
+            echo "g4_p1_build_artifact=panther-x2-g4-p1-mixed-boot-dtb-only-build"
+            echo "g4_p1_image_sha256=$(sha256sum work/boot/Image | cut -c1-64)"
+            echo "g4_p1_dtb_sha256=$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | cut -c1-64)"
+            echo "g4_p1_config_sha256=$(sha256sum work/output/kernel.config | cut -c1-64)"
+            echo "b1_run_id=$B1_RUN_ID"
+            echo "b1_artifact_id=$B1_ARTIFACT_ID"
+            echo "busybox_sha256=$B1_BUSYBOX_SHA256"
+            echo "jp_uboot_sha256=$JP_UBOOT_SHA256"
+          } | tee work/output/FROZEN-INPUTS.txt
+
+      - name: Build passive RAM initramfs and U-Boot script
+        run: |
+          set -euo pipefail
+          ROOT=work/initramfs
+          mkdir -p "$ROOT/bin" "$ROOT/dev" "$ROOT/proc" "$ROOT/sys" "$ROOT/run" "$ROOT/etc" "$ROOT/sbin"
+          # The kernel opens /dev/console before executing rdinit. These nodes
+          # must exist in the initramfs archive itself, not be created by /init.
+          sudo mknod -m 600 "$ROOT/dev/console" c 5 1
+          sudo mknod -m 666 "$ROOT/dev/null" c 1 3
+          test -c "$ROOT/dev/console"
+          test -c "$ROOT/dev/null"
+          install -m 0755 "$ROOT/busybox" "$ROOT/bin/busybox"
+          rm "$ROOT/busybox"
+          for applet in ash sh mount mkdir cat uname dmesg tail echo ls test; do
+            qemu-aarch64-static "$ROOT/bin/busybox" --list | grep -qx "$applet"
+            ln -s busybox "$ROOT/bin/$applet"
+          done
+          install -m 0755 scripts/panther-x2-g4-p1-runtime/init "$ROOT/init"
+          qemu-aarch64-static "$ROOT/bin/busybox" ash -n "$ROOT/init"
+          cp scripts/panther-x2-g4-p1-runtime/init work/output/init
+          cp scripts/panther-x2-g4-p1-runtime/boot.cmd work/output/boot.cmd
+          (
+            cd "$ROOT"
+            find . -print0 | sort -z | cpio --null -o --format=newc
+          ) | gzip -n -9 > work/output/initramfs.cpio.gz
+          mkimage -A arm64 -O linux -T ramdisk -C gzip -n "Panther X2 G4-P1 mixed-boot IO-domain runtime RAM runtime" \
+            -d work/output/initramfs.cpio.gz work/boot/uInitrd
+          mkimage -l work/boot/uInitrd | tee work/output/uinitrd-header.txt
+          grep -qi AArch64 work/output/uinitrd-header.txt
+          mkdir -p work/initramfs-check
+          gzip -dc work/output/initramfs.cpio.gz | (cd work/initramfs-check && sudo cpio -idm --quiet)
+          cmp scripts/panther-x2-g4-p1-runtime/init work/initramfs-check/init
+          cmp work/output/busybox work/initramfs-check/bin/busybox
+          test -c work/initramfs-check/dev/console
+          test -c work/initramfs-check/dev/null
+          sha256sum work/output/initramfs.cpio.gz work/boot/uInitrd | tee work/output/initramfs-sha256.txt
+          mkimage -A arm -O linux -T script -C none -n "Panther X2 G4-P1 mixed-boot IO-domain runtime" \
+            -d work/output/boot.cmd work/boot/boot.scr
+          mkimage -l work/boot/boot.scr | tee work/output/bootscr-header.txt
+
+      - name: Create and verify runner-local SU08G PREPARE-ONLY image
+        run: |
+          set -euo pipefail
+          IMAGE=work/output/panther-x2-project-a-g4-p1-PREPARE-ONLY.img
+          IMAGE_ZST="$IMAGE.zst"
+          TF_IMAGE_BYTES=7948206080
+          TF_SECTOR_SIZE=512
+          TF_TOTAL_SECTORS=15523840
+          TF_FIRST_PARTITION_SECTOR=32768
+          TF_LAST_USABLE_SECTOR=$((TF_TOTAL_SECTORS - 34))
+          test "$((TF_TOTAL_SECTORS * TF_SECTOR_SIZE))" -eq "$TF_IMAGE_BYTES"
+          test "$TF_LAST_USABLE_SECTOR" -eq 15523806
+          truncate -s "$TF_IMAGE_BYTES" "$IMAGE"
+          sgdisk --clear --new=1:${TF_FIRST_PARTITION_SECTOR}:${TF_LAST_USABLE_SECTOR} --typecode=1:8300 --change-name=1:PANTHER_BOOT "$IMAGE"
+
+          LOOP="$(sudo losetup --find --show --partscan "$IMAGE")"
+          cleanup() { sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          mkdir -p work/tf-mnt
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          PART="${LOOP}p1"
+          test -b "$PART"
+          sudo mkfs.ext4 -F -L PANTHER_BOOT "$PART"
+          sudo mount "$PART" work/tf-mnt
+          sudo install -m 0644 work/boot/Image work/tf-mnt/Image
+          sudo install -m 0644 work/boot/uInitrd work/tf-mnt/uInitrd
+          sudo install -m 0644 work/boot/boot.scr work/tf-mnt/boot.scr
+          sudo install -m 0644 work/output/boot.cmd work/tf-mnt/boot.cmd
+          sudo mkdir -p work/tf-mnt/dtb/rockchip
+          sudo install -m 0644 work/boot/dtb/rockchip/rk3566-panther-x2.dtb work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb
+          printf '%s\n' \
+            "Panther X2 Project-A G4-P1 mixed-boot IO-domain runtime; PREPARE-ONLY." \
+            "No physical TF/eMMC write has been performed; hardware boot is not authorized." \
+            "G4-P1 has all nine golden IO-domain supply properties restored; PMUGRF mapping expected; selector/regulator interactions require runtime observation." \
+            "Inherited RK809 probe and PMIC register writes are expected if booted." \
+            "GMAC1/MDIO/RTL8211F disabled; no Ethernet TX." \
+            "RAM initramfs; /init does not mount persistent filesystems or write block devices." \
+            "Target geometry: SU08G 7,948,206,080 bytes, 15,523,840 sectors." \
+            "Boot chain: existing eMMC SPL -> TF JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB -> RAM initramfs." \
+            | sudo tee work/tf-mnt/TEST-INFO.txt >/dev/null
+          sync
+          sudo umount work/tf-mnt
+          sudo e2fsck -fn "$PART"
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+          dd if=work/output/JP-TvBox-u-boot.itb of="$IMAGE" bs=512 seek=16384 conv=notrunc status=none
+          sgdisk -v "$IMAGE"
+          UBOOT_SIZE="$(stat -c %s work/output/JP-TvBox-u-boot.itb)"
+          UBOOT_READBACK="$(dd if="$IMAGE" bs=1 skip=$((16384 * 512)) count="$UBOOT_SIZE" status=none | sha256sum | cut -c1-64)"
+          test "$UBOOT_READBACK" = "$JP_UBOOT_SHA256"
+
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$IMAGE")"
+          cleanup() { sudo umount work/tf-mnt 2>/dev/null || true; sudo losetup -d "$LOOP" 2>/dev/null || true; }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sleep 2
+          PART="${LOOP}p1"
+          sudo mount -o ro,noload "$PART" work/tf-mnt
+          for item in Image uInitrd boot.scr boot.cmd TEST-INFO.txt dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "work/tf-mnt/$item"
+          done
+          test "$(sha256sum work/tf-mnt/Image | cut -c1-64)" = "$(sha256sum work/boot/Image | cut -c1-64)"
+          test "$(sha256sum work/tf-mnt/dtb/rockchip/rk3566-panther-x2.dtb | cut -c1-64)" = "$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | cut -c1-64)"
+          (cd work/tf-mnt && find . -path './lost+found' -prune -o -type f -print0 | sort -z | xargs -0 sha256sum) | tee work/output/tf-files.sha256
+          sudo umount work/tf-mnt
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+          sha256sum "$IMAGE" | tee work/output/tf-image-sha256.txt
+          zstd -T0 -10 "$IMAGE" -o "$IMAGE_ZST"
+          zstd -t "$IMAGE_ZST"
+          sha256sum "$IMAGE_ZST" >> work/output/tf-image-sha256.txt
+          rm -f "$IMAGE"
+
+      - name: Create manifest and final SHA256 inventory
+        run: |
+          set -euo pipefail
+          {
+            echo "status=PASS_PREPARE_ONLY"
+            echo "purpose=G4-P1 mixed-boot IO-domain RAM runtime; package and offline verification only"
+            echo "g4_p1_build_run_id=$G4_P1_RUN_ID"
+            echo "b1_run_id=$B1_RUN_ID"
+            echo "kernel_version=6.18.63"
+            echo "kernel_commit=aee4e352a15d636cbc484f56819c6e59474dfd9f"
+            echo "kernel_config_sha256=$(sha256sum work/output/kernel.config | cut -c1-64)"
+            echo "kernel_image_sha256=$(sha256sum work/boot/Image | cut -c1-64)"
+            echo "dtb_sha256=$(sha256sum work/boot/dtb/rockchip/rk3566-panther-x2.dtb | cut -c1-64)"
+            echo "busybox_sha256=$B1_BUSYBOX_SHA256"
+            echo "u_boot_proper_sha256=$JP_UBOOT_SHA256"
+            echo "io_domains_status=okay"
+            echo "io_domain_supply_properties=all_nine_restored_from_G3_golden_DTB"
+            echo "pmugrf_mmio_mapping=expected"
+            echo "pmugrf_selector_transactions_by_io_domain_driver=runtime_observation_required"
+            echo "rk809_inherited_probe_and_pmic_register_writes=expected"
+            echo "gmac1_mdio_phy=disabled"
+            echo "rootfs=RAM initramfs"
+            echo "persistent_filesystems_mounted_by_init=no"
+            echo "linux_emmc_sdhci=okay"
+            echo "linux_tf_sdmmc0=okay"
+            echo "linux_sdio_sdmmc1=disabled"
+            echo "physical_media_writes=none"
+            echo "hardware_access=none"
+            echo "boot_authorization=not_granted"
+            echo "target_media=SU08G nominal 8 GB TF"
+            echo "target_capacity_bytes=7948206080"
+            echo "target_sector_size_bytes=512"
+            echo "target_total_sectors=15523840"
+            echo "partition=GPT PANTHER_BOOT ext4; start LBA 32768; end LBA 15523806"
+            echo "uboot_proper_location=raw LBA 16384 (8 MiB)"
+            cat work/output/tf-image-sha256.txt
+          } | tee work/output/RUNTIME-MANIFEST.txt
+          (
+            cd work/output
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+          (cd work/output && sha256sum --check SHA256SUMS)
+
+      - name: Upload G4-P1 runtime PREPARE-ONLY artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-project-a-g4-p1-runtime-PREPARE-ONLY
+          path: |
+            work/output/
+            work/boot/
+          if-no-files-found: error
+          retention-days: 30

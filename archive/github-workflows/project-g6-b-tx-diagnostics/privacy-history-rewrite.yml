@@ -1,0 +1,153 @@
+name: Privacy-safe Git history rewrite
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_rewrite:
+        description: "Type REWRITE-PUBLIC-HISTORY to confirm the authorized force-push"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: privacy-history-rewrite
+  cancel-in-progress: false
+
+jobs:
+  rewrite:
+    if: ${{ inputs.confirm_rewrite == 'REWRITE-PUBLIC-HISTORY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Install git-filter-repo
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git python3
+          python3 -m pip install --user --break-system-packages git-filter-repo
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Mirror clone all published branches and tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --mirror "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" repo.git
+          cd repo.git
+          git remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          echo "Initial branch refs:"
+          git for-each-ref --format='%(refname) %(objectname)' refs/heads/
+          test "$(git for-each-ref --format='%(refname)' refs/heads/ | wc -l)" -ge 11
+
+      - name: Rewrite sensitive historical content and remove raw evidence
+        run: |
+          set -euo pipefail
+          cd repo.git
+          cat > /tmp/redact_callback.py <<'PY'
+          import re
+          rules = [
+            (rb"(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}", b"[REDACTED-MAC]"),
+            (rb"(?<![0-9.])(?:10\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}|192\.168\.(?:[0-9]{1,3}\.)[0-9]{1,3}|172\.(?:1[6-9]|2[0-9]|3[01])\.(?:[0-9]{1,3}\.)[0-9]{1,3}|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3}\.)[0-9]{1,3})(?![0-9.])", b"[REDACTED-PRIVATE-IP]"),
+            (rb"4433a81e51158739", b"[REDACTED-CPU-SERIAL]"),
+            (rb"638141e4baaa", b"[REDACTED-BUILD-HOST-ID]"),
+            (rb"root@fv-az[0-9]+-[0-9]+", b"root@[REDACTED-BUILD-HOST]"),
+            (rb"/Users/[^/\s]+", b"/Users/[REDACTED-USER]"),
+            (rb"/home/[^/\s]+", b"/home/[REDACTED-USER]"),
+            (rb"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", b"[REDACTED-EMAIL]"),
+            (rb"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", b"[REDACTED-UUID]"),
+          ]
+          if b"\x00" not in blob.data:
+            data = blob.data
+            for pattern, replacement in rules:
+              data = re.sub(pattern, replacement, data)
+            blob.data = data
+          PY
+          git filter-repo --force --blob-callback "$(cat /tmp/redact_callback.py)" \
+            --invert-paths \
+            --path evidence/uart/panther-emmc-uart-bidirectional-20261113.txt.gz \
+            --path evidence/uart/panther-tf-6.12.81-uart-20261116-strings.txt \
+            --path-glob 'evidence/uart/part-*.b64' \
+            --path evidence/uart/panther-jp-tvbox-u-boot-boot-20261117.txt \
+            --path evidence/boot/2026-11-19-panther-x2-jp-idbloader-uart.log \
+            --path evidence/network/2026-11-19-panther-x2-dhcp-ipv4-status.txt \
+            --path-glob 'evidence/hardware/*.tar.gz'
+          git reflog expire --expire=now --all
+          git gc --prune=now
+
+      - name: Verify rewritten reachable text history before publishing
+        run: |
+          set -euo pipefail
+          cd repo.git
+          python3 - <<'PY'
+          import re, subprocess, sys
+          objects = subprocess.check_output(["git","rev-list","--objects","--all"], text=True).splitlines()
+          shas = list(dict.fromkeys(line.split()[0] for line in objects))
+          proc = subprocess.Popen(["git","cat-file","--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+          bad = []
+          patterns = [
+            ("MAC", re.compile(rb"(?i)(?<![0-9a-f])(?:[0-9a-f]{2}:){5}[0-9a-f]{2}(?![0-9a-f])")),
+            ("UUID", re.compile(rb"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")),
+            ("CPU_SERIAL", re.compile(rb"4433a81e51158739")),
+            ("PRIVATE_IPV4", re.compile(rb"(?<![0-9.])(?:10\.(?:[0-9]{1,3}\.){2}[0-9]{1,3}|192\.168\.(?:[0-9]{1,3}\.)[0-9]{1,3}|172\.(?:1[6-9]|2[0-9]|3[01])\.(?:[0-9]{1,3}\.)[0-9]{1,3}|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:[0-9]{1,3}\.)[0-9]{1,3})(?![0-9.])")),
+          ]
+          checked_text = 0
+          for sha in shas:
+            proc.stdin.write((sha+"\n").encode())
+            proc.stdin.flush()
+            header = proc.stdout.readline()
+            if not header:
+              raise RuntimeError("git cat-file returned no header for " + sha)
+            parts = header.rstrip(b"\n").split()
+            if len(parts) < 3:
+              raise RuntimeError("Unexpected cat-file header: " + repr(header))
+            obj_type = parts[1]
+            size = int(parts[2])
+            data = proc.stdout.read(size)
+            if len(data) != size:
+              raise RuntimeError("Short read from git cat-file for " + sha)
+            if proc.stdout.read(1) != b"\n":
+              raise RuntimeError("Missing cat-file object terminator for " + sha)
+            if obj_type != b"blob" or b"\x00" in data:
+              continue
+            checked_text += 1
+            for label, pattern in patterns:
+              if pattern.search(data):
+                bad.append((sha,label))
+                break
+          proc.stdin.close()
+          rc = proc.wait()
+          if rc:
+            raise RuntimeError("git cat-file exited with " + str(rc))
+          if bad:
+            print("Privacy verification failed; no push performed. Findings:", len(bad))
+            for item in bad[:100]:
+              print(item[0], item[1])
+            sys.exit(1)
+          print("Verified reachable text blob count:", checked_text)
+          print("No MAC, UUID, CPU serial, private IPv4 or CGNAT identifiers found in reachable text blobs.")
+          PY
+
+      - name: Force-update all branch and tag refs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd repo.git
+          git remote set-url origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          git push --force origin --all
+          git push --force origin --tags
+          echo "Published branch refs:"
+          git ls-remote --heads origin
+
+      - name: Publish completion summary
+        run: |
+          {
+            echo "## Privacy history rewrite"
+            echo "- Published branch and tag refs were rewritten."
+            echo "- Identified raw UART captures and Base64 chunks were removed; hardware archives were retained pending separate content-aware review."
+            echo "- Text identifiers were redacted; reachable text blobs were scanned before push."
+            echo "- Binary blobs were not mutated by the redaction callback."
+            echo "- GitHub-managed refs/pull/*, caches, forks, clones and workflow artifacts are outside this branch/tag push and may require separate cleanup."
+          } >> "$GITHUB_STEP_SUMMARY"

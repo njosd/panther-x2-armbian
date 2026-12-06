@@ -1,0 +1,300 @@
+name: Panther X2 Project A G4-P0 IO-domain binding-only build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/panther-x2-g4-p0/**"
+      - ".github/workflows/build-panther-x2-g4-p0-iodomain.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/panther-x2-g4-p0/**"
+      - ".github/workflows/build-panther-x2-g4-p0-iodomain.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-g4-p0-build-only
+  cancel-in-progress: false
+
+env:
+  KERNEL_VERSION: "6.18.63"
+  KERNEL_SOURCE_REPO: "https://github.com/ophub/linux-6.18.y.git"
+  KERNEL_SOURCE_COMMIT: "aee4e352a15d636cbc484f56819c6e59474dfd9f"
+  G3_RUN_ID: "45984035650"
+
+jobs:
+  g4-p0-build-only:
+    name: Build and audit IO-domain binding-only candidate; no hardware access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout exact project revision
+        uses: actions/checkout@v6
+
+      - name: Install isolated build toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential device-tree-compiler file flex \
+            gcc-aarch64-linux-gnu git libelf-dev libncurses-dev libssl-dev make perl \
+            python3 binutils kmod zstd
+
+      - name: Download frozen G3 provider build artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: panther-x2-g3-rk809-regulator-provider-build-only
+          path: work/g3
+          repository: ${{ github.repository }}
+          run-id: ${{ env.G3_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify G3 input provenance and freeze baseline
+        id: freeze_g3
+        run: |
+          set -euo pipefail
+          for f in work/g3/output/Image work/g3/output/kernel.config \
+                   work/g3/output/dtb/rockchip/rk3566-panther-x2.dtb \
+                   work/g3/output/G3-BUILD-MANIFEST.txt work/g3/output/SHA256SUMS; do
+            test -s "$f" || { echo "::error::Missing G3 input: $f"; exit 1; }
+          done
+          (cd work/g3/output && sha256sum --check SHA256SUMS)
+          MANIFEST=work/g3/output/G3-BUILD-MANIFEST.txt
+          for line in "rk809_regulator_provider=built-in" "rockchip_iodomain=not-built" \
+                      "gmac1_mdio_phy=disabled" "hardware_access=none" \
+                      "pmic_register_access=none" "physical_media_writes=none"; do
+            grep -Fqx "$line" "$MANIFEST" || { echo "::error::G3 manifest mismatch: $line"; exit 1; }
+          done
+          test "$(grep -E '^CONFIG_REGULATOR_RK808=y$' work/g3/output/kernel.config)"
+          test "$(grep -E '^CONFIG_MFD_RK8XX_I2C=y$' work/g3/output/kernel.config)"
+          if grep -Eq '^CONFIG_ROCKCHIP_IODOMAIN=[ym]$' work/g3/output/kernel.config; then
+            echo "::error::G3 baseline unexpectedly has IO-domain enabled"; exit 1
+          fi
+          DTB=work/g3/output/dtb/rockchip/rk3566-panther-x2.dtb
+          test "$(fdtget -t s "$DTB" / model)" = "Panther X2"
+          test "$(fdtget -t s "$DTB" /syscon@fdc20000/io-domains status)" = "disabled"
+          mkdir -p work/reference work/output work/logs work/kernel-out
+          cp work/g3/output/kernel.config work/reference/g3-kernel.config
+          cp "$DTB" work/reference/g3-panther-x2.dtb
+          {
+            echo "g3_run_id=${G3_RUN_ID}"
+            echo "g3_build_artifact=panther-x2-g3-rk809-regulator-provider-build-only"
+            echo "g3_config_sha256=$(sha256sum work/reference/g3-kernel.config | awk '{print $1}')"
+            echo "g3_dtb_sha256=$(sha256sum work/reference/g3-panther-x2.dtb | awk '{print $1}')"
+          } | tee work/output/G4-P0-G3-INPUT-LOCK.txt
+          echo "g3_config_sha256=$(sha256sum work/reference/g3-kernel.config | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch pinned Linux source and apply frozen compatibility patch
+        run: |
+          set -euo pipefail
+          git init work/linux
+          git -C work/linux remote add origin "${KERNEL_SOURCE_REPO}"
+          git -C work/linux fetch --depth=1 origin "${KERNEL_SOURCE_COMMIT}"
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "${KERNEL_SOURCE_COMMIT}"
+          grep -qx 'VERSION = 6' work/linux/Makefile
+          grep -qx 'PATCHLEVEL = 18' work/linux/Makefile
+          grep -qx 'SUBLEVEL = 63' work/linux/Makefile
+          PATCH="$GITHUB_WORKSPACE/scripts/panther-x2-b1/patches/0001-broadcast-uevent-net-only-api.patch"
+          test -s "$PATCH"
+          git -C work/linux apply --check "$PATCH"
+          git -C work/linux apply "$PATCH"
+          git -C work/linux diff --check
+          {
+            echo "kernel_source=${KERNEL_SOURCE_REPO}"
+            echo "kernel_commit=${KERNEL_SOURCE_COMMIT}"
+            echo "compat_patch_sha256=$(sha256sum "$PATCH" | awk '{print $1}')"
+            echo "g3_config_sha256=$(sha256sum work/reference/g3-kernel.config | awk '{print $1}')"
+            echo "g4_p0_fragment_sha256=$(sha256sum scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment | awk '{print $1}')"
+          } | tee work/output/G4-P0-SOURCE-LOCK.txt
+
+      - name: Restore reusable G3 kernel object cache
+        uses: actions/cache/restore@v4
+        with:
+          path: work/kernel-out
+          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment') }}
+          restore-keys: |
+            panther-x2-g3-provider-${{ env.KERNEL_SOURCE_COMMIT }}-
+
+      - name: Merge G4-P0 delta into frozen G3 config
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          BASE="$GITHUB_WORKSPACE/work/reference/g3-kernel.config"
+          FRAGMENT="$GITHUB_WORKSPACE/scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment"
+          ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            "$SRC/scripts/kconfig/merge_config.sh" -m -r -O "$OUT" "$BASE" "$FRAGMENT" \
+            2>&1 | tee work/logs/g4-p0-config-merge.log
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp "$OUT/.config" work/output/kernel.config
+          diff -u "$BASE" work/output/kernel.config > work/logs/g4-p0-config-diff.txt || test "$?" -eq 1
+          require_y() { grep -qx "$1=y" work/output/kernel.config || { echo "::error::Expected $1=y"; exit 1; }; }
+          require_off() { if grep -Eq "^$1=[ym]$" work/output/kernel.config; then echo "::error::Forbidden $1 enabled"; exit 1; fi; }
+          for key in CONFIG_MFD_SYSCON CONFIG_REGMAP CONFIG_REGMAP_MMIO CONFIG_ROCKCHIP_IODOMAIN \
+                     CONFIG_REGULATOR CONFIG_REGULATOR_RK808 CONFIG_REGULATOR_FIXED_VOLTAGE \
+                     CONFIG_MFD_RK8XX_I2C CONFIG_RTC_DRV_RK808 CONFIG_INPUT_RK805_PWRKEY; do
+            require_y "$key"
+          done
+          for key in CONFIG_STMMAC_ETH CONFIG_DWMAC_ROCKCHIP CONFIG_MDIO_BUS CONFIG_PHYLIB \
+                     CONFIG_REALTEK_PHY CONFIG_BT CONFIG_WIRELESS CONFIG_WLAN CONFIG_CFG80211 \
+                     CONFIG_MAC80211 CONFIG_RFKILL; do
+            require_off "$key"
+          done
+          cp "$FRAGMENT" work/output/g4-p0-iodomain-binding-only.fragment
+          echo "G4-P0 Kconfig delta and isolation gates: PASS" | tee work/logs/G4-P0-KCONFIG-GATES.txt
+
+      - name: Build configured Linux Image
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/work/linux"
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+          make -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j2 Image \
+            2>&1 | tee work/logs/g4-p0-kernel-build.log
+          install -m 0644 "$OUT/arch/arm64/boot/Image" work/output/Image
+          install -m 0644 "$OUT/System.map" work/output/System.map
+          install -m 0644 "$OUT/vmlinux" work/output/vmlinux
+          file work/output/Image | tee work/output/kernel-image-file.txt
+          MAGIC="$(od -An -tx1 -j56 -N4 work/output/Image | tr -d ' \\n')"
+          test "$MAGIC" = "41524d64"
+
+      # Persist the expensive compile result before any later audit can fail.
+      # The cache key depends on source + inherited G3 config + G4-P0 Kconfig delta,
+      # deliberately NOT on workflow/audit script text.
+      - name: Save reusable G4-P0 kernel objects immediately after Image build
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: work/kernel-out
+          key: panther-x2-g4-p0-${{ env.KERNEL_SOURCE_COMMIT }}-${{ steps.freeze_g3.outputs.g3_config_sha256 }}-${{ hashFiles('scripts/panther-x2-g4-p0/g4-p0-iodomain-binding-only.fragment') }}
+
+      - name: Upload reusable G4-P0 kernel checkpoint
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g4-p0-kernel-checkpoint
+          path: |
+            work/output/Image
+            work/output/System.map
+            work/output/vmlinux
+            work/output/kernel.config
+            work/output/kernel-image-file.txt
+            work/logs/g4-p0-kernel-build.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Audit IO-domain objects, symbols and exact DTB delta
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/work/kernel-out"
+          for obj in drivers/soc/rockchip/io-domain.o drivers/mfd/syscon.o drivers/base/regmap/regmap-mmio.o \
+                     drivers/regulator/rk808-regulator.o drivers/mfd/rk8xx-i2c.o; do
+            test -s "$OUT/$obj" || { echo "::error::Missing built-in object: $obj"; exit 1; }
+          done
+          nm -a "$OUT/drivers/soc/rockchip/io-domain.o" > work/logs/io-domain-symbols.txt
+          grep -q 'rockchip_iodomain_probe' work/logs/io-domain-symbols.txt
+          nm -a work/output/vmlinux > work/logs/g4-p0-vmlinux-symbols.txt
+          for sym in rockchip_iodomain_probe syscon_node_to_regmap regmap_init_mmio rk808_regulator_probe; do
+            grep -q "$sym" work/logs/g4-p0-vmlinux-symbols.txt
+          done
+
+          mkdir -p work/output/dtb/rockchip
+          cp work/reference/g3-panther-x2.dtb work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          DTB=work/output/dtb/rockchip/rk3566-panther-x2.dtb
+          NODE=/syscon@fdc20000/io-domains
+          fdtput -t s "$DTB" "$NODE" status okay
+          for prop in pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply \
+                      vccio4-supply vccio5-supply vccio6-supply vccio7-supply; do
+            if fdtget "$DTB" "$NODE" "$prop" >/dev/null 2>&1; then
+              fdtput -d "$DTB" "$NODE" "$prop"
+            fi
+          done
+          test "$(fdtget -t s "$DTB" / model)" = "Panther X2"
+          fdtget -t s "$DTB" / compatible | grep -q 'panther,x2'
+          fdtget -t s "$DTB" / compatible | grep -q 'rockchip,rk3566'
+          test "$(fdtget -t s "$DTB" "$NODE" compatible)" = "rockchip,rk3568-pmu-io-voltage-domain"
+          test "$(fdtget -t s "$DTB" "$NODE" status)" = "okay"
+          for prop in pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply \
+                      vccio4-supply vccio5-supply vccio6-supply vccio7-supply; do
+            if fdtget "$DTB" "$NODE" "$prop" >/dev/null 2>&1; then
+              echo "::error::Forbidden supply property remains: $prop"; exit 1
+            fi
+          done
+
+          dtc -I dtb -O dts -o work/logs/G3-baseline.dts work/reference/g3-panther-x2.dtb
+          dtc -I dtb -O dts -o work/logs/G4-P0-final.dts "$DTB"
+          diff -u work/logs/G3-baseline.dts work/logs/G4-P0-final.dts > work/logs/G4-P0-DTB.diff || test "$?" -eq 1
+          test "$(grep -cE '^[+-][^+-]' work/logs/G4-P0-DTB.diff)" -eq 11
+          grep -Eq '^-([[:space:]]*)status = "disabled";' work/logs/G4-P0-DTB.diff
+          grep -Eq '^\+([[:space:]]*)status = "okay";' work/logs/G4-P0-DTB.diff
+          for prop in pmuio1-supply pmuio2-supply vccio1-supply vccio2-supply vccio3-supply \
+                      vccio4-supply vccio5-supply vccio6-supply vccio7-supply; do
+            grep -Eq "^-.*$prop" work/logs/G4-P0-DTB.diff
+          done
+          {
+            echo "model=$(fdtget -t s "$DTB" / model)"
+            echo "io_domains_compatible=$(fdtget -t s "$DTB" "$NODE" compatible)"
+            echo "io_domains_status=$(fdtget -t s "$DTB" "$NODE" status)"
+            echo "removed_supply_properties=pmuio1-supply,pmuio2-supply,vccio1-supply,vccio2-supply,vccio3-supply,vccio4-supply,vccio5-supply,vccio6-supply,vccio7-supply"
+            echo "all_nine_supply_properties_absent=yes"
+            echo "gmac1_status=$(fdtget -t s "$DTB" /ethernet@fe010000 status)"
+            echo "dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+          } | tee work/output/G4-P0-DTB-AUDIT.txt
+          sha256sum "$OUT/drivers/soc/rockchip/io-domain.o" "$OUT/drivers/mfd/syscon.o" \
+            "$OUT/drivers/base/regmap/regmap-mmio.o" "$OUT/drivers/regulator/rk808-regulator.o" \
+            "$OUT/drivers/mfd/rk8xx-i2c.o" | tee work/output/G4-P0-DEPENDENCY-OBJECTS-SHA256.txt
+
+          {
+            echo "status=PASS_BUILD_ONLY_PENDING_CI"
+            echo "purpose=G4-P0 IO-domain binding-only; no supply mapping; no selector transactions by IO-domain driver"
+            echo "kernel_version=${KERNEL_VERSION}"
+            echo "kernel_commit=${KERNEL_SOURCE_COMMIT}"
+            echo "g3_run_id=${G3_RUN_ID}"
+            echo "g3_config_sha256=$(sha256sum work/reference/g3-kernel.config | awk '{print $1}')"
+            echo "kernel_config_sha256=$(sha256sum work/output/kernel.config | awk '{print $1}')"
+            echo "Image_sha256=$(sha256sum work/output/Image | awk '{print $1}')"
+            echo "dtb_sha256=$(sha256sum "$DTB" | awk '{print $1}')"
+            echo "CONFIG_ROCKCHIP_IODOMAIN=y"
+            echo "CONFIG_MFD_SYSCON=y"
+            echo "CONFIG_REGMAP_MMIO=y"
+            echo "io_domains_status=okay"
+            echo "nine_supply_properties=all_absent"
+            echo "pmugrf_mmio_mapping=expected"
+            echo "pmugrf_selector_register_transactions=none_by_io_domain_driver"
+            echo "rk809_provider=retained_from_G3"
+            echo "gmac1_mdio_phy=disabled"
+            echo "hardware_access=none"
+            echo "pmic_register_access=none"
+            echo "physical_media_writes=none"
+            echo "boot_authorization=not_granted"
+          } | tee work/output/G4-P0-BUILD-MANIFEST.txt
+          cp work/g3/output/G3-BUILD-MANIFEST.txt work/output/G3-INHERITED-MANIFEST.txt
+          (cd work/output && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --check SHA256SUMS)
+
+      - name: Upload G4-P0 build-only artifact
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g4-p0-iodomain-binding-only-build
+          path: |
+            work/output/
+            work/logs/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload failed G4-P0 diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: panther-x2-g4-p0-iodomain-binding-only-failed-diagnostics
+          path: |
+            work/logs/
+            work/output/kernel.config
+          if-no-files-found: warn
+          retention-days: 14
