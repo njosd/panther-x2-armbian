@@ -248,3 +248,23 @@ N8-5 §11.3 已保存的发送后 dump 中，`GMAC Reg0=0x08072203`。固定 6.1
 - 目标帧发送瞬间没有同步 TE readback。
 
 因此，“TE 一直未使能”或“发送后 TE 仍为 0”已可排除；短暂的帧内 TE 状态变化仍 unknown。不要将既有宽 dump 变成重复读取方案，也不要把 TE=1 扩大为 GMII/RGMII 物理输出成功。
+
+
+### 6.11 EEE / LPI TX 唤醒路径三版本差分（2026-12-06）
+
+N8-5 既有状态记录 EEE enabled-active，PHY 与 link partner 均支持 100/1000base-T Full EEE。该状态证明 EEE 已协商/启用，不等于证明目标帧发送瞬间 PHY/MAC 正处于 LPI。
+
+**三版本源码路径：**
+- 6.1.65 / 6.1.116：`stmmac_eee_init()` 根据 GMAC4 能力和 `tx_lpi_timer` 选择硬件 LPI entry timer；`dwmac4_set_eee_lpi_entry_timer()` 写 timer 并设置/清除 LPIATE。
+- 6.18.63：由 phylink 的 `mac_enable_tx_lpi` callback 调用 `dwmac4_set_lpi_mode(STMMAC_LPI_TIMER)`；该函数写同一 GMAC4 LPI entry timer，并在 timer 非零时设置 LPIATE。
+- 三版本 `STMMAC_ET_MAX=0xFFFFF`；默认 `eee_timer=1000ms`，初始化为 `tx_lpi_timer=1,000,000us`，在 GMAC4 的 1,048,575us 上限内。按默认值，6.1 GMAC4 特殊分支与 6.18 phylink callback 都使用硬件 LPI timer，不走软件 timer fallback。
+- 三版本软件 timer 都检查所有 TX queue 的 `dirty_tx == cur_tx` 后才进入软件 LPI；TX xmit 只在 `eee_sw_timer_en` 时执行软件 LPI exit。默认 GMAC4 硬件 timer 路径依赖 MAC 硬件自动退出 LPI，三版本没有发现明显的 TX wakeup 语义回归。
+- 6.18 `dwmac4_set_lpi_mode(DISABLE)` 清除 LPIATE/LPIEN/LPITXA/LPITCSE；6.1 的 `dwmac4_reset_eee_mode()` 清除 LPIEN/LPITXA。两者在各自软件 timer exit 路径中的目标均是停止软件 LPI；默认硬件 timer 模式的正常 TX 退出依赖硬件，不触发该软件 exit 分支。
+- Rockchip `dwmac-rk.c` glue 未设置 `STMMAC_FLAG_EN_TX_LPI_CLOCKGATING` 或 `STMMAC_FLAG_EN_TX_LPI_CLK_PHY_CAP`；按平台默认，TX LPI clock-stop/gating 未启用。没有证据表明 N8-5 时 MAC TX clock 被 EEE clock gating 停止。
+
+**N8-5 运行时证据边界：**
+- EEE enabled-active 已记录；目标帧在 link-up 约 1,119 秒后发送。如果期间没有其他 TX 流量，默认 1 秒 LPI timer 有足够时间使 MAC 进入 LPI；但该期间的 TX 活动与实际 LPI state 未记录。
+- 驱动提供 `irq_tx_path_in_lpi_mode_n` / `irq_tx_path_exit_lpi_mode_n` 等计数；N8-5 报告没有保留这些字段，也没有目标帧前后的 LPI IRQ 状态。
+- `GMAC_CONFIG TE=1` 的发送后快照不等于 LPI 状态；TE 可以保持置位而 LPI state 另行变化。
+
+**结论：** EEE/LPI 仍是一个实际启用但发送瞬间状态未知的次级条件；三版本源码显示默认 GMAC4 硬件 timer / TX wakeup 机制基本一致，暂未发现 6.18 独有回归。不得把 EEE enabled-active 直接等同于“目标帧时处于 LPI”，也不得仅凭它认定根因。下一步只做现有 LPI IRQ/状态字段的历史材料回溯与 GMAC_DEBUG 语义分析，不更改 EEE、不发送新帧。
