@@ -14,6 +14,7 @@ TOOLCHAIN_SHA="47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1"
 WORK_ROOT="${WORK_ROOT:-/work/n8-9-${SAMPLE,,}}"
 mkdir -p "$WORK_ROOT" "$OUT_DIR" "$OUT_DIR/logs"
 SRC="$WORK_ROOT/linux"
+rm -rf "$SRC"
 ROOTFS="$OUT_DIR/rootfs"
 BUILD_LOG="$OUT_DIR/logs/kernel-build.log"
 
@@ -120,6 +121,7 @@ grep -Fxq "CONFIG_LOCALVERSION=\"$LOCALVERSION\"" "$SRC/.config" || fail "LOCALV
 grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALVERSION_AUTO not disabled"
 
 if [ "$SAMPLE" = "B" ]; then
+    require_config "CONFIG_USB_DWC3_ROCKCHIP_INNO=y"
     require_config "CONFIG_MODVERSIONS=y"
     grep -Fxq "CONFIG_USB_OHCI_HCD=y" "$SRC/.config" || fail "B BSP OHCI config changed unexpectedly"
 else
