@@ -324,7 +324,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -c 'WORK_ROOT=/work/n8-9-a scripts/panther-x2-n8-9/build-kernel.sh A work/kernel-A work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh A work/kernel-A work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-A /work'
+            bash -c 'WORK_ROOT=/work/n8-9-a bash scripts/panther-x2-n8-9/build-kernel.sh A work/kernel-A work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-n8-9/pack-image.sh A work/kernel-A work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-A /work'
 
       - name: Save A build state for failed-step recovery
         if: always()
@@ -393,7 +393,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -c 'WORK_ROOT=/work/n8-9-b scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
+            bash -c 'WORK_ROOT=/work/n8-9-b bash scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
 
       - name: Save B build state for failed-step recovery
         if: always()
