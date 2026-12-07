@@ -1,4 +1,5 @@
-FROM --platform=linux/arm64 debian:bookworm-slim
+ARG DEBIAN_BASE=debian:bookworm-slim
+FROM --platform=linux/arm64 ${DEBIAN_BASE}
 
 ARG SNAPSHOT=20261201T000000Z
 ENV DEBIAN_FRONTEND=noninteractive
