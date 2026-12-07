@@ -183,3 +183,14 @@ A/B 历史配置均有 `CONFIG_MODULES=y`，但 GMAC/STMMAC、Rockchip DWMAC、P
 Ophub 官方 RK35xx workflow 使用动态 source branch HEAD、host dependency URL、`ophub/amlogic-s9xxx-armbian@main` 和 upload action `@main`，不能直接用作 N8-9 可复现 workflow。N8-9 应自建一个专用 workflow，直接 checkout A/B 完整 source SHA，取固定 config blob，显式 `make olddefconfig`，不调用动态 @main kernel build action。
 
 建议单 workflow 内 A/B 顺序构建：A 完成即上传 immutable artifact；B 失败只重跑 B；共用 3E_DATA 工具箱与 N8-9 initramfs 各构建一次；A/B 各自 packaging。cache key 至少包含 source/config/toolchain/patch/workflow SHA。上述 action SHA 目前只完成解析，尚未创建或运行 workflow；container/host image、apt/build dependencies、dtc 等仍待固定。
+
+
+## 8. 2026-12-07 build-input freeze review (supersedes earlier preparation status)
+
+- User-confirmed scope remains Ethernet + SU08G TF only; UART is for boot logs. USB and every other peripheral are excluded.
+- The dedicated workflow already exists at `.github/workflows/build-panther-x2-n8-9-ethernet-ab.yml`. Its action references are full commit SHAs. It runs a syntax gate, prepares common interactive initramfs/3E_DATA once, uploads A's Etcher image before B begins, and keeps per-sample caches for retry. It has **not** been dispatched.
+- A and B historical config templates both enable the actual Panther TF controller: `CONFIG_MMC_SDHCI=y`, `CONFIG_MMC_SDHCI_PLTFM=y`, `CONFIG_MMC_SDHCI_OF_DWCMSHC=y`. The board DTS alias `mmc0` points to `&sdhci`. The build script now enforces these three options after `olddefconfig`; the former `MMC_DW_ROCKCHIP` requirement was removed as a misleading proxy for the TF controller.
+- Required source artifacts are still available and not expired at review time: base image artifact ID `15575948214` (expires 2027-01-01) and G6-A BusyBox initramfs artifact ID `15575316065` (expires 2027-01-01). Their GitHub artifact digests are recorded in the N8-9 static audit report.
+- Reviewed the execution chain: `initramfs/init` identifies SU08G by MMC product name, mounts only its p2 `3E_DATA` partition, and enters the ARM64 rootfs; the kernel build outputs only Image + Panther DTB; packaging edits a loop-mounted image file, checks GMAC and SDHCI DTB properties and verifies the embedded U-Boot proper. No physical block device or eMMC is targeted.
+- Remaining pre-dispatch checks are the workflow's own shell/Python syntax gate and confirmation that privileged Docker on the hosted runner can use loop devices and mount image filesystems. No N8-9 workflow run or kernel build has yet occurred.
+- Build environment uses Debian snapshot `20261201T000000Z` and a SHA-verified Arm GNU Toolchain 14.2.1. The Debian base image tag and hosted runner image remain mutable; do not claim bit-for-bit host-environment reproducibility.
