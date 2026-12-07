@@ -100,20 +100,21 @@ EOF
       "https://raw.githubusercontent.com/ophub/kernel/$CONFIG_SHA/$CONFIG_PATH" \
       -o "$CONFIG_TEMPLATE"
     cp "$CONFIG_TEMPLATE" "$SRC/.config"
-    # GPU/display acceleration is outside the N8-9 Ethernet + TF comparison.
-    # The pinned BSP config enables Mali Bifrost CSF and requests an embedded
-    # firmware blob (mali_csffw.bin) that is not present in this source checkout.
-    # Disable only the unrelated Mali kernel drivers; retain all network/TF config.
-    if [ "$SAMPLE" = "B" ]; then
-        "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_BIFROST
-        "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_MIDGARD
-    fi
     "$SRC/scripts/config" --file "$SRC/.config" --set-str LOCALVERSION "$LOCALVERSION"
     "$SRC/scripts/config" --file "$SRC/.config" --disable LOCALVERSION_AUTO
     touch "$SRC/.n8-9-source-prepared"
 else
     CONFIG_TEMPLATE="$WORK_ROOT/config-template"
     [ -s "$CONFIG_TEMPLATE" ] || fail "prepared source marker exists but config template is missing"
+fi
+
+# Apply the B-only out-of-scope GPU exclusion on every invocation, including
+# cache-restored retries where .n8-9-source-prepared skips initial preparation.
+# This must run before olddefconfig so cached .config files receive the same
+# deterministic N8-9 Ethernet + TF configuration as a clean build.
+if [ "$SAMPLE" = "B" ]; then
+    "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_BIFROST
+    "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_MIDGARD
 fi
 
 export ARCH=arm64
