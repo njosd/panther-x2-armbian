@@ -2,7 +2,7 @@
 
 - 建立日期：2026-12-07
 - 阶段：N8-8
-- 状态：**IN PROGRESS / N8-8-0、8B-1、8C-1、8A-1/8A-2、8D-1/8D-2 已完成首轮静态审查；N8-8E 统一矩阵 CLOSED；NEXT N8-8F**
+- 状态：**CLOSED（software-only review complete; root cause unresolved）**
 - 前置阶段：[N8-7 结项报告](PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)
 - 研究对象：Panther X2 / RK3566 / RTL8211F / STMMAC-DWMAC4
 - 目标：解释为什么同一板级硬件在 6.1.65 / 6.1.116 黄金基线下可正常通信，而 6.18.63 的单帧 TX 已完成 Linux/DMA/descriptor/GMAC 内部状态推进，却未被 iMac 抓包捕获。
@@ -581,6 +581,52 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 
 
 
+
+### N8-8F：最终结论与最小后续建议（2026-12-07）
+
+<badge color="success">软件静态审查完成</badge>
+
+#### F1. 最终结论
+
+**N8-8 在当前授权范围内没有找到能够单独解释 N8-7 现象、且已证实命中实际运行路径的软件根因。**
+
+可以确认的事实：
+1. N8-7 的 sender 成功把 1514-byte frame 交给内核；STMMAC DMA mapping、descriptor OWN handoff、Tail write/readback、completion/reclaim 均已通过既有 trace 证实。
+2. G4 只读样本证明 GMAC TX protocol engine 进入 WAIT/XFER，MTL queue/FIFO 处于工作状态。
+3. iMac capture 未看到目标帧。因此“Linux 接受帧”与“GMAC 内部 TX engine 活动”已证实，但“RGMII 引脚输出、RTL8211F 接收、线缆上出现有效帧”均未证实。
+4. 6.18.63 最终 N8-7 Image 的 source/config/patch/DTB 身份已基本闭环；其实际运行环境是 N87 RAM initramfs + 只读工具分区，不是完整 Armbian rootfs。
+5. 6.1.174/6.12.81 的逐项 clock enable 错误处理和 100–200µs settle 是历史故障窗口中的高价值回归候选；6.18.63 已恢复 bulk enable、错误检查和 5ms settle，故该差异不能单独解释 N8-7。
+6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI；这是当前唯一值得保留的条件性软件候选，但 N8-7 实机 GMAC_HW_FEATURE0 bit13、phylink LPI active 和发帧瞬间状态均未知。
+7. 6.18 省略旧版 config_init 尾部 genphy_soft_reset 是真实源码差异，但目前只有 C 级证据；没有最终 PHY 状态或因果证据。
+8. G5-A1 checked RGMII callback、powerup/runtime-PM ownership patch 属于 N8-7 最终 Image 的真实代码；已有正常 probe、PHY attach 和 1Gbps/full link 证据，没有记录其错误回滚路径被触发。
+
+#### F2. 当前不建议做的事
+
+- 不建议仅凭 EEE/LPI 源码差异就制作“关闭 EEE”补丁或改变 PHYCR2 bit5。
+- 不建议恢复旧版无条件 PHY soft reset；没有证据证明它是必要条件。
+- 不建议改 RGMII TX/RX delay、GRF bit7、clock parent/rate 或 PHY CLKOUT。
+- 不建议回退 6.18 bulk clock enable/5ms 路径，也不建议为旧 6.1.174/6.12.81 的 clock 退化再次构建。
+- 不建议重复发送 N87M、重复 G4 采样、重跑 N8-2/3/5/6/7 或再次构建 N8-7 Etcher 镜像。
+
+这些操作会同时改变多个变量，当前证据不足以支持任何一项。
+
+#### F3. 若要继续，最小化的下一步
+
+在不改变设备状态的前提下，唯一值得优先补齐的软件运行态证据是：**在已经处于 UP、PHY 已 attach 的 N8-7 环境中，单次只读采集 ethtool --show-eee eth0 输出**，记录 supported/enabled/active 状态；不执行 ethtool --set-eee、不 down/up interface、不发送帧、不读写 PHY/GRF/MMIO 寄存器。
+
+该只读输出可以验证 PHY/phylink 对外呈现的 EEE 状态，但不能替代 GMAC_HW_FEATURE0 bit13 的原始硬件 feature readback，也不能证明发送瞬间的 LPI 状态。若要确认 RGMII TXC/TXD 是否真实出现在 SoC pad 或 PHY 输入端，则需要物理波形测量；这超出当前 N8-8 静态审查授权，必须另行评估和授权。
+
+#### F4. 停止条件与交接
+
+- N8-8 软件静态审查到此完成；不把“未找到软件根因”写成“已证明硬件故障”。
+- 保留 B 级 EEE/LPI 条件候选、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
+- 6.1.116 实际运行正常的证据继续有效；其 exact Image/build commit 身份缺口保留，不再为历史复现扩大溯源。
+- 任何新设备测试、物理测量、寄存器访问、启动黄金基线、切换启动介质、写卡或构建，都必须在单独说明必要性/影响范围后取得用户明确授权。
+- 后续对话应从“是否批准一次只读 EEE 状态快照”开始，不重跑任何已完成测试，不重复构建，不同时启动多个 workflow。
+
+**N8-8 最终状态：CLOSED（software-only review complete; root cause unresolved）。**
+
+
 ## 4. Armbian / Ophub / Panther 驱动来源归因（本轮结论）
 
 - **N8-7 kernel Image：** 直接从固定 Ophub Linux source commit 编译；不是通过 Armbian Build framework 完整构建。STMMAC、DWMAC4、Rockchip glue、Realtek PHY 代码来自该固定 kernel source tree，叠加 G5-A1/G5-A2/N8-7 Panther Project patch stack。
@@ -632,4 +678,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 IN PROGRESS；N8-8-0/8B-1/8C-1/8A-1/8A-2/8D-1/8D-2 已完成首轮静态审查；N8-8E 统一矩阵 CLOSED；下一项 N8-8F。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
+**最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 B 级条件候选，PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。若另行批准，下一步仅考虑一次只读 EEE 状态快照；不自动执行设备测试、寄存器访问、物理测量、写卡或构建。
