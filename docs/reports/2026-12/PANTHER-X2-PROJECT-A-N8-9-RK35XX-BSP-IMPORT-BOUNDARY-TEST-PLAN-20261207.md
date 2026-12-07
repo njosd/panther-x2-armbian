@@ -108,7 +108,7 @@ N8-9 不测试 USB。B 的 DTS 适配仅删除这一条通用源码特有且 BSP
 ### 7.4 构建状态与停止条件
 
 - 已完成：源码候选、配置模板、关键 DTS phandle 和构建脚本默认补丁行为的静态审计。
-- 未完成：B DTS 删除非目标 USB xHCI overlay 后的 DTB 编译、最终 toolchain/action/build script SHA 冻结、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
+- 未完成：B DTS 删除非目标 USB xHCI overlay 后的 DTB 编译、最终 toolchain/action/build script SHA 冻结、`make olddefconfig` 归一化结果、Image 与 Panther DTB 构建。
 - 仍不构建、不刷卡、不操作 Panther X2；输入冻结后每个版本只完整构建一次，失败从失败步骤恢复。
 - 实机介质仍为 SU08G TF；不写 eMMC。
 - 详见 [N8-9 DTS、配置与构建输入静态审计](PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。
@@ -136,9 +136,9 @@ N8-9 不测试 USB。B 的 DTS 适配仅删除这一条通用源码特有且 BSP
 
 N8-9 镜像必须沿用当前设备现有 SPL 前置条件与相同 U-Boot proper，不写 eMMC；manifest 明确写出该 Etcher image 依赖当前 eMMC SPL，不宣称任意设备独立启动。历史 SPL SHA 不是本轮对当前 eMMC 的身份核验。
 
-可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、旧 G6-A uInitrd 或 BL-01 自动启动脚本。已审阅 BusyBox 1.37.0 静态二进制及 applet 清单；其缺少 DHCP/ping/DNS applet，但 initramfs 会 chroot 进入 3E_DATA ARM64 工具环境，因此这些客户端应安装在 3E_DATA，而非 BusyBox。N8-9 复用该 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd；该 initramfs 不自动拉起 eth0、不改 EEE、不配置 IP、不发包。3E_DATA Dockerfile 在 Debian snapshot 20261201T000000Z 下补入 isc-dhcp-client、iputils-ping、bind9-dnsutils。
+可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、旧 G6-A uInitrd 或 BL-01 自动启动脚本。已审阅 BusyBox 1.37.0 静态二进制及 applet 清单；其缺少 DHCP/ping/DNS applet，但 initramfs 会 chroot 进入 3E_DATA ARM64 工具环境，因此这些客户端应安装在 3E_DATA，而非 BusyBox。N8-9 复用该 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd；该 initramfs 不自动拉起 eth0、不改 EEE、不配置 IP、不发包。3E_DATA Dockerfile 在 Debian snapshot 20261201T000000Z 下只安装网络诊断所需的 isc-dhcp-client、iputils-ping、bind9-dnsutils 等工具。
 
-现有 3E workflow 不是 N8-9 kernel build workflow，且 action tags/runner apt 依赖未完全不可变固定。N8-9 应建立专用 workflow，固定 actions SHA、container/toolchain、apt snapshot、kernel/config/patch/build manifest；A/B kernel、DTB、modules、initramfs 和 Etcher raw image 均单独标识并校验 SHA256。
+现有 3E workflow 不是 N8-9 kernel build workflow，且 action tags/runner apt 依赖未完全不可变固定。N8-9 应建立专用 workflow，固定 actions SHA、container/toolchain、apt snapshot、kernel/config/patch/build manifest；A/B kernel Image、DTB、最终配置、initramfs 和 Etcher raw image 均单独标识并校验 SHA256。
 
 
 ### 7.7 交叉编译器候选已从配置元数据收敛（12-07）
@@ -157,7 +157,7 @@ N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Relea
 
 G6-A 旧 uInitrd 的 `/init` 固定调用 `enter-3e.sh --baseline`，对应旧 BL-01 自动行为，不能直接复用。当前 3E 分支已有 BL-02 read-only baseline 和 `enter-3e.sh --interactive` 模式。N8-9 复用 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd：识别 SU08G、挂载 3E_DATA、bind mount proc/sys/dev 后进入 shell；不自动拉起 eth0、不改 EEE、不配置 IP、不发包。之后用户按测试步骤手动运行 DHCP、ping、tcpdump、iperf3 等。
 
-A/B 均有 `CONFIG_MODULES=y`。两套 `modules_install` 分别放入同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 目录，由 kmod 按当前 `uname -r` 选择。最终只检查网络诊断所需模块的 vermagic、depmod 索引和 GMAC/PHY 关键驱动是否可用；不检查 USB 模块。
+A/B 历史配置均有 `CONFIG_MODULES=y`，但 GMAC/STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F、MMC/DW Rockchip 均为 `=y`。N8-9 只构建 Image 和 Panther DTB，不执行 `make modules`/`modules_install`，不安装 kmod，也不打包无关模块；最终只核对这些网络与 TF 驱动选项在归一化 `.config` 中仍为 built-in。
 
 ### 7.9 当前新增停止条件
 
