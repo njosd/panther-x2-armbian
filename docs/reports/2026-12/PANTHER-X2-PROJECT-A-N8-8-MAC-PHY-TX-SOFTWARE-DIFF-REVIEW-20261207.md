@@ -645,7 +645,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 4. 6.18.63 最终 N8-7 Image 的 source/config/patch/DTB 身份已基本闭环；其实际运行环境是 N87 RAM initramfs + 只读工具分区，不是完整 Armbian rootfs。
 5. 6.1.174/6.12.81 的逐项 clock enable 错误处理和 100–200µs settle 是历史故障窗口中的高价值回归候选；6.18.63 已恢复 bulk enable、错误检查和 5ms settle，故该差异不能单独解释 N8-7。
 6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI。结项后只读 `ethtool --show-eee eth0` 确认当前 EEE `enabled - active`，双方通告 100M/1G EEE，TX LPI timer 为 1,000,000µs。但 N8-01 已确认 EEE OFF 后 TX 仍零捕获；因此 EEE enabled-active 仅作为运行状态事实，EEE/LPI 根因优先级为 D 级。GMAC HW_FEATURE0 bit13 原始值、发帧瞬间 LPI 状态仍未知，但不据此重启该方向。
-7. 6.18 省略旧版 config_init 尾部 genphy_soft_reset 是真实源码差异，但目前只有 C 级证据；没有最终 PHY 状态或因果证据。
+7. 6.18 省略旧版 config_init 尾部 genphy_soft_reset 是真实源码差异；Realtek 数据手册建议设置 PHYCR2 bits 后执行 PHY reset，因此该差异是 C 级厂商 sequencing mismatch。但无证据证明 bit5 clear 未 reset 会阻断 TX，也没有最终 PHYCR2/CLKOUT 波形或因果证据。
 8. G5-A1 checked RGMII callback、powerup/runtime-PM ownership patch 属于 N8-7 最终 Image 的真实代码；已有正常 probe、PHY attach 和 1Gbps/full link 证据，没有记录其错误回滚路径被触发。
 
 #### F2. 当前不建议做的事
@@ -785,3 +785,34 @@ PCAP：`N8EEEON01.pcap`、`N8EEEOFF01.pcap`（历史记录位置：`/Users/osd/D
 4. **禁止重复 N8-01。** 不再次切换 EEE ON/OFF，不重发相同测试帧，不重复 iMac 抓包。N8-01 已完成，测试后配置已恢复；本轮不触碰设备。
 
 本补录修正 N8-8 原先把 EEE/LPI 维持为 B 级运行态候选的结论；此前的 `enabled - active` 快照仍保留为当前状态记录，但不再作为 TX 故障归因证据。
+---
+
+## N8-8 结项后静态资料补充：RTL8211F PHYCR2 reset sequencing（2026-12-07）
+
+**证据来源：** Realtek《RTL8211F(I)-CG/RTL8211FD(I)-CG Datasheet》Rev.1.4，Track ID JATR-8275-15，2014-11-17；复用本仓库 `PANTHER-X2-RTL8211F-PHYCR2-EXECUTION-ORDER-AND-RESET-BOUNDARY-20261119.md`、`PANTHER-X2-B2-1-R6-ROCKCHIP-DWMAC-GLUE-AUDIT-20261126.md`、`PANTHER-X2-G0-4-GMAC1-CLOCK-RESET-PHY-125MHZ-AUDIT-20261126.md` 与 N8-8A-1/D1-1 结论。外部数据手册 PDF：`https://atta.szlcsc.com/upload/public/pdf/source/20190902/C187932_1913F3711F05FE1324DF2946D70D648D.pdf`。
+
+### 1. 厂商资料能确认的 reset 语义
+
+- BMCR bit15 是 software reset。数据手册说明软件复位后 BMCR/BMSR 返回默认值，并可能改变 PHY 内部状态及物理链路状态；它**没有**在该处声明所有 vendor page 寄存器都会恢复默认值。
+- 数据手册 PHYCR2（Page `0xa43`, Reg `0x19`）表格后明确注明：设置 PHYCR2 bits 后应执行 PHY reset（Page 0 / Reg 0 bit15）。PHYCR2 中 bit0=CLKOUT enable、bit11=CLKOUT 125/25MHz 选择、bit5=PHY-mode EEE enable、bits[13:12]=CLKOUT SSC capability。
+- 数据手册另将 PHYRSTB hardware reset 与 software reset 区分：硬件 reset 后所有寄存器回默认值；不可把这条硬件 reset 规则套用到 BMCR software reset。
+
+### 2. 对照 Panther 两版实际 config_init 路径
+
+| 项目 | 6.1.116 普通 RTL8211F-CG | 6.18.63 普通 RTL8211F-CG（N8-7 Image） |
+|---|---|---|
+| RGMII delay | 配置 PHY 内部 TX/RX delay 后继续执行 PHYCR2 bit0 mask update | 配置 PHY 内部 TX/RX delay；默认 `realtek,clkout-disable` 不存在，optional CLKOUT helper no-op |
+| PHYCR2 写入 | 按 probe 缓存值恢复 bit0（CLKOUT_EN） | `rtl8211f_config_phy_eee()` 无条件清 bit5；默认路径不写 bit0/bit11 |
+| config_init 末尾 reset | 执行 `genphy_soft_reset()` | 不再无条件执行旧版 `genphy_soft_reset()` |
+| 厂商 reset sequencing 对照 | PHYCR2 写入后有 software reset，与数据手册建议顺序相符 | PHYCR2 bit5 被写入后没有紧随的 PHY software reset，与数据手册建议的顺序不同 |
+
+### 3. 证据边界与候选等级
+
+1. **源码确认：** 6.18 对普通 Panther RTL8211F-CG 会写 PHYCR2 bit5，但默认不写 CLKOUT bit0/bit11，也不在 `config_init()` 末尾执行旧版 software reset；6.1.116 则在 bit0 mask update 后执行 `genphy_soft_reset()`。
+2. **厂商资料确认：** Realtek 数据手册建议在设置 PHYCR2 bits 后执行 PHY reset。故 6.18 的 PHYCR2 bit5 写入后缺少 reset 是一个真实的厂商时序不一致，令原有 C 级 soft-reset 差异获得了更具体的资料依据。
+3. **仍不能推出：** 资料没有明确说明本次 bit5 clear 若不随后 reset 就一定不生效、一定影响 CLKOUT，或会阻断正常 TX。也没有证据表明 6.18 未写 bit0/bit11 会关闭 CLKOUT；这两位的数据手册默认值均为 1。不得把该差异升级为根因或直接移植旧版 reset。
+4. **readback 时间点限制：** N8-7 Image 中 G5-A2 PHYCR2 readback patch 位于 `rtl8211f_probe()` 的 PME cleanup 之后；它发生在后续 `phy_init_hw()` / `rtl8211f_config_init()` 之前。因此既有 `PHYCR2=0x0023` 只能代表 probe 时点，不能代表 6.18 config_init 清 bit5 后的最终值。
+5. **RGMII clock 名词必须区分：** 数据手册 §7.11.1 说明 1000Base-T 的 RGMII TXC 始终由 MAC 产生，RXC 由 PHY 产生；RTL8211F pin35 的 CLKOUT 是单独的 125/25MHz reference clock 输出，不等同于 RGMII TXC。R6-5/G0.4 已确认 `gmac1_clkin` 是 DTS fixed-clock 逻辑模型，RK809 CLKOUT1/2 没有连接声明；RTL8211F pin35 到 SoC GMAC external clock input 的 PCB 实际连线仍未证实。
+6. **后续观测边界：** 若未来单独批准物理验证，至少应把 MAC 侧 RGMII TXC/TXD[3:0]/TX_CTL 与 PHY pin35 CLKOUT 作为两个不同观测对象；先验证 MAC TXC/TXD 是否到达 PHY RGMII 输入，再独立核实 external reference clock。不能仅凭 pin35 有 125MHz 就认定 RGMII TX 数据正确，也不能把 CCF fixed-clock 的 125MHz 声明当作实测。
+
+**分级维持 C 级（厂商 sequencing mismatch，因果未证实）。** 当前不写 PHYCR2、不增加 soft reset、不切换 EEE、不重跑 N8-01/N8-7。N8-8 总体仍为 CLOSED；此项是结项后的静态资料补充，不重开已完成的测试阶段。
