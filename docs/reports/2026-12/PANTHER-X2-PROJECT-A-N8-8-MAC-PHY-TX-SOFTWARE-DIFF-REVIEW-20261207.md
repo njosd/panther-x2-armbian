@@ -667,7 +667,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 #### F4. 停止条件与交接
 
 - N8-8 软件静态审查到此完成；不把“未找到软件根因”写成“已证明硬件故障”。
-- 保留 B 级 EEE/LPI 运行态候选（EEE enabled-active 已验证，但发送瞬间 LPI/唤醒因果未知）、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
+- 保留 B 级 EEE/LPI 非主要根因候选（N8-01 OFF 未改善）（EEE enabled-active 已验证，但发送瞬间 LPI/唤醒因果未知）、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
 - 6.1.116 实际运行正常的证据继续有效；其 exact Image/build commit 身份缺口保留，不再为历史复现扩大溯源。
 - 任何新设备测试、物理测量、寄存器访问、启动黄金基线、切换启动介质、写卡或构建，都必须在单独说明必要性/影响范围后取得用户明确授权。
 - 只读 EEE 状态快照已完成并归档于本报告末尾 addendum；后续对话不得重跑已完成测试或重复查询，不重复构建，不同时启动多个 workflow。
@@ -694,7 +694,7 @@ N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（
 - **C：** 源码差异存在，但当前命中证据弱，或无法解释 N8-7 的观测边界；
 - **D：** 无实质差异、未命中当前路径，或已由现有证据降级。
 
-当前没有 A 级软件根因；EEE/LPI 为 B 级条件候选；旧 PHY soft-reset 差异为 C 级；6.1.174/6.12.81 clock bring-up 是历史故障候选，不适用于解释已恢复 clock 路径的 6.18.63。
+当前没有 A 级软件根因；EEE/LPI 为 D 级（N8-01 EEE OFF 未改善 TX）；旧 PHY soft-reset 差异为 C 级；6.1.174/6.12.81 clock bring-up 是历史故障候选，不适用于解释已恢复 clock 路径的 6.18.63。
 
 ## 6. 执行顺序与当前进度（单步推进，不并行开多个重复流程）
 
@@ -728,7 +728,7 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 B 级运行态候选（enabled-active 已确认，发帧瞬间 LPI/wakeup 因果未知），PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。EEE 只读状态快照已完成；进一步设备观测需另行授权，不执行配置变更、寄存器访问、物理测量、写卡或构建。
+**最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 D 级（N8-01 已实测 EEE OFF，TX 仍零捕获；不作为主要根因候选），PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。EEE 只读状态快照已完成；进一步设备观测需另行授权，不执行配置变更、寄存器访问、物理测量、写卡或构建。
 
 ---
 
@@ -758,3 +758,30 @@ N8-8 最终交付：
 - N8-8 原静态审查状态保持 **CLOSED（software-only review complete; root cause unresolved）**；本节作为结项后的只读证据补充，不重开已完成的 N8-8 子项。
 - EEE/LPI 排查优先级上调：从 B 级“执行条件未知”更新为 **B 级“EEE 已启用且链路 active，但发送瞬间 LPI/唤醒因果未知”**。
 - 若要进一步确认因果，需要新的、独立授权的观测设计；不得以本次 `--show-eee` 输出为依据直接改变链路状态或寄存器。
+---
+
+## N8-8 结项后历史反证补录：N8-01 EEE ON/OFF 对照（2026-12-02）
+
+**证据来源：** 2026-12-02 N8-01 实机测试记录（历史对话中已确认完成；测试结果提交标识 `412e60a223df99ef3746a009d51eef2eada96d2a`）。测试环境为 Panther X2、Linux 6.18.63+、`st_gmac`、`eth0`、1Gbps Full。此项早于本次 N8-8 结项后 `--show-eee` 快照，必须与其合并判断。
+
+| 项目 | EEE ON | EEE OFF |
+|---|---:|---:|
+| EEE 状态 | `enabled - active` | `disabled`（由 `ethtool --set-eee eth0 eee off` 后查询确认） |
+| Link | 1Gbps Full | 短暂链路重协商后恢复 1Gbps Full，carrier=1 |
+| 测试帧 | 64-byte、EtherType `0x88b5` | 同一 64-byte、EtherType `0x88b5` |
+| sender `sendto_rc` | 64 | 64 |
+| `boundary_A` | PASS | PASS |
+| iMac 目标帧捕获 | 0 | 0 |
+| iMac capture filtered | 1379 | 2167 |
+| iMac capture drops | 0 | 0 |
+
+PCAP：`N8EEEON01.pcap`、`N8EEEOFF01.pcap`（历史记录位置：`/Users/osd/Desktop/N8-01-CAPTURES/`）。测试结束后 EEE 已恢复 `enabled - active`，链路为 1Gbps Full、carrier=1。该测试没有留下“EEE OFF 后 TX 恢复”的现象；ON/OFF 两组的 sender 边界结果相同，iMac 均为零捕获。
+
+### 对 N8-8 候选排序的修正
+
+1. **EEE OFF 反证优先于当前 EEE active 状态快照。** `ethtool --show-eee` 只说明当前链路 EEE enabled-active；N8-01 则在同一 6.18.63+ 平台上实际关闭 EEE、确认 disabled，并重复同一发送/抓包观察，结果仍然完全不通。
+2. **EEE/LPI 不再作为 TX 不通的主要根因候选。** 由于关闭 EEE 未改善 TX 可见性，EEE 不是解释该故障的必要条件，也没有证据支持它是主要原因。N8-8 根因排序中将 EEE/LPI 从 B 级候选降为 **D 级（已做 ON/OFF 对照，OFF 未改善）**；可以保留“EEE active 是当前运行状态”这一事实，但不能再据此推动关闭 EEE、改 PHYCR2 或新增 EEE 专项测试。
+3. **不把 N8-01 当作对所有可能时序交互的数学证明。** 它足以排除“只要关闭 EEE 就能恢复 TX”及“EEE active 是当前 TX 不通的单一解释”；若未来有独立证据指向某个特定 LPI exit/wakeup 时序缺陷，必须先说明为何该机制能解释 EEE OFF 组仍然零捕获，再提出新的验证。当前没有这样的证据。
+4. **禁止重复 N8-01。** 不再次切换 EEE ON/OFF，不重发相同测试帧，不重复 iMac 抓包。N8-01 已完成，测试后配置已恢复；本轮不触碰设备。
+
+本补录修正 N8-8 原先把 EEE/LPI 维持为 B 级运行态候选的结论；此前的 `enabled - active` 快照仍保留为当前状态记录，但不再作为 TX 故障归因证据。
