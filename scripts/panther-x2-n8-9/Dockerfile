@@ -17,7 +17,7 @@ RUN mkdir -p /3e /dev /proc /sys /evidence/network /archive /tmp/3e
 COPY 3e/enter-3e.sh /3e/enter-3e.sh
 
 RUN chmod 0755 /3e/enter-3e.sh && \
-    printf '%s\\n' \
+    printf '%s\n' \
       'project=Panther-X2-Project-A-N8-9' \
       'mode=interactive-manual-network-test' \
       'scope=onboard-Ethernet-and-SU08G-TF-only' \
