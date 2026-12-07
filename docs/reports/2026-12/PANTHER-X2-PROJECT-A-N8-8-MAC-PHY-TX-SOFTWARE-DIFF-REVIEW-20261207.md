@@ -206,7 +206,7 @@ N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复�
 
 ### N8-8C-1：RK3566/RK3568 GMAC clock、GRF 与 powerup 执行链首轮审查（2026-12-07）
 
-**状态：首轮静态执行链审查 PARTIAL-CLOSED；下一项为 N8-8A-1。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
+**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；下一项为 N8-8A-2（只读核实 EEE capability 与已有日志）。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
 
 #### C1.1 版本源码路径对照
 
@@ -268,6 +268,75 @@ R6 报告原先把“6.18 从 rk_gmac_probe 直接调用改为 plat_dat->init ca
 **N8-8C-1 阶段结论：** 当前可用静态证据已解释 6.1.174/6.12.81 的 clock bring-up 退化，并证明 6.18 采用更接近 6.1.116 的 bulk/5ms 路径；但 N8-7 仍未跨过 MAC→RGMII 物理输出边界。下一项进入 N8-8A-1，只复核 6.18 RTL8211F/phylib/EEE/CLKOUT 实际调用条件和时序，复用既有 PHYCR2/JL2xx1/RGMII 位域结论，不重复位域审计或硬件测试。
 
 ### N8-8A：Realtek RTL8211F / phylib / phylink（第三技术优先级）
+
+
+### N8-8A-1：RTL8211F-CG → phylib/phylink → STMMAC EEE/LPI 实际执行路径（2026-12-07）
+
+**状态：静态调用链首轮 PARTIAL-CLOSED。** 固定源码：
+- 6.18.63：ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9；
+- 6.1.116 比较端点：unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e。
+6.1.116 实际运行镜像与此源码端点的精确绑定仍有身份缺口；不要把源码对照直接提升为实机确定差异。
+
+#### A1.1 6.18 普通 RTL8211F-CG 的真实调用顺序
+
+Panther 的 PHY ID 0x001cc916 命中 realtek_drvs[] 中 exact RTL8211F 项，普通 CG 分支，不是 RTL8211F(D)(I)-VD。实机历史记录 PHY 地址 0、phy-mode=rgmii、IRQ=POLL；DTS 无 realtek,aldps-enable、realtek,clkout-disable、realtek,led-data、wakeup-source 或 PHY LED 子节点。
+
+6.18 实际链条（源码确认）：
+
+1. MDIO PHY device 与 Realtek driver 绑定，调用 rtl8211f_probe()。该 probe 先走 rtl821x_probe()，解析 optional ALDPS/CLKOUT 属性；随后无条件清除 RTL8211F WOL page 0xd8a reg16 的 PME event bits（写 0）。Panther 没有 wakeup-source，因此后续 wake IRQ 注册分支不命中。该 WOL 清理不是发送路径配置，当前降级为低相关性。
+2. STMMAC 的 stmmac_init_phy() 通过 phylink 连接 PHY；phylink_connect_phy() → phylink_attach_phy() → phy_attach_direct()。
+3. phy_attach_direct() 设置 PHY interface、IRQ 等关键参数后，明确调用 phy_init_hw()。
+4. phy_init_hw() 先 deassert reset，再执行 PHY driver config_init()。普通 RTL8211F 的 rtl8211f_config_init() 顺序为：ALDPS helper → RGMII delay helper → CLKOUT helper → LED config → PHY EEE helper。
+5. Panther 未配置 realtek,aldps-enable，ALDPS helper直接 no-op；未配置 realtek,clkout-disable，CLKOUT helper直接 no-op，不触发它内部的 genphy_soft_reset()；RGMII=rgmii 则 PHY TX/RX 内延迟均配置为 0；无 PHY LED 配置时 LED helper 不构成有效的板级 LED 重配置。
+6. 最后 rtl8211f_config_phy_eee() 无条件对 page 0xa43 reg 0x19 的 PHYCR2 bit5 做 mask-clear。该动作不由 DT 属性门控，也不检查 EEE link-up 是否已经发生。
+
+#### A1.2 与 6.1.116 黄金源码的实质差异
+
+| 项目 | 6.1.116 旧路径 | 6.18.63 新路径 | Panther 命中情况 |
+|---|---|---|---|
+| PHY probe | RTL8211F probe 缓存 PHYCR1/PHYCR2 相关状态；旧代码不执行 6.18 新增的无条件 PME 清理写 | rtl8211f_probe() 无条件清 page 0xd8a reg16 | 6.18 命中；与普通 TX 无直接机制联系，低优先级 |
+| config_init 组织 | 单体函数：ALDPS mask update → RGMII delay → optional LED → restore cached PHYCR2 CLKOUT_EN | 拆分 helper：ALDPS → RGMII delay → optional CLKOUT disable → LED → PHY EEE | 普通 CG/RGMII 命中共同路径；optional 属性分支不命中 |
+| PHYCR2 bit5 | 不主动清除 PHY-mode EEE bit5，旧代码主要 mask 更新 bit0 CLKOUT_EN | 无条件清除 PHYCR2 bit5，注释明确为 Disable PHY-mode EEE so LPI is passed to the MAC | 6.18 确定命中；这是本次最重要 PHY 生命周期差异 |
+| soft reset | 普通 CG 的旧 config_init() 在 has_phycr2 路径恢复 CLKOUT_EN 后调用 genphy_soft_reset() | 默认 Panther DT 下 CLKOUT helper no-op，config_init 结束不再无条件 soft reset | 6.18 不命中 soft reset；实质时序差异，最终硬件副作用尚无读回证据 |
+| resume | 旧 RTL8211F resume 主要走 genphy_resume + 20ms settle | 新 resume 走 genphy_resume + 20ms，并重新应用 RGMII delay | 仅系统恢复路径；N8-7 冷启动/单帧证据未表明经历 suspend/resume，当前不命中 |
+
+**解释边界：** 6.18 的 phy_init_hw() 本身并不意味着一定执行 RTL8211F driver 的 soft_reset callback；RTL8211F 普通项未提供可替代旧 config_init 中显式 genphy_soft_reset() 的无条件 reset 路径。因此“6.18 省略旧版 config_init 末尾 reset”是代码事实；它是否导致某个 PHY strap/vendor 状态未按预期锁存，当前没有 reset 后/最终寄存器序列或电气证据，不能直接判根因。
+
+#### A1.3 EEE/LPI：两版实际管理模型不同，不是简单的“开/关”差异
+
+**6.1.116：MAC link-up 时按需初始化 EEE**
+- stmmac_mac_link_up() 在 phy != NULL && dma_cap.eee 条件下调用 phy_init_eee(phy, !plat->rx_clk_runs_in_lpi)；
+- 根据返回值设置 priv->eee_active，随后调用 stmmac_eee_init()，并设置 eee_enabled / tx_lpi_enabled、EEE PLS。
+- 这是一条由 STMMAC MAC link-up callback 直接管理的旧式路径；是否执行取决于实际 MAC feature register 的 dma_cap.eee。
+- 6.1.116 PHY config_init() 不会主动清除 PHYCR2 bit5，故 PHY-mode EEE 状态可能保留既有 PHY 配置；现有历史报告未给出其最终 bit5 readback。
+
+**6.18.63：phylink 管理 EEE/LPI**
+- stmmac_phylink_setup() 设置 mac_managed_pm=true、mac_requires_rxc=true。当且仅当 priv->dma_cap.eee 且平台未设置 STMMAC_FLAG_EEE_DISABLE 时，RGMII 被加入 lpi_interfaces，设置 LPI capabilities、timer，并将 eee_enabled_default=true。
+- phylink_create() 还要求 MAC ops 实现 LPI enable/disable、LPI capabilities 非零、interface 在 LPI mask 中，才令 mac_supports_eee=true；默认 EEE 和 TX-LPI 配置随之置为 enabled。
+- phylink_bringup_phy() 在 MAC 支持且默认 EEE enabled 时调用 phy_support_eee()，并把 EEE/TX-LPI timer 配置写入 PHY 软件状态；随后按 PHY 能力读取 TX clock-stop capability。
+- PHY link change 将 phydev->enable_tx_lpi 复制到 phylink；link-up 后若 mac_supports_eee && phy_enable_tx_lpi，调用 phylink_activate_lpi()，进而调用 stmmac_mac_enable_tx_lpi()。
+- STMMAC callback 设置 eee_active/eee_enabled，配置 LPI timer；硬件 timer 设置失败会退回 software timer，但 callback 仍返回 0。
+- 与上述 MAC-managed EEE 配套，RTL8211F config_init() 清除 PHYCR2 bit5，使 PHY 不在 PHY-mode 自行处理 EEE LPI，而把 LPI 交给 MAC。
+
+**关键未知：** N8-7 归档尚未证明 6.18 实机 dma_cap.eee 是否为 1、phylink 是否实际进入 mac_supports_eee 分支、PHY enable_tx_lpi 最终值，以及 N87M 发送瞬间 MAC 是否处于 LPI / wakeup 过渡。GMAC_CONFIG 和 G4 TPESTS/TFCSTS 的已存样本不能回答这些问题。不得据源码的 eee_enabled_default=true 就断言设备一定启用了 EEE；其前置 feature 条件仍须满足。
+
+#### A1.4 对 N8-7 现象的候选排序
+
+1. **B 级：6.18 EEE/LPI 所有权与调用模型变化。** 源码差异明确且普通 RTL8211F-CG/RGMII 命中；若实机 dma_cap.eee=1，则 6.18 会走 phylink-managed LPI，旧版则由 STMMAC link-up 中 phy_init_eee() / stmmac_eee_init() 管理。PHY bit5 还被新驱动无条件清除。它是当前最值得保留的 PHY 软件候选，但 N8-7 未证明实际 EEE feature/状态及发送瞬间 LPI，不能升级为 A 级或根因。
+2. **C 级：旧 config_init 尾部 soft reset 被省略。** 确实是 Panther 默认属性组合下的实际调用差异，但缺少 reset 对最终 PHYCR2、RGMII/时钟输出和发送路径的因果证据；PHY 已建立 1Gbps/full link，N8-7 GMAC engine 已进入 XFER，暂不优先。
+3. **D 级：6.18 probe 无条件 PME event clear。** 确实执行，但属于 PHY WOL event 配置，与正常数据 TX 无直接路径关联。
+4. **D 级：LED、VD-only CLKOUT、ALDPS opt-in、PHY IRQ handler、resume delay。** 当前 Panther 普通 CG DT/冷启动条件下不命中或无证据命中，不作为当前 TX 根因候选。
+
+#### A1.5 下一步只补静态证据，不触碰设备
+
+- 核对 6.18 STMMAC feature-register decode 如何设置 dma_cap.eee，确认 RK3566 DWMAC4 读取哪个 HW feature bit；再查 N8-7 已归档启动日志/trace 是否已有该 capability 的只读打印。
+- 查 6.18 build .config 是否启用 CONFIG_REALTEK_PHY、CONFIG_PHYLINK，并把实际 6.18 image build manifest 与运行日志身份关联；6.1.116 实际镜像身份缺口继续单独标记。
+- 从既有启动日志查 EEE initialized、Energy-Efficient Ethernet、LPI 或 ethtool 输出；没有记录就标记 unknown，不要求用户重跑。
+- 在静态资料足够后再决定是否进入 N8-8D/E。不得为补 EEE 状态而在 Panther 上执行 ethtool set、MDIO 读写、EEE toggle、重启或再次发送帧。
+
+**N8-8A-1 阶段结论：** 已确认 6.18 把普通 RTL8211F-CG 的 PHY-mode EEE bit5 清除，并在 MAC 支持 EEE 时采用 phylink-managed LPI；6.1.116 使用旧式 STMMAC link-up phy_init_eee() 路径，且旧 PHY driver 不主动清 bit5。这个差异比 probe 的 PME 清理更值得继续追踪，但目前缺少 N8-7 实机 dma_cap.eee、phylink LPI active 状态和发送瞬间 LPI/wakeup 证据。下一项先做**N8-8A-2：只读源码与既有日志核实 DWMAC4 EEE capability bit 和构建配置**，不做新实机测试。
+
+
 
 固定比较：
 - 6.18.63：ophub/linux-6.18.y，commit aee4e352a15d636cbc484f56819c6e59474dfd9f；
