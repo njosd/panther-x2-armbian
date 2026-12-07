@@ -399,6 +399,6 @@ The existing SDHCI TF assertions remain unchanged. This checks the actual packag
 - [x] A/B post-olddefconfig Kconfig assertions added and checked against the pinned source templates.
 - [x] Final DTB MDIO/PHY node, address and phandle relationship assertions added.
 - [ ] Execute the workflow's static syntax gate against the resulting HEAD.
-- [ ] Separately validate the hosted-runner loop-device/filesystem-mount prerequisite before any image packaging job.
+The hosted-runner loop-device/filesystem-mount behavior remains an execution-time packaging check inside the existing privileged packaging job; it is not an additional Kconfig or DTS preflight item and does not expand the three-item closure scope.
 
 No A or B kernel build has been started by these changes. No Etcher image has been produced, no TF/eMMC/device operation has occurred, and no hardware result is claimed.
