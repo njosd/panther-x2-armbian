@@ -64,7 +64,7 @@ done
 INVENTORY_PATH="$(grep -E '^\./?3e/TOOL-INVENTORY.tsv$' "$TAR_LIST" | head -n 1)"
 tar -xOf "$ROOTFS_TAR" "$INVENTORY_PATH" > "$OUT_DIR/TOOL-INVENTORY.tsv"
 for package in isc-dhcp-client iputils-ping bind9-dnsutils iproute2 ethtool tcpdump iperf3; do
-    grep -q "^$package[[:space:]]" "$OUT_DIR/TOOL-INVENTORY.tsv" || fail "3E_DATA package missing: $package"
+    grep -Eq "^$package(:arm64)?[[:space:]]" "$OUT_DIR/TOOL-INVENTORY.tsv" || fail "3E_DATA package missing: $package"
 done
 
 zstd -q -T0 -6 "$ROOTFS_TAR" -o "$OUT_DIR/3e-rootfs.tar.zst"
