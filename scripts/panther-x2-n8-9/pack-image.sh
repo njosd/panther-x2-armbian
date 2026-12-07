@@ -152,8 +152,12 @@ MDIO="/ethernet@fe010000/mdio"
 PHY="$MDIO/ethernet-phy@0"
 test "$(fdtget -t s "$DTB" "$MDIO" compatible)" = "snps,dwmac-mdio" || \
     fail "GMAC1 MDIO bus compatible is missing or changed"
-test "$(fdtget -t s "$DTB" "$MDIO" status)" = "okay" || \
-    fail "GMAC1 MDIO bus is not enabled"
+# The pinned RK356x base DTS leaves the MDIO child status property absent.
+# Per DeviceTree status semantics, absence means enabled; reject only an explicit
+# non-okay value. The parent GMAC itself is checked as status = "okay" above.
+MDIO_STATUS="$(fdtget -t s "$DTB" "$MDIO" status 2>/dev/null || true)"
+[ -z "$MDIO_STATUS" ] || [ "$MDIO_STATUS" = "okay" ] || \
+    fail "GMAC1 MDIO bus is disabled: $MDIO_STATUS"
 test "$(fdtget -t s "$DTB" "$PHY" compatible)" = "ethernet-phy-ieee802.3-c22" || \
     fail "MDIO PHY node compatible is missing or changed"
 test "$(fdtget -t s "$DTB" "$PHY" status)" = "okay" || \
