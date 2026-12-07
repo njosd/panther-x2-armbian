@@ -12,12 +12,13 @@ ENV PATH=/opt/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin:/usr
 
 RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
     printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s bookworm main\n' "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list && \
+    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s bookworm-security main\n' "$DEBIAN_SNAPSHOT" >> /etc/apt/sources.list && \
     apt-get -o Acquire::Check-Valid-Until=false update && \
     apt-get install -y --no-install-recommends \
       build-essential make bc bison flex \
       libssl-dev libelf-dev libncurses-dev zlib1g-dev libzstd-dev liblz4-dev \
       dwarves device-tree-compiler rsync git curl ca-certificates \
-      python3 python3-yaml python3-pyelftools perl pkg-config \
+      python3 python3-yaml python3-pyelftools perl=5.36.0-7+deb12u4 pkg-config \
       gawk patch diffutils file xz-utils zstd cpio tar gzip bzip2 unzip \
       e2fsprogs gdisk util-linux parted u-boot-tools \
       && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
