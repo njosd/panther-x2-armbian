@@ -98,13 +98,13 @@
 
 ### 7.3 DTS 适配结论（12-07 后续证据更新）
 
-A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。 Panther DTS→rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi 的 include 闭包以及 11 个 dt-bindings headers 均已静态确认存在，尚未运行 dtc。
+A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。Panther DTS→rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi 的 include 闭包以及 11 个 dt-bindings headers 均已静态确认存在，尚未运行 dtc。
 
-同型号 Panther X2 的第三方 BSP 构建实录（2026-07-15，7-17 更新）明确称设备没有 USB3.0 外露接口、唯一 USB 为 USB2.0，并在移植板级 DTS 时删除继承的 `usb_host0_xhci` host override。该证据是强旁证，但本项目既有硬件记录仍将外露接口速率列为用户未确认；不可将第三方文章升级为原理图级事实。当前方向是评估 A/B 均移除该无效 xHCI override，不映射到 BSP OTG0/OTG1。
+A 的 `usb_host0_xhci` 与 B 的 `usbdrd_dwc3` 同位于 `0xfcc00000`。B 的 `rk3566.dtsi` 将 `usbdrd_dwc3` 连接到 `u2phy0_otg`、`usb2phy0`，并限制 `maximum-speed="high-speed"`。因此 B 的最小等价适配方向为同时启用 `usbdrd30` 父节点与 `usbdrd_dwc3` 子节点，设置 `dr_mode="host"`；不启用 OTG1 `usbhost_dwc3`。同型号第三方 BSP 构建实录称 Panther X2 无 USB3.0 外露接口、唯一 USB 为 USB2.0，但其删除 xHCI override 的做法不能直接证明应禁用 USB Host；本项目保留 USB2 host 意图，以 RK3566 BSP high-speed 节点作为候选等价实现。尚未运行 dtc 或实机 USB 枚举。
 
-另发现 USB2 PHY provider 风险：Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`/ `u2phy0_*`；但 A/B 基础 SoC DTSI 中 host0 EHCI/OHCI 的 `phys` 与 clocks 指向 `usb2phy1` / `u2phy1_otg`。标签都存在，但 provider status/连接关系看似不匹配。尚未证明实机 probe 失败；需追溯原始 Panther DTS 修改历史与 BSP 构建实录的最终 DTS，并用合并 DTB 核实 `status`、`phys`、`clocks`。USB2 Host 路径目前也不能标为已兼容。
+另发现 USB2 EHCI/OHCI provider 风险：Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`/`u2phy0_*`；但 A/B 基础 SoC DTSI 中 host0 EHCI/OHCI 的 `phys` 与 clocks 指向 `usb2phy1`/`u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码；该风险是跨版本共同历史状态，不应只修改 B 来污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改明确启用了上述 host0 EHCI/OHCI 和 usb2phy0 节点，但未证明 EHCI/OHCI PHY 与 PCB 走线对应。尚未证明实机 probe 失败；DTB 合并后需记录 provider status/phys/clocks，EHCI/OHCI 运行可用性仍未验证。
 
-两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB2 EHCI/OHCI/PHY、UART2 console 保持原始板级范围。USB2 provider 风险作为两样本共同的未验证状态记录，不在本轮单边修补。B DTS 只需删除无法解析的 xHCI override 并加入 DTB Makefile；该最小 DTS 仍须 dtc 编译验证后才可冻结。
+两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。B DTS 需将原 `usb_host0_xhci` 映射到 `usbdrd30` + `usbdrd_dwc3` 并加入 DTB Makefile；EHCI/OHCI 的共享 provider 风险不在本轮单边修补。该最小 DTS 仍须 dtc 编译验证后才可冻结。
 
 ### 7.4 构建状态与停止条件
 
