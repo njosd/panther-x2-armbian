@@ -180,11 +180,11 @@ A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP �
 - TF LBA 64–16383（8 MiB 前的 SPL 区域）经 raw image 解压抽取后全零，**TF image 不包含 idbloader/SPL**。这与既有启动链设计一致，并非镜像缺件。
 
 既有 P1 启动链报告确认的当前混合启动方式：
-1. eMMC user-area LBA 64：现有 Panther X2/E25 SPL，SHA-256 `990afd3e1a96094a1b6ef0b32ea55cb9cb2d6de53bd7e368d6c77fea4eddd91e`；本项目不改写该 SPL。
+1. eMMC user-area LBA 64：既有 P1 备份审计记录的 Panther X2/E25 SPL 参考 SHA-256 `990afd3e1a96094a1b6ef0b32ea55cb9cb2d6de53bd7e368d6c77fea4eddd91e`；N8-9 本轮不读取 eMMC、不复核当前设备 SPL 身份，也不改写该 SPL。
 2. TF LBA 16384：JP-TvBox U-Boot proper，使用上面已回读验证的 SHA。
 3. TF 第一分区：boot.scr、kernel Image、uInitrd、Panther X2 DTB。
 
-因此 N8-9 Etcher 镜像明确采用**依赖现有 eMMC SPL 的混合启动布局**，不是可在没有该 SPL 的任意设备上独立启动的完整 bootloader image。A/B 使用同一 eMMC SPL 前置条件、同一 TF LBA16384 U-Boot proper、同一 GPT/分区布局；不向 eMMC 写入任何内容。
+因此 N8-9 Etcher 镜像明确采用**依赖当前设备现有 eMMC SPL 的混合启动布局**，不是可在没有该 SPL 的任意设备上独立启动的完整 bootloader image。上述 SPL SHA 仅为历史备份审计参考，不能据此声称本轮已核对当前 eMMC。A/B 使用同一 eMMC SPL 前置条件、同一 TF LBA16384 U-Boot proper、同一 GPT/分区布局；不向 eMMC 写入任何内容。
 
 现有 G6-A 基础镜像可复用的仅限：
 - 8GB SU08G raw image 容量和 GPT/分区布局（PANTHER_BOOT 从 LBA 32768 开始，512 MiB ext4；其余为数据分区）；
