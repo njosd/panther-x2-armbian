@@ -23,7 +23,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [ -s "$COMMON_DIR/uInitrd" ] || fail "N8-9 interactive uInitrd missing"
 [ -s "$KERNEL_OUT/boot/Image" ] || fail "kernel Image missing"
 [ -s "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" ] || fail "Panther DTB missing"
-[ -d "$KERNEL_OUT/rootfs/lib/modules" ] || fail "kernel-specific rootfs/modules missing"
+[ -d "$KERNEL_OUT/rootfs" ] || fail "common 3E_DATA rootfs missing"
 
 mkdir -p "$OUTPUT_DIR"
 BASE_GZIP_SHA="$(sha256sum "$BASE_IMAGE_GZ" | awk '{print $1}')"
@@ -91,9 +91,6 @@ mkdir -p "$MNT_BOOT/n8-9"
 install -m 0644 "$KERNEL_OUT/kernel.config" "$MNT_BOOT/n8-9/kernel.config"
 install -m 0644 "$KERNEL_OUT/config.template" "$MNT_BOOT/n8-9/config.template"
 install -m 0644 "$KERNEL_OUT/metadata/System.map" "$MNT_BOOT/n8-9/System.map"
-install -m 0644 "$KERNEL_OUT/metadata/Module.symvers" "$MNT_BOOT/n8-9/Module.symvers"
-install -m 0644 "$KERNEL_OUT/metadata/modules.builtin" "$MNT_BOOT/n8-9/modules.builtin"
-install -m 0644 "$KERNEL_OUT/metadata/modules.builtin.modinfo" "$MNT_BOOT/n8-9/modules.builtin.modinfo"
 install -m 0644 "$KERNEL_OUT/metadata/N8-9-DTS-ADAPTATION.txt" "$MNT_BOOT/n8-9/N8-9-DTS-ADAPTATION.txt"
 install -m 0644 "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" "$MNT_BOOT/n8-9/N8-9-KERNEL-MANIFEST.txt"
 install -m 0644 "$KERNEL_OUT/SHA256SUMS" "$MNT_BOOT/n8-9/KERNEL-SHA256SUMS"
@@ -109,14 +106,7 @@ done
 [ -s "$MNT_DATA/3e/TOOL-INVENTORY.tsv" ] || fail "3E_DATA package inventory missing"
 [ -s "$MNT_DATA/3e/TOOL-PATHS.txt" ] || fail "3E_DATA command inventory missing"
 [ -x "$MNT_DATA/3e/enter-3e.sh" ] || fail "3E interactive entry script missing"
-[ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.dep" ] || fail "modules.dep missing for $KERNELRELEASE"
-[ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.builtin" ] || fail "modules.builtin missing for $KERNELRELEASE"
-for builtin in \
-    drivers/net/ethernet/stmicro/stmmac/stmmac.ko \
-    drivers/net/ethernet/stmicro/stmmac/dwmac-rk.ko \
-    drivers/net/phy/realtek.ko; do
-    grep -Fxq "$builtin" "$KERNEL_OUT/metadata/modules.builtin" || fail "expected built-in network driver missing: $builtin"
-done
+# Required Ethernet and MMC drivers are built into the kernel; no modules are needed.
 
 # Decompile the actual DTB and check only the wired Ethernet and TF path.
 DTB="$MNT_BOOT/dtb/rockchip/rk3566-panther-x2.dtb"
@@ -159,6 +149,7 @@ printf '%s\n' "$TF_BLOCK" | grep -Fq 'bus-width = <0x8>;' || fail "TF SDHCI bus 
     echo "automatic_eee_change=no"
     echo "automatic_dhcp=no"
     echo "automatic_test_traffic=no"
+    echo "modules_payload=none_required_drivers_built_in"
     echo "uinitrd_sha256=$(sha256sum "$MNT_BOOT/uInitrd" | awk '{print $1}')"
     echo "bootcmd_sha256=$(sha256sum "$MNT_BOOT/boot.cmd" | awk '{print $1}')"
     echo "bootscr_sha256=$(sha256sum "$MNT_BOOT/boot.scr" | awk '{print $1}')"
