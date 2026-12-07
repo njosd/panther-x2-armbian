@@ -30,8 +30,33 @@ env:
   EXPECTED_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
 
 jobs:
+  lint:
+    name: Static syntax gate — no build or hardware actions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Check shell and Python syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/panther-x2-n8-9/build-kernel.sh
+          bash -n scripts/panther-x2-n8-9/pack-image.sh
+          bash -n scripts/panther-x2-n8-9/prepare-common.sh
+          sh -n scripts/panther-x2-n8-9/3e/enter-3e.sh
+          sh -n scripts/panther-x2-n8-9/initramfs/init
+          python3 - <<'PY'
+          from pathlib import Path
+          compile(Path("scripts/panther-x2-n8-9/prepare-bsp-dts.py").read_text(),
+                  "prepare-bsp-dts.py", "exec")
+          print("N8-9 Python source syntax: PASS")
+          PY
+
   prepare-common:
+
     name: Build one shared interactive initramfs and 3E network tools
+    needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
