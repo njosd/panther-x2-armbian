@@ -2,7 +2,7 @@
 
 - 建立日期：2026-12-07
 - 阶段：N8-8
-- 状态：**IN PROGRESS / N8-8-0 PARTIAL-CLOSED; NEXT N8-8B-1**
+- 状态：**IN PROGRESS / N8-8-0、8B-1、8C-1、8A-1/8A-2、8D-1/8D-2 已完成首轮静态审查；N8-8E 统一矩阵 CLOSED；NEXT N8-8F**
 - 前置阶段：[N8-7 结项报告](PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)
 - 研究对象：Panther X2 / RK3566 / RTL8211F / STMMAC-DWMAC4
 - 目标：解释为什么同一板级硬件在 6.1.65 / 6.1.116 黄金基线下可正常通信，而 6.18.63 的单帧 TX 已完成 Linux/DMA/descriptor/GMAC 内部状态推进，却未被 iMac 抓包捕获。
@@ -617,15 +617,15 @@ Armbian 是构建与发行集成框架，不应预设它从零编写了 Panther 
 
 禁止仅凭“6.18 与 6.1 文件不同”判定根因。
 
-## 6. 执行顺序（单步推进，不并行开多个重复流程）
+## 6. 执行顺序与当前进度（单步推进，不并行开多个重复流程）
 
-1. **N8-8-0：历史证据回溯与构建身份冻结（当前第一步）。** 先读取 §2.1 所列历史报告和索引，形成已完成/不重做/尚缺证据清单。固定 6.1.65、6.1.116、6.1.174、6.12.81、6.18.63 的角色与证据等级；分别记录源码端点、实际构建身份、实际运行镜像身份，三者不得混为一谈。优先收集 source commit、patch stack、.config、DTS/DTB hash、Image/module 版本、Actions/build manifest。身份不全先列缺口，不补猜，不触碰设备。
-2. **N8-8B-1：DWMAC4 TX 最后执行路径（首个技术审查项）。** 以 N8-7 最后一个正向观测点 GMAC TX engine WAIT/XFER 为起点，向 GMII/RGMII 方向检查。核实 Panther Synopsys ID 0x51 实际选择的 core/DMA ops、MTL queue、TX enable、FIFO/Store-and-Forward、flow control、EEE/LPI wakeup、runtime PM 与错误恢复路径。不重审已验证的 sendto、DMA mapping、OWN、Tail、completion/reclaim；不重跑对应测试。每个差异必须说明 Panther 是否命中该分支，以及能否解释内部 TX engine 活动但 iMac 未捕获。
-3. **N8-8C-1：RK3566 glue / clock / reset / DTS 执行链。** 复用 N8-6 运行时只读结论，不重复设备读取或已完成的 pinctrl/IO-domain 项。重点比较 6.1.116→6.1.174→6.12.81→6.18.63 的时钟 enable/parent/rate、reset、GRF interface 和错误传播；沿调用者追踪实际调用时序与分支，不只比较 helper。对照 PHY link-up、MAC link-up、clock rate callback、runtime PM 的先后顺序。
-4. **N8-8A-1：RTL8211F/phylib/phylink 实际初始化与生命周期路径。** 只追 Panther 普通 RTL8211F-CG（PHY ID 0x001cc916）和 phy-mode=rgmii 实际命中路径。复用既有 PHYCR1/PHYCR2、RGMII delay、MDIO paged API、PHY state machine 和 JL2xx1 专项结论；不重复位域审计或 JL2xx1 调用链审计。重点核对 6.18 probe/config_init/soft reset/EEE 与旧版差异的调用时序、错误传播、最终状态及对 TX 的可能影响；对无 Panther DT 属性的 LED/optional clock/VD 分支降级。
-5. **N8-8D：Armbian patch/build provenance。** 将实际构建中的 framework、Rockchip BSP、upstream、Realtek、Panther/community 和项目 patch 按应用顺序映射到最终文件。确认 .config、Image、modules、DTS/DTB 与启动日志的身份闭环；未知项保留 unknown。
-6. **N8-8E：统一差异矩阵与根因排序。** 将源码差异、构建身份、执行条件、调用顺序、最终状态、N8 测试现象和反证放入同一矩阵。依证据强度排序，而不是依文件差异数量排序；明确 A/B/C/D 级候选及降级/排除理由。
-7. **N8-8F：结论与下一步建议。** 输出软件根因结论或最小可证伪的只读验证建议；若静态证据不足，明确缺口和停止条件。任何新实机验证、启动黄金基线、切换介质或构建都必须先说明目标、必要性、影响范围和可回退方式，并单独取得授权；不得由本计划自动放行。
+1. **N8-8-0：历史证据回溯与构建身份冻结 — PARTIAL-CLOSED。** 五版本角色、运行结果、source endpoint 与 binary identity 的差异已记录；6.1.65/6.1.116 exact historical checkout/build SHA 缺口保留。
+2. **N8-8B-1：DWMAC4 TX queue → MTL FIFO → GMAC protocol engine — PARTIAL-CLOSED。** N8-7 G4 样本重解码；queue active、FIFO READ、TXPAUSED=0，无直接 MTL queue/flow-control 回归证据。
+3. **N8-8C-1：RK3566 glue / clock / GRF / powerup — PARTIAL-CLOSED。** 旧 6.1.174/6.12.81 clock enable/settle 退化已确认；6.18 修复路径已确认。N8-7 最终 G5-A1 checked RGMII callback 与 powerup/runtime-PM ownership patch 已在 N8-8D-1 回溯并补入 C1 解释。
+4. **N8-8A-1/8A-2：RTL8211F/phylib/phylink/EEE/LPI — PARTIAL-CLOSED。** 6.18 PHYCR2 bit5 清除与 phylink-managed LPI 条件已确认；DWMAC4 EEE capability 位为 GMAC_HW_FEATURE0 bit13。实际 bit 值、运行态 LPI 和最终 PHYCR2 bit5 仍 unknown。
+5. **N8-8D-1/8D-2：构建来源与 base-image provenance — PARTIAL-CLOSED。** N8-7 final Image source commit、config SHA、patch stack、built-in driver config、DTB hash、initramfs/tool partition 与 U-Boot proper 继承链已追溯；6.1.116 Image exact identity、eMMC SPL 与 JP-TvBox 上游构建链仍未闭环。
+6. **N8-8E：统一五版本差异矩阵与候选排序 — CLOSED。** 已将实机结果、源码差异、最终 N8-7 patch overlay、命中条件与未知证据合并；当前没有可单独解释 N8-7 现象的已证实软件根因。
+7. **N8-8F：最终结论与最小后续建议 — NEXT。** 只总结已证实、条件候选和外部物理边界；明确哪些额外证据需要单独授权。不得由报告自动放行任何 Panther 设备测试、寄存器访问、物理测量、写卡或构建。
 
 ## 7. 本阶段明确不重复的工作
 
@@ -647,4 +647,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 IN PROGRESS；N8-8-0 身份矩阵 PARTIAL-CLOSED；N8-8B-1 首轮静态审查 PARTIAL-CLOSED；N8-8C-1 首轮静态审查 PARTIAL-CLOSED；下一项为 N8-8A-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
+**当前状态：N8-8 IN PROGRESS；N8-8-0/8B-1/8C-1/8A-1/8A-2/8D-1/8D-2 已完成首轮静态审查；N8-8E 统一矩阵 CLOSED；下一项 N8-8F。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
