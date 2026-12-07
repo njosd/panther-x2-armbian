@@ -1,6 +1,6 @@
 # Panther X2 Project A — N8-9 Ethernet/TF comparison build
 
-Status: **preparation only; no kernel build or Etcher image has been produced by this directory yet.**
+Status: **CI build in progress.** Run `47847581620` produced the A 6.1.134 Etcher PREPARE-ONLY artifact; B 6.1.99 reached kernel compilation but failed because its historical config enabled Mali CSF firmware embedding while `mali_csffw.bin` was absent. A follow-up B-only config adjustment is committed in `7908ba127fae45596f283bb94f7ce701822574d5`; it has not yet been built. No hardware boot or Ethernet test has occurred.
 
 ## Purpose and strict scope
 
@@ -54,10 +54,10 @@ The Etcher image depends on the existing eMMC SPL and is not a standalone bootlo
 - `buildenv/buildenv-info.sh` records compiler and host-tool versions.
 - `Dockerfile` builds the ARM64 3E_DATA tool rootfs with the manually invoked DHCP/ping/DNS tools.
 - `prepare-common.sh` reuses the historical static BusyBox binary, replaces the old BL-01 `/init` with the N8-9 interactive init, creates one shared uInitrd and compresses the 3E_DATA rootfs.
-- `build-kernel.sh A|B ...` checks out the exact source/config commits, applies the B DTS mapping only for sample B, normalizes config with the pinned compiler, builds only kernel Image and Panther DTB; all required GMAC/RTL8211F and MMC/TF drivers are built into the kernels, so no modules are packaged.
+- `build-kernel.sh A|B ...` checks out the exact source/config commits, applies the B DTS mapping only for sample B, normalizes config with the pinned compiler, builds only kernel Image and Panther DTB; all required GMAC/RTL8211F and MMC/TF drivers are built into the kernels, so no modules are packaged. For B only, the out-of-scope Mali Bifrost/Midgard kernel drivers are disabled because the pinned config requests an embedded CSF firmware blob that is absent from the source checkout; this does not change the Ethernet/TF test scope.
 - `pack-image.sh A|B ...` packages the sample into the frozen SU08G Etcher raw-image layout, checks the final DTB, filesystem/GPT, U-Boot proper and empty TF SPL region, and emits image hashes.
 
-These scripts have been authored but have **not** been executed as a pipeline. No kernel build, DTB build, Docker rootfs build, uInitrd build, Actions run, TF write or hardware boot has occurred.
+CI status for run `47847581620`: shared inputs passed; A 6.1.134 Image + Panther DTB + Etcher PREPARE-ONLY image passed and was uploaded; B 6.1.99 Image build failed at the unrelated Mali CSF firmware include. The B-only Mali disable adjustment is pending validation. No TF write or hardware boot has occurred.
 
 ## Build policy
 
