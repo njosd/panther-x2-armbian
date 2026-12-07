@@ -166,22 +166,22 @@ jobs:
           cp "$BASE_UBOOT" work/shared/base/JP-TvBox-u-boot.itb
           cp -a work/common/. work/shared/common/
           cat > work/shared/SHARED-INPUTS-MANIFEST.txt <<EOF
-project=Panther-X2-Project-A-N8-9
-scope=Ethernet-and-SU08G-TF-only
-base_run_id=$SOURCE_BASE_RUN_ID
-base_artifact=$SOURCE_BASE_ARTIFACT
-base_artifact_id=$SOURCE_BASE_ARTIFACT_ID
-base_artifact_zip_sha256=$SOURCE_BASE_ARTIFACT_ZIP_SHA256
-base_image_gzip_sha256=$(sha256sum work/shared/base/base.img.gz | awk '{print $1}')
-u_boot_proper_sha256=$(sha256sum work/shared/base/JP-TvBox-u-boot.itb | awk '{print $1}')
-initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID
-initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT
-initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID
-initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ARTIFACT_ZIP_SHA256
-rootfs_snapshot=debian-bookworm-20261201T000000Z
-automatic_network_setup=no
-eMMC_write=none
-EOF
+          project=Panther-X2-Project-A-N8-9
+          scope=Ethernet-and-SU08G-TF-only
+          base_run_id=$SOURCE_BASE_RUN_ID
+          base_artifact=$SOURCE_BASE_ARTIFACT
+          base_artifact_id=$SOURCE_BASE_ARTIFACT_ID
+          base_artifact_zip_sha256=$SOURCE_BASE_ARTIFACT_ZIP_SHA256
+          base_image_gzip_sha256=$(sha256sum work/shared/base/base.img.gz | awk '{print $1}')
+          u_boot_proper_sha256=$(sha256sum work/shared/base/JP-TvBox-u-boot.itb | awk '{print $1}')
+          initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID
+          initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT
+          initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID
+          initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ARTIFACT_ZIP_SHA256
+          rootfs_snapshot=debian-bookworm-20261201T000000Z
+          automatic_network_setup=no
+          eMMC_write=none
+          EOF
           find work/shared -type f -print0 | sort -z | xargs -0 sha256sum > work/shared/SHARED-SHA256SUMS
 
       - name: Upload immutable shared inputs
