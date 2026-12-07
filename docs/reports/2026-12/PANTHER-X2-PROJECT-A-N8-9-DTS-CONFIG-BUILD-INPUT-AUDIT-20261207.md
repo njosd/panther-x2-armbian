@@ -159,7 +159,37 @@ N8-9 自有 workflow 必须固定两个源码 SHA、配置 blob/仓库 commit、
 
 A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP 产品线和配置模板均不同。实机测试若 A/B 结果不同，应结合本节列出的静态差异和启动日志缩小原因；若结果相同，也不能据此证明所有 clock/GRF 差异都无影响。不得只凭代码差异宣称根因。
 
-## 6. 当前结论
+## 6. Etcher 镜像布局与现有启动链 artifact 审计
+
+本轮读取现有 GitHub Actions artifact，而非仅依据 workflow 文本推断：
+
+- 基础包：run `46822082317`，artifact ID `15575948214`，名称 `panther-x2-project-a-3e-SU08G-PREPARE-ONLY`。
+- 原始 TF 镜像 SHA-256：`a1ba94a822a104719c40009873c192ee1f8fa9227c61de224c98b2e51a31179e`。
+- 压缩镜像 SHA-256：`5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb`。
+- 独立 JP-TvBox `u-boot.itb` SHA-256：`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`，大小 1,464,832 bytes。
+- 从压缩 raw image 实际提取 LBA 16384、2861 sectors 后，与 artifact 内独立 `JP-TvBox-u-boot.itb` 逐字节相同，SHA-256 一致。
+- TF LBA 64–16383（8 MiB 前的 SPL 区域）经 raw image 解压抽取后全零，**TF image 不包含 idbloader/SPL**。这与既有启动链设计一致，并非镜像缺件。
+
+既有 P1 启动链报告确认的当前混合启动方式：
+1. eMMC user-area LBA 64：现有 Panther X2/E25 SPL，SHA-256 `990afd3e1a96094a1b6ef0b32ea55cb9cb2d6de53bd7e368d6c77fea4eddd91e`；本项目不改写该 SPL。
+2. TF LBA 16384：JP-TvBox U-Boot proper，使用上面已回读验证的 SHA。
+3. TF 第一分区：boot.scr、kernel Image、uInitrd、Panther X2 DTB。
+
+因此 N8-9 Etcher 镜像明确采用**依赖现有 eMMC SPL 的混合启动布局**，不是可在没有该 SPL 的任意设备上独立启动的完整 bootloader image。A/B 使用同一 eMMC SPL 前置条件、同一 TF LBA16384 U-Boot proper、同一 GPT/分区布局；不向 eMMC 写入任何内容。
+
+现有 G6-A 基础镜像可复用的仅限：
+- 8GB SU08G raw image 容量和 GPT/分区布局（PANTHER_BOOT 从 LBA 32768 开始，512 MiB ext4；其余为数据分区）；
+- 已回读确认的 TF LBA16384 JP-TvBox U-Boot proper；
+- Bookworm snapshot `20261201T000000Z` 的工具数据分区作为 packaging/tool rootfs 候选。
+
+不可直接复用的内容：
+- G6-A kernel Image（6.18.63）及 G5-A2 DTB；
+- G6-A 的 `uInitrd`。其 BusyBox 1.37.0 是静态编译，但 applet 清单只有 ash、ip、sleep、test 等；manifest 明确 `busybox_other_network_applets=excluded`、`dhcp_ip_configuration=not_performed`，没有 `udhcpc`/ping/nc 等网络测试 applet。
+- 旧的 3E BL-01 init 脚本和 EEE 自动处理行为；N8-9 需要独立、明确的 DHCP/双向网络测试启动脚本，不能把 3E baseline 当作网络验证 initramfs。
+
+现有 workflow 的 `actions/checkout@v6`、`download-artifact@v6`、`upload-artifact@v6` 以及 runner apt 依赖并非全部以不可变 SHA/快照固定；它是 3E package workflow，不是 N8-9 kernel build workflow。N8-9 需新建专用、可复现的 build/package workflow，并固定 actions SHA、container/toolchain、apt snapshot、源代码/配置/patch manifest。可复用既有 raw-image layout 和已验证 U-Boot proper，但不得直接复用 6.18.63 的 kernel/initramfs/DTB。
+
+## 7. 当前结论
 
 ### 已确认（静态）
 1. A/B 源码候选及 commit 已识别。
