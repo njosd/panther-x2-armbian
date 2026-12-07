@@ -30,13 +30,13 @@ The shared EHCI/OHCI → USB2PHY1 provider concern exists in the 6.1.65 golden t
 
 ## Etcher image boot chain
 
-The prepared-only image uses the already verified mixed boot chain:
+The prepared-only image is designed for the previously audited mixed boot chain (the current eMMC SPL is not re-read by CI):
 
-1. existing eMMC user-area LBA64 SPL (read-only prerequisite; never written by N8-9);
+1. existing eMMC user-area LBA64 SPL (read-only prerequisite; never written by N8-9; SHA below is a historical backup-audit reference, not re-read during N8-9 packaging);
 2. TF LBA16384 JP-TvBox U-Boot proper, SHA-256 `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`;
 3. TF PANTHER_BOOT kernel Image, uInitrd and Panther X2 DTB.
 
-The Etcher image is dependent on the existing eMMC SPL and must not be described as a fully standalone bootloader image. Use SU08G only; leave SN64G and eMMC untouched.
+The Etcher image is dependent on the existing eMMC SPL and must not be described as a fully standalone bootloader image. The recorded eMMC SPL SHA is a historical backup-audit reference only; runtime/current-device identity remains unverified in N8-9. Use SU08G only; leave SN64G and eMMC untouched.
 
 ## Build policy
 
