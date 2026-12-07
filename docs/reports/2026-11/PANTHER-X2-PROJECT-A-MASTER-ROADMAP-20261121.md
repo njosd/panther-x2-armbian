@@ -1252,3 +1252,5 @@ USB2 provider 对应风险也已定位：Panther DTS 启用 host0 EHCI/OHCI 与 
 另审计现有 G6-A SU08G Etcher artifact（run 46822082317 / artifact 15575948214），对 raw image 解压后确认 LBA64–16383 无 SPL，LBA16384 的 JP-TvBox U-Boot proper 与独立 artifact 逐字节相同（SHA-256 a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce）。这符合既有混合启动链：eMMC LBA64 现有 SPL → TF LBA16384 JP-TvBox proper → TF kernel/initramfs/DTB；N8-9 不写 eMMC，manifest 必须明确依赖当前 eMMC SPL。现有 G6-A raw layout/工具数据分区可作为打包参考，但 6.18.63 Image、G5-A2 DTB、G6-A uInitrd 和 3E 自动脚本不能直接复用；G6-A initramfs BusyBox 排除了 udhcpc 等网络 applet，N8-9 需另建网络测试 initramfs。
 
 两份历史配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均指向 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1（2024-11-19 build）。N8-9 首选 A/B 共用该交叉编译器；官方 x86_64 tarball SHA256、host build container/dependencies 尚未固定。配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，A/B 使用独立 LOCALVERSION 与 modules manifests。
+
+Arm GNU Toolchain 14.2.Rel1 x86_64→AArch64 官方 tarball SHA256 候选已定位为 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，Buildroot 2026-03 recipe 标明该值来自 Arm 官方 checksum sidecar；尚未直接下载复核，构建前仍需实际 SHA256 验证。
