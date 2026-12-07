@@ -16,7 +16,7 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
 
 COPY 3e/ /3e/
 
-RUN chmod 0755 /3e/enter-3e.sh /3e/boot-baseline.sh /3e/profiles/platform-readonly.sh && \
+RUN chmod 0755 /3e/enter-3e.sh && \
     mkdir -p /evidence/baseline /evidence/platform /archive /tmp/3e && \
     printf '%s\n' \
       'project=Panther-X2-Project-A-N8-9' \
