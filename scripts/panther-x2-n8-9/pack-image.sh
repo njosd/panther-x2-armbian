@@ -95,7 +95,7 @@ install -m 0644 "$KERNEL_OUT/metadata/N8-9-DTS-ADAPTATION.txt" "$MNT_BOOT/n8-9/N
 install -m 0644 "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" "$MNT_BOOT/n8-9/N8-9-KERNEL-MANIFEST.txt"
 install -m 0644 "$KERNEL_OUT/SHA256SUMS" "$MNT_BOOT/n8-9/KERNEL-SHA256SUMS"
 
-# Verify the tool environment and per-kernel module directory before finalizing.
+# Verify the minimal interactive network-test environment before finalizing.
 for command_path in \
     /bin/bash /usr/sbin/ethtool /usr/bin/tcpdump /usr/bin/iperf3 \
     /usr/sbin/dhclient /usr/bin/ping /usr/bin/dig; do
