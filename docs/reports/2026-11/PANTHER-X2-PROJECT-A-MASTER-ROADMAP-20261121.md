@@ -1256,3 +1256,8 @@ DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/
 Arm GNU Toolchain 14.2.Rel1 x86_64→AArch64 官方 tarball 已在 `ophub/kernel` GitHub Release `toolchain` 中找到，asset size 152,227,388 bytes、API digest `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，与 Buildroot 2026-03 recipe 引用的 Arm 官方 checksum sidecar 一致；尚未下载 tarball，构建前仍需实际 SHA256 验证。
 
 N8-9 后续静态核对还确认 B 的 Panther DTS include 闭包完整：rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi，以及 11 个 dt-bindings headers 均存在；尚未运行 dtc，不能视为 DTB 编译通过。
+
+
+### 2026-12-07：N8-9 工具链与网络测试用户态输入进一步收敛
+
+N8-9 两份历史配置记录相同 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1。已从 Ophub Release 找到对应 x86_64 cross toolchain 资产，SHA-256 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`；尚未下载执行版本核验。现有 G6-A raw image 可作为 SU08G 8GB GPT 布局与 JP-TvBox U-Boot proper（TF LBA16384）的包装参考，但 G6-A uInitrd 和 3E BL-01 自动脚本不可复用；N8-9 必须单独构建网络测试 initramfs。现有 3E_DATA Bookworm 工具箱有 iproute2/ethtool/tcpdump/iperf3/kmod/python3，但缺 DHCP client、ping、DNS 工具，需固定 snapshot 补入 isc-dhcp-client/iputils-ping/bind9-dnsutils。A/B modules 按各自 kernel release 放入同一数据分区的不同 /lib/modules 目录。仍未构建、未刷写 TF、未访问实机或写 eMMC。
