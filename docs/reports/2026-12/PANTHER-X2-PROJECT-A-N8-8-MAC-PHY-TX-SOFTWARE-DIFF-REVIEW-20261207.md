@@ -845,3 +845,91 @@ PCAP：`N8EEEON01.pcap`、`N8EEEOFF01.pcap`（历史记录位置：`/Users/osd/D
 5. N8-7 归档启动日志显示 GMAC probe、RGMII 初始化、DWMAC4 capability decode、PHYCR2 probe readback 均继续完成；日志没有出现本次检索范围内的 runtime-PM usage-count underflow 文本。该日志证据支持正常 probe 路径，但不能替代完整的 PM reference lifecycle 静态证明。
 
 **当前结论：** patch 0003 的 `-EACCES` 处理与 Linux 6.18 runtime-PM API 语义一致；暂未发现这个单点逻辑本身存在错误。完整状态机与 callback 配对仍是下一项静态审查任务，不对设备做测试。
+
+## 2.4 N8-8 历史黄金线与 RK35xx BSP 分界补充审查（2026-12-07）
+
+**状态：只读源码/仓库证据补充完成；根因仍未确认。** 本节补充用户在本轮明确的升级历史，并把既有源码、DTS、MDIO/PHY、时钟与启动链证据放在同一时间线上。它不撤销 N8-8 的 CLOSED 状态，也不代表新增实机测试。
+
+### 2.4.1 必须保留的实机版本时间线
+
+- 6.1.65 是目前已找到的早期原始镜像；Dropbox 中未找到 6.1.116 原始镜像。
+- 6.1.116 不是全新安装：它是在 6.1.65 正常系统上经过数次升级得到，网络仍正常。
+- 从该 6.1.116 状态升级到 6.1.174、6.1.19x 后网络故障；全新安装 6.12.x、6.18.x 也出现网络故障。
+- 因此，“升级得到的 6.1.116 正常”不能被替换成“全新安装的 6.1.116 正常”。两种安装路径的 U-Boot/SPL、启动环境、持久化配置及设备初始状态是否一致，尚未证明。
+- 这条时间线支持检验“继承状态 A 在 65→116 升级路径中保留、在后续版本/新装路径中丢失或改变”的假设，但 A 的具体内容尚未知；这只是待验证假设，不是事实结论。
+
+### 2.4.2 产品线分界：6.1.116 → 6.1.174 不只是小版本升级
+
+| 版本 | 当前识别的源码产品线 | 证据等级/限制 |
+|---|---|---|
+| 6.1.65 | Ophub general kernel（源码候选 unifreq/linux-6.1.y） | 原始镜像与实机正常已确认；精确 Image build commit 未闭环 |
+| 6.1.116 | Ophub general kernel（比较端点 unifreq/linux-6.1.y） | 实机正常且来自 6.1.65 升级路径已确认；不是原始镜像，精确 build commit 未闭环 |
+| 6.1.174-rk35xx | Rockchip RK35xx BSP（ophub/linux-6.1.y-rockchip） | Actions run #296 / job #129816642520 已确认 source hash c2f148dece4b67ebd30aefad1bdd1990f41e5633、kernel_config=kernel-config/release/rk35xx |
+| 6.12.81-rk35xx | Rockchip RK35xx BSP（ophub/linux-6.12.y-rockchip） | 已有源码/构建与实机证据；不代表与 6.1.174 完全相同的执行路径 |
+| 6.18.63 | Ophub linux-6.18.y 新内核线 | N8-7 交付构建身份已有较强绑定；不能直接套用 6.1.174 BSP 差异解释 |
+
+**关键判断：** 6.1.116→6.1.174 同时跨越 general kernel→RK35xx BSP 产品线；它不是仅由 58 个 patch-level 版本差异构成的干净升级比较。该分界是高价值调查线索，但尚不能证明 BSP 导入本身就是故障原因。
+
+### 2.4.3 Panther X2 DTS/DTB 对照
+
+- 6.1.65 与 6.1.116 的 Panther 板级 DTS blob 完全相同：`1e3153c392d8de617f72b3133eaeddf45569bde8`。
+- 6.1.116 与 6.1.174 的 Panther board DTS 中 GMAC1 覆盖项一致：RGMII、`clock_in_out="input"`、PHY supply、TX/RX delay、reset GPIO、PHY address 和 pinctrl 未见差异。
+- 两者板级 DTS 的语义差异集中在 USB host/PHY 节点，不是 GMAC1。
+- SoC `rk356x.dtsi` 在 6.1.174 增加 `pclk_xpcs` 与 `clk_xpcs_eee`；Panther 使用 RGMII，不走 SGMII/QSGMII XPCS 分支，不能直接用这两个 clock 解释故障。
+- G0-P4 已记录 6.1.116 DTB 与某一 6.18.63 审查工件 DTB SHA256 相同（`5d2e5ff87df7a4e4e0d199efa8db24fbf8ef5143b5ba39f7b15cc50e1352df82`），而两版本网络表现不同。该证据只针对该组实际工件，不能扩大成所有 6.18 DTB 均相同。
+
+**结论：** 目前没有证据支持 Panther board GMAC DTS 属性差异是 6.1.174 回归的直接根因；DTB 也不足以单独解释 6.1.116 与 6.18.63 的表现差异。U-Boot/SPL、FDT 传递、启动环境和 PHY 初始状态仍未排除。
+
+### 2.4.4 RTL8211F 驱动与 MDIO workaround 顺序
+
+对照源码端点：
+- `unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e`
+- `ophub/linux-6.1.y-rockchip@c2f148dece4b67ebd30aefad1bdd1990f41e5633`
+
+`drivers/net/phy/realtek.c` 中 `rtl821x_probe()`、`rtl821x_resume()`、`rtl8211f_config_intr()` 等主要逻辑基本一致；`rtl8211f_config_init()` 存在 LED 配置代码位置调整，但 Panther 未设置 `realtek,led-data`，当前没有证据表明这会改变 Panther 实际执行路径。因此尚无证据把故障归因于 RTL8211F 驱动算法在 BSP 中被重写。
+
+6.1.116 的 MDIO 初始化顺序需按真实调用顺序理解：
+1. MDIO bus 注册并扫描 PHY；
+2. Realtek PHY probe 读取并缓存 PHYCR1/PHYCR2 的部分状态；
+3. STMMAC 在 bus register 返回后执行四次 MDIO workaround 写入（含 PHYCR2 写入及 BMCR software reset）；
+4. 后续 PHY attach / phylink config_init；
+5. Realtek config_init 按 probe 时缓存值恢复部分 PHYCR1 ALDPS、PHYCR2 CLKOUT 状态，配置 RGMII delay，并执行其 reset 路径；
+6. PHY autoneg/link-up。
+
+6.1.174 缺少该组 STMMAC 四次写入，但 Realtek 驱动主要逻辑仍相近。由于 probe 缓存与后续恢复存在交互，不能把“6.1.174 缺少四次写入”直接等同于“最终 PHY 寄存器必然不同”。目前没有对应 PHYCR1/PHYCR2 最终运行时 readback，最终寄存器状态必须标记 **UNKNOWN**。
+
+特别是 workaround 中 `0x1801` 的位语义、两次 soft reset 对相关状态的影响，以及 Realtek probe cache 是否覆盖其中部分修改，仍需以精确寄存器定义/驱动代码和已有事务证据闭环。6.1.116 正常而 6.1.174 故障，是解释该 workaround 实际作用时必须正面处理的反证。
+
+### 2.4.5 RK35xx BSP GMAC clock 与 DMA reset 差异
+
+既有 P3/D3 源码审计确认：
+- 6.1.116 general 路径采用 bulk clock enable、错误检查及约 5ms settle；
+- 6.1.174/6.12.81 RK35xx BSP 路径采用逐项 clock enable，部分错误处理较弱，settle 时间约 100–200µs；
+- 6.1.116 取 `stmmac_clk` 作为 MDC divider 输入，6.1.174 使用 `pclk_mac`；
+- 6.1.116 DMA reset 前有约 1500ms 等待并以 10ms 间隔轮询；6.1.174 缺少该等待，轮询间隔约 0.5ms。
+
+这些是**源码行为差异**，不是实机时钟失败或 reset timeout 的证据。6.18 路径恢复了 bulk enable、错误检查和约 5ms settle，因此 6.1.174/6.12.81 的短 settle 不能作为 6.18 故障的共同根因。6.1.174 的 `mac_requires_rxc` / `phylink_prepare_resume()` 属于恢复路径行为，不能直接解释冷启动首次 link-up。
+
+### 2.4.6 U-Boot/SPL 与继承状态仍是未闭合变量
+
+- 6.1.116 实机 eMMC boot region 的 U-Boot 文件已完成哈希核验并匹配 Ophub Panther X2 U-Boot。
+- 6.1.65 原始镜像 FIT 默认 FDT 指向 Radxa E25，但 Linux 启动配置会加载 Panther X2 DTB；不能把 FIT 默认 FDT 当作 Linux 实际使用的 FDT。
+- 6.1.65 当时实际使用的完整 SPL/U-Boot 组合、6.1.65→6.1.116 升级期间是否替换启动链，以及持久化启动环境是否变化，尚未完全闭环。
+- 不重复已完成的 P2 启动链检查；仅从仓库已有哈希、镜像内容、启动日志与构建来源记录中继续查缺口。
+
+### 2.4.7 当前结论与后续分工
+
+**已确认：**
+- 6.1.116 的正常状态来自 6.1.65 升级路径；不能假定 fresh 6.1.116 等价。
+- 6.1.116→6.1.174 跨越 general kernel 与 RK35xx BSP 产品线。
+- Panther GMAC board DTS 未发现足以解释故障的差异。
+- RTL8211F 驱动核心初始化算法未发现明确的 BSP 重写回归。
+- RK35xx BSP 的 GMAC clock / DMA reset 路径与 general kernel 存在明确源码差异。
+
+**未确认：**
+- 任一候选差异是否在历史实机上触发并导致 TX 故障；
+- 6.1.116 workaround 的最终 PHY 寄存器效果；
+- 6.1.65→6.1.116 升级过程中的 SPL/U-Boot/环境变量变化；
+- 6.1.116 与 6.1.174 实际运行 Image 的逐字节构建身份是否完全绑定。
+
+**后续：** N8-8 保持软件审查结项，不再无限扩展相同源码差异。用户已提出新增 N8-9 对照验证：定位 2025 年 RK35xx BSP 首次导入的真实上游提交/版本边界，选择导入前后紧邻且确实不同的两个 BSP 版本，分别制作独立 Etcher 可烧录包并进行实机对照。版本边界尚待确认，未开始构建；不在此之前猜测版本号或触发重复构建。
