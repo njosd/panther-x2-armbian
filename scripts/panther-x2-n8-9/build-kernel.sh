@@ -100,6 +100,14 @@ EOF
       "https://raw.githubusercontent.com/ophub/kernel/$CONFIG_SHA/$CONFIG_PATH" \
       -o "$CONFIG_TEMPLATE"
     cp "$CONFIG_TEMPLATE" "$SRC/.config"
+    # GPU/display acceleration is outside the N8-9 Ethernet + TF comparison.
+    # The pinned BSP config enables Mali Bifrost CSF and requests an embedded
+    # firmware blob (mali_csffw.bin) that is not present in this source checkout.
+    # Disable only the unrelated Mali kernel drivers; retain all network/TF config.
+    if [ "$SAMPLE" = "B" ]; then
+        "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_BIFROST
+        "$SRC/scripts/config" --file "$SRC/.config" --disable MALI_MIDGARD
+    fi
     "$SRC/scripts/config" --file "$SRC/.config" --set-str LOCALVERSION "$LOCALVERSION"
     "$SRC/scripts/config" --file "$SRC/.config" --disable LOCALVERSION_AUTO
     touch "$SRC/.n8-9-source-prepared"
@@ -141,6 +149,8 @@ grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALV
 if [ "$SAMPLE" = "A" ]; then
     require_config "CONFIG_STMMAC_SELFTESTS=y"
 else
+    grep -Fxq "# CONFIG_MALI_BIFROST is not set" "$SRC/.config" || fail "out-of-scope Mali Bifrost driver is still enabled"
+    grep -Fxq "# CONFIG_MALI_MIDGARD is not set" "$SRC/.config" || fail "out-of-scope Mali Midgard driver is still enabled"
     require_config "CONFIG_STMMAC_FULL=y"
     require_config "CONFIG_STMMAC_ETHTOOL=y"
     require_config "CONFIG_DWMAC_ROCKCHIP_TOOL=y"
@@ -207,6 +217,11 @@ install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPT
     echo "localversion=$LOCALVERSION"
     echo "modules_build=omitted_all_required_ethernet_and_mmc_drivers_builtin"
     echo "modules_modversions=$EXPECT_MODVERSIONS"
+    if [ "$SAMPLE" = "B" ]; then
+        echo "gpu_kernel_drivers=disabled_out_of_scope_mali_firmware_not_required"
+    else
+        echo "gpu_kernel_drivers=historical_general_config"
+    fi
     echo "rootfs_snapshot=debian-bookworm-20261201T000000Z"
     echo "rootfs_tar_zst_sha256=$(sha256sum "$ROOTFS_TAR_ZST" | awk '{print $1}')"
     echo "dts_compile=PASS"
