@@ -43,7 +43,7 @@ LOOP=""
 LOOP_PART_NODES=()
 ensure_loop_partition_nodes() {
     local loop_name="${1##*/}" sys_partition part_name major minor
-    for sys_partition in "/sys/block/$loop_name/"\"$loop_name\"p*; do
+    for sys_partition in /sys/block/"$loop_name"/"$loop_name"p*; do
         [ -r "$sys_partition/dev" ] || continue
         part_name="${sys_partition##*/}"
         IFS=: read -r major minor < "$sys_partition/dev"
