@@ -50,7 +50,7 @@ Panther X2 的 GMAC1 SoC DTS 节点地址为 `0xfe010000`，因此匹配实例 I
 3. 完成 `rk_gmac_setup()` 与 `rk_gmac_clk_init()`；
 4. 交由 `devm_stmmac_pltfr_probe()` 统一执行 platform/core probe；Rockchip powerup 由注册的 `plat_dat->init` 生命周期回调触发，而不是在 rk_gmac_probe 中直接提前调用。
 
-因此两版的硬件初始化相对 STMMAC core probe 的先后关系不同。6.18 的 probe 函数仍非“纯读取”：`rk_gmac_setup()` 会取得 regulator/syscon/clock 资源，clock init 对 RMII/PHY clock 可能设置 rate；真正 powerup 会 enable clocks、写 GRF mode/delay、enable phy-supply regulator，并涉及 runtime PM。**仅将驱动绑定或恢复 DT status 就可能触发硬件副作用，绝不能作为无害探测。**
+**2026-12-07 N8-8 调用图复核更正：** callback API 迁移了，但相对 STMMAC core 初始化的实际调用顺序并未改变。6.1.65 中 rk_gmac_probe() 在调用 stmmac_dvr_probe() 前直接执行 rk_gmac_powerup()；6.18.63 中 rk_gmac_probe() 注册 plat_dat->init = rk_gmac_init 后调用 devm_stmmac_pltfr_probe()，其调用链进入 stmmac_dvr_probe()，而 stmmac_dvr_probe() 的第一步就是调用 plat_dat->init()，之后才进入 __stmmac_dvr_probe() 的 reset/初始化路径。因此两个版本都在 STMMAC core 的 __stmmac_dvr_probe() 之前执行 Rockchip powerup。变化是 callback/API 归属，不是相对 core probe/reset 的先后顺序。不得仅凭 callback 迁移推断硬件 powerup 时序改变。6.18 的 probe 函数仍非“纯读取”：`rk_gmac_setup()` 会取得 regulator/syscon/clock 资源，clock init 对 RMII/PHY clock 可能设置 rate；真正 powerup 会 enable clocks、写 GRF mode/delay、enable phy-supply regulator，并涉及 runtime PM。**仅将驱动绑定或恢复 DT status 就可能触发硬件副作用，绝不能作为无害探测。**
 
 ### 2.4 Clock 管理变化
 
