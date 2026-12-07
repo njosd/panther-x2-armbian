@@ -24,7 +24,7 @@ echo "No EEE, PHY, MDIO, GRF, CRU, or MMIO writes are performed by /init."
 mkdir -p /proc /sys /dev /run /mnt/3e
 mount -t proc proc /proc || echo "WARNING: procfs mount failed"
 mount -t sysfs sysfs /sys || echo "WARNING: sysfs mount failed"
-mount -t devtmpfs devtmpfs /dev || fallback_shell "devtmpfs mount failed"
+if ! test -c /dev/console; then\n    mount -t devtmpfs devtmpfs /dev || fallback_shell "devtmpfs mount failed"\nfi
 
 # Identify the test TF by its MMC product name, not by assuming mmcblk numbering.
 TF_BLOCK=""
