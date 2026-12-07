@@ -1,0 +1,62 @@
+#!/bin/sh
+# Panther X2 N8-9 interactive test initramfs.
+# Existing eMMC SPL -> JP-TvBox U-Boot proper from TF -> Linux Image/uInitrd/DTB from TF.
+# The only writable filesystem is the SU08G TF 3E_DATA partition for append-only evidence.
+# No automatic eth0-up, EEE change, DHCP, ARP, ping, or test-frame transmission.
+PATH=/bin:/sbin
+HOME=/
+PS1='(panther-x2-n8-9) # '
+export PATH HOME PS1
+
+fallback_shell() {
+    echo
+    echo "N8-9 interactive environment did not complete: $1"
+    echo "The RAM initramfs remains available for manual inspection."
+    exec /bin/sh -i
+}
+
+echo
+echo "=== Panther X2 Project-A N8-9 interactive test environment ==="
+echo "Target: SU08G TF 3E_DATA; eMMC is never mounted."
+echo "No network interface state or IP configuration is changed automatically."
+echo "No EEE, PHY, MDIO, GRF, CRU, or MMIO writes are performed by /init."
+
+mkdir -p /proc /sys /dev /run /mnt/3e
+mount -t proc proc /proc || echo "WARNING: procfs mount failed"
+mount -t sysfs sysfs /sys || echo "WARNING: sysfs mount failed"
+mount -t devtmpfs devtmpfs /dev || fallback_shell "devtmpfs mount failed"
+
+# Identify the test TF by its MMC product name, not by assuming mmcblk numbering.
+TF_BLOCK=""
+for attempt in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    for sysdev in /sys/block/mmcblk*/device/name; do
+        test -r "$sysdev" || continue
+        card_name="$(cat "$sysdev" 2>/dev/null || true)"
+        if test "$card_name" = "SU08G"; then
+            TF_BLOCK="${sysdev#/sys/block/}"
+            TF_BLOCK="${TF_BLOCK%/device/name}"
+            break
+        fi
+    done
+    test -n "$TF_BLOCK" && test -b "/dev/${TF_BLOCK}p2" && break
+    TF_BLOCK=""
+    sleep 1
+done
+
+test -n "$TF_BLOCK" || fallback_shell "SU08G TF card was not identified"
+TF_PART="/dev/${TF_BLOCK}p2"
+test -b "$TF_PART" || fallback_shell "SU08G 3E_DATA partition is absent: $TF_PART"
+
+echo "Identified SU08G as $TF_BLOCK; 3E_DATA partition is $TF_PART."
+if ! mount -t ext4 -o rw,noatime "$TF_PART" /mnt/3e; then
+    fallback_shell "could not mount SU08G 3E_DATA read-write"
+fi
+
+test -x /mnt/3e/3e/enter-3e.sh || fallback_shell "3E entry helper is missing"
+test -x /mnt/3e/3e/boot-baseline.sh || fallback_shell "read-only BL-02 helper is missing"
+
+echo "3E_DATA mounted. Entering the offline ARM64 3E shell without running BL-02 automatically."
+echo "Run the network test steps manually; no DHCP or test traffic has been started."
+/mnt/3e/3e/enter-3e.sh /mnt/3e --interactive || echo "WARNING: 3E interactive entry returned an error"
+echo "Returned from 3E. The RAM initramfs shell remains available."
+exec /bin/sh -i
