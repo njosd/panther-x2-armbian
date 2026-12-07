@@ -101,6 +101,64 @@ B 的 SoC 树中存在 Panther DTS 所需的 GMAC1、MDIO1 和相关 RGMII/MDIO 
 
 N8-9 自有 workflow 必须固定两个源码 SHA、配置 blob/仓库 commit、GCC/toolchain 精确版本、脚本/Actions SHA、DTS patch、U-Boot/SPL、rootfs/initramfs、打包脚本和 bootargs。当前尚未完成全部输入 manifest。
 
+## 5. A/B 网络驱动关键路径静态对照
+
+对 A/B 固定源码中 RK GMAC glue、STMMAC core、DWMAC4 core 和 Realtek PHY 驱动做函数级比较。以下只描述源码差异，不代表实机执行路径已被观测。
+
+### 5.1 文件级来源
+
+| 文件 | A general blob | B BSP blob | 完全相同 |
+|---|---|---|---|
+| `drivers/net/ethernet/stmicro/stmmac/dwmac-rk.c` | `514f1ac0dea2d49cd4f581a48db2b02160187d0a` | `a0d227a6fec2cc49f5d31bcc3d37d478efde0f59` | 否，B 明显扩展 |
+| `stmmac_main.c` | `f3cffb050cd1568853fc3ed31dc7dae34e032bbd` | `0671017f170691ceefb30a4e641d3175fcabc58f` | 否 |
+| `dwmac4_core.c` | `c75868f3ceae1073ed5f0afcff7dcd1dafa27f1f` | `c3efee65c100c7aa3c6867a69e4012edf1a58ce2` | 文件不同，但核心函数下述相同 |
+| `dwmac4_dma.c` | `d99fa028c6468ef988482c80dc5a941283e530f9` | 同一 SHA | **是** |
+| `drivers/net/phy/realtek.c` | `3d29f78108e746b7a2f99772dabb8374fd78f278` | `6582d331e72db3af44ed336bf8bd9083f2543f4d` | 否 |
+
+### 5.2 RK3568 GMAC glue：存在真实的时钟路径差异
+
+对 Panther 使用的 `rk3568_set_to_rgmii()`、`rk3568_set_gmac_speed()`、`rk_gmac_clk_init()`、`gmac_clk_enable()`、`rk_gmac_powerup()` 和 `rk_gmac_probe()` 进行逐函数核对：
+
+1. **时钟获取策略不同。**
+   - A 用 `devm_clk_bulk_get_optional()` 获取 SoC clock list，并检查错误；另外单独获取 `stmmaceth`，缺失时返回错误。
+   - B 分别调用 `devm_clk_get()`，多数失败只打印错误而不使 probe 失败；其后 enable 阶段跳过 `IS_ERR()` 的 clock，但没有检查 `clk_prepare_enable()` 返回值。
+2. **时钟启用/稳定等待不同。**
+   - A 用 `clk_bulk_prepare_enable()`，检查返回值；PHY clock enable 也检查错误；随后等待 `mdelay(5)`。
+   - B 分项 enable 多路 MAC/PHY/XPCS clocks，未检查各次 enable 的返回值；执行 Rockchip CSU disable，并只等待 `usleep_range(100, 200)`。
+   - 这不是单纯代码风格差异：错误传播与 enable 后等待窗口均发生改变，是 B 样本应重点观察的初始化差异。
+3. **RGMII GRF 写入顺序不同。**
+   - A 先向 GMAC CON0 写 TX/RX delay value，再向 CON1 写 RGMII interface select 与 delay enable。
+   - B 先向 CON1 写 interface select/delay enable，再向 CON0 写 delay value；B 通过 `DELAY_ENABLE/DELAY_VALUE` 宏处理 -1 sentinel。
+   - Panther DTS 使用 `phy-mode = "rgmii"` 且提供非负 `tx_delay=0x30`、`rx_delay=0x10`，因此两套宏在最终 enable/value 语义上对应同一组 delay，但写入顺序不同。是否会产生可观察的启动瞬态，静态代码不能证明。
+4. `rk_gmac_powerup()` 在 B 中增加 ops null checks，并调整 RGMII-ID 类接口的 -1 sentinel 语义；Panther 使用 plain RGMII，不走 ID 模式。B 的 probe 还设置 `sph_disable`、集成 PHY power callback、CSU init 和 loopback sysfs；其中集成 PHY power callback不应直接套用到 Panther 外接 RTL8211F。
+
+**静态判断：** 首次 BSP 导入时已存在的高价值差异是 clock get/enable 错误处理、5ms 对 100–200µs 的等待差异，以及 GRF RGMII delay 写入顺序。它们是候选解释，不是已证实根因。
+
+### 5.3 STMMAC TX 数据路径：提交与 tail-pointer 代码相同
+
+函数级比较结果：
+- `stmmac_xmit()`：A/B 函数体完全相同。
+- `stmmac_flush_tx_descriptors()`：A/B 函数体完全相同；均执行 `wmb()`，按 descriptor size 计算 `dma_tx_phy + cur_tx * desc_size`，再调用 `stmmac_set_tx_tail_ptr()`。
+- `stmmac_mac_link_up()`、`stmmac_open()`：A/B 完全相同。
+- `dwmac4_core_init()`、`dwmac4_debug()`、`dwmac4_irq_status()`、`dwmac4_setup()`：A/B 完全相同；`dwmac4_dma.c` 文件 SHA 也相同。
+- `stmmac_tx_clean()`：B 删除了 A 的 `pending_packets` 参数和 pending 标志设置，改为在仍有待清 descriptor 时调用 `stmmac_tx_timer_arm()`。这是 completion/reclaim 后续调度差异，不改变 `stmmac_xmit()` 的 descriptor 提交主体。
+- `stmmac_init_phy()`：B 增加 integrated PHY power callback 调用；Panther 是外接 RTL8211F，不属于 integrated PHY 场景。
+
+因此 A/B 的基础 TX descriptor 构造、OWN handoff、wmb 与 tail-pointer 地址计算没有发现函数体差异。若 B 实机出现 TX 差异，优先把观测点放在平台初始化/clock/GRF 路径与 completion scheduling，而不是先假定 descriptor 提交算法已被重写。
+
+### 5.4 RTL8211F 驱动：核心路径基本相同
+
+- `rtl821x_probe()`：完全相同，包括读取并缓存 PHYCR1 ALDPS 位、PHYCR2 CLKOUT 位。
+- `rtl821x_resume()`：完全相同。
+- `rtl8211_config_aneg()`：完全相同。
+- `rtl8211f_config_init()`：A 比 B 多出可选 `realtek,led-data` 写 LED 寄存器的代码；Panther DTS 没有该属性，因此该差异不会进入 Panther 的该分支。PHYCR1、RGMII delay、PHYCR2 cache restore 与 soft reset 代码相同。
+
+这再次不支持把 RTL8211F 主体算法差异当成 A/B 的首要变量。
+
+### 5.5 与本次实机对照的关系
+
+A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP 产品线和配置模板均不同。实机测试若 A/B 结果不同，应结合本节列出的静态差异和启动日志缩小原因；若结果相同，也不能据此证明所有 clock/GRF 差异都无影响。不得只凭代码差异宣称根因。
+
 ## 5. 当前结论
 
 ### 已确认（静态）
