@@ -40,11 +40,31 @@ MNT_DATA="$MNT_ROOT/data"
 mkdir -p "$MNT_BOOT" "$MNT_DATA"
 
 LOOP=""
+LOOP_PART_NODES=()
+ensure_loop_partition_nodes() {
+    local loop_name="${1##*/}" sys_partition part_name major minor
+    for sys_partition in "/sys/block/$loop_name/"\"$loop_name\"p*; do
+        [ -r "$sys_partition/dev" ] || continue
+        part_name="${sys_partition##*/}"
+        IFS=: read -r major minor < "$sys_partition/dev"
+        if [ ! -b "/dev/$part_name" ]; then
+            mknod "/dev/$part_name" b "$major" "$minor"
+            chmod 0600 "/dev/$part_name"
+            LOOP_PART_NODES+=("/dev/$part_name")
+        fi
+    done
+}
+remove_loop_partition_nodes() {
+    local node
+    for node in "${LOOP_PART_NODES[@]}"; do rm -f "$node"; done
+    LOOP_PART_NODES=()
+}
 cleanup() {
     set +e
     if mountpoint -q "$MNT_DATA"; then umount "$MNT_DATA"; fi
     if mountpoint -q "$MNT_BOOT"; then umount "$MNT_BOOT"; fi
     if [ -n "$LOOP" ]; then losetup -d "$LOOP"; fi
+    remove_loop_partition_nodes
 }
 trap cleanup EXIT
 
@@ -60,6 +80,7 @@ RAW_BYTES="$(stat -c '%s' "$IMAGE")"
 LOOP="$(losetup --find --show --partscan "$IMAGE")"
 partprobe "$LOOP"
 udevadm settle || true
+ensure_loop_partition_nodes "$LOOP"
 BOOT_PART="${LOOP}p1"
 DATA_PART="${LOOP}p2"
 [ -b "$BOOT_PART" ] || fail "PANTHER_BOOT partition device missing"
@@ -192,6 +213,7 @@ sync
 umount "$MNT_DATA"
 umount "$MNT_BOOT"
 losetup -d "$LOOP"
+remove_loop_partition_nodes
 LOOP=""
 
 sgdisk -v "$IMAGE"
@@ -200,9 +222,11 @@ sgdisk -v "$IMAGE"
 LOOP="$(losetup --find --show --partscan "$IMAGE")"
 partprobe "$LOOP"
 udevadm settle || true
+ensure_loop_partition_nodes "$LOOP"
 e2fsck -fn "${LOOP}p1"
 e2fsck -fn "${LOOP}p2"
 losetup -d "$LOOP"
+remove_loop_partition_nodes
 LOOP=""
 
 # The U-Boot proper at TF LBA 16384 must remain byte-identical to the frozen source.
