@@ -419,7 +419,7 @@ Panther 的 PHY ID 0x001cc916 命中 realtek_drvs[] 中 exact RTL8211F 项，普
 
 #### A1.4 对 N8-7 现象的候选排序
 
-1. **B 级：6.18 EEE/LPI 所有权与调用模型变化。** 源码差异明确且普通 RTL8211F-CG/RGMII 命中；若实机 dma_cap.eee=1，则 6.18 会走 phylink-managed LPI，旧版则由 STMMAC link-up 中 phy_init_eee() / stmmac_eee_init() 管理。PHY bit5 还被新驱动无条件清除。它是当前最值得保留的 PHY 软件候选，但 N8-7 未证明实际 EEE feature/状态及发送瞬间 LPI，不能升级为 A 级或根因。
+1. **D 级：6.18 EEE/LPI 所有权与调用模型变化（非当前主要根因）。** 源码差异明确且普通 RTL8211F-CG/RGMII 命中；若实机 dma_cap.eee=1，则 6.18 会走 phylink-managed LPI，旧版则由 STMMAC link-up 中 phy_init_eee() / stmmac_eee_init() 管理。PHY bit5 还被新驱动无条件清除。但 N8-01 已在 EEE disabled 时复测相同 TX，iMac 仍零捕获，故此差异不作为当前主要根因候选。
 2. **C 级：旧 config_init 尾部 soft reset 被省略。** 确实是 Panther 默认属性组合下的实际调用差异，但缺少 reset 对最终 PHYCR2、RGMII/时钟输出和发送路径的因果证据；PHY 已建立 1Gbps/full link，N8-7 GMAC engine 已进入 XFER，暂不优先。
 3. **D 级：6.18 probe 无条件 PME event clear。** 确实执行，但属于 PHY WOL event 配置，与正常数据 TX 无直接路径关联。
 4. **D 级：LED、VD-only CLKOUT、ALDPS opt-in、PHY IRQ handler、resume delay。** 当前 Panther 普通 CG DT/冷启动条件下不命中或无证据命中，不作为当前 TX 根因候选。
@@ -644,7 +644,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 3. iMac capture 未看到目标帧。因此“Linux 接受帧”与“GMAC 内部 TX engine 活动”已证实，但“RGMII 引脚输出、RTL8211F 接收、线缆上出现有效帧”均未证实。
 4. 6.18.63 最终 N8-7 Image 的 source/config/patch/DTB 身份已基本闭环；其实际运行环境是 N87 RAM initramfs + 只读工具分区，不是完整 Armbian rootfs。
 5. 6.1.174/6.12.81 的逐项 clock enable 错误处理和 100–200µs settle 是历史故障窗口中的高价值回归候选；6.18.63 已恢复 bulk enable、错误检查和 5ms settle，故该差异不能单独解释 N8-7。
-6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI。结项后只读 `ethtool --show-eee eth0` 已确认 EEE `enabled - active`，本端与 link partner 均通告 100M/1G EEE；TX LPI timer 为 1,000,000µs。故 EEE 已启用是实机事实，但 GMAC HW_FEATURE0 bit13 原始值、发送瞬间是否处于 TX LPI、LPI exit/wakeup 是否异常仍未知；该方向维持 B 级，不能判定因果。
+6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI。结项后只读 `ethtool --show-eee eth0` 确认当前 EEE `enabled - active`，双方通告 100M/1G EEE，TX LPI timer 为 1,000,000µs。但 N8-01 已确认 EEE OFF 后 TX 仍零捕获；因此 EEE enabled-active 仅作为运行状态事实，EEE/LPI 根因优先级为 D 级。GMAC HW_FEATURE0 bit13 原始值、发帧瞬间 LPI 状态仍未知，但不据此重启该方向。
 7. 6.18 省略旧版 config_init 尾部 genphy_soft_reset 是真实源码差异，但目前只有 C 级证据；没有最终 PHY 状态或因果证据。
 8. G5-A1 checked RGMII callback、powerup/runtime-PM ownership patch 属于 N8-7 最终 Image 的真实代码；已有正常 probe、PHY attach 和 1Gbps/full link 证据，没有记录其错误回滚路径被触发。
 
