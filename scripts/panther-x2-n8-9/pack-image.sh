@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SAMPLE="${1:?usage: pack-image.sh A|B KERNEL_OUT COMMON_DIR BASE_IMAGE_GZ BASE_UBOOT OUTPUT_DIR REPO_ROOT}"
+KERNEL_OUT="${2:?missing kernel output directory}"
+COMMON_DIR="${3:?missing common payload directory}"
+BASE_IMAGE_GZ="${4:?missing frozen G6-A base image .img.gz}"
+BASE_UBOOT="${5:?missing independent JP-TvBox u-boot.itb}"
+OUTPUT_DIR="${6:?missing output directory}"
+REPO_ROOT="${7:?missing checked-out project repository}"
+
+EXPECTED_BASE_GZIP_SHA="5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb"
+EXPECTED_UBOOT_SHA="a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+EXPECTED_RAW_BYTES="7948206080"
+EMMC_SPL_SHA="990afd3e1a96094a1b6ef0b32ea55cb9cb2d6de53bd7e368d6c77fea4eddd91e"
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+[ "$SAMPLE" = "A" ] || [ "$SAMPLE" = "B" ] || fail "SAMPLE must be A or B"
+[ "$(id -u)" -eq 0 ] || fail "run as root (the workflow must call sudo)"
+[ -s "$BASE_IMAGE_GZ" ] || fail "base image gzip missing"
+[ -s "$BASE_UBOOT" ] || fail "independent U-Boot proper missing"
+[ -s "$COMMON_DIR/uInitrd" ] || fail "N8-9 interactive uInitrd missing"
+[ -s "$KERNEL_OUT/boot/Image" ] || fail "kernel Image missing"
+[ -s "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" ] || fail "Panther DTB missing"
+[ -d "$KERNEL_OUT/rootfs/lib/modules" ] || fail "kernel-specific rootfs/modules missing"
+
+mkdir -p "$OUTPUT_DIR"
+BASE_GZIP_SHA="$(sha256sum "$BASE_IMAGE_GZ" | awk '{print $1}')"
+UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
+[ "$BASE_GZIP_SHA" = "$EXPECTED_BASE_GZIP_SHA" ] || fail "frozen base image gzip SHA mismatch: $BASE_GZIP_SHA"
+[ "$UBOOT_SHA" = "$EXPECTED_UBOOT_SHA" ] || fail "JP-TvBox U-Boot SHA mismatch: $UBOOT_SHA"
+
+KERNELRELEASE="$(cat "$KERNEL_OUT/kernelrelease.txt")"
+IMAGE="$OUTPUT_DIR/panther-x2-n8-9-$SAMPLE-$KERNELRELEASE.img"
+IMAGE_GZ="$IMAGE.gz"
+MNT_ROOT="$OUTPUT_DIR/mnt"
+MNT_BOOT="$MNT_ROOT/boot"
+MNT_DATA="$MNT_ROOT/data"
+mkdir -p "$MNT_BOOT" "$MNT_DATA"
+
+LOOP=""
+cleanup() {
+    set +e
+    if mountpoint -q "$MNT_DATA"; then umount "$MNT_DATA"; fi
+    if mountpoint -q "$MNT_BOOT"; then umount "$MNT_BOOT"; fi
+    if [ -n "$LOOP" ]; then losetup -d "$LOOP"; fi
+}
+trap cleanup EXIT
+
+echo "=== N8-9 $SAMPLE Etcher image packaging ==="
+echo "base_gzip_sha256=$BASE_GZIP_SHA"
+echo "uboot_proper_sha256=$UBOOT_SHA"
+gzip -dc "$BASE_IMAGE_GZ" > "$IMAGE"
+RAW_BYTES="$(stat -c '%s' "$IMAGE")"
+[ "$RAW_BYTES" = "$EXPECTED_RAW_BYTES" ] || fail "unexpected base raw image size: $RAW_BYTES"
+
+LOOP="$(losetup --find --show --partscan "$IMAGE")"
+partprobe "$LOOP"
+udevadm settle || true
+BOOT_PART="${LOOP}p1"
+DATA_PART="${LOOP}p2"
+[ -b "$BOOT_PART" ] || fail "PANTHER_BOOT partition device missing"
+[ -b "$DATA_PART" ] || fail "3E_DATA partition device missing"
+BOOT_LABEL="$(blkid -s LABEL -o value "$BOOT_PART")"
+DATA_LABEL="$(blkid -s LABEL -o value "$DATA_PART")"
+[ "$BOOT_LABEL" = "PANTHER_BOOT" ] || fail "unexpected boot partition label: $BOOT_LABEL"
+[ "$DATA_LABEL" = "3E_DATA" ] || fail "unexpected data partition label: $DATA_LABEL"
+
+mount "$BOOT_PART" "$MNT_BOOT"
+mount "$DATA_PART" "$MNT_DATA"
+
+# Replace only the generated TF image's filesystems. The eMMC SPL is not part of
+# this image and no physical block device is opened by this script.
+find "$MNT_DATA" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf -- {} +
+cp -a "$KERNEL_OUT/rootfs/." "$MNT_DATA/"
+
+install -m 0644 "$KERNEL_OUT/boot/Image" "$MNT_BOOT/Image"
+install -m 0644 "$COMMON_DIR/uInitrd" "$MNT_BOOT/uInitrd"
+mkdir -p "$MNT_BOOT/dtb/rockchip"
+install -m 0644 "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
+    "$MNT_BOOT/dtb/rockchip/rk3566-panther-x2.dtb"
+install -m 0644 "$REPO_ROOT/scripts/panther-x2-n8-9/boot.cmd" "$MNT_BOOT/boot.cmd"
+mkimage -A arm -O linux -T script -C none -n "Panther X2 N8-9 $SAMPLE" \
+    -d "$MNT_BOOT/boot.cmd" "$MNT_BOOT/boot.scr" >/dev/null
+
+# Preserve build inputs and output evidence on the TF boot partition.
+mkdir -p "$MNT_BOOT/n8-9"
+install -m 0644 "$KERNEL_OUT/kernel.config" "$MNT_BOOT/n8-9/kernel.config"
+install -m 0644 "$KERNEL_OUT/config.template" "$MNT_BOOT/n8-9/config.template"
+install -m 0644 "$KERNEL_OUT/metadata/System.map" "$MNT_BOOT/n8-9/System.map"
+install -m 0644 "$KERNEL_OUT/metadata/Module.symvers" "$MNT_BOOT/n8-9/Module.symvers"
+install -m 0644 "$KERNEL_OUT/metadata/modules.builtin" "$MNT_BOOT/n8-9/modules.builtin"
+install -m 0644 "$KERNEL_OUT/metadata/modules.builtin.modinfo" "$MNT_BOOT/n8-9/modules.builtin.modinfo"
+install -m 0644 "$KERNEL_OUT/metadata/N8-9-DTS-ADAPTATION.txt" "$MNT_BOOT/n8-9/N8-9-DTS-ADAPTATION.txt"
+install -m 0644 "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" "$MNT_BOOT/n8-9/N8-9-KERNEL-MANIFEST.txt"
+install -m 0644 "$KERNEL_OUT/SHA256SUMS" "$MNT_BOOT/n8-9/KERNEL-SHA256SUMS"
+
+# Verify the tool environment and per-kernel module directory before finalizing.
+for command_path in \
+    /bin/bash /usr/sbin/chroot /usr/bin/ip /usr/sbin/ethtool /usr/bin/tcpdump \
+    /usr/bin/iperf3 /usr/sbin/dhclient /usr/bin/ping /usr/bin/dig; do
+    [ -x "$MNT_DATA$command_path" ] || fail "required 3E_DATA command missing: $command_path"
+done
+[ -x "$MNT_DATA/3e/enter-3e.sh" ] || fail "3E interactive entry script missing"
+[ -x "$MNT_DATA/3e/boot-baseline.sh" ] || fail "BL-02 read-only baseline script missing"
+[ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.dep" ] || fail "modules.dep missing for $KERNELRELEASE"
+[ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.builtin" ] || fail "modules.builtin missing for $KERNELRELEASE"
+for builtin in \
+    drivers/net/ethernet/stmicro/stmmac/stmmac.ko \
+    drivers/net/ethernet/stmicro/stmmac/dwmac-rk.ko \
+    drivers/net/phy/realtek.ko; do
+    grep -Fxq "$builtin" "$KERNEL_OUT/metadata/modules.builtin" || fail "expected built-in network driver missing: $builtin"
+done
+
+# Decompile the actual DTB and check the critical merged board properties.
+DTB="$MNT_BOOT/dtb/rockchip/rk3566-panther-x2.dtb"
+DTB_TEXT="$OUTPUT_DIR/rk3566-panther-x2-$SAMPLE.dts"
+dtc -I dtb -O dts -o "$DTB_TEXT" "$DTB" 2>"$OUTPUT_DIR/dtc-$SAMPLE-warnings.log"
+grep -Fq 'model = "Panther X2";' "$DTB_TEXT" || fail "DTB model is not Panther X2"
+grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "GMAC1 is not enabled in final DTB"
+grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'phy-mode = "rgmii";' || fail "GMAC1 phy-mode is not RGMII"
+grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'tx_delay = <0x30>;' || fail "GMAC1 TX delay changed"
+grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'rx_delay = <0x10>;' || fail "GMAC1 RX delay changed"
+if [ "$SAMPLE" = "A" ]; then
+    grep -A60 'usb@fcc00000 {' "$DTB_TEXT" | grep -Fq 'dr_mode = "host";' || fail "A USB DWC3 host mode missing"
+    grep -A60 'usb@fcc00000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "A USB DWC3 host node disabled"
+else
+    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "B usbdrd parent is not enabled"
+    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'dr_mode = "host";' || fail "B DWC3 child is not host mode"
+    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'maximum-speed = "high-speed";' || fail "B DWC3 is not constrained to USB2 high-speed"
+fi
+grep -A80 'usb2phy@fe8a0000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "USB2PHY0 is not enabled"
+
+# Add the image-level manifest before computing the immutable raw-image hash.
+{
+    echo "project=Panther-X2-Project-A-N8-9"
+    echo "sample=$SAMPLE"
+    echo "kernel_release=$KERNELRELEASE"
+    echo "source_commit=$(grep '^source_commit=' "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+    echo "source_repo=$(grep '^source_repo=' "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+    echo "config_commit=$(grep '^config_commit=' "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+    echo "toolchain_sha256=$EXPECTED_TOOLCHAIN_SHA"
+    echo "rootfs=Debian Bookworm snapshot 20261201T000000Z"
+    echo "boot_chain=eMMC user-area LBA64 SPL -> TF LBA16384 JP-TvBox U-Boot proper -> TF Image/uInitrd/DTB"
+    echo "emmc_spl_sha256=$EMMC_SPL_SHA"
+    echo "tf_u_boot_proper_sha256=$UBOOT_SHA"
+    echo "tf_spl_region=LBA64-16383 empty; external eMMC SPL prerequisite"
+    echo "test_media=SU08G TF only"
+    echo "sn64g=untouched"
+    echo "emmc_write=none"
+    echo "automatic_eth0_up=no"
+    echo "automatic_eee_change=no"
+    echo "automatic_dhcp=no"
+    echo "automatic_test_traffic=no"
+    echo "hardware_boot=not_run"
+} > "$MNT_BOOT/N8-9-IMAGE-MANIFEST.txt"
+cat "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" >> "$MNT_BOOT/N8-9-IMAGE-MANIFEST.txt"
+
+sync
+umount "$MNT_DATA"
+umount "$MNT_BOOT"
+losetup -d "$LOOP"
+LOOP=""
+
+sgdisk -v "$IMAGE"
+e2fsck -fn "$(losetup --find --show --partscan "$IMAGE")p1" || true
+# The two ext4 filesystems were cleanly unmounted above; run fsck using a
+# temporary loop attachment and detach it after checks.
+CHECK_LOOP="$(losetup --find --show --partscan "$IMAGE")"
+e2fsck -fn "${CHECK_LOOP}p1"
+e2fsck -fn "${CHECK_LOOP}p2"
+losetup -d "$CHECK_LOOP"
+
+# The U-Boot proper at TF LBA 16384 must remain byte-identical to the frozen source.
+dd if="$IMAGE" bs=512 skip=16384 count=2861 status=none of="$OUTPUT_DIR/u-boot-proper-from-image.itb"
+cmp "$BASE_UBOOT" "$OUTPUT_DIR/u-boot-proper-from-image.itb" || fail "TF U-Boot proper changed"
+python3 - "$IMAGE" <<'PY'
+import sys
+path = sys.argv[1]
+with open(path, "rb") as f:
+    f.seek(64 * 512)
+    region = f.read((16384 - 64) * 512)
+if any(region):
+    raise SystemExit("TF image unexpectedly contains SPL/idbloader in LBA64-16383")
+print("TF SPL region LBA64-16383: empty (existing eMMC SPL remains prerequisite)")
+PY
+
+RAW_SHA="$(sha256sum "$IMAGE" | awk '{print $1}')"
+gzip -1 -n -c "$IMAGE" > "$IMAGE_GZ"
+gzip -t "$IMAGE_GZ"
+GZIP_SHA="$(sha256sum "$IMAGE_GZ" | awk '{print $1}')"
+COMPRESSED_BYTES="$(stat -c '%s' "$IMAGE_GZ")"
+RAW_BYTES="$(stat -c '%s' "$IMAGE")"
+
+{
+    echo "sample=$SAMPLE"
+    echo "kernel_release=$KERNELRELEASE"
+    echo "raw_image=$(basename "$IMAGE")"
+    echo "raw_bytes=$RAW_BYTES"
+    echo "raw_sha256=$RAW_SHA"
+    echo "gzip_image=$(basename "$IMAGE_GZ")"
+    echo "gzip_bytes=$COMPRESSED_BYTES"
+    echo "gzip_sha256=$GZIP_SHA"
+    echo "base_image_gzip_sha256=$BASE_GZIP_SHA"
+    echo "u_boot_proper_sha256=$UBOOT_SHA"
+    echo "emmc_spl_prerequisite_sha256=$EMMC_SPL_SHA"
+    echo "image_is_self_contained_bootloader=no"
+    echo "etcher_input=$IMAGE_GZ"
+} > "$OUTPUT_DIR/IMAGE-SHA256-MANIFEST.txt"
+sha256sum "$IMAGE_GZ" > "$OUTPUT_DIR/IMAGE-SHA256SUMS"
+cp "$BASE_UBOOT" "$OUTPUT_DIR/JP-TvBox-u-boot.itb"
+rm -f "$IMAGE"
+rm -rf "$MNT_ROOT"
+
+echo "N8-9 $SAMPLE Etcher image ready: $IMAGE_GZ"
+echo "raw_sha256=$RAW_SHA"
+echo "gzip_sha256=$GZIP_SHA"
