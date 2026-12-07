@@ -1241,6 +1241,8 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 
 新增专项报告：[N8-9 DTS、配置与构建输入静态审计](../2026-12/PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)，并更新 N8-9 计划。A/B 源码候选为 6.1.134 general 与 6.1.99 首次导入 RK35xx BSP root commit。两份配置固定于同一个 `ophub/kernel@bb8963e7` 历史快照，分别为 general 6.1.132 和 rk35xx 6.1.99；STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F 驱动均启用。B 的默认 `rockchip_linux_defconfig` 不显式启用 REALTEK_PHY，禁止误用作测试配置。
 
-DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一未解析标签是 USB3 `usb_host0_xhci`。此前将其初步映射为 `usbdrd_dwc3` 的判断已撤回：B 的 OTG0 `usbdrd_dwc3` 与 OTG1 `usbhost_dwc3` 使用不同控制器地址/PHY 结构，不能仅凭名称或相同地址决定物理端口映射。Panther USB3 controller/PHY 连接尚待仓库硬件资料核实，B DTS patch 和 build-input freeze 暂停。GMAC1/MDIO/RGMII 相关 phandle 均可解析，但时钟/复位/运行兼容性未验证。
+DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一未解析标签是 USB3 `usb_host0_xhci`。后续找到 2026-07 同型号 Panther X2 BSP 构建实录，明确记录该设备无 USB3.0 外露接口、唯一 USB 为 USB2.0，并删除继承的 xHCI override；这是强第三方旁证，但项目既有用户记录仍未确认外露接口速率，故不当作原理图级事实。此前将 `usb_host0_xhci` 映射为 BSP `usbdrd_dwc3` 的初步判断已撤回，不应启用 BSP OTG0/OTG1 来替代。
 
-本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对已识别，配置输入已找到，USB3 DTS 映射是构建前阻塞项；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
+另发现 USB2 provider 对应风险：Panther DTS 启用 host0 EHCI/OHCI 与 usb2phy0/u2phy0_*，而 A/B SoC 基础 DTSI 的 host0 EHCI/OHCI phys/clocks 指向 usb2phy1/u2phy1_otg。尚未证明实机 probe 失败，但 phandle 存在不等于 provider 拓扑正确；须追溯原始 DTS 修改历史并核实最终合并 DTB。B DTS patch 与 build-input freeze 仍暂停。GMAC1/MDIO/RGMII 标签均可解析，但时钟/复位/运行兼容性未验证。
+
+本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对与配置输入已识别；USB3 override 预计应移除（第三方旁证），USB2 PHY/host provider 对应仍是构建前阻塞项；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
