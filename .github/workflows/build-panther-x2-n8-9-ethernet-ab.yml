@@ -1,0 +1,293 @@
+name: Panther X2 Project-A N8-9 Ethernet A/B Etcher images
+
+on:
+  workflow_dispatch:
+    inputs:
+      purpose:
+        description: "Diagnostic-only A/B build: 6.1.134 general vs 6.1.99 RK35xx BSP"
+        required: false
+        default: "Ethernet-and-TF-only"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-project-a-n8-9-ethernet-ab
+  cancel-in-progress: false
+
+env:
+  SOURCE_BASE_RUN_ID: "46822082317"
+  SOURCE_BASE_ARTIFACT: "panther-x2-project-a-3e-SU08G-PREPARE-ONLY"
+  SOURCE_BASE_ARTIFACT_ID: "15575948214"
+  SOURCE_BASE_ARTIFACT_ZIP_SHA256: "2f896a7dc5d593ce656936ff1aaa73ff9ee2e47d73913f9eab0f2e8f32e8067c"
+  SOURCE_G6A_INITRAMFS_RUN_ID: "46819463117"
+  SOURCE_G6A_INITRAMFS_ARTIFACT: "panther-x2-g6-a-initramfs-ip-PREPARE-ONLY"
+  SOURCE_G6A_INITRAMFS_ARTIFACT_ID: "15575316065"
+  SOURCE_G6A_INITRAMFS_ARTIFACT_ZIP_SHA256: "2f9213bce7fd42179acdca45801aa64f0f11f829d7d954301a5c5302f571133b"
+  EXPECTED_BASE_IMAGE_GZIP_SHA256: "5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb"
+  EXPECTED_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+
+jobs:
+  prepare-common:
+    name: Build one shared interactive initramfs and 3E network tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Enable ARM64 container builds
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Download frozen SU08G base image artifact
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ env.SOURCE_BASE_ARTIFACT }}
+          path: work/base
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_BASE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download pinned G6-A static BusyBox initramfs artifact
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ env.SOURCE_G6A_INITRAMFS_ARTIFACT }}
+          path: work/g6a-initramfs
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_G6A_INITRAMFS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen source artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_IMAGE="$(find work/base -type f -name '*.img.gz' -print -quit)"
+          BASE_UBOOT="$(find work/base -type f -name 'JP-TvBox-u-boot.itb' -print -quit)"
+          test -n "$BASE_IMAGE" && test -s "$BASE_IMAGE"
+          test -n "$BASE_UBOOT" && test -s "$BASE_UBOOT"
+          test -s work/g6a-initramfs/initramfs.cpio.gz
+          test -s work/g6a-initramfs/busybox-applets.txt
+          ACTUAL_BASE_SHA="$(sha256sum "$BASE_IMAGE" | awk '{print $1}')"
+          ACTUAL_UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
+          test "$ACTUAL_BASE_SHA" = "$EXPECTED_BASE_IMAGE_GZIP_SHA256"
+          test "$ACTUAL_UBOOT_SHA" = "$EXPECTED_UBOOT_SHA256"
+          echo "base_artifact_id=$SOURCE_BASE_ARTIFACT_ID"
+          echo "base_artifact_zip_sha256=$SOURCE_BASE_ARTIFACT_ZIP_SHA256"
+          echo "base_image_gzip_sha256=$ACTUAL_BASE_SHA"
+          echo "uboot_proper_sha256=$ACTUAL_UBOOT_SHA"
+          echo "initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID"
+          echo "initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ARTIFACT_ZIP_SHA256"
+
+      - name: Build ARM64 offline network diagnostic rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/rootfs
+          docker buildx build \
+            --platform linux/arm64 \
+            --output type=local,dest=work/rootfs \
+            -f scripts/panther-x2-n8-9/Dockerfile \
+            scripts/panther-x2-n8-9
+          test -x work/rootfs/bin/bash
+          test -x work/rootfs/3e/enter-3e.sh
+          tar --numeric-owner -cpf work/rootfs.tar -C work/rootfs .
+
+      - name: Build pinned AMD64 kernel build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --platform linux/amd64 \
+            --cache-from type=gha,scope=n8-9-buildenv \
+            --cache-to type=gha,scope=n8-9-buildenv,mode=max \
+            -t panther-x2-n8-9-buildenv \
+            -f scripts/panther-x2-n8-9/buildenv/Dockerfile \
+            scripts/panther-x2-n8-9/buildenv
+
+      - name: Prepare shared N8-9 interactive initramfs and rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/common
+          docker run --rm -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
+            bash -lc 'scripts/panther-x2-n8-9/prepare-common.sh work/g6a-initramfs work/rootfs.tar work/common /work'
+          test -s work/common/uInitrd
+          test -s work/common/3e-rootfs.tar.zst
+          (cd work/common && sha256sum --check COMMON-SHA256SUMS)
+
+      - name: Assemble immutable shared inputs for A and B
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/shared/base work/shared/common
+          BASE_IMAGE="$(find work/base -type f -name '*.img.gz' -print -quit)"
+          BASE_UBOOT="$(find work/base -type f -name 'JP-TvBox-u-boot.itb' -print -quit)"
+          cp "$BASE_IMAGE" work/shared/base/base.img.gz
+          cp "$BASE_UBOOT" work/shared/base/JP-TvBox-u-boot.itb
+          cp -a work/common/. work/shared/common/
+          cat > work/shared/SHARED-INPUTS-MANIFEST.txt <<EOF
+project=Panther-X2-Project-A-N8-9
+scope=Ethernet-and-SU08G-TF-only
+base_run_id=$SOURCE_BASE_RUN_ID
+base_artifact=$SOURCE_BASE_ARTIFACT
+base_artifact_id=$SOURCE_BASE_ARTIFACT_ID
+base_artifact_zip_sha256=$SOURCE_BASE_ARTIFACT_ZIP_SHA256
+base_image_gzip_sha256=$(sha256sum work/shared/base/base.img.gz | awk '{print $1}')
+u_boot_proper_sha256=$(sha256sum work/shared/base/JP-TvBox-u-boot.itb | awk '{print $1}')
+initramfs_run_id=$SOURCE_G6A_INITRAMFS_RUN_ID
+initramfs_artifact=$SOURCE_G6A_INITRAMFS_ARTIFACT
+initramfs_artifact_id=$SOURCE_G6A_INITRAMFS_ARTIFACT_ID
+initramfs_artifact_zip_sha256=$SOURCE_G6A_INITRAMFS_ARTIFACT_ZIP_SHA256
+rootfs_snapshot=debian-bookworm-20261201T000000Z
+automatic_network_setup=no
+eMMC_write=none
+EOF
+          find work/shared -type f -print0 | sort -z | xargs -0 sha256sum > work/shared/SHARED-SHA256SUMS
+
+      - name: Upload immutable shared inputs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-n8-9-shared-inputs
+          path: work/shared/
+          if-no-files-found: error
+          retention-days: 30
+
+  build-a:
+    name: Build A — general Linux 6.1.134
+    needs: prepare-common
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download shared immutable inputs
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-n8-9-shared-inputs
+          path: work/shared
+
+      - name: Restore A kernel build state
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n8-9-a
+            work/kernel-A
+            work/output-A
+          key: n8-9-a-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
+          restore-keys: |
+            n8-9-a-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Build pinned AMD64 kernel build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --platform linux/amd64 \
+            --cache-from type=gha,scope=n8-9-buildenv \
+            --cache-to type=gha,scope=n8-9-buildenv,mode=max \
+            -t panther-x2-n8-9-buildenv \
+            -f scripts/panther-x2-n8-9/buildenv/Dockerfile \
+            scripts/panther-x2-n8-9/buildenv
+
+      - name: Build A kernel Image and Panther DTB, then package Etcher image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
+            bash -lc 'WORK_ROOT=/work/n8-9-a scripts/panther-x2-n8-9/build-kernel.sh A work/kernel-A work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh A work/kernel-A work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-A /work'
+
+      - name: Save A build state for failed-step recovery
+        if: always()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n8-9-a
+            work/kernel-A
+            work/output-A
+          key: n8-9-a-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
+
+      - name: Upload A Etcher image before starting B
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-n8-9-A-linux-6.1.134-Etcher-PREPARE-ONLY
+          path: work/output-A/
+          if-no-files-found: error
+          retention-days: 30
+
+  build-b:
+    name: Build B — RK35xx BSP Linux 6.1.99
+    needs:
+      - prepare-common
+      - build-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download shared immutable inputs
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-n8-9-shared-inputs
+          path: work/shared
+
+      - name: Restore B kernel build state
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n8-9-b
+            work/kernel-B
+            work/output-B
+          key: n8-9-b-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
+          restore-keys: |
+            n8-9-b-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Build pinned AMD64 kernel build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker buildx build --load --platform linux/amd64 \
+            --cache-from type=gha,scope=n8-9-buildenv \
+            --cache-to type=gha,scope=n8-9-buildenv,mode=max \
+            -t panther-x2-n8-9-buildenv \
+            -f scripts/panther-x2-n8-9/buildenv/Dockerfile \
+            scripts/panther-x2-n8-9/buildenv
+
+      - name: Build B kernel Image and Panther DTB, then package Etcher image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
+            bash -lc 'WORK_ROOT=/work/n8-9-b scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
+
+      - name: Save B build state for failed-step recovery
+        if: always()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n8-9-b
+            work/kernel-B
+            work/output-B
+          key: n8-9-b-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
+
+      - name: Upload B Etcher image
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-n8-9-B-linux-6.1.99-RK35xx-Etcher-PREPARE-ONLY
+          path: work/output-B/
+          if-no-files-found: error
+          retention-days: 30
