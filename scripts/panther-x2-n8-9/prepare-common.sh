@@ -16,6 +16,12 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 [ -s "$ROOTFS_TAR" ] || fail "ARM64 3E_DATA rootfs tar missing"
 
 mkdir -p "$OUT_DIR"
+# All path arguments must remain valid after subshells change directory.
+INITRAMFS_ARTIFACT_DIR="$(realpath "$INITRAMFS_ARTIFACT_DIR")"
+ROOTFS_TAR="$(realpath "$ROOTFS_TAR")"
+OUT_DIR="$(realpath "$OUT_DIR")"
+REPO_ROOT="$(realpath "$REPO_ROOT")"
+
 WORK="$OUT_DIR/initramfs-work"
 rm -rf "$WORK"
 mkdir -p "$WORK"
