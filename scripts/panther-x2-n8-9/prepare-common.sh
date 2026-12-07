@@ -58,7 +58,7 @@ mkimage -A arm64 -O linux -T ramdisk -C gzip \
 TAR_LIST="$OUT_DIR/rootfs-tar-list.txt"
 tar -tf "$ROOTFS_TAR" > "$TAR_LIST"
 for entry in \
-    "3e/enter-3e.sh" "3e/boot-baseline.sh" "3e/TOOL-INVENTORY.tsv" "3e/TOOL-PATHS.txt"; do
+    "3e/enter-3e.sh" "3e/TOOL-INVENTORY.tsv" "3e/TOOL-PATHS.txt"; do
     grep -Eq "^\./?${entry}$" "$TAR_LIST" || fail "rootfs tar missing $entry"
 done
 INVENTORY_PATH="$(grep -E '^\./?3e/TOOL-INVENTORY.tsv$' "$TAR_LIST" | head -n 1)"
