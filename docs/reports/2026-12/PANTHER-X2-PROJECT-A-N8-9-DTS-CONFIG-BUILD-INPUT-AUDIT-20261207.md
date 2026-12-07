@@ -402,3 +402,49 @@ The existing SDHCI TF assertions remain unchanged. This checks the actual packag
 The hosted-runner loop-device/filesystem-mount behavior remains an execution-time packaging check inside the existing privileged packaging job; it is not an additional Kconfig or DTS preflight item and does not expand the three-item closure scope.
 
 No A or B kernel build has been started by these changes. No Etcher image has been produced, no TF/eMMC/device operation has occurred, and no hardware result is claimed.
+
+
+## 11. Build-environment package-source mismatch — 2026-12-07
+
+### 11.1 Observed failure
+
+GitHub Actions run `47823153503`, job `146642622002`, passed the artifact download and ARM64 diagnostic-rootfs steps, then failed while building the pinned AMD64 kernel build environment. APT reported:
+
+```
+perl : Depends: perl-base (= 5.36.0-7+deb12u3)
+       but 5.36.0-7+deb12u4 is to be installed
+E: Unable to correct problems, you have held broken packages.
+```
+
+This was a container package dependency failure. No shared-input artifact, kernel Image, DTB or Etcher image was produced by this failed run.
+
+### 11.2 Root cause established from package metadata
+
+The pinned Docker Official Image index resolves to a Bookworm slim image built on 2026-11-23. Its published local package inventory records `perl-base=5.36.0-7+deb12u4`.
+
+The buildenv Dockerfile previously configured only the Debian main archive snapshot `20261201T000000Z`. Bookworm main provides `perl=5.36.0-7+deb12u3`, whose package metadata requires the exact same `perl-base` version. The `deb12u4` Perl security update was accepted into `bookworm-security` on 2026-10-05. Therefore the failure is explained by mixing a base image already containing the security-updated `perl-base` with an APT source list that omitted the matching security archive.
+
+Sources:
+- Docker Official Image package inventory and build metadata: https://github.com/docker-library/repo-info/blob/master/repos/debian/local/bookworm-slim.md
+- Debian Bookworm `perl` dependency metadata: https://packages.debian.org/bookworm/perl
+- Debian security update acceptance: https://tracker.debian.org/news/1807314/accepted-perl-5360-7deb12u4-source-into-oldstable-security/
+
+### 11.3 Minimal Dockerfile correction
+
+Commit `23c2149ab5d1f9140ba26da85a8f53f4efefd53c` updates only `scripts/panther-x2-n8-9/buildenv/Dockerfile`:
+- retain the pinned `20261201T000000Z` Debian main snapshot;
+- add the matching `debian-security` snapshot at the same timestamp, suite `bookworm-security`;
+- explicitly request `perl=5.36.0-7+deb12u4`, matching the base image's installed `perl-base`.
+
+This preserves the pinned base image and snapshot date, includes the security archive required for a coherent Perl package set, and does not remove Perl from the kernel build environment.
+
+### 11.4 Validation status
+
+- [x] Failure message captured from the actual Actions job.
+- [x] Package-version mismatch explained by published Debian/Docker package metadata.
+- [x] Minimal Dockerfile correction committed.
+- [ ] Static syntax gate rerun against commit `23c2149`.
+- [ ] AMD64 buildenv Docker image successfully built and Perl runtime checked.
+- [ ] Shared input preparation and A/B builds remain unstarted.
+
+The correction is source-reviewed but not yet container-build-verified. Do not mark the build environment as fixed until the AMD64 Docker build succeeds. No Panther X2 device, TF card or eMMC was accessed or modified.
