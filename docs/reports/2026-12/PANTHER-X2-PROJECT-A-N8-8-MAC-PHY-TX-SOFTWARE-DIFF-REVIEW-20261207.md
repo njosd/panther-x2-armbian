@@ -2,7 +2,7 @@
 
 - 建立日期：2026-12-07
 - 阶段：N8-8
-- 状态：**READY / NOT STARTED**
+- 状态：**IN PROGRESS / N8-8-0 PARTIAL-CLOSED; NEXT N8-8B-1**
 - 前置阶段：[N8-7 结项报告](PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)
 - 研究对象：Panther X2 / RK3566 / RTL8211F / STMMAC-DWMAC4
 - 目标：解释为什么同一板级硬件在 6.1.65 / 6.1.116 黄金基线下可正常通信，而 6.18.63 的单帧 TX 已完成 Linux/DMA/descriptor/GMAC 内部状态推进，却未被 iMac 抓包捕获。
@@ -69,6 +69,58 @@ N8-7 已完成唯一 1514-byte N87M one-shot：
 6. **测试现象关联：** 是否解释 N8-5/N8-6/N8-7 的正向证据与外部未捕获现象；是否存在反证或更合理的替代解释。
 
 必须区分“源码相同但执行路径不同”和“源码不同但本机不命中”。每个结论明确标记：已实机验证、源码确认、构建输入确认、推断、未知。
+## 2.3 N8-8-0：历史证据回溯与构建身份盘点（2026-12-07）
+
+**本子项状态：历史证据回溯已完成首轮；版本身份矩阵已建立；仍有若干 binary-to-source 缺口，故标记 PARTIAL-CLOSED。下一技术项为 N8-8B-1。**
+
+### 2.3.1 五版本身份矩阵
+
+| 版本 | 角色/实机表现 | 源码端点与构建来源 | Image / config / DTB / patch 证据 | 身份结论 |
+|---|---|---|---|---|
+| **6.1.65-ophub** | 第一黄金基线；同一 Panther X2 实机 1Gbps/Full、DHCP、网关/外网 IPv4、DNS 均成功 | 源码候选 unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc；未证明该 SHA 就是原始 Image 的精确构建输入 | 原始 IMG SHA256 0326e757a72182b5e60b112000ceef808bcb3a2bfd954448bbb6c9b16eb6f3ea；Image SHA256 d11b0c781a8ac0ffc153ff60e1b1bd88a926afd8f810dd13896d2f0ea16e8bef；DTB SHA256 d03ec12df0d69bfa0f0ab5ac462a8fffd8ae5d1c512032ff9468df89248d289f；IKCONFIG 与 modules.builtin 已提取，GMAC/PHY 主链 built-in。原始 build run/checkout SHA、完整 patch stack 未闭环 | **实机正常身份已验证；二进制资产可识别；源码构建来源未绑定** |
+| **6.1.116-ophub** | 后期黄金基线；Panther 实机 1Gbps/Full、DHCP 与双向网络正常 | 比较源码端点 unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e；这是已固定的源码比较端点，不等于已证明的原始 build commit | boot archive SHA256 68e991e78c19ecaf96d766a058b9b1149a57efcef5a729fd971edf47808ed6d2；DTB archive 2c60c79d67fee948689fa3ac17cd834e33553f1c65f03bf852529372ae37d5e5；modules archive d8056b6abe03cdee392e56e4d5cf20ccfd5d1f577d579fbf29923cfba6a1b529；完整 kernel.config 与 Ophub general config 模板 7,677 个符号比较差异为 0；GMAC/PHY 主链 built-in。Image 单体 hash、精确 build source commit、完整 patch stack 在本轮回读资料中未闭环 | **实机正常身份已验证；配置/资产归档充分；源码 commit 仍未绑定到 Image** |
+| **6.1.174-rk35xx-ophub** | 最早明确记录的故障版本 | **已由原始 Actions run #296 / job #129816642520 日志确认**：ophub/linux-6.1.y-rockchip@c2f148dece4b67ebd30aefad1bdd1990f41e5633；实际 inputs：kernel_version=6.1.y、kernel_auto=true、kernel_sign=-rk35xx-ophub、kernel_config=kernel-config/release/rk35xx | 官方资产 6.1.174.tar.gz SHA256 49e2e81132b249b2b1e55fa18fa1fa002ddf9c91dc433cd672f914ab17af668a；config SHA256 8bbb46648ed7e28e0a49d16fe895802657a53f8ad788a9023ed730033473cf83；Panther DTB SHA256 871bad4ded75e9da3aea61e26a9a26516c9f39968c49d5f32de2124420185e75；GMAC/STMMAC/PHY 主链 built-in。官方发布包与 build run 已关联；历史实机安装文件是否逐字节等于该包尚无现场 hash 闭环 | **官方自动构建的源码输入/参数已验证；历史实机二进制对应关系部分绑定** |
+| **6.12.81-rk35xx-ophub** | 后续故障线；实机 1Gbps/Full、RX 有活动，但 DHCPv4 无 lease、IPv4 路由为空 | ophub/linux-6.12.y-rockchip@661b2d8bf1284556f8876d5ed5fb80c64b22f94c；run 43405957386 已锁定；构建配置模板 kernel-config/release/rk35xx/config-6.12 | 官方包 SHA256 72c1c331a5da0853f80563aa05e9285749da6187bad0276878b386d4913b9b5b；实机 Image SHA256 f3164d866f075e01472ed04ba380535a1d5dfcf1b622f10484368a3a5543bb4c；运行 DTB SHA256 00220c6cabc02573099e74dec912787dcb629ff5904f280f25bc782e92332185；config blob SHA-1 966f4b6ac7c0ad59179d6ae272423500601fab07；主链 built-in。官方资产与历史实机 Image 的逐字节关系未闭环 | **构建源码/配置和实机运行身份均有强证据；资产安装对应关系仍有限制** |
+| **6.18.63+ / N8-7** | 当前目标线；link 1Gbps/Full、RX 正常；N8-7 唯一帧在 GMAC 内部进入 WAIT/XFER 并完成 reclaim，但 iMac 未捕获 | Linux source ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9f；G5-A2 固定源代码身份 | G5-A2 Image SHA256 97219737708f01ac5e5ff4f4690415891923802c55cc0a2eacb68eb3cbf9f7d7；G5-A2 kernel config SHA256 aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045；G5-A2 DTB SHA256 5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0；N8-7 patch SHA256 8d3baa65164a5ad0fc55e369c181990b78ea1d0ae616f0e157403e0848e8873b；最终 Etcher artifact ID 16014951376，来自 run 47710847360，ZIP SHA256 0f060dfe18f3a34f8220f6609053c08822f8ebb6dc084dda3ec7e3a1d0a8b0f8，raw image SHA256 6352c1e5edc1307be457364618fab0c67d9dc91d020ad16673bf0cd9470d914b，压缩镜像 SHA256 f3441645f718844787c9456efcaea1222e2598affc0f3675feec0af4d7e6f902。run 47710817127（build）与 47710847360（后续选定交付工件）均为成功记录；最终交付工件取后者。G5-A2 完整历史 patch stack / N8-7 最终 Image 内部独立 hash / 最终 .config 独立 hash 尚未在 closeout 中单列 | **源码 commit、冻结输入、N8-7 patch 与最终镜像工件身份已绑定；最终运行 Image 与 G5-A2 base 的逐文件 hash 关系仍有边界** |
+
+### 2.3.2 身份核验的关键更正：6.1.174 源码归属
+
+PANTHER-X2-6.1.174-BSP-GMAC-CLOCK-ENABLE-AND-RGMII-ORDER-DIFF-20261119.md 曾依据当时缺少 Actions 输入证据的情况，将 c2f148d 排除为 6.1.174 实际构建源码，并将其 100–200µs settle / 逐项 clock enable 实现标为独立后期 BSP 样本。
+
+该结论已被 PANTHER-X2-B2-0-6.1.174-BUILD-PROVENANCE-CLOSEOUT-20261124.md 的原始 run #296 job log 直接证据取代：实际 source_hash=c2f148dece4b67ebd30aefad1bdd1990f41e5633，且 kernel_source=ophub/linux-6.1.y-rockchip。因此，**c2f148d 的源码行为必须作为官方 6.1.174 构建的有效源码差异纳入后续 6.1.116→6.1.174 / 6.1.174→6.12.81 比较**。但历史实机安装文件与官方资产的逐字节对应仍未证明；不得把源码输入确认扩大成实机文件 hash 确认。
+
+### 2.3.3 已回溯的测试现象与证据边界
+
+| 证据来源 | 已确认现象 | 对 N8-8 的约束 |
+|---|---|---|
+| 6.1.65 原版实机 Ethernet baseline | 1000Mb/s Full、DHCP、网关/外网 IPv4、DNS 成功 | 同一板级硬件有完整正常 TX/RX 黄金证据；但不自动证明后续版本使用完全相同的启动固件/镜像组合 |
+| 6.1.116 完整基线 | 1000Mb/s Full、PHY RTL8211F、网络正常；完整 GMAC/PHY 日志 | 主要软件黄金比较线；源码 endpoint 不能冒充精确 build SHA |
+| 6.1.174 故障记录 | 最早明确故障版本；官方构建源码身份已由 run #296 直接确认 | 是 6.1.116→6.1.174 的关键回归窗口；须纳入 c2f148d 的真实 clock/glue 行为 |
+| 6.12.81 实机网络记录 | Link 1000/full，RX MMC 894 帧；DHCPv4 no lease，RX dropped=67；EEE disabled | 与 6.18 单帧 iMac 未捕获不是同一测试形态，不能把 DHCP 表现直接等同于 N8-7 TX 边界 |
+| N8-5 扩展 P2 | 单帧 Tail MMIO 写入/回读一致，callback rc=0；DMA callback -22 是可选 callback 缺失语义，不是 mapping failure | 不重跑 P2；不把 -22 当 DMA 失败 |
+| N8-6 只读运行时审计 | 6.18.63 runtime DT：GMAC compatible rockchip,rk3568-gmac / snps,dwmac-4.20a、RGMII、TX/RX delay 0x30/0x10、PHY ID 0x001cc916、1G/full；DT clock parent 为 125MHz external fixed-clock 声明；live clock rate、GRF、pinmux、电压、波形未验证 | 不重复运行时审计；把声明与实测状态分开 |
+| N8-7 one-shot | 1514-byte sendto 成功；G1/G2/G3/G4 均正向；GMAC TPESTS/TFCSTS WAIT→XFER；iMac en0 未捕获目标帧 | 最后正向软件点是 GMAC 内部 TX engine 活动；外部交付位置未知 |
+
+### 2.3.4 已完成的静态审查（复用，不重做）
+
+1. **普通线性 skb TX / descriptor / completion：** PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-STMMAC-ORDINARY-TX-DIFF-20261130.md 已比较 6.1.116 与 6.18.63。DMA mapping、OWN handoff、barrier、completion/reclaim 的普通线性帧关键语义未见遗漏；6.18 的源顺序调整未显示普通帧必然失败机制。TX completion interrupt/coalescing 有差异，但无 Panther ring stuck 证据。
+2. **DWMAC4 layout / queue / DMA reset：** PANTHER-X2-PROJECT-A-GOLDEN-116-VS-618-DWMAC4-RESET-QUEUE-CHANNEL-DIFF-20261130.md 已确认 Panther 使用 default DWMAC4 register layout、TX queue0→DMA channel0、PBL/AXI 输入与黄金 DTS 一致。6.18 移除 6.1.116 的 1500ms pre-reset delay，并把 DMA reset failure 从 fatal 改成 warning-and-continue；实际 reset 是否超时未验证。N8-7 后续确实观测到 TX engine WAIT/XFER 和 descriptor completion/reclaim，故该差异不能未经进一步证据就解释当前“内部活动后未捕获”。
+3. **RK3568 glue / DTS：** R6 审计已识别 6.1→6.18 powerup 生命周期从 probe 内直接调用转为 STMMAC platform init callback，及 GRF CON1 bit7 写入语义变化；不重复一般函数 diff，但 N8-8C 必须沿 Panther 实际调用顺序重新组织这些既有结论。
+4. **RTL8211F / PHYLIB：** R4 与 B2-0 历史审计已确认普通 RTL8211F-CG、RGMII 分支、PHYCR2 掩码、EEE 配置和 soft-reset 差异；6.18 probe 新增 WOL/PME event 清除写，普通默认路径不再无条件 soft reset，并新增 PHY-mode EEE 配置。只追实际调用时序和 TX 关联，不重做寄存器位域/JL2xx1 专题。
+5. **RXP：** 启动日志黄金对照已表明 6.1.116 与三份 6.18.63 完整 probe 记录都没有 Enabling HW TC / RX Parser marker；当前不作为主候选。
+6. **N8-2/N8-3/N8-5/N8-6/N8-7：** 相关实机结果按 §2.1 继承，不重复运行或补做同类实验。
+
+### 2.3.5 N8-8-0 仍未闭合的身份缺口
+
+- 6.1.65：精确源码构建 commit、原始构建 Actions run、完整 patch stack 未确认。
+- 6.1.116：精确源码构建 commit、原始构建 run、完整 patch stack 未确认；当前 5eb841b 是可复用比较端点。
+- 6.1.174：run #296 的源码和构建参数已确认；历史实机安装文件与官方 6.1.174.tar.gz 的逐字节同一性未确认。
+- 6.12.81：run/source/config 与运行时 Image/DTB hash 已有强证据；官方包与历史安装文件逐字节关系未确认。
+- 6.18.63 N8-7：源码 commit、G5-A2 frozen input、N8-7 patch 和最终 Etcher artifact 已确认；最终镜像内部 Image、最终 .config、完整基础 patch stack 的独立 hash 未在结项报告中逐项列明。
+- 所有版本：不以 kernel release 字符串替代 source commit；不以源码 endpoint 替代运行 Image 身份；不以 DT source 相同替代实际加载 DTB hash。
+
+**N8-8-0 阶段结论：** 五版本角色、已知源码端点、构建来源证据等级、关键资产 hash 和历史实机现象已形成统一矩阵。精确源码到历史运行 Image 的密码学级闭环并非所有版本都能取得；该缺口已显式记录，不阻止以高/中置信度源码端点继续进行静态差分，但任何结论必须注明比较限制。
+
 ## 3. 审查主线与优先级（按故障边界排序）
 
 ### 审查顺序说明
@@ -186,4 +238,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 READY / NOT STARTED；当前执行点为 N8-8-0。** 首项工作是回溯历史证据并冻结构建身份；完成后进入 N8-8B-1。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
+**当前状态：N8-8 IN PROGRESS；N8-8-0 历史证据回溯与身份矩阵首轮完成（PARTIAL-CLOSED），下一项为 N8-8B-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
