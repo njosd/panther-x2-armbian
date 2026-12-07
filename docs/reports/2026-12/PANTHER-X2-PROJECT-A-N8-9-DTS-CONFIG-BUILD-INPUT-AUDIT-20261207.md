@@ -36,9 +36,9 @@ A/B 是同日不同源码产品线快照，不是连续版本号，也不构成�
 - `CONFIG_PHYLIB=y`
 - `CONFIG_REALTEK_PHY=y`
 - `CONFIG_MODULES=y`
-- Rockchip MMC、USB XHCI/EHCI/OHCI、DWC3 dual-role 与 RK356x USB2 PHY 支持。
+- Rockchip MMC/TF 支持；USB 等非网络外设配置不作为本次比较条件。
 
-A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配置与 B 源码 6.1.99 对应。A 的 OHCI/平台 OHCI 为模块（`=m`），B 为内建（`=y`），最终镜像必须保留对应模块/依赖。
+A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配置与 B 源码 6.1.99 对应。USB 等无关外设的 built-in/module 差异不纳入验收，不为此调整配置。
 
 两份配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均记录：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
@@ -84,50 +84,17 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 
 将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是 `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC、UART、I²C、EHCI/OHCI 与 USB2 PHY 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
 
-### 3.3 USB3/USB2 DWC3 节点：已找到可追溯的 BSP 等价节点
+### 3.3 非目标外设处理：不做 USB 适配
 
-A 的通用 `rk356x.dtsi` 定义 `usb_host0_xhci`：
-- compatible 为 `rockchip,rk3568-dwc3`, `snps,dwc3`；
-- MMIO 地址 `0xfcc00000`；
-- Panther 板级 overlay 设置 `dr_mode = "host"`、`status = "okay"`；
-- Panther 同时启用 `usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。
+N8-9 只比较板载有线 GMAC/RTL8211F 网络路径，并要求内核从 SU08G TF 启动、读取 3E_DATA。USB Host、DWC3、EHCI/OHCI、USB2 PHY 的功能与 provider/clock 风险全部排除在本轮范围之外，不进行节点映射、不修复、不验收，也不作为构建阻塞项。
 
-B 将同一个控制器拆成父/子节点：
-- `usbdrd30` 父节点，包含 USB3OTG0 clocks/reset，默认 `status = "disabled"`；
-- `usbdrd_dwc3` 子节点，MMIO 地址同为 `0xfcc00000`，默认 `dr_mode = "otg"`、`status = "disabled"`；
-- B 的 `rk3566.dtsi` 明确给 `usbdrd_dwc3` 增加 `phys = <&u2phy0_otg>`、`phy-names = "usb2-phy"`、`extcon = <&usb2phy0>`、`maximum-speed = "high-speed"`。这使 RK3566 BSP 的该 DWC3 实例只声明 USB2 high-speed 能力。
-
-这与 Panther 板级原有 `usb_host0_xhci` 的 MMIO 地址、host mode 和 USB2PHY0 host/OTG 使能关系相吻合。因此 B 的等价适配方向已可具体化为：
-```dts
-&usbdrd30 {
-        status = "okay";
-};
-
-&usbdrd_dwc3 {
-        dr_mode = "host";
-        status = "okay";
-};
-```
-保留原有 `usb2phy0`、`usb2phy0_host`、`usb2phy0_otg` 节点。**不启用** B 的 OTG1 `usbhost30/usbhost_dwc3`（地址 `0xfd000000`，使用 `u2phy0_host` + `combphy1_usq`，是不同的控制器/PHY 路径）。
-
-2026-07-15 的同型号 Panther X2 BSP 构建实录（7-17 更新）称设备没有 USB3.0 外露接口、唯一 USB 为 USB2.0，并删除通用 DTS 的 `usb_host0_xhci` override。来源：https://lxnchan.cn/rockchip-mpp-kernel.html（§4 编译步骤第 4 项）。这条实录支持“不要假设板上有 SuperSpeed 端口”，但其删除节点的选择不等于 USB Host 功能不需要 DWC3；本项目应以 RK3566 BSP 的 USB2 high-speed 等价节点保留原板级 host 意图，而不是照搬删除操作。该第三方记录不是原理图或本项目实机枚举证明。
-
-### 3.4 USB2 EHCI/OHCI 的独立 provider 风险
-
-A 的 Panther DTS 还启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，host0 EHCI/OHCI 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；Panther overlay 没有显式启用 `usb2phy1` / `u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码快照 `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`，不是 6.1.99 BSP 新引入的差异。
-
-原始 Panther DTS 历史：
-- `afaa1a194f812e30a9faedd88d6c09e7a49d909a`（2023-07-07）首次添加 Panther X2 DTS；
-- `80101d21c55ec1c87a00a52a0c3e137a37ac7a80`（2023-07-11，父提交 `bee0b2d744dac879fb8fce0d1be01b73205cfaf0`）提交说明为“Modify usb mode to host”，启用 `usb_host0_xhci`、`usb_host0_ohci`、`usb_host0_ehci` 及 `usb2phy0` / `u2phy0_*`。
-- 这证明板级 DTS 的 host 意图，但不能证明 EHCI/OHCI 的 PHY provider 与 PCB 走线真实对应。
-
-处理原则：B 只为 DWC3 主 host 控制器做上述父子节点映射；EHCI/OHCI 节点保持与 A 相同，不在 N8-9 单边修复其历史 provider 风险，以免污染网络 A/B 对照。最终 DTB 需核对合并后的 `status`、`phys`、`clocks`；EHCI/OHCI 实机 probe/USB 枚举仍未验证。
+B 的 Panther DTS 适配只删除通用 DTS 中唯一无法在 BSP 源码解析的 `&usb_host0_xhci` 板级 override，使板级 DTS 可编译；不尝试将其映射到 BSP `usbdrd30`/`usbdrd_dwc3`。其余非网络外设保持源 DTS 状态，不投入分析时间。该删除不表示 USB 功能已验证或被产品设计正式禁用。
 
 ### 3.5 GMAC 与其余板级范围
 
 B 的 SoC 树中存在 Panther DTS 所需的 GMAC1、MDIO1 和相关 RGMII/MDIO pinctrl 标签。静态核对未发现这些标签缺失。此处尚未验证 B 的 GMAC 时钟、reset、GRF、PHY supply 与运行时 binding；不得将 phandle 可解析表述为网络兼容性已验证。
 
-两样本共同测试范围仍按计划：GMAC1/RGMII/RTL8211F、eMMC、TF/SD、USB Host/PHY、UART2 console 保留；Wi-Fi SDIO host 禁用，UART1 Bluetooth child 移除/禁用。任何因 BSP USB3 结构造成的范围变化必须在构建前明确记录。
+两样本共同测试范围收敛为：板载 GMAC1/RGMII/RTL8211F、SU08G TF/MMC、UART2 console。eMMC 仅沿用现有 SPL 启动前置条件，不写入；USB、Wi-Fi、蓝牙及其他非网络外设不适配、不验收。
 
 ## 4. 构建流程与 patch stack
 
