@@ -38,6 +38,16 @@ A/B 是同日不同源码产品线快照，不是连续版本号，也不构成�
 
 A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配置与 B 源码 6.1.99 对应。A 的 OHCI/平台 OHCI 为模块（`=m`），B 为内建（`=y`），最终镜像必须保留对应模块/依赖。
 
+两份配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均记录：
+`aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
+因此首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1，而不是分别使用 runner 的系统 GCC。实际 workflow 仍需固定官方 tarball URL、SHA256 sidecar/校验结果和下载文件 SHA256，不能只记录版本字符串。
+
+其他配置差异需原样保留并写入 manifest：
+- B 启用 `CONFIG_MODVERSIONS=y`，A 未启用；
+- A 的 OHCI / platform OHCI 为模块，B 为内建；
+- 两份配置均 `CONFIG_LOCALVERSION=""`，构建时应显式指定不同的 `LOCALVERSION`（例如 `-n8-9-a` / `-n8-9-b`），避免 modules install 路径/版本标识混淆；
+- A/B 的 kernel release、最终 `.config` SHA、`Module.symvers`、modules manifest 必须分别记录。
+
 **重要陷阱：** B 源码自带的 `rockchip_linux_defconfig` 未显式启用 `CONFIG_REALTEK_PHY`，不能直接作为最终测试配置。B 应使用上述 RK35xx 配置模板。A/B 均须在各自源码树运行 `make olddefconfig`，保存归一化后的最终 `.config` 并重新核验关键选项；模板原文不等于最终配置。
 
 ## 3. Panther X2 DTS 兼容性
