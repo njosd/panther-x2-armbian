@@ -608,7 +608,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 | 优先级 | 候选/边界 | 当前证据 | 判断 |
 |---|---|---|---|
 | 1（未闭合边界，非已证实软件 bug） | GMAC pad → RGMII TXC/TXD → RTL8211F RX → 网线 | GMAC engine 已进入 XFER，但 iMac 未捕获；无引脚波形/PHY接收证据 | 最接近 N8-7 观测失败边界。软件静态配置已审，但物理输出仍未知；不得声称已经定位到 PHY 或 PCB |
-| 2（B级条件软件候选） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；EEE enabled-active 已确认；实机 bit13 原始值和发帧瞬间 LPI/wakeup 状态仍未知 | 目前最值得保留的 6.18 PHY 软件候选；EEE 已确认 enabled-active，但没有证据证明发送瞬间处于 LPI/wakeup transition |
+| 2（B级运行态软件候选） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；EEE enabled-active 已确认；实机 bit13 原始值和发帧瞬间 LPI/wakeup 状态仍未知 | 目前最值得保留的 6.18 PHY 软件候选；EEE 已确认 enabled-active，但没有证据证明发送瞬间处于 LPI/wakeup transition |
 | 3（C级） | 6.18 省略旧 config_init 尾部 genphy_soft_reset | 源码调用差异明确；最终 PHY 状态和 reset 副作用未知 | 保留为次级候选，不因代码差异直接判根因 |
 | 4（C级/测试限定） | N8-7 instrumented Image 的 trace overhead | N8-7 patch在TX路径插入trace、G4只读寄存器采样；无sleep/delay/MMIO写 | N8-7结果只代表instrumented Image；但现有证据没有显示插桩改变了GMAC配置或阻止硬件发送 |
 | 历史回归（对6.1.174/6.12.81重要，对6.18不适用） | 逐项clock enable未检查 + 100–200µs settle | 两故障线源码明确；6.18已恢复bulk/5ms | 高价值历史回归候选，不能解释6.18 N8-7 |
@@ -717,7 +717,7 @@ N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（
 
 ## 8. 结项交付
 
-**N8-8 已完成 software-only review，root cause unresolved。** 后续仅在用户单独授权后考虑一次只读 EEE 状态快照；不自动执行设备操作。
+**N8-8 已完成 software-only review，root cause unresolved。** 结项后一次只读 EEE 状态快照已完成并记录于本报告 addendum；后续若要采集发帧瞬间 LPI/wakeup 相关证据，须另行设计并取得授权。
 
 N8-8 最终交付：
 1. 三个内核版本的精确构建身份清单；
