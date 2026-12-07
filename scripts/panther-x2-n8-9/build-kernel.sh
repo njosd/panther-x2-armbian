@@ -115,7 +115,186 @@ for option in \
     CONFIG_USB_DWC3_DUAL_ROLE=y; do
     require_config "$option"
 done
-grep -Eq '^CONFIG_USB_OHCI_HCD=(m|y)$' "$SRC/.config" || fail "USB OHCI must be enabled as module or built-in"
+grep -Eq '^CONFIG_USB_OHCI_HCD=(m|y)
+grep -Fxq "CONFIG_LOCALVERSION=\"$LOCALVERSION\"" "$SRC/.config" || fail "LOCALVERSION not set"
+grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALVERSION_AUTO not disabled"
+
+if [ "$SAMPLE" = "B" ]; then
+    require_config "CONFIG_MODVERSIONS=y"
+    grep -Fxq "CONFIG_USB_OHCI_HCD=y" "$SRC/.config" || fail "B BSP OHCI config changed unexpectedly"
+else
+    grep -Fxq "CONFIG_USB_OHCI_HCD=m" "$SRC/.config" || fail "A general OHCI config changed unexpectedly"
+    grep -Fq "# CONFIG_MODVERSIONS is not set" "$SRC/.config" || fail "A general MODVERSIONS config changed unexpectedly"
+fi
+
+KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu- kernelrelease)"
+case "$KERNELRELEASE" in
+    "$KERNEL_EXPECTED"*) ;;
+    *) fail "unexpected kernelrelease: $KERNELRELEASE" ;;
+esac
+
+echo "kernelrelease=$KERNELRELEASE" | tee "$OUT_DIR/kernelrelease.txt"
+cp "$SRC/.config" "$OUT_DIR/kernel.config"
+cp "$CONFIG_TEMPLATE" "$OUT_DIR/config.template"
+
+# Build Image, modules and exactly the Panther X2 DTB (not every Rockchip DTB).
+make -C "$SRC" -j"$(nproc)" Image modules 2>&1 | tee "$BUILD_LOG"
+make -C "$SRC" -j"$(nproc)" arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb \
+    2>&1 | tee "$OUT_DIR/logs/dtb-build.log"
+
+test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
+test -s "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" || fail "Panther DTB missing"
+test -s "$SRC/System.map" || fail "System.map missing"
+test -s "$SRC/Module.symvers" || fail "Module.symvers missing"
+test -s "$SRC/modules.builtin" || fail "modules.builtin missing"
+
+# Prepare the same 3E_DATA tool rootfs for both samples, then install this
+# sample's own module set under its unique kernelrelease.
+rm -rf "$ROOTFS"
+mkdir -p "$ROOTFS"
+zstd -q -d -c "$ROOTFS_TAR_ZST" | tar --numeric-owner -xpf - -C "$ROOTFS"
+make -C "$SRC" -j"$(nproc)" modules_install INSTALL_MOD_PATH="$ROOTFS"
+rm -f "$ROOTFS/lib/modules/$KERNELRELEASE/build" "$ROOTFS/lib/modules/$KERNELRELEASE/source"
+depmod -b "$ROOTFS" "$KERNELRELEASE"
+
+mkdir -p "$OUT_DIR/boot/dtb/rockchip" "$OUT_DIR/metadata"
+install -m 0644 "$SRC/arch/arm64/boot/Image" "$OUT_DIR/boot/Image"
+install -m 0644 "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" \
+    "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb"
+install -m 0644 "$SRC/System.map" "$OUT_DIR/metadata/System.map"
+install -m 0644 "$SRC/Module.symvers" "$OUT_DIR/metadata/Module.symvers"
+install -m 0644 "$SRC/modules.builtin" "$OUT_DIR/metadata/modules.builtin"
+install -m 0644 "$SRC/modules.builtin.modinfo" "$OUT_DIR/metadata/modules.builtin.modinfo"
+install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPTATION.txt"
+
+{
+    echo "sample=$SAMPLE"
+    echo "source_repo=$SOURCE_NAME"
+    echo "source_commit=$SOURCE_SHA"
+    echo "source_date_utc=$BUILD_DATE"
+    echo "kernel_release=$KERNELRELEASE"
+    echo "config_repo=ophub/kernel"
+    echo "config_commit=$CONFIG_SHA"
+    echo "config_path=$CONFIG_PATH"
+    echo "config_template_sha256=$(sha256sum "$CONFIG_TEMPLATE" | awk '{print $1}')"
+    echo "final_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
+    echo "toolchain=Arm GNU Toolchain 14.2.Rel1 GCC 14.2.1"
+    echo "toolchain_sha256=$TOOLCHAIN_SHA"
+    echo "compiler_version=$(aarch64-none-linux-gnu-gcc --version | head -n 1)"
+    echo "cross_ld_version=$(aarch64-none-linux-gnu-ld --version | head -n 1)"
+    echo "build_timestamp=$BUILD_DATE"
+    echo "build_user=$KBUILD_BUILD_USER"
+    echo "build_host=$KBUILD_BUILD_HOST"
+    echo "localversion=$LOCALVERSION"
+    echo "modules_modversions=$(grep -E '^CONFIG_MODVERSIONS=y$' "$SRC/.config" >/dev/null && echo y || echo n)"
+    echo "rootfs_snapshot=debian-bookworm-20261201T000000Z"
+    echo "rootfs_tar_zst_sha256=$(sha256sum "$ROOTFS_TAR_ZST" | awk '{print $1}')"
+    echo "dts_compile=PASS"
+    echo "hardware_boot=NOT_RUN"
+    echo "physical_media_write=NONE"
+    echo "emmc_write=NONE"
+} > "$OUT_DIR/N8-9-KERNEL-MANIFEST.txt"
+
+(
+    cd "$OUT_DIR"
+    sha256sum boot/Image boot/dtb/rockchip/rk3566-panther-x2.dtb kernel.config \
+      config.template metadata/System.map metadata/Module.symvers metadata/modules.builtin \
+      metadata/modules.builtin.modinfo metadata/N8-9-DTS-ADAPTATION.txt \
+      kernelrelease.txt N8-9-KERNEL-MANIFEST.txt > SHA256SUMS
+)
+
+echo "N8-9 sample $SAMPLE kernel build complete: $KERNELRELEASE"
+ "$SRC/.config" || fail "USB OHCI must be enabled as module or built-in"
+grep -Eq '^CONFIG_USB_OHCI_HCD_PLATFORM=(m|y)
+grep -Fxq "CONFIG_LOCALVERSION=\"$LOCALVERSION\"" "$SRC/.config" || fail "LOCALVERSION not set"
+grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALVERSION_AUTO not disabled"
+
+if [ "$SAMPLE" = "B" ]; then
+    require_config "CONFIG_MODVERSIONS=y"
+    grep -Fxq "CONFIG_USB_OHCI_HCD=y" "$SRC/.config" || fail "B BSP OHCI config changed unexpectedly"
+else
+    grep -Fxq "CONFIG_USB_OHCI_HCD=m" "$SRC/.config" || fail "A general OHCI config changed unexpectedly"
+    grep -Fq "# CONFIG_MODVERSIONS is not set" "$SRC/.config" || fail "A general MODVERSIONS config changed unexpectedly"
+fi
+
+KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu- kernelrelease)"
+case "$KERNELRELEASE" in
+    "$KERNEL_EXPECTED"*) ;;
+    *) fail "unexpected kernelrelease: $KERNELRELEASE" ;;
+esac
+
+echo "kernelrelease=$KERNELRELEASE" | tee "$OUT_DIR/kernelrelease.txt"
+cp "$SRC/.config" "$OUT_DIR/kernel.config"
+cp "$CONFIG_TEMPLATE" "$OUT_DIR/config.template"
+
+# Build Image, modules and exactly the Panther X2 DTB (not every Rockchip DTB).
+make -C "$SRC" -j"$(nproc)" Image modules 2>&1 | tee "$BUILD_LOG"
+make -C "$SRC" -j"$(nproc)" arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb \
+    2>&1 | tee "$OUT_DIR/logs/dtb-build.log"
+
+test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
+test -s "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" || fail "Panther DTB missing"
+test -s "$SRC/System.map" || fail "System.map missing"
+test -s "$SRC/Module.symvers" || fail "Module.symvers missing"
+test -s "$SRC/modules.builtin" || fail "modules.builtin missing"
+
+# Prepare the same 3E_DATA tool rootfs for both samples, then install this
+# sample's own module set under its unique kernelrelease.
+mkdir -p "$ROOTFS"
+zstd -q -d -c "$ROOTFS_TAR_ZST" | tar --numeric-owner -xpf - -C "$ROOTFS"
+make -C "$SRC" -j"$(nproc)" modules_install INSTALL_MOD_PATH="$ROOTFS"
+rm -f "$ROOTFS/lib/modules/$KERNELRELEASE/build" "$ROOTFS/lib/modules/$KERNELRELEASE/source"
+depmod -b "$ROOTFS" "$KERNELRELEASE"
+
+mkdir -p "$OUT_DIR/boot/dtb/rockchip" "$OUT_DIR/metadata"
+install -m 0644 "$SRC/arch/arm64/boot/Image" "$OUT_DIR/boot/Image"
+install -m 0644 "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" \
+    "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb"
+install -m 0644 "$SRC/System.map" "$OUT_DIR/metadata/System.map"
+install -m 0644 "$SRC/Module.symvers" "$OUT_DIR/metadata/Module.symvers"
+install -m 0644 "$SRC/modules.builtin" "$OUT_DIR/metadata/modules.builtin"
+install -m 0644 "$SRC/modules.builtin.modinfo" "$OUT_DIR/metadata/modules.builtin.modinfo"
+install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPTATION.txt"
+
+{
+    echo "sample=$SAMPLE"
+    echo "source_repo=$SOURCE_NAME"
+    echo "source_commit=$SOURCE_SHA"
+    echo "source_date_utc=$BUILD_DATE"
+    echo "kernel_release=$KERNELRELEASE"
+    echo "config_repo=ophub/kernel"
+    echo "config_commit=$CONFIG_SHA"
+    echo "config_path=$CONFIG_PATH"
+    echo "config_template_sha256=$(sha256sum "$CONFIG_TEMPLATE" | awk '{print $1}')"
+    echo "final_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
+    echo "toolchain=Arm GNU Toolchain 14.2.Rel1 GCC 14.2.1"
+    echo "toolchain_sha256=$TOOLCHAIN_SHA"
+    echo "compiler_version=$(aarch64-none-linux-gnu-gcc --version | head -n 1)"
+    echo "cross_ld_version=$(aarch64-none-linux-gnu-ld --version | head -n 1)"
+    echo "build_timestamp=$BUILD_DATE"
+    echo "build_user=$KBUILD_BUILD_USER"
+    echo "build_host=$KBUILD_BUILD_HOST"
+    echo "localversion=$LOCALVERSION"
+    echo "modules_modversions=$(grep -E '^CONFIG_MODVERSIONS=y$' "$SRC/.config" >/dev/null && echo y || echo n)"
+    echo "rootfs_snapshot=debian-bookworm-20261201T000000Z"
+    echo "rootfs_tar_zst_sha256=$(sha256sum "$ROOTFS_TAR_ZST" | awk '{print $1}')"
+    echo "dts_compile=PASS"
+    echo "hardware_boot=NOT_RUN"
+    echo "physical_media_write=NONE"
+    echo "emmc_write=NONE"
+} > "$OUT_DIR/N8-9-KERNEL-MANIFEST.txt"
+
+(
+    cd "$OUT_DIR"
+    sha256sum boot/Image boot/dtb/rockchip/rk3566-panther-x2.dtb kernel.config \
+      config.template metadata/System.map metadata/Module.symvers metadata/modules.builtin \
+      metadata/modules.builtin.modinfo metadata/N8-9-DTS-ADAPTATION.txt \
+      kernelrelease.txt N8-9-KERNEL-MANIFEST.txt > SHA256SUMS
+)
+
+echo "N8-9 sample $SAMPLE kernel build complete: $KERNELRELEASE"
+ "$SRC/.config" || fail "USB OHCI platform driver must be enabled"
+grep -Fq 'Arm GNU Toolchain 14.2.Rel1' "$SRC/.config" || fail "olddefconfig did not record the pinned Arm 14.2 toolchain"
 grep -Fxq "CONFIG_LOCALVERSION=\"$LOCALVERSION\"" "$SRC/.config" || fail "LOCALVERSION not set"
 grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALVERSION_AUTO not disabled"
 
