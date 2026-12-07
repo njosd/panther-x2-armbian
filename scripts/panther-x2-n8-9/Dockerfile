@@ -12,7 +12,7 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       ca-certificates && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
 
-RUN mkdir -p /3e /evidence/network /archive /tmp/3e
+RUN mkdir -p /3e /dev /proc /sys /evidence/network /archive /tmp/3e
 COPY 3e/enter-3e.sh /3e/enter-3e.sh
 
 RUN chmod 0755 /3e/enter-3e.sh && \
