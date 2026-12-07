@@ -483,3 +483,29 @@ This is a source-level defect correction only. The packaging script has not yet 
 Before dispatching the A kernel build, one CI-only packaging prerequisite remains: verify that a privileged container on the hosted runner can create/attach a loop device, partition a disposable image file, format and mount its filesystems, perform a read/write check, unmount, and detach the loop device. This check must use only a temporary file and must not access physical block devices.
 
 No A/B kernel build has started. No DTB has been compiled by N8-9, no Etcher image has been generated, and no TF/eMMC/device operation has occurred.
+
+
+### 12.4 Privileged loop-device packaging preflight passed
+
+GitHub Actions run `47827814537`, job `146658796959`, completed successfully on commit `aa418324462f0826bdcffa2ecb0f8abc04871762`.
+
+The test used a disposable 64 MiB image file inside the privileged AMD64 buildenv container. It created a GPT partition, attached the image through a loop device, created the partition device node from the kernel sysfs major/minor entry, formatted ext4, mounted it, performed a file write/read check, unmounted, ran read-only `e2fsck`, and detached the loop device. No host physical block device was selected or modified.
+
+The first two iterations exposed test-harness issues rather than storage capability failures: the first referenced the wrong locally built image tag; the second assumed a udev daemon would create partition nodes inside the container. The workflow now uses the image tag produced by that job and explicitly creates the loop partition node from `/sys/block/<loop>/<partition>/dev`.
+
+The production `pack-image.sh` now applies the same sysfs-backed partition-node handling for both its writable packaging pass and read-only filesystem verification pass. This avoids relying on an in-container udev daemon. The script's GMAC DTB node path is also explicitly set to `/ethernet@fe010000` (commit `8f772c2f4d8f810c83493e6112b013a401852423`); the loop partition-node handling was added in commits `650f5f38ea886920a4353241f2f82446e556697f` and `59bca2cc88b8ede9bd1382c61739144da6771de4`.
+
+### 12.5 Build-container PATH preservation
+
+A source review found that the shared preparation and A/B build commands still invoked the container with `bash -lc`. As the earlier smoke-test failure demonstrated, a login shell can replace the Dockerfile's PATH and hide the pinned cross-toolchain. All three build-container invocations now use `bash -c` (commit `86dc62e54c05a6d0ba68c2ad3fac7498fb0fc477`). The latest workflow run's static gate and buildenv/toolchain/loop smoke checks all pass after this correction.
+
+### 12.6 Pre-dispatch status
+
+- [x] Current workflow shell/Python syntax gate: passed in run `47828182639`.
+- [x] AMD64 buildenv Docker construction, Perl coherence, compiler and linker execution: passed in run `47828182639`.
+- [x] Privileged loop attach, partition discovery, ext4 format/mount/read-write/unmount/fsck/detach: passed in run `47828182639`.
+- [x] Packaging script has explicit GMAC node path and loop partition-node handling.
+- [x] Shared preparation and A/B container commands preserve the pinned toolchain PATH by using non-login shells.
+- [ ] A/B kernel source preparation, `olddefconfig`, Kconfig assertions, Image/DTB compilation, and Etcher image packaging remain unexecuted.
+
+The latest preflight run intentionally skipped `prepare-common`, Build A, and Build B. No kernel build or Etcher image has started; no physical TF, eMMC, SN64G, or Panther X2 device operation has occurred.
