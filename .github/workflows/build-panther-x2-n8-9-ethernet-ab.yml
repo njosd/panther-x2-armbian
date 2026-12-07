@@ -67,6 +67,40 @@ jobs:
           print("N8-9 Python source syntax: PASS")
           PY
 
+
+  buildenv-smoke:
+    if: ${{ github.event_name == 'push' }}
+    name: Build and verify AMD64 kernel build environment only
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Build pinned AMD64 kernel build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            -t panther-x2-n8-9-buildenv-smoke \
+            -f scripts/panther-x2-n8-9/buildenv/Dockerfile \
+            scripts/panther-x2-n8-9/buildenv
+
+      - name: Verify Perl package coherence and ARM64 toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm panther-x2-n8-9-buildenv-smoke bash -lc '
+            set -euo pipefail
+            test "$(dpkg-query -W -f="${Version}" perl)" = "5.36.0-7+deb12u4"
+            test "$(dpkg-query -W -f="${Version}" perl-base)" = "5.36.0-7+deb12u4"
+            perl -v | head -n 2
+            dpkg-query -W -f="${Package}=${Version}\n" perl perl-base
+            aarch64-none-linux-gnu-gcc --version | head -n 1
+            aarch64-none-linux-gnu-ld --version | head -n 1
+          '
+
   prepare-common:
     if: ${{ inputs.build_images }}
 
