@@ -28,7 +28,7 @@ USB, Wi-Fi, Bluetooth, display/audio/video, GPU/NPU and all other non-network pe
 
 `prepare-bsp-dts.py <general-source-root> <bsp-source-root>` copies the pinned Panther X2 DTS from A into B, removes only the general-only `usb_host0_xhci` overlay (USB is out of scope), and adds the Panther DTB to the BSP Rockchip DTS Makefile.
 
-The script does not adapt USB or any other peripheral. It preserves the board's GMAC1/RGMII/PHY, SDMMC0 TF and UART2 definitions from the pinned DTS. It edits source checkout files only and never accesses hardware. The kernel build must compile the DTB and the artifact manifest must record its hash. Runtime validation is limited to Ethernet and TF; UART is used for logs.
+The script does not adapt USB or any other peripheral. It preserves the board's GMAC1/RGMII/PHY, SDHCI/mmc0 TF and UART2 definitions from the pinned DTS. It edits source checkout files only and never accesses hardware. The kernel build must compile the DTB and the artifact manifest must record its hash. Runtime validation is limited to Ethernet and TF; UART is used for logs.
 
 ## Interactive test environment
 
