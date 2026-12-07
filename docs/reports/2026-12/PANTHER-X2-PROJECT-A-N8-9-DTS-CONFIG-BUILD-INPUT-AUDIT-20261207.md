@@ -40,7 +40,12 @@ A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配
 
 两份配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均记录：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
-因此首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1，而不是分别使用 runner 的系统 GCC。实际 workflow 仍需固定官方 tarball URL、SHA256 sidecar/校验结果和下载文件 SHA256，不能只记录版本字符串。
+因此首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1，而不是分别使用 runner 的系统 GCC。
+
+官方 x86_64 host / AArch64 Linux target tarball：
+- URL：`https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz`
+- SHA-256 候选：`47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`
+- 来源：Buildroot 2026-03 工具链更新提交明确将此 SHA 标注为来自 Arm 官方 `.sha256asc` sidecar（https://lists.buildroot.org/pipermail/buildroot/2026-March/798558.html）。该 checksum 有可信的上游引用，但本轮未能直接下载 Arm sidecar/tarball 做二次校验；正式构建 step 仍须下载后执行 SHA-256 校验。
 
 其他配置差异需原样保留并写入 manifest：
 - B 启用 `CONFIG_MODVERSIONS=y`，A 未启用；
