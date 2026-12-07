@@ -1230,3 +1230,8 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 - MMC RESET_ON_READ 计数器不得被 G5 采样反复消费；无法无副作用读取 good-only 值时保持 unknown。
 
 **下一步：** 补齐 G5-A2 实际构建 patch set / 最终 config 复现，以及 Panther platform `dwmac4_addrs` 定义与运行时映射证据；检查 static 函数符号可探测性后，再决定最小 tracepoint patch。当前仅完成固定源码审查；未修改内核源码、未构建新 Image、未操作 Panther/TF/eMMC、未发帧。
+
+
+### 2026-12-07：N8-9 前置内核升级渠道溯源完成（只读）
+
+新增报告：[6.1.65→6.1.116 内核升级渠道只读溯源](../2026-12/PANTHER-X2-PROJECT-A-N8-9-KERNEL-UPDATE-CHANNEL-PROVENANCE-20261207.md)。静态审计 Ophub `armbian-update` 后确认：更新程序从 `/etc/ophub-release` 读取 `KERNEL_REPO/KERNEL_TAGS`，按既定渠道查询和安装内核；只有显式指定渠道参数才覆盖默认渠道，不会因为 SoC 是 RK3566 或 BSP 已存在而自动迁移。因此 6.1.65→6.1.116 属于通用内核渠道内部升级，6.1.174 则属于后续 RK35xx BSP 产品线。6.1.116 历史 tag 记录同时出现 `stable` 与 `6.1.y`，逐次升级命令、当时脚本版本及 metadata 变化仍未闭环。此次仅做公开源码与仓库资料审计，未访问 Panther 实机、未运行升级工具、未修改设备。N8-9 继续进行 6.1.99 Panther DTS / config / patch stack / buildability 审计；升级渠道溯源不改变 A/B 候选版本。
