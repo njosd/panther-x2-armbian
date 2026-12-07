@@ -14,6 +14,10 @@ TOOLCHAIN_SHA="47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1"
 WORK_ROOT="${WORK_ROOT:-/work/n8-9-${SAMPLE,,}}"
 mkdir -p "$WORK_ROOT" "$OUT_DIR" "$OUT_DIR/logs"
 SRC="$WORK_ROOT/linux"
+# The source tree is restored from Actions cache on the runner and bind-mounted
+# into the root build container. Trust only this exact checkout path so Git can
+# inspect its pinned commit despite the host/container UID ownership mismatch.
+git config --global --add safe.directory "$SRC"
 ROOTFS="$OUT_DIR/rootfs"
 BUILD_LOG="$OUT_DIR/logs/kernel-build.log"
 
