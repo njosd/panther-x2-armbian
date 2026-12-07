@@ -291,3 +291,49 @@ N8-9 专用 3E_DATA rootfs 应在同一固定 snapshot 下补入 `isc-dhcp-clien
 A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Image、DTB、modules 按版本分别构建。A/B 均启用 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块，B 为内建。保留原配置差异；分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收需核对模块 vermagic、depmod 索引和网络关键驱动 built-in 状态。
 
 本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加网络包，交互 uInitrd 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
+
+
+## 9. Official workflow 与 Actions 依赖 pin 审计（2026-12-07）
+
+### 9.1 Ophub 官方 RK35xx workflow 的可复用信息与限制
+
+审阅 `ophub/kernel@2031189e54e85793b281c07bbf538f4e28aaf704` 的 `.github/workflows/compile-rockchip-rk35xx-kernel.yml`：
+- runner：`ubuntu-26.04-arm`；
+- toolchain input 支持 `gcc-14.2`；
+- config 默认路径：`kernel-config/release/rk35xx`；
+- 但 source hash 通过 GitHub API 读取指定仓库 `refs/heads/main`；
+- host dependencies 从 `https://ophub.org/ubuntu2604-build-armbian-depends` 动态下载；
+- 编译使用 `ophub/amlogic-s9xxx-armbian@main`；
+- release upload 使用 `ophub/upload-to-releases@main`；
+- 默认 `kernel_auto=true`。
+
+因此该 workflow 证明 Ophub 正式使用 GCC 14.2 和 RK35xx config，但**不能原样作为 N8-9 的可复现构建流程**：源码、build action、host dependency 脚本和上传 action 都有动态引用。
+
+审阅 `ophub/amlogic-s9xxx-armbian@eb99c3c6f8f6780e280d5e90ed03c932725164cc` 的 `action.yml` / compile script：提供 `kernel_config`、`kernel_toolchain`、`kernel_patch`、`auto_patch` 等输入；默认 `auto_patch=false`。但它仍按 repo branch clone，不能仅靠固定 action commit 来锁定目标 kernel source SHA。N8-9 应采用自有 workflow：显式 clone 后 checkout 完整 commit SHA，复制固定 config blob，执行 `make olddefconfig`，再构建 Image/modules/dtbs；不调用动态 `@main` action。
+
+### 9.2 已解析的 GitHub Actions 固定 commit 候选
+
+以下为 2026-12-07 从各自 tag ref 解析出的 commit SHA；新 workflow 应直接使用 `uses: owner/repo@<SHA>`，而不是 tag：
+
+| Action | Tag | Commit SHA |
+|---|---|---|
+| actions/checkout | v6 | `d23441a48e516b6c34aea4fa41551a30e30af803` |
+| actions/cache | v5 | `caa296126883cff596d87d8935842f9db880ef25` |
+| actions/download-artifact | v6 | `018cc2cf5baa6db3ef3c5f8a56943fffe632ef53` |
+| actions/upload-artifact | v6 | `b7c566a772e6b6bfb58ed0dc250532a479d7789f` |
+| docker/setup-qemu-action | v3 | `c7c53464625b32c7a7e944ae62b3e17d2b600130` |
+| docker/setup-buildx-action | v3 | `8d2750c68a42422c14e847fe6c8ac0403b4cbd6f` |
+
+这些 SHA 已解析，但尚未写入 N8-9 workflow 或运行验证。Host/container image digest、apt package snapshot/版本、dtc 和 build dependencies 仍需固定。
+
+### 9.3 单 workflow、顺序构建与恢复策略
+
+为避免重复触发多个相似 Actions：
+- N8-9 使用一个专用 `workflow_dispatch` workflow；
+- A/B kernel build 串行执行，不并行争用 runner；
+- A 构建完成立即上传不可变 artifact；B 失败时只重跑 B job，不重新构建 A；
+- 3E_DATA 工具箱和 N8-9 initramfs 各构建一次，作为 A/B 共用 immutable artifacts；
+- A/B packaging 分别消费固定 kernel artifact，独立生成 Etcher raw/gzip 和 SHA manifest；
+- object cache key 至少包含 source SHA、config blob SHA、toolchain SHA、patch SHA、workflow SHA；cache miss 才全量编译，失败优先恢复同一 key 的对象树。
+
+这只是建议的 workflow 结构，尚未创建或触发 workflow。最终 workflow 必须在触发前由 manifest 完整列出所有 SHA 和容器/host 依赖版本。
