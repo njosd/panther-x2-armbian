@@ -58,19 +58,23 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 
 将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是 `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC、UART、I²C、EHCI/OHCI 与 USB2 PHY 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
 
-### 3.3 USB3 节点：发现结构差异，不能直接映射
+### 3.3 USB3 节点：找到 Panther X2 USB2-only 的专项旁证
 
-进一步逐节点核对后，必须修正早先的初步判断：**不能把 `usb_host0_xhci` 直接映射为 `usbdrd_dwc3` 并据此冻结 DTS patch。**
+此前逐节点核对已经确认：A 的 `usb_host0_xhci` 位于 `0xfcc00000`，B 将该地址节点拆成 OTG0 `usbdrd_dwc3`；B 另有 OTG1 `usbhost_dwc3` 位于 `0xfd000000`。不能按地址/名称将它们互相替换。
 
-- 通用 A 的 `usb_host0_xhci` 位于 `0xfcc00000`，板级 DTS 将其设置为 `dr_mode = "host"`。
-- BSP B 的 `usbdrd30/usbdrd_dwc3` 也位于 `0xfcc00000`，但该子节点默认 `dr_mode = "otg"`，父节点默认 disabled，且其 PHY/属性结构与通用节点不同。
-- BSP B 另有 `usbhost30/usbhost_dwc3`，位于 `0xfd000000`，明确为 host 模式，使用 `u2phy0_host` 与 `combphy1_usq`。
+进一步检索仓库既有资料，找到 2026-07-15 的 Panther X2 RK3566 BSP 构建实录（2026-07-17 更新）：作者明确记录“Panther X2 没有 USB3.0 口，唯一 USB 为 2.0”，并在从通用 DTS 移植到 Rockchip BSP 时删除 `&usb_host0_xhci { dr_mode = "host"; status = "okay"; };`。来源：https://lxnchan.cn/rockchip-mpp-kernel.html（§4 编译步骤第 4 项）。该文章使用同型号 Panther X2，并报告其 BSP 6.1.118 系统启动及 MPP 测试；但 USB 端口速率仍是第三方实测/记录，不是 Panther X2 原理图或本项目用户对接口速率的直接确认。
 
-因此地址相同不能证明其对应 Panther 的同一物理端口；节点名含 host 也不能代替原理图/板级连接证据。当前缺少 Panther USB3 物理端口到 USB3 controller、USB2 PHY、Combo-PHY 的可靠映射，不能选择 OTG0 或 OTG1 作为替代节点。
+证据边界：本项目既有 `BOOT-DEPENDENCY-AUDIT.md §14.1` 记录用户确认机身只有一个外露 USB 接口，但当时接口速率仍标为未知。因此当前可将“USB2-only、删除继承的 USB3 xHCI 板级启用片段”作为有较强旁证的适配方向，不能把它升级为原理图级已验证事实。无论如何，不应将该节点映射到 BSP OTG0/OTG1 来假造 USB3 Host 能力。
 
-**处理决定：** 暂不编写/冻结 USB3 映射 patch。先从仓库已有 Panther 原始 DTS、设备树来源及硬件资料核实物理连接；若资料仍不足，保留该差异并缩小测试镜像的 USB3 声明范围须经用户确认，不能自行改变用户要求保留的 USB Host 功能。USB2 EHCI/OHCI 与 USB2 PHY 标签虽可解析，也不能据此推断 USB3 Host 已兼容。
+**处理方向：** A/B 的 Panther DTS 均应评估移除继承的 `usb_host0_xhci` host override；B 不增加 `usbdrd_dwc3` 或 `usbhost_dwc3` 的启用。保留 USB2 EHCI/OHCI 和 USB2 PHY 路径，但其 provider 对应关系还需单独审计（见下节）。
 
-### 3.4 GMAC 与其余板级范围
+### 3.4 USB2 PHY 对应关系：发现另一个待解决风险
+
+A 的 Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，`usb_host0_ehci` 与 `usb_host0_ohci` 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；而 Panther 板级 DTS 没有显式启用 `usb2phy1` / `u2phy1_otg`。这是现有 `BOOT-DEPENDENCY-AUDIT.md` 已记录的潜在 provider mismatch，本轮对 B 源码复核后仍然存在。
+
+这不等于已证明 EHCI/OHCI 在实机必然 probe 失败，但不能仅凭所有 phandle 标签“存在”就判定 USB2 Host 路径正确。需要追溯原始 Panther X2 DTS 引入/修改提交、BSP DTSI 对应关系，以及该 2026-07 构建实录实际使用的 DTS 版本/改动；然后以编译合并 DTB 检查最终 `phys`、`clocks`、`status`。在这项检查完成前，USB2 Host 也不能标为已兼容。
+
+### 3.5 GMAC 与其余板级范围
 
 B 的 SoC 树中存在 Panther DTS 所需的 GMAC1、MDIO1 和相关 RGMII/MDIO pinctrl 标签。静态核对未发现这些标签缺失。此处尚未验证 B 的 GMAC 时钟、reset、GRF、PHY supply 与运行时 binding；不得将 phandle 可解析表述为网络兼容性已验证。
 
