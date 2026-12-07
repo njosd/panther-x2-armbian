@@ -1261,3 +1261,8 @@ N8-9 后续静态核对还确认 B 的 Panther DTS include 闭包完整：rk3566
 ### 2026-12-07：N8-9 工具链与网络测试用户态输入进一步收敛
 
 N8-9 两份历史配置记录相同 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1。已从 Ophub Release 找到对应 x86_64 cross toolchain 资产，SHA-256 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`；尚未下载执行版本核验。现有 G6-A raw image 可作为 SU08G 8GB GPT 布局与 JP-TvBox U-Boot proper（TF LBA16384）的包装参考，但 G6-A uInitrd 和 3E BL-01 自动脚本不可复用；N8-9 必须单独构建网络测试 initramfs。现有 3E_DATA Bookworm 工具箱有 iproute2/ethtool/tcpdump/iperf3/kmod/python3，但缺 DHCP client、ping、DNS 工具，需固定 snapshot 补入 isc-dhcp-client/iputils-ping/bind9-dnsutils。A/B modules 按各自 kernel release 放入同一数据分区的不同 /lib/modules 目录。仍未构建、未刷写 TF、未访问实机或写 eMMC。
+
+
+### 2026-12-07：N8-9 workflow 可复现性审计
+
+审阅 Ophub RK35xx 官方 workflow 后确认，它读取 kernel source branch HEAD、从动态 URL 安装 host dependencies，并调用 `ophub/amlogic-s9xxx-armbian@main`；不能原样用于 N8-9 固定源码构建。已解析 checkout/cache/download-artifact/upload-artifact/setup-qemu/setup-buildx 的固定 commit SHA，详见 N8-9 专项报告 §9 和计划 §7.10。下一步应建立单一专用 workflow：A/B 串行构建、A artifact 先独立保存、B 失败只重跑 B；3E_DATA 工具箱与新网络 initramfs 各构建一次并由两样本共用。Host/container digest、apt/build dependencies 和 dtc 仍未固定，故不触发构建。
