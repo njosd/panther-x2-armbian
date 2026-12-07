@@ -1237,15 +1237,15 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 新增报告：[6.1.65→6.1.116 内核升级渠道只读溯源](../2026-12/PANTHER-X2-PROJECT-A-N8-9-KERNEL-UPDATE-CHANNEL-PROVENANCE-20261207.md)。静态审计 Ophub `armbian-update` 后确认：更新程序从 `/etc/ophub-release` 读取 `KERNEL_REPO/KERNEL_TAGS`，按既定渠道查询和安装内核；只有显式指定渠道参数才覆盖默认渠道，不会因为 SoC 是 RK3566 或 BSP 已存在而自动迁移。因此 6.1.65→6.1.116 属于通用内核渠道内部升级，6.1.174 则属于后续 RK35xx BSP 产品线。6.1.116 历史 tag 记录同时出现 `stable` 与 `6.1.y`，逐次升级命令、当时脚本版本及 metadata 变化仍未闭环。此次仅做公开源码与仓库资料审计，未访问 Panther 实机、未运行升级工具、未修改设备。N8-9 继续进行 6.1.99 Panther DTS / config / patch stack / buildability 审计；升级渠道溯源不改变 A/B 候选版本。
 
 
-### 2026-12-07：N8-9 DTS / config / build-input 静态审计与 USB3 映射更正
+### 2026-12-07：N8-9 DTS / config / build-input 静态审计与 USB2 DWC3 等价映射
 
 新增专项报告：[N8-9 DTS、配置与构建输入静态审计](../2026-12/PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)，并更新 N8-9 计划。A/B 源码候选为 6.1.134 general 与 6.1.99 首次导入 RK35xx BSP root commit。两份配置固定于同一个 `ophub/kernel@bb8963e7` 历史快照，分别为 general 6.1.132 和 rk35xx 6.1.99；STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F 驱动均启用。B 的默认 `rockchip_linux_defconfig` 不显式启用 REALTEK_PHY，禁止误用作测试配置。
 
 DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一未解析标签是 USB3 `usb_host0_xhci`。2026-07 同型号 Panther X2 BSP 构建实录明确称设备无 USB3.0 外露接口、唯一 USB 为 USB2.0，并在移植 DTS 时删除继承的 xHCI override；这是强第三方旁证，但项目既有用户记录仍未确认外露接口速率，故不当作原理图级事实。A/B 均不应把该节点映射到 BSP OTG0/OTG1。
 
-USB2 provider 对应风险也已定位：Panther DTS 启用 host0 EHCI/OHCI 与 usb2phy0/u2phy0_*，而 A/B SoC 基础 DTSI 的 host0 EHCI/OHCI phys/clocks 指向 usb2phy1/u2phy1_otg。相同关系也存在于 6.1.65 黄金源码，因此是跨版本共同历史风险，不应只改 B 污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改记录了 EHCI/OHCI 与 usb2phy0 节点启用，但没有证明 PHY 与 PCB 走线一一对应。尚未证明实机 probe 失败；最终 DTB 仍需核验 provider status/phys/clocks。B DTS 的最小适配方向是移除无法解析的 xHCI override、添加 DTB Makefile 项，USB2 节点保持 A/B 一致。
+另有 EHCI/OHCI provider 共同风险：Panther DTS 启用 host0 EHCI/OHCI 与 usb2phy0/u2phy0_*，而 A/B SoC 基础 DTSI 的 host0 EHCI/OHCI phys/clocks 指向 usb2phy1/u2phy1_otg；相同关系也存在于 6.1.65 黄金源码，不应只改 B 污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改记录了 EHCI/OHCI 与 usb2phy0 节点启用，但没有证明 EHCI/OHCI PHY 与 PCB 走线对应。B DTS 的最小适配方向是将 `usb_host0_xhci` 映射到 `usbdrd30`/`usbdrd_dwc3`，添加 Panther DTS/Makefile 项；EHCI/OHCI 节点保持 A/B 一致。
 
-本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对与配置输入已识别；B DTS 最小适配方向已收敛，但 USB2 host 运行可用性未验证；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
+本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对与配置输入已识别；B DWC3 host 等价映射方向已收敛，EHCI/OHCI provider 风险保留为共同未验证项；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
 
 另完成 A/B 网络驱动函数级静态比较（见专项报告 §5）：A/B 的 `stmmac_xmit()`、`stmmac_flush_tx_descriptors()`、DWMAC4 core init/debug/IRQ/setup 关键函数相同；B 的 RK3568 BSP GMAC clock get/enable 错误处理、5ms 对 100–200µs 稳定等待及 RGMII GRF delay 写入顺序与 A 不同。RTL8211F probe/resume/aneg 核心路径相同，config_init 差异仅为 Panther 未使用的可选 LED-data 分支。B 的 `stmmac_tx_clean()` completion scheduling 有差异，但 TX descriptor submit/tail pointer 主体未发现差异。该证据把后续实机重点收敛到平台初始化/clock/GRF，不构成根因结论。
 
