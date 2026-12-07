@@ -133,7 +133,7 @@ N8-9 不测试 USB。B 的 DTS 适配仅删除这一条通用源码特有且 BSP
 - TF LBA 16384 的 JP-TvBox `u-boot.itb` SHA-256：`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`，从 raw image 实际提取后与 artifact 独立文件逐字节相同；
 - TF LBA64–16383 无 idbloader 数据；该镜像沿用既有混合链：eMMC LBA64 的现有 SPL → TF LBA16384 的 JP-TvBox U-Boot proper → TF 第一分区 kernel/initramfs/DTB。
 
-N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 eMMC；manifest 明确写出该 Etcher image 依赖当前 eMMC SPL，不宣称任意设备独立启动。
+N8-9 镜像必须沿用当前设备现有 SPL 前置条件与相同 U-Boot proper，不写 eMMC；manifest 明确写出该 Etcher image 依赖当前 eMMC SPL，不宣称任意设备独立启动。历史 SPL SHA 不是本轮对当前 eMMC 的身份核验。
 
 可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、旧 G6-A uInitrd 或 BL-01 自动启动脚本。已审阅 BusyBox 1.37.0 静态二进制及 applet 清单；其缺少 DHCP/ping/DNS applet，但 initramfs 会 chroot 进入 3E_DATA ARM64 工具环境，因此这些客户端应安装在 3E_DATA，而非 BusyBox。N8-9 复用该 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd；该 initramfs 不自动拉起 eth0、不改 EEE、不配置 IP、不发包。3E_DATA Dockerfile 在 Debian snapshot 20261201T000000Z 下补入 isc-dhcp-client、iputils-ping、bind9-dnsutils。
 
