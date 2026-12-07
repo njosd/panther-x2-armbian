@@ -21,7 +21,9 @@ if ! test -x "$CHROOT"; then CHROOT="$ROOT/usr/bin/chroot"; fi
 test -n "$LOADER" || { echo "Missing ARM64 dynamic loader under $ROOT (checked lib/ and usr/lib/ standard paths)" >&2; exit 1; }
 test -x "$CHROOT" || { echo "Missing chroot utility under $ROOT/usr/sbin or $ROOT/usr/bin" >&2; exit 1; }
 test -x "$ROOT/bin/bash" || { echo "Missing ARM64 bash in $ROOT" >&2; exit 1; }
-test -x "$ROOT/3e/boot-baseline.sh" || { echo "Missing BL-01 baseline script" >&2; exit 1; }
+if test "$MODE" = "--baseline"; then
+  test -x "$ROOT/3e/boot-baseline.sh" || { echo "Missing optional baseline script" >&2; exit 1; }
+fi
 
 echo "Using ARM64 dynamic loader: ${LOADER#"$ROOT"}"
 
