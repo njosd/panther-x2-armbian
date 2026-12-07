@@ -303,7 +303,7 @@ jobs:
             work/output-A
           key: n8-9-a-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
           restore-keys: |
-            n8-9-a-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-
+            n8-9-a-
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
@@ -372,7 +372,7 @@ jobs:
             work/output-B
           key: n8-9-b-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-${{ github.run_attempt }}
           restore-keys: |
-            n8-9-b-${{ hashFiles('scripts/panther-x2-n8-9/**') }}-
+            n8-9-b-
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
