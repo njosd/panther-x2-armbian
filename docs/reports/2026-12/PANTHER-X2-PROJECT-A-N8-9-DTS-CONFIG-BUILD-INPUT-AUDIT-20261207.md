@@ -26,6 +26,8 @@ A/B 是同日不同源码产品线快照，不是连续版本号，也不构成�
 | A | `kernel-config/release/general/config-6.1` | 6.1.132 | `bfa1f06a8bfc2f680df59366b348ccdb43fcf356` |
 | B | `kernel-config/release/rk35xx/config-6.1` | 6.1.99 | `eb7a286fb28d786feb3bc051450f2800dec13856` |
 
+两份配置还都启用 initramfs 启动所需的 `CONFIG_BLK_DEV_INITRD=y`、`CONFIG_RD_GZIP=y`、`CONFIG_DEVTMPFS=y`、`CONFIG_DEVTMPFS_MOUNT=y`、`CONFIG_PROC_FS=y`、`CONFIG_SYSFS=y`、`CONFIG_TMPFS=y`、`CONFIG_EXT4_FS=y`、`CONFIG_MMC_BLOCK=y`。
+
 两份配置均启用：
 - `CONFIG_STMMAC_ETH=y`
 - `CONFIG_STMMAC_PLATFORM=y`
