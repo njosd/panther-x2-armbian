@@ -93,8 +93,8 @@ jobs:
           set -euo pipefail
           docker run --rm panther-x2-n8-9-buildenv-smoke bash -lc '
             set -euo pipefail
-            test "$(dpkg-query -W -f="${Version}" perl)" = "5.36.0-7+deb12u4"
-            test "$(dpkg-query -W -f="${Version}" perl-base)" = "5.36.0-7+deb12u4"
+            test "$(dpkg-query -W -f="\${Version}" perl)" = "5.36.0-7+deb12u4"
+            test "$(dpkg-query -W -f="\${Version}" perl-base)" = "5.36.0-7+deb12u4"
             perl -v | head -n 2
             dpkg-query -W -f="${Package}=${Version}\n" perl perl-base
             aarch64-none-linux-gnu-gcc --version | head -n 1
