@@ -12,10 +12,10 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       ca-certificates && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
 
-COPY 3e/ /3e/
+RUN mkdir -p /3e /evidence/network /archive /tmp/3e
+COPY 3e/enter-3e.sh /3e/enter-3e.sh
 
 RUN chmod 0755 /3e/enter-3e.sh && \
-    mkdir -p /evidence/baseline /evidence/platform /archive /tmp/3e && \
     printf '%s\n' \
       'project=Panther-X2-Project-A-N8-9' \
       'mode=interactive-manual-network-test' \
@@ -30,4 +30,3 @@ RUN chmod 0755 /3e/enter-3e.sh && \
     dpkg-query -W > /3e/TOOL-INVENTORY.tsv && \
     for t in bash chroot ip ethtool tcpdump iperf3 dhclient ping dig; do command -v "$t" || true; done \
       > /3e/TOOL-PATHS.txt
-
