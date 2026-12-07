@@ -2,7 +2,7 @@ FROM --platform=linux/amd64 debian:bookworm-slim
 
 ARG DEBIAN_SNAPSHOT=20261201T000000Z
 ARG TOOLCHAIN_SHA256=47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1
-ARG TOOLCHAIN_URL=https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
+ARG TOOLCHAIN_URL=https://github.com/ophub/kernel/releases/download/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV CROSS_COMPILE=aarch64-none-linux-gnu-
