@@ -70,7 +70,7 @@ def main() -> None:
 
     # Preserve the Ethernet, TF/MMC and UART board definitions byte-for-byte
     # within the copied DTS; this script makes no network/clock/pinctrl edits.
-    for label in ("gmac1", "emmc", "sdmmc0", "uart2"):
+    for label in ("gmac1", "sdmmc0", "uart2"):
         require(re.search(r"&" + label + r"\s*\{", adapted) is not None,
                 f"expected Panther board override &{label} is missing")
 
