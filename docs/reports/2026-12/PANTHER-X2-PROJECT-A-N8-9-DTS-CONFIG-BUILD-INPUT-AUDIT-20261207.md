@@ -358,3 +358,47 @@ The source/config/action inputs are sufficiently identified for a first controll
 The Debian package source is pinned to snapshot `20261201T000000Z`; the Arm cross-toolchain is SHA-pinned and checked during image build. The `debian:bookworm-slim` base tag and `ubuntu-24.04` hosted runner are not immutable image digests, so full bit-for-bit host-environment reproducibility is not claimed.
 
 No workflow run, kernel build, TF write, device access or eMMC write occurred during this review.
+
+## 10. Build-preflight closure checks — 2026-12-07
+
+The three final source-level preflight items have now been added to the N8-9 build definitions. These are guardrails only; they do not constitute a kernel build or hardware validation.
+
+### 10.1 Immutable Debian base image
+
+Both scripts/panther-x2-n8-9/Dockerfile (ARM64 tools rootfs) and scripts/panther-x2-n8-9/buildenv/Dockerfile (AMD64 kernel build environment) now use:
+
+debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+This is the OCI multi-platform image-index digest published for the Docker Official Image debian:bookworm-slim; the index includes linux/amd64 and linux/arm64 variants. The digest is immutable, while the human-readable tag is retained for clarity. Source: https://github.com/docker-library/repo-info/blob/master/repos/debian/remote/bookworm-slim.md
+
+The N8-9 static gate now checks that both Dockerfiles retain this exact DEBIAN_BASE value. The Debian APT snapshot and Arm toolchain SHA checks remain unchanged.
+
+### 10.2 Historical A/B Kconfig assertions
+
+Immediately after each source tree's make olddefconfig, build-kernel.sh now asserts:
+
+- A / general 6.1.134: CONFIG_STMMAC_SELFTESTS=y.
+- B / RK35xx BSP 6.1.99: CONFIG_STMMAC_FULL=y, CONFIG_STMMAC_ETHTOOL=y, and CONFIG_DWMAC_ROCKCHIP_TOOL=y; CONFIG_STMMAC_SELFTESTS must remain unset.
+
+These expectations were checked against the exact pinned config source commit ophub/kernel@bb8963e789d1be07ac41ed25a8f04de96768dc18 (A blob bfa1f06a8bfc2f680df59366b348ccdb43fcf356; B blob eb7a286fb28d786feb3bc051450f2800dec13856). No attempt is made to make A and B configurations look alike; their historical distinction is explicitly preserved.
+
+### 10.3 Final packaged-DTB PHY relationship assertions
+
+After decompiling the final packaged DTB and checking existing GMAC/RGMII/TX/RX-delay properties, pack-image.sh now uses fdtget to assert:
+
+- GMAC1 child MDIO node is compatible = snps,dwmac-mdio and status = okay;
+- its ethernet-phy@0 child is Clause 22 compatible and enabled;
+- PHY reg is exactly address 0;
+- GMAC1 phy-handle equals the PHY node's compiled phandle, proving the reference resolves to that exact MDIO child.
+
+The existing SDHCI TF assertions remain unchanged. This checks the actual packaged DTB structure; it does not prove electrical link or successful packet transfer.
+
+### 10.4 Current status and remaining gate
+
+- [x] Both Docker base images digest-pinned; static workflow check added.
+- [x] A/B post-olddefconfig Kconfig assertions added and checked against the pinned source templates.
+- [x] Final DTB MDIO/PHY node, address and phandle relationship assertions added.
+- [ ] Execute the workflow's static syntax gate against the resulting HEAD.
+- [ ] Separately validate the hosted-runner loop-device/filesystem-mount prerequisite before any image packaging job.
+
+No A or B kernel build has been started by these changes. No Etcher image has been produced, no TF/eMMC/device operation has occurred, and no hardware result is claimed.
