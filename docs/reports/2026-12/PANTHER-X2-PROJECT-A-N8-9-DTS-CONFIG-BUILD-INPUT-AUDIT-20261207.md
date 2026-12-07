@@ -52,7 +52,7 @@ A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配
 
 其他配置差异需原样保留并写入 manifest：
 - B 启用 `CONFIG_MODVERSIONS=y`，A 未启用；
-- A 的 OHCI / platform OHCI 为模块，B 为内建；
+- A/B 的 USB 模块配置差异属于非目标外设，不纳入本轮验收；
 - 两份配置均 `CONFIG_LOCALVERSION=""`，构建时应显式指定不同的 `LOCALVERSION`（例如 `-n8-9-a` / `-n8-9-b`），避免 modules install 路径/版本标识混淆；
 - A/B 的 kernel release、最终 `.config` SHA、`Module.symvers`、modules manifest 必须分别记录。
 
@@ -82,7 +82,7 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 - Panther DTS 与 SoC DTSI 引用的 11 个 dt-bindings headers 均在 B 源码树中存在。
 本轮未发现上述 include 路径缺文件。此项仍是静态文件存在性检查，未运行 dtc。
 
-将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是 `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC、UART、I²C、EHCI/OHCI 与 USB2 PHY 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
+将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是非目标 USB `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC/TF 和 UART 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
 
 ### 3.3 非目标外设处理：不做 USB 适配
 
@@ -203,20 +203,20 @@ A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP �
 ### 已确认（静态）
 1. A/B 源码候选及 commit 已识别。
 2. 两份匹配时期的配置模板已找到，均启用 STMMAC、Rockchip DWMAC 和 RTL8211F PHY 驱动。
-3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项 `usb_host0_xhci` 已定位到 BSP 的同地址 `usbdrd_dwc3`，并找到 RK3566 专用 USB2 PHY0/high-speed override。B 适配方向为启用 `usbdrd30` 父节点及 `usbdrd_dwc3` 子节点、设 host mode；不启用 OTG1 `usbhost_dwc3`。
-4. EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther overlay 启用 `usb2phy0`/`u2phy0_*`；该关系也存在于 6.1.65 黄金源码，是跨版本共同历史风险，不在 N8-9 单边修补。
+3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项是非目标 USB `usb_host0_xhci`。B 适配时直接删除该 USB override，不做 USB 控制器映射。
+4. EHCI/OHCI/USB PHY 细节不在 N8-9 目标范围，不作修补或运行验收。
 5. B 不应使用缺少显式 RTL8211F PHY 配置的原始 `rockchip_linux_defconfig`。
 
 ### 未验证 / 阻塞
 - DWC3 host 父子节点映射的 dtc/DTB 编译与合并后属性核验；
-- USB2 EHCI/OHCI 与 PHY provider 的实际硬件映射/运行可用性；
+- 非目标外设状态不纳入 N8-9 验收；
 - A/B `olddefconfig` 归一化结果；
 - 完整 patch stack、toolchain、workflow、U-Boot/SPL、rootfs/initramfs 的固定输入；
 - Image/modules/DTB 构建和 Etcher raw image 打包；
 - 实机启动与网络结果。
 
 ### 下一步
-1. 按 `usbdrd30` + `usbdrd_dwc3` 的等价映射准备最小 B DTS patch；保留 EHCI/OHCI 共通配置并记录 provider 风险。
+1. B DTS 仅删除无法解析的非目标 USB xHCI override，加入 Panther DTB Makefile 项；不做其他外设适配。
 2. 冻结 A/B patch stack、toolchain、workflow、启动链及 rootfs 输入。
 3. 在任何构建前生成完整 manifest，并定义配置归一化核验项。
 4. 输入冻结后，按授权每个版本只构建一次 Etcher raw image；失败从失败步骤恢复。
@@ -257,7 +257,7 @@ N8-9 专用 3E_DATA rootfs 应在同一固定 snapshot 下补入 `isc-dhcp-clien
 
 不能直接复用 G6-A artifact 的旧 `uInitrd`：其 `/init` 固定调用 `enter-3e.sh --baseline`，manifest 标注 BL-01 会拉起 eth0 并在必要时调整 EEE。当前分支 `project-a-3e-bl-2-n8-5-2` 已有 BL-02 read-only `boot-baseline.sh`，且 `enter-3e.sh` 支持 `--interactive`。N8-9 应基于同一 BusyBox 二进制和当前脚本重建一个小型 uInitrd，启动时识别 SU08G、挂载 3E_DATA、bind mount proc/sys/dev 后执行 `enter-3e.sh --interactive`，不自动拉起 eth0、不修改 EEE、不配置 IP、不发包。进入交互 shell 后，由用户按测试计划手动执行 DHCP、ping、tcpdump、iperf3 等命令。
 
-A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Image、DTB、modules 按版本分别构建。A/B 均启用 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块，B 为内建。保留原配置差异；分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收需核对模块 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Image、DTB、modules 按版本分别构建。保留历史配置差异，不为 USB 等非目标外设调整模块选项。分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收只核对网络诊断所需模块的 vermagic、depmod 索引和 GMAC/PHY 关键驱动。
 
 本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加网络包，交互 uInitrd 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
 
