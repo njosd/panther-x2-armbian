@@ -96,15 +96,18 @@
 
 两者均启用 STMMAC、Rockchip DWMAC、PHYLINK、PHYLIB、RTL8211F PHY 驱动；不允许 B 直接退回未显式启用 REALTEK_PHY 的 `rockchip_linux_defconfig`。
 
-### 7.3 DTS 适配结论
+### 7.3 DTS 适配结论（12-07 更正）
 
-A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项，但 SoC/pinctrl 依赖已静态核对；原 Panther DTS 83 个 phandle 引用中只有 `usb_host0_xhci` 需要映射到 BSP 的 `usbdrd_dwc3`，并启用父节点 `usbdrd30`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。
+A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。
 
-两个样本都需要应用相同的 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。B 的 USB3 DWC3 节点适配尚未由 dtc/DTB 构建验证。
+**更正此前初步映射：不得将 `usb_host0_xhci` 直接映射为 `usbdrd_dwc3`。** 通用树该节点位于 0xfcc00000，板级设置为 host；B 的 `usbdrd_dwc3` 虽同位于 0xfcc00000，但默认 dr_mode=otg，父节点 usbdrd30 默认 disabled；B 另有 `usbhost_dwc3` 位于 0xfd000000，使用另一组 PHY。地址相同不能证明物理端口对应。Panther USB3 controller/PHY 连接尚未从仓库硬件资料中确认，故 B 的 USB3 DTS patch 尚不能定稿，N8-9 build-input freeze 暂停。
+
+两个样本都需要统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。任何 USB3 范围调整须在构建前有明确证据或经用户确认。
 
 ### 7.4 构建状态与停止条件
 
-- 已完成：源码、配置模板、关键 DTS phandle 和构建脚本默认补丁行为的静态审计。
-- 未完成：最终 toolchain/action/build script SHA 冻结、B DTS patch 定稿、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
+- 已完成：源码候选、配置模板、关键 DTS phandle 和构建脚本默认补丁行为的静态审计。
+- 未完成：Panther USB3 物理映射与 B DTS patch、最终 toolchain/action/build script SHA 冻结、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
 - 仍不构建、不刷卡、不操作 Panther X2；输入冻结后每个版本只完整构建一次，失败从失败步骤恢复。
 - 实机介质仍为 SU08G TF；不写 eMMC。
+- 详见 [N8-9 DTS、配置与构建输入静态审计](PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。
