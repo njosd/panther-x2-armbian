@@ -206,7 +206,7 @@ N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复�
 
 ### N8-8C-1：RK3566/RK3568 GMAC clock、GRF 与 powerup 执行链首轮审查（2026-12-07）
 
-**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；N8-8D-1 N8-7 kernel Image source/config/patch provenance CLOSED、base image lineage PARTIAL；下一项为 N8-8D-2（只读追溯 base-image 与 6.1.116 身份缺口）。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
+**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；N8-8D-1 kernel Image source/config/patch provenance CLOSED；N8-8D-2 base-image lineage PARTIAL-CLOSED、6.1.116 exact Image identity UNKNOWN；下一项进入 N8-8E 统一证据矩阵。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
 
 #### C1.1 版本源码路径对照
 
@@ -461,6 +461,67 @@ N8-7 workflow 在固定 Ophub source commit 上，先从 G5-A2 definition commit
 5. N8-7 trace patch属于运行 Image 的真实代码身份；N87M 发送时启用 trace events，存在观测插桩开销，但没有引入 sleep/delay、寄存器写入或新的硬件配置。故 N8-7 现象首先限定为“该 instrumented Image 下的单帧结果”，不能不加区分地外推到无 N8-7 patch 的 clean 6.18 kernel。
 
 **N8-8D-1 阶段结论：** N8-7 kernel Image 的 source commit、config SHA、patch stack 和 built-in 网络驱动配置已经闭环；最终 DTB SHA 也可从 base-image workflow 固定。N8-7 kernel 不是 N8-5 patch overlay，也不是直接安装 Armbian kernel package。剩余缺口集中在 G6-A rootfs/U-Boot 更早来源、6.1.116 黄金镜像 exact build provenance，以及各 Linux source file 的 upstream/vendor ancestry。下一项 N8-8D-2：只读追溯 N87 base-image 的 DTB/U-Boot/rootfs 来源与 6.1.116 identity 缺口；不启动构建、不重跑 workflow、不操作设备。
+
+
+
+### N8-8D-2：N87 base-image / U-Boot / initramfs 与黄金基线身份缺口（2026-12-07）
+
+**状态：N8-7 测试系统的启动/用户态来源链 PARTIAL-CLOSED；6.1.116 exact Image provenance 仍 UNKNOWN。**
+
+#### D2.1 N8-7 的 base-image 继承链
+
+N87 READY-WAIT base-image package run 47606277384（workflow head ec137cbeaf9e7e5efcaaf295f587d2c0e33e9929）不是一个完整 Armbian rootfs image 的简单重打包。其输入链如下：
+
+| 组件 | 来源 run / revision | 最终使用方式 |
+|---|---|---|
+| G6-A boot-only base | run 46534055875，workflow head 10b6d3e5d1872e3429348915c3ef631b4ba20e88 | 提供单分区 PANTHER_BOOT 基础镜像 |
+| G6-A initramfs | run 46819463117，workflow head 0b296b9135882f17d421ecd7ba4bcf2ec9b6970e | N87 workflow 解包旧 initramfs 后替换 /init，再重新打包 uInitrd |
+| G5-A2 DTB | run 46395415951 | SHA256 5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0 |
+| G5-A2 kernel config | run 46799140824 | SHA256 aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045 |
+| N8-5 工具/旧 Image | run 47337780315 | 在 N87 base-image 组装时曾临时作为 kernel Image；之后由 N8-7 workflow 覆盖，不属于最终 N8-7 Image |
+| G4-P1 boot support | run 46274025751 | 继承 boot.scr、boot.cmd、U-Boot proper、boot-support 相关资产 |
+
+N8-7 最终 workflow 再从 N87 base image 展开镜像，只覆盖 Image 与 kernel.config，并加入 N8-7 patch/manifest；它不重建或替换 DTB、uInitrd、boot.scr、boot.cmd 或 U-Boot proper。
+
+#### D2.2 该测试镜像没有传统 Armbian rootfs
+
+N87 package workflow 在第二分区建立 3E_DATA，并使用 3e/Dockerfile 通过 Docker Buildx 构建 ARM64 离线工具环境：
+- 基础容器为 debian:bookworm-slim；
+- Debian apt 源固定为 snapshot.debian.org 的 20261201T000000Z snapshot；
+- 安装 ethtool、tcpdump、trace-cmd、strace、iproute2、mmc-utils、dtc 等离线审计工具；
+- 该环境被放入 3E_DATA，作为工具箱，不是完整的持久化系统 rootfs。
+
+N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WAIT 脚本。该脚本挂载 proc/sys/devtmpfs，按产品名识别 SU08G，并将 3E_DATA 以 ext4 ro,noload 只读挂载；不把 3E_DATA 作为系统根文件系统，也不挂载 eMMC。bootargs 使用 rdinit=/init。
+
+因此 N8-7 运行环境应准确描述为：**Linux 6.18.63+ kernel + G5-A2 DTB + N87 RAM initramfs + 只读 3E_DATA 工具环境**。不应称为完整 Armbian Noble/Jammy rootfs，也不应将 Armbian network-manager/systemd 配置当作 N8-7 TX 现象的默认解释。
+
+#### D2.3 U-Boot proper 与 SPL 边界
+
+- G4-P1 runtime workflow 从 B1 artifact 取得 JP-TvBox U-Boot proper，并验证 SHA256=a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce。
+- B1 workflow 下载来源是本仓库固定 revision 下的 research asset：docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb；仓库对象 Git blob SHA1=2e453265e2e87e0ebd41897131fa6447dff4c0d1。
+- 2026-11-17 实机启动 manifest 将候选记录为 ophub/u-boot jp-tvbox commit 8bb67df906cdc8c4e33a30e5e4d562c5cb0e32a6；但 SOURCE.md 明确指出该归档二进制的上游构建 commit/原始下载 URL 尚未独立闭环。两者应记为“候选版本记录 + 已固定二进制指纹”，不能写成完整可复现源码构建链。
+- N8-7/N87 TF 镜像在 raw LBA 16384 放置 U-Boot proper（u-boot.itb），没有把 idbloader.img 写入 TF 镜像；G4-P1 boot plan 描述的启动链是既有 eMMC SPL → TF JP-TvBox U-Boot proper → TF Image/uInitrd/DTB。
+- 2026-11-17 启动日志中 SPL/DDR 版本字符串与归档 JP-TvBox idbloader 的静态字符串不一致。由于 N8-7 镜像本身不含 idbloader，这个差异不能归因于 N8-7 TF Image；实际 eMMC SPL 的精确二进制身份仍未闭环。
+
+#### D2.4 6.1.116 黄金镜像身份边界
+
+6.1.116 用户实机运行与网络正常的事实继续成立：用户确认运行内核为 6.1.116-ophub，eth0 1Gbps/full，DHCP 成功，LAN 网关和 iMac IPv4 通信正常。其硬件归档保存了 kernel.config、完整 dmesg、runtime FDT、磁盘 DTB 和启动配置；磁盘 DTB SHA256=5d2e5ff87df7a4e4e0d199efa8db24fbf8ef5143b5ba39f7b15cc50e1352df82，runtime FDT SHA256=f6d95eb21889f57372ace6292bf82b25e1c3fca52da662b60cb1cec832aa9e32。
+
+但当前可见归档未提供与该次运行逐字节绑定的完整 kernel Image、原始 build manifest 或 Actions checkout SHA。因此：
+- unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e 仍是高置信度静态源码比较端点；
+- 不能把该 commit 宣称为实际部署 6.1.116 Image 的精确构建 SHA；
+- 不能将 5d2e5ff...（R6-3 早期 driver-inspection DTB）与 5f78520...（N8-7 最终 G5-A2 DTB）混为同一份 DTB；
+- 6.1.65 原始镜像身份、Kernel Image hash 和配置已在原始镜像审计中固定，但其 2023 年 Actions checkout SHA 同样不可证；它仍是已启动的历史黄金基线，不等于已完整复现的构建链。
+
+#### D2.5 N8-8 归因边界
+
+1. N8-7 单帧结果属于上述固定的 instrumented 6.18 Image + G5-A2 DTB + N87 initramfs/tooling 环境；不外推为“标准 Armbian 6.18.63 发行镜像”的行为。
+2. N8-7 kernel Image 的驱动配置为 built-in；PHY/MDIO/STMMAC 初始化不依赖模块加载顺序。
+3. N8-7 用户态没有常规持久化 Armbian rootfs，因此当前优先排查内核驱动、SoC glue/DTB、PHY 生命周期和硬件边界，而不是 systemd 网络管理器、NetworkManager 或发行版网络脚本。
+4. 6.1.116 与 6.18.63 的源代码路径比较有价值，但因 6.1.116 Image exact identity 缺失，所有差异都应标记为“源码端点比较”，不能假定两个实际二进制完全等于所选 source commit。
+5. Armbian 仍可能参与早期 G4/G6 boot-support 或历史发行镜像的来源，但不是 N8-7 kernel Image 的直接编译器，也不是 N87 工具环境的 rootfs 发行版来源。
+
+**N8-8D-2 阶段结论：** N8-7 的运行内核、DTB、initramfs、只读工具分区和 U-Boot proper 继承关系已足够支持后续软件归因；不存在可供归因的传统 Armbian rootfs/network-manager 层。U-Boot proper 二进制有固定 SHA，但 SPL 来源及上游构建链仍 partial；6.1.116 的运行结果可信，但实际 Image 与 build commit 仍未绑定。下一步进入 N8-8E：统一版本矩阵，将“实机结果、源码差异、最终 N8-7 patch overlay、实际命中路径、未知证据”放到同一张表，按因果距离重新排序，不再扩大通用源码阅读。
 
 
 ## 4. Armbian 构建与驱动来源归因（贯穿 A/B/C）
