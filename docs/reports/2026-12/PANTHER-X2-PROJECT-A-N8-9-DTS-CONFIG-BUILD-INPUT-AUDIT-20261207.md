@@ -44,8 +44,9 @@ A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配
 
 官方 x86_64 host / AArch64 Linux target tarball：
 - URL：`https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz`
-- SHA-256 候选：`47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`
-- 来源：Buildroot 2026-03 工具链更新提交明确将此 SHA 标注为来自 Arm 官方 `.sha256asc` sidecar（https://lists.buildroot.org/pipermail/buildroot/2026-March/798558.html）。该 checksum 有可信的上游引用，但本轮未能直接下载 Arm sidecar/tarball 做二次校验；正式构建 step 仍须下载后执行 SHA-256 校验。
+- GitHub Release：`ophub/kernel` tag `toolchain`；asset size `152,227,388` bytes；GitHub API asset digest `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`。
+- 该 digest 同时与 Buildroot 2026-03 工具链更新提交所引用的 Arm 官方 `.sha256asc` checksum 一致（https://lists.buildroot.org/pipermail/buildroot/2026-March/798558.html）。
+- 本轮已核对 Release API 的 asset metadata，但未下载 tarball；正式构建仍须下载后独立计算 SHA-256，并运行 `aarch64-none-linux-gnu-gcc --version`、`ld --version` 核验。
 
 其他配置差异需原样保留并写入 manifest：
 - B 启用 `CONFIG_MODVERSIONS=y`，A 未启用；
