@@ -125,3 +125,18 @@ A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；
 - B 的 `stmmac_tx_clean()` completion pending scheduling 有差异；`stmmac_init_phy()` 新增 integrated PHY power callback，Panther 外接 RTL8211F 不走该 integrated-PHY 路径。
 
 这些是静态候选，不是根因结论。实机 A/B 若有差异，需结合启动日志和已冻结输入判断；不得仅凭代码差异直接宣称根因。该比较不改变版本选择，也不授权额外探针或写寄存器。
+
+
+### 7.6 Etcher raw image / mixed boot chain 已审计（12-07）
+
+读取并检查现有 G6-A SU08G artifact（run 46822082317 / artifact 15575948214）：
+- raw image SHA-256：`a1ba94a822a104719c40009873c192ee1f8fa9227c61de224c98b2e51a31179e`；
+- gzip SHA-256：`5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb`；
+- TF LBA 16384 的 JP-TvBox `u-boot.itb` SHA-256：`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`，从 raw image 实际提取后与 artifact 独立文件逐字节相同；
+- TF LBA64–16383 无 idbloader 数据；该镜像沿用既有混合链：eMMC LBA64 的现有 SPL → TF LBA16384 的 JP-TvBox U-Boot proper → TF 第一分区 kernel/initramfs/DTB。
+
+N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 eMMC；manifest 明确写出该 Etcher image 依赖当前 eMMC SPL，不宣称任意设备独立启动。
+
+可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、G6-A uInitrd 或 3E BL-01 自动启动脚本。已下载并审阅 G6-A initramfs artifact，BusyBox 1.37.0 为静态版但排除了 udhcpc/ping/nc 等网络 applet，manifest 明确没有 DHCP/IP 配置；N8-9 需另建网络测试 initramfs。
+
+现有 3E workflow 不是 N8-9 kernel build workflow，且 action tags/runner apt 依赖未完全不可变固定。N8-9 应建立专用 workflow，固定 actions SHA、container/toolchain、apt snapshot、kernel/config/patch/build manifest；A/B kernel、DTB、modules、initramfs 和 Etcher raw image 均单独标识并校验 SHA256。
