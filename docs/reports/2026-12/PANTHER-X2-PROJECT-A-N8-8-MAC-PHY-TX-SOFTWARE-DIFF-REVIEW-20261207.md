@@ -71,26 +71,7 @@ N8-7 已完成唯一 1514-byte N87M one-shot：
 必须区分“源码相同但执行路径不同”和“源码不同但本机不命中”。每个结论明确标记：已实机验证、源码确认、构建输入确认、推断、未知。
 ## 3. 审查主线与优先级（按故障边界排序）
 
-### N8-8A：Realtek RTL8211F / phylib / phylink（第三技术优先级）
-
-固定比较：
-- 6.18.63：ophub/linux-6.18.y，commit aee4e352a15d636cbc484f56819c6e59474dfd9f；
-- 6.1.65：unifreq/linux-6.1.y，commit 4428b96f34a16e9a0beeed1dcb0ae3d4326145fc；
-- 6.1.116：黄金基线的实际构建源码 commit、patch stack 尚需从仓库构建记录固定，不得用近似 tag 替代。
-
-重点文件/调用路径：
-- drivers/net/phy/realtek/realtek_main.c（6.18）与 drivers/net/phy/realtek.c（旧 6.1 树）；
-- RTL8211F PHY ID、probe/config_init、ALDPS、RGMII delay、EEE、LED/clock output、suspend/resume；
-- phylib state machine、genphy_read_status、link-down/up、软复位与 autoneg；
-- phylink MAC/PHY interface 配置与 Rockchip glue 的协作；
-- PHY driver callback、延时/寄存器页操作、错误处理和恢复路径。
-
-已知初始差异（待重新固定源码逐项核对，不等于根因）：
-- 6.18 RTL8211F config_init 包含 ALDPS、RGMII delay、clock output、LED 和 PHY EEE 配置等分步 helper；
-- 6.1 旧版 config_init 以 page/register 方式设置 ALDPS/RGMII delay，并调用 genphy_soft_reset；
-- 6.18 对普通 RTL8211F 的 resume 会重新配置 RGMII delay；相关新代码必须检查具体 PHY variant 与调用条件；
-- 6.18 显式 PHY-mode EEE 配置与 6.1 旧实现存在差异。
-每项差异都必须追踪来源 commit、适用 PHY ID/variant、实际调用条件及是否可能影响 TX。不得仅凭函数存在差异推断因果。
+### 审查顺序说明
 
 N8-8 不按源码目录机械遍历，也不以文件差异数量决定优先级。必须把历史源码审查、构建身份、实际调用条件、初始化顺序、最终运行状态和实机测试现象放在同一证据链中。源码相同但执行路径/前置状态不同，仍可能产生不同结果；源码不同但 Panther 不命中该分支，则不能作为根因。
 
@@ -116,6 +97,27 @@ N8-7 已证明本次帧的 mapping、OWN、Tail、completion/reclaim 与 GMAC �
 - 6.1.65、6.1.116 与 6.18.63 的设备树编译输入、overlay、DTB hash 和启动时实际加载身份。
 
 N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复。N8-8 对这些内容只比较源码、DTS 和构建输入，明确区分 DTS 声明、driver call、运行时读数与真实电气状态。
+
+### N8-8A：Realtek RTL8211F / phylib / phylink（第三技术优先级）
+
+固定比较：
+- 6.18.63：ophub/linux-6.18.y，commit aee4e352a15d636cbc484f56819c6e59474dfd9f；
+- 6.1.65：unifreq/linux-6.1.y，commit 4428b96f34a16e9a0beeed1dcb0ae3d4326145fc；
+- 6.1.116：黄金基线的实际构建源码 commit、patch stack 尚需从仓库构建记录固定，不得用近似 tag 替代。
+
+重点文件/调用路径：
+- drivers/net/phy/realtek/realtek_main.c（6.18）与 drivers/net/phy/realtek.c（旧 6.1 树）；
+- RTL8211F PHY ID、probe/config_init、ALDPS、RGMII delay、EEE、LED/clock output、suspend/resume；
+- phylib state machine、genphy_read_status、link-down/up、软复位与 autoneg；
+- phylink MAC/PHY interface 配置与 Rockchip glue 的协作；
+- PHY driver callback、延时/寄存器页操作、错误处理和恢复路径。
+
+已知初始差异（待重新固定源码逐项核对，不等于根因）：
+- 6.18 RTL8211F config_init 包含 ALDPS、RGMII delay、clock output、LED 和 PHY EEE 配置等分步 helper；
+- 6.1 旧版 config_init 以 page/register 方式设置 ALDPS/RGMII delay，并调用 genphy_soft_reset；
+- 6.18 对普通 RTL8211F 的 resume 会重新配置 RGMII delay；相关新代码必须检查具体 PHY variant 与调用条件；
+- 6.18 显式 PHY-mode EEE 配置与 6.1 旧实现存在差异。
+每项差异都必须追踪来源 commit、适用 PHY ID/variant、实际调用条件及是否可能影响 TX。不得仅凭函数存在差异推断因果。
 
 ## 4. Armbian 构建与驱动来源归因（贯穿 A/B/C）
 
