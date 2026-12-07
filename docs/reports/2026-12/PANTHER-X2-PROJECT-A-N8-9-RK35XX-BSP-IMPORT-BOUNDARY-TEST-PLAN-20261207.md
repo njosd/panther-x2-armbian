@@ -96,13 +96,15 @@
 
 两者均启用 STMMAC、Rockchip DWMAC、PHYLINK、PHYLIB、RTL8211F PHY 驱动；不允许 B 直接退回未显式启用 REALTEK_PHY 的 `rockchip_linux_defconfig`。
 
-### 7.3 DTS 适配结论（12-07 更正）
+### 7.3 DTS 适配结论（12-07 后续证据更新）
 
 A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。
 
-**更正此前初步映射：不得将 `usb_host0_xhci` 直接映射为 `usbdrd_dwc3`。** 通用树该节点位于 0xfcc00000，板级设置为 host；B 的 `usbdrd_dwc3` 虽同位于 0xfcc00000，但默认 dr_mode=otg，父节点 usbdrd30 默认 disabled；B 另有 `usbhost_dwc3` 位于 0xfd000000，使用另一组 PHY。地址相同不能证明物理端口对应。Panther USB3 controller/PHY 连接尚未从仓库硬件资料中确认，故 B 的 USB3 DTS patch 尚不能定稿，N8-9 build-input freeze 暂停。
+同型号 Panther X2 的第三方 BSP 构建实录（2026-07-15，7-17 更新）明确称设备没有 USB3.0 外露接口、唯一 USB 为 USB2.0，并在移植板级 DTS 时删除继承的 `usb_host0_xhci` host override。该证据是强旁证，但本项目既有硬件记录仍将外露接口速率列为用户未确认；不可将第三方文章升级为原理图级事实。当前方向是评估 A/B 均移除该无效 xHCI override，不映射到 BSP OTG0/OTG1。
 
-两个样本都需要统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。任何 USB3 范围调整须在构建前有明确证据或经用户确认。
+另发现 USB2 PHY provider 风险：Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`/ `u2phy0_*`；但 A/B 基础 SoC DTSI 中 host0 EHCI/OHCI 的 `phys` 与 clocks 指向 `usb2phy1` / `u2phy1_otg`。标签都存在，但 provider status/连接关系看似不匹配。尚未证明实机 probe 失败；需追溯原始 Panther DTS 修改历史与 BSP 构建实录的最终 DTS，并用合并 DTB 核实 `status`、`phys`、`clocks`。USB2 Host 路径目前也不能标为已兼容。
+
+两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB2 Host/PHY、UART2 console 保持目标状态。USB topology/PHY 对应关系核实前，N8-9 build-input freeze 暂停。
 
 ### 7.4 构建状态与停止条件
 
