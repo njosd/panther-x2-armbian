@@ -54,7 +54,7 @@ The Etcher image depends on the existing eMMC SPL and is not a standalone bootlo
 - `buildenv/buildenv-info.sh` records compiler and host-tool versions.
 - `Dockerfile` builds the ARM64 3E_DATA tool rootfs with the manually invoked DHCP/ping/DNS tools.
 - `prepare-common.sh` reuses the historical static BusyBox binary, replaces the old BL-01 `/init` with the N8-9 interactive init, creates one shared uInitrd and compresses the 3E_DATA rootfs.
-- `build-kernel.sh A|B ...` checks out the exact source/config commits, applies the B DTS mapping only for sample B, normalizes config with the pinned compiler, builds Image/modules/Panther DTB, and installs modules into the sample-specific 3E_DATA staging rootfs.
+- `build-kernel.sh A|B ...` checks out the exact source/config commits, applies the B DTS mapping only for sample B, normalizes config with the pinned compiler, builds only kernel Image and Panther DTB; all required GMAC/RTL8211F and MMC/TF drivers are built into the kernels, so no modules are packaged.
 - `pack-image.sh A|B ...` packages the sample into the frozen SU08G Etcher raw-image layout, checks the final DTB, filesystem/GPT, U-Boot proper and empty TF SPL region, and emits image hashes.
 
 These scripts have been authored but have **not** been executed as a pipeline. No kernel build, DTB build, Docker rootfs build, uInitrd build, Actions run, TF write or hardware boot has occurred.
@@ -64,7 +64,7 @@ These scripts have been authored but have **not** been executed as a pipeline. N
 - One dedicated workflow dispatch for N8-9.
 - Build common 3E_DATA and interactive initramfs once.
 - Build A once, upload its Etcher raw image, then build B once. Do not run parallel full builds.
-- A/B images need only kernel Image, Panther DTB, required modules, shared initramfs/3E_DATA, boot scripts, manifests and SHA-256.
+- A/B images need only kernel Image, Panther DTB, shared interactive initramfs/3E_DATA, boot scripts, manifests and SHA-256. No kernel modules are built or packaged.
 - Do not add optional peripheral firmware, modules, or tests merely to make either image feature-complete.
 - No TF flashing or real-device test is performed by CI. User flashes SU08G and performs the controlled Ethernet comparison.
 - Do not trigger the workflow until host/container dependencies, action SHAs, final configs, minimal DTS patch and artifact inputs are frozen.
