@@ -99,8 +99,8 @@ N8-9 自有 workflow 必须固定两个源码 SHA、配置 blob/仓库 commit、
 ### 已确认（静态）
 1. A/B 源码候选及 commit 已识别。
 2. 两份匹配时期的配置模板已找到，均启用 STMMAC、Rockchip DWMAC 和 RTL8211F PHY 驱动。
-3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项是 USB3 `usb_host0_xhci`。
-4. BSP USB3 拆分为 OTG0/OTG1 两套不同控制器/PHY 结构；目前没有证据支持直接映射。
+3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项是 USB3 `usb_host0_xhci`。同型号第三方 BSP 构建实录称 Panther X2 只有 USB2.0，并删除该继承的 xHCI override；这是强旁证，但尚非原理图级确认。
+4. A/B 的 USB2 EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther 板级 overlay 启用 `usb2phy0`/`u2phy0_*`，存在待解决的 PHY provider 对应风险；phandle 标签存在不等于拓扑正确。
 5. B 不应使用缺少显式 RTL8211F PHY 配置的原始 `rockchip_linux_defconfig`。
 
 ### 未验证 / 阻塞
@@ -112,7 +112,7 @@ N8-9 自有 workflow 必须固定两个源码 SHA、配置 blob/仓库 commit、
 - 实机启动与网络结果。
 
 ### 下一步
-1. 继续只读核对仓库中 Panther USB3 硬件连接/原始设备树证据，不触碰实机寄存器或设备配置。
+1. 只读追溯原始 Panther DTS 的 USB2 PHY/host 相关历史提交，并核实第三方 BSP 构建实录使用的 DTS 改动；不触碰实机寄存器或设备配置。
 2. 冻结 A/B patch stack、toolchain、workflow、启动链及 rootfs 输入。
 3. 在任何构建前生成完整 manifest，并定义配置归一化核验项。
 4. 输入冻结后，按授权每个版本只构建一次 Etcher raw image；失败从失败步骤恢复。
