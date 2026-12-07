@@ -8,6 +8,11 @@ on:
         required: false
         default: "Ethernet-and-TF-only"
         type: string
+      build_images:
+        description: "Build A and B Etcher images; false runs the static syntax gate only"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -54,6 +59,7 @@ jobs:
           PY
 
   prepare-common:
+    if: ${{ inputs.build_images }}
 
     name: Build one shared interactive initramfs and 3E network tools
     needs: lint
@@ -184,6 +190,7 @@ EOF
           retention-days: 30
 
   build-a:
+    if: ${{ inputs.build_images }}
     name: Build A — general Linux 6.1.134
     needs: prepare-common
     runs-on: ubuntu-24.04
@@ -250,6 +257,7 @@ EOF
           retention-days: 30
 
   build-b:
+    if: ${{ inputs.build_images }}
     name: Build B — RK35xx BSP Linux 6.1.99
     needs:
       - prepare-common
