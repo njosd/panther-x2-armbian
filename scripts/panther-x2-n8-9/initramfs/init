@@ -55,7 +55,7 @@ fi
 
 test -x /mnt/3e/3e/enter-3e.sh || fallback_shell "3E entry helper is missing"
 
-echo "3E_DATA mounted. Entering the offline ARM64 3E shell without running BL-02 automatically."
+echo "3E_DATA mounted. Entering the offline ARM64 interactive network-test shell."
 echo "Run the network test steps manually; no DHCP or test traffic has been started."
 /mnt/3e/3e/enter-3e.sh /mnt/3e --interactive || echo "WARNING: 3E interactive entry returned an error"
 echo "Returned from 3E. The RAM initramfs shell remains available."
