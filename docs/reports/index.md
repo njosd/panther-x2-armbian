@@ -3,6 +3,8 @@
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
 ## 2026-12
+
+> 状态说明：N8-7 的最终状态以本索引首条结项报告及专项计划 §6.23 为准。其后列出的 N8-7A/§6.xx 条目是当时的阶段性历史记录，不能按其中“未构建/未执行”的旧状态覆盖最终结论。
 - [Project A N8-7 软件侧 TX 单帧诊断结项报告（2026-12-07）](2026-12/PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)：N87M 唯一 1514-byte one-shot；sendto、G1/G2 DMA/descriptor/Tail、G4 GMAC TPESTS/TFCSTS WAIT→XFER、G3 completion/reclaim 均有正向证据；trace 32/32 无丢失；iMac en0 未捕获目标帧。N8-7 CLOSED，外部交付边界仍未知，遗留软件差异移交 N8-8。
 - [Project A N8-8 MAC—PHY TX 路径软件差异审查（2026-12-07，待开始）](2026-12/PANTHER-X2-PROJECT-A-N8-8-MAC-PHY-TX-SOFTWARE-DIFF-REVIEW-20261207.md)：固定 6.1.65/6.1.116/6.18.63 的源码、patch stack、config、DTS/DTB 与 Armbian 构建身份；优先审查 RTL8211F/phylib/phylink，其次 STMMAC/DWMAC4 和 Rockchip glue；默认只做静态差分，不重跑硬件测试。
 - [Project A N8-7 G1–G4 trace patch：冻结基线静态审查通过（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#622-n8-7-g1g4-trace-patch冻结基线静态审查通过-2026-12-06)：固定 Linux commit `aee4e352` 与 G5-A2/N8-5 patch stack；N8-7 补丁成功应用，`git diff --check` 及 G1–G4 静态源码契约通过。仅静态审查，不代表编译/运行时/实机通过；未构建、未打包、未写卡、未发帧。
