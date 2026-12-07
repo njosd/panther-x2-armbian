@@ -68,11 +68,18 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 
 **处理方向：** A/B 的 Panther DTS 均应评估移除继承的 `usb_host0_xhci` host override；B 不增加 `usbdrd_dwc3` 或 `usbhost_dwc3` 的启用。保留 USB2 EHCI/OHCI 和 USB2 PHY 路径，但其 provider 对应关系还需单独审计（见下节）。
 
-### 3.4 USB2 PHY 对应关系：发现另一个待解决风险
+### 3.4 USB2 PHY 对应关系：历史基线与共同风险
 
-A 的 Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，`usb_host0_ehci` 与 `usb_host0_ohci` 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；而 Panther 板级 DTS 没有显式启用 `usb2phy1` / `u2phy1_otg`。这是现有 `BOOT-DEPENDENCY-AUDIT.md` 已记录的潜在 provider mismatch，本轮对 B 源码复核后仍然存在。
+A 的 Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，`usb_host0_ehci` 与 `usb_host0_ohci` 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；Panther 板级 DTS 没有显式启用 `usb2phy1` / `u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码快照 `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`，不是 6.1.99 BSP 新引入的差异。
 
-这不等于已证明 EHCI/OHCI 在实机必然 probe 失败，但不能仅凭所有 phandle 标签“存在”就判定 USB2 Host 路径正确。需要追溯原始 Panther X2 DTS 引入/修改提交、BSP DTSI 对应关系，以及该 2026-07 构建实录实际使用的 DTS 版本/改动；然后以编译合并 DTB 检查最终 `phys`、`clocks`、`status`。在这项检查完成前，USB2 Host 也不能标为已兼容。
+原始 Panther DTS 历史进一步确认：
+- `afaa1a194f812e30a9faedd88d6c09e7a49d909a`（2023-07-07）首次添加 Panther X2 DTS；
+- `80101d21c55ec1c87a00a52a0c3e137a37ac7a80`（2023-07-11，父提交 `bee0b2d744dac879fb8fce0d1be01b73205cfaf0`）提交说明为“Modify usb mode to host”，明确新增/启用 `usb_host0_xhci`、`usb_host0_ohci`、`usb_host0_ehci`，并启用 `usb2phy0`、`usb2phy0_host`、`usb2phy0_otg`。
+- 该历史提交证明原始板级 DTS 的配置意图，但没有证明 PHY provider 与 PCB 走线的真实对应，也没有证明 USB2 host 实机功能。
+
+因此，EHCI/OHCI 与 PHY provider 的表面不一致是跨 6.1.65、6.1.134、6.1.99 的共同历史风险，不是本次 general→BSP 分界的单独变量。N8-9 不应为修复 USB 而只改动 B，污染网络 A/B 对照；两样本应尽可能继承同一 USB2 配置，并将 provider/实机 USB 枚举作为独立未验证项记录。只有在必要时才另立 USB 专项，不在本轮擅自更改 PHY phandle。
+
+这不等于已证明 EHCI/OHCI 在实机必然 probe 失败。最终 DTB 构建仍应检查合并后的 `phys`、`clocks`、`status`；实机 USB Host 功能目前未验证。
 
 ### 3.5 GMAC 与其余板级范围
 
@@ -100,19 +107,20 @@ N8-9 自有 workflow 必须固定两个源码 SHA、配置 blob/仓库 commit、
 1. A/B 源码候选及 commit 已识别。
 2. 两份匹配时期的配置模板已找到，均启用 STMMAC、Rockchip DWMAC 和 RTL8211F PHY 驱动。
 3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项是 USB3 `usb_host0_xhci`。同型号第三方 BSP 构建实录称 Panther X2 只有 USB2.0，并删除该继承的 xHCI override；这是强旁证，但尚非原理图级确认。
-4. A/B 的 USB2 EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther 板级 overlay 启用 `usb2phy0`/`u2phy0_*`，存在待解决的 PHY provider 对应风险；phandle 标签存在不等于拓扑正确。
+4. A/B 的 USB2 EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther 板级 overlay 启用 `usb2phy0`/`u2phy0_*`；该关系也存在于 6.1.65 黄金源码，是跨版本共同历史风险，不应只修改 B 来污染网络 A/B 对照。
 5. B 不应使用缺少显式 RTL8211F PHY 配置的原始 `rockchip_linux_defconfig`。
 
 ### 未验证 / 阻塞
-- Panther USB3 物理端口与 BSP controller/PHY 对应关系；
-- B Panther DTS patch 和 dtc/DTB 编译；
+- 第三方 USB2-only 硬件说明的原理图级确认；
+- USB2 EHCI/OHCI 与 PHY provider 的实际硬件映射/运行可用性；
+- B Panther DTS patch（移除未解析 xHCI overlay）和 dtc/DTB 编译；
 - A/B `olddefconfig` 归一化结果；
 - 完整 patch stack、toolchain、workflow、U-Boot/SPL、rootfs/initramfs 的固定输入；
 - Image/modules/DTB 构建和 Etcher raw image 打包；
 - 实机启动与网络结果。
 
 ### 下一步
-1. 只读追溯原始 Panther DTS 的 USB2 PHY/host 相关历史提交，并核实第三方 BSP 构建实录使用的 DTS 改动；不触碰实机寄存器或设备配置。
+1. 只读整理原始 Panther DTS USB host 变更、6.1.65 黄金树与 A/B SoC DTSI 的共通关系；将 USB2 provider 风险留作共同未验证项，不在本轮单边修补。
 2. 冻结 A/B patch stack、toolchain、workflow、启动链及 rootfs 输入。
 3. 在任何构建前生成完整 manifest，并定义配置归一化核验项。
 4. 输入冻结后，按授权每个版本只构建一次 Etcher raw image；失败从失败步骤恢复。
