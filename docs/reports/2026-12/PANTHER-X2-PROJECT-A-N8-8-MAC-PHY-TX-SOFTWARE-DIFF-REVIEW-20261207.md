@@ -601,13 +601,13 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 | MAC/MTL TX queue | 旧 STMMAC queue setup | 无已确认的、命中 Panther 当前路径且可解释 N8-7 的差异 | N8-7 G4 已读出 queue enabled、TSF、FIFO非空/READ、TXPAUSED=0 | 暂无 MTL queue/flow-control 直接根因 |
 | TX DMA / descriptor / Tail / reclaim | 旧路径 | 不作为当前 N8-7 问题重跑 | G1-G3证明 mapping、OWN handoff、Tail write/readback、OWN-clear completion、reclaim | 已验证边界，不重复调查 |
 | MAC TX engine | 旧路径 | — | G4证明 GMAC TPESTS/TFCSTS进入 WAIT/XFER | 内部发送引擎有活动，不等于 SoC pad/PHY/wire 已发出有效帧 |
-| RGMII pin / PHY RX / wire | 无新证据 | — | 没有 TXC/TXD 波形或 PHY 接收端物理观测；iMac未捕获目标帧 | 这是当前 N8-7 最靠近观测失败边界的未闭合层 |
+| 6.18 GMAC→RGMII→PHY 软件交接 | 黄金版本证明同一板级硬件曾正常 TX/RX；N8-7 无法由 iMac 捕获目标帧 | — | GMAC TX engine 已 WAIT/XFER；6.18 clock/GRF/PHY 初始化与状态管理已做首轮静态审查 | 当前未闭合的是 6.18 软件配置/执行链如何把 GMAC TX 活动交付给 PHY；不得据此推断硬件故障，也不安排物理测量 |
 
 #### E3. 候选重新排序（按对现象的因果距离，不按代码改动大小）
 
 | 优先级 | 候选/边界 | 当前证据 | 判断 |
 |---|---|---|---|
-| 1（未闭合边界，非已证实软件 bug） | GMAC pad → RGMII TXC/TXD → RTL8211F RX → 网线 | GMAC engine 已进入 XFER，但 iMac 未捕获；无引脚波形/PHY接收证据 | 最接近 N8-7 观测失败边界。软件静态配置已审，但物理输出仍未知；不得声称已经定位到 PHY 或 PCB |
+| 1（软件交接链未闭合） | 6.18 GMAC TX engine → RK3566 RGMII interface → RTL8211F 初始化/运行状态 | N8-7 已证明 GMAC 内部 WAIT/XFER；6.1.65/6.1.116 同板黄金基线证明硬件链路具备正常工作的能力；6.18 版本执行链仍有软件差异和状态证据缺口 | 继续离线核对最终 Image 的 Panther patch overlay、powerup/runtime-PM ownership、GRF checked callback 与 PHY reset sequencing；不安排示波器、逻辑分析仪、探针或其他硬件测试 |
 | 5（D级，降级） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；当前 enabled-active 已确认，但 N8-01 已实测 EEE OFF 后 TX 仍零捕获 | 源码差异保留为历史记录，不作为当前主要根因方向；不重复 EEE ON/OFF |
 | 3（C级） | 6.18 省略旧 config_init 尾部 genphy_soft_reset | 源码调用差异明确；最终 PHY 状态和 reset 副作用未知 | 保留为次级候选，不因代码差异直接判根因 |
 | 4（C级/测试限定） | N8-7 instrumented Image 的 trace overhead | N8-7 patch在TX路径插入trace、G4只读寄存器采样；无sleep/delay/MMIO写 | N8-7结果只代表instrumented Image；但现有证据没有显示插桩改变了GMAC配置或阻止硬件发送 |
@@ -625,7 +625,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 - 不重复构建 N8-7 kernel/Image/Etcher package，不触发重复 Actions。
 - 不对 SN64G 或 eMMC 做写入，不启动/切换黄金基线，不做 PHY/MAC loopback、寄存器写入或物理测量。
 
-**N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已修复；6.18 EEE/LPI 虽有源码管理模型差异且当前 enabled-active，但 N8-01 已证明 EEE OFF 未改善 TX，故降为 D 级，不作为主要根因方向；最接近当前观测失败的层仍是 GMAC→RGMII→PHY→wire 的外部边界。
+**N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已恢复 bulk/5ms 路径；EEE/LPI 因 N8-01 EEE OFF 未改善 TX 降为 D 级。后续聚焦 6.18 最终 Panther patch overlay 与黄金基线之间的 powerup、runtime-PM、GRF/clock 和 PHY 初始化执行差异；不转向物理测量，不把软件交接链未闭合解释成硬件故障。
 
 
 
@@ -641,7 +641,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 可以确认的事实：
 1. N8-7 的 sender 成功把 1514-byte frame 交给内核；STMMAC DMA mapping、descriptor OWN handoff、Tail write/readback、completion/reclaim 均已通过既有 trace 证实。
 2. G4 只读样本证明 GMAC TX protocol engine 进入 WAIT/XFER，MTL queue/FIFO 处于工作状态。
-3. iMac capture 未看到目标帧。因此“Linux 接受帧”与“GMAC 内部 TX engine 活动”已证实，但“RGMII 引脚输出、RTL8211F 接收、线缆上出现有效帧”均未证实。
+3. iMac capture 未看到目标帧。因此 Linux 接受帧与 GMAC 内部 TX engine 活动已证实，端到端交付未完成。6.1.65/6.1.116 黄金基线已证明同一 Panther 板级硬件具备正常 Ethernet TX/RX 能力；当前应定位 6.18 软件版本/补丁/初始化状态差异，不把缺少物理波形证据解释成硬件故障。
 4. 6.18.63 最终 N8-7 Image 的 source/config/patch/DTB 身份已基本闭环；其实际运行环境是 N87 RAM initramfs + 只读工具分区，不是完整 Armbian rootfs。
 5. 6.1.174/6.12.81 的逐项 clock enable 错误处理和 100–200µs settle 是历史故障窗口中的高价值回归候选；6.18.63 已恢复 bulk enable、错误检查和 5ms settle，故该差异不能单独解释 N8-7。
 6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI。结项后只读 `ethtool --show-eee eth0` 确认当前 EEE `enabled - active`，双方通告 100M/1G EEE，TX LPI timer 为 1,000,000µs。但 N8-01 已确认 EEE OFF 后 TX 仍零捕获；因此 EEE enabled-active 仅作为运行状态事实，EEE/LPI 根因优先级为 D 级。GMAC HW_FEATURE0 bit13 原始值、发帧瞬间 LPI 状态仍未知，但不据此重启该方向。
@@ -658,18 +658,21 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 
 这些操作会同时改变多个变量，当前证据不足以支持任何一项。
 
-#### F3. 若要继续，最小化的下一步
+#### F3. 后续软件审查顺序（不安排硬件测试）
 
-该只读 EEE 状态快照已完成，结果见报告末尾 addendum。当前不建议追加重复的 `--show-eee` 查询；它不能提供发帧瞬间的 LPI/wakeup 时间相关证据。任何更进一步的观测设计需先说明其只读范围和对现有服务的影响，并单独取得授权。
+1. **优先审查最终 N8-7 Image 的项目补丁 0003（powerup/powerdown ownership）**：逐条核对 `phy_supply_enabled`、`pm_ref_held`、`integrated_phy_enabled` 状态标志与 `rk_gmac_powerup()`、`rk_gmac_powerdown()`、runtime-PM enable/disable、probe/remove/suspend/resume 的实际调用顺序，尤其检查 init callback 发生在 STMMAC core runtime-PM enable 之前的场景。先做源码调用图与既有启动日志交叉验证，不预设补丁有 bug。
+2. **随后审查项目补丁 0002（RK3568 checked RGMII GRF callback）**：确认最终 N8-7 Image 选择该 callback 的条件、selector→CON0→CON1 写入/读回/rollback 分支，以及已有日志能否证明成功路径或错误路径被命中；不访问设备寄存器。
+3. **再审查补丁 0004 与 G5-A2 PHY runtime-PM guard**：核对 STMMAC/PHY runtime-PM 引用计数在成功 probe、失败 probe、remove 与 PHY attach/detach 路径的配对关系。
+4. **最后回到 C 级 PHY reset sequencing**：将 6.1.116 与 6.18 的 RTL8211F config_init 调用顺序、PHYCR2 写入、reset、后续 phylib link-up 逐步对齐；只在存在能解释 TX 的软件机制时提升优先级。
 
-该只读输出可以验证 PHY/phylink 对外呈现的 EEE 状态，但不能替代 GMAC_HW_FEATURE0 bit13 的原始硬件 feature readback，也不能证明发送瞬间的 LPI 状态。若要确认 RGMII TXC/TXD 是否真实出现在 SoC pad 或 PHY 输入端，则需要物理波形测量；这超出当前 N8-8 静态审查授权，必须另行评估和授权。
+全部工作只使用已归档源码、patch、构建 workflow、启动日志和测试记录。禁止示波器/逻辑分析仪/探针/电压/波形等硬件测试；不写寄存器、不切换 EEE、不重启、不刷卡、不重跑既有测试、不触发构建。若源码证据不足，明确标记 UNKNOWN，不以硬件测量作为补救要求。
 
 #### F4. 停止条件与交接
 
-- N8-8 软件静态审查到此完成；不把“未找到软件根因”写成“已证明硬件故障”。
+- N8-8 当前软件静态审查已完成；后续若继续，只能按 F3 做软件源码/patch/日志审查，不安排硬件测试；不把“未找到软件根因”写成“已证明硬件故障”。
 - 保留 EEE enabled-active 作为当前运行状态事实，但 EEE/LPI 因 N8-01 OFF 未改善 TX 降为 D 级；另保留 C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
 - 6.1.116 实际运行正常的证据继续有效；其 exact Image/build commit 身份缺口保留，不再为历史复现扩大溯源。
-- 任何新设备测试、物理测量、寄存器访问、启动黄金基线、切换启动介质、写卡或构建，都必须在单独说明必要性/影响范围后取得用户明确授权。
+- 本项目后续排查不安排物理测量或硬件测试；未经单独授权不执行任何设备状态变更、寄存器访问、启动黄金基线、切换启动介质、写卡或构建。
 - 只读 EEE 状态快照已完成并归档于本报告末尾 addendum；后续对话不得重跑已完成测试或重复查询，不重复构建，不同时启动多个 workflow。
 
 **N8-8 最终状态：CLOSED（software-only review complete; root cause unresolved）。**
@@ -816,3 +819,18 @@ PCAP：`N8EEEON01.pcap`、`N8EEEOFF01.pcap`（历史记录位置：`/Users/osd/D
 6. **后续观测边界：** 若未来单独批准物理验证，至少应把 MAC 侧 RGMII TXC/TXD[3:0]/TX_CTL 与 PHY pin35 CLKOUT 作为两个不同观测对象；先验证 MAC TXC/TXD 是否到达 PHY RGMII 输入，再独立核实 external reference clock。不能仅凭 pin35 有 125MHz 就认定 RGMII TX 数据正确，也不能把 CCF fixed-clock 的 125MHz 声明当作实测。
 
 **分级维持 C 级（厂商 sequencing mismatch，因果未证实）。** 当前不写 PHYCR2、不增加 soft reset、不切换 EEE、不重跑 N8-01/N8-7。N8-8 总体仍为 CLOSED；此项是结项后的静态资料补充，不重开已完成的测试阶段。
+---
+
+## 2026-12-07 后续方向纠正：继续软件差异审查，不安排硬件测试
+
+用户再次明确：6.1.65 与 6.1.116 黄金基线已在同一 Panther X2 板级硬件上证明 Ethernet 正常；用户没有示波器或逻辑分析仪，也不接受把后续排查转向硬件测量。此前报告中关于“物理波形测量”的建议不再作为执行计划，现正式撤销。
+
+**项目判断原则：** 黄金基线证明该板级硬件具备正常工作的能力。6.18.63 的 TX 异常优先按 kernel source、Panther patch overlay、DTS/DTB、clock/reset/GRF 初始化顺序、runtime-PM/power ownership 和 PHY 生命周期等软件因素追查。N8-7 GMAC 内部 WAIT/XFER 与 iMac 零捕获之间的边界仍未由软件证据完全闭合，但这不是要求用户证明硬件故障的理由。
+
+**下一轮软件审查优先级：**
+1. 先审查最终 N8-7 Image 的 G5-A1 patch 0003 `pair-powerup-powerdown-state`：`phy_supply_enabled`、`pm_ref_held`、`integrated_phy_enabled` 三个状态标志，与 Rockchip init callback、STMMAC runtime-PM enable、suspend/resume/remove 的调用顺序和引用计数配对关系。
+2. 再审查 G5-A1 patch 0002 `check-rk3568-rgmii-grf`：最终 Image 的 callback 选择条件、selector/CON0/CON1 写入顺序、readback 与 rollback 错误路径；只使用 patch/source/build log，不读写设备寄存器。
+3. 审查 G5-A1 patch 0004 与 G5-A2 PHY runtime-PM guard 的跨层引用配对，避免将 PHY core runtime-PM disabled 的历史 underflow 与 GMAC glue PM reference 混为一谈。
+4. 再将 6.1.116 与 6.18 RTL8211F `config_init()` 的 PHYCR2 写入/soft-reset/link-up 顺序做逐步调用图对照。C 级 reset sequencing mismatch 保留为待证差异，不直接补 reset。
+
+**明确禁止：** 不安排示波器、逻辑分析仪、探针、电压或波形测试；不重跑 N8-01/N8-2/N8-3/N8-5/N8-6/N8-7；不写寄存器、不切换 EEE、不重启、不刷写 SN64G/eMMC、不重复构建、不并行触发 Actions。
