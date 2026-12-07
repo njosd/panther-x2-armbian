@@ -24,9 +24,8 @@ echo "No EEE, PHY, MDIO, GRF, CRU, or MMIO writes are performed by /init."
 mkdir -p /proc /sys /dev /run /mnt/3e
 mount -t proc proc /proc || echo "WARNING: procfs mount failed"
 mount -t sysfs sysfs /sys || echo "WARNING: sysfs mount failed"
-if ! test -c /dev/console; then
-    mount -t devtmpfs devtmpfs /dev || fallback_shell "devtmpfs mount failed"
-fi
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+test -c /dev/console || fallback_shell "devtmpfs did not provide /dev/console"
 
 # Identify the test TF by its MMC product name, not by assuming mmcblk numbering.
 TF_BLOCK=""
@@ -55,7 +54,6 @@ if ! mount -t ext4 -o rw,noatime "$TF_PART" /mnt/3e; then
 fi
 
 test -x /mnt/3e/3e/enter-3e.sh || fallback_shell "3E entry helper is missing"
-test -x /mnt/3e/3e/boot-baseline.sh || fallback_shell "read-only BL-02 helper is missing"
 
 echo "3E_DATA mounted. Entering the offline ARM64 3E shell without running BL-02 automatically."
 echo "Run the network test steps manually; no DHCP or test traffic has been started."
