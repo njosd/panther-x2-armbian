@@ -112,6 +112,7 @@ done
 
 # Decompile the actual DTB and check only the wired Ethernet and TF path.
 DTB="$MNT_BOOT/dtb/rockchip/rk3566-panther-x2.dtb"
+GMAC="/ethernet@fe010000"
 DTB_TEXT="$OUTPUT_DIR/rk3566-panther-x2-$SAMPLE.dts"
 dtc -I dtb -O dts -o "$DTB_TEXT" "$DTB" 2>"$OUTPUT_DIR/dtc-$SAMPLE-warnings.log"
 grep -Fq 'model = "Panther X2";' "$DTB_TEXT" || fail "DTB model is not Panther X2"
