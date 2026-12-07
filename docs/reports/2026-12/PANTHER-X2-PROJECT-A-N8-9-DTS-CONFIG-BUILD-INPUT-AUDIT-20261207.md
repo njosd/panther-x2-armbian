@@ -448,3 +448,38 @@ This preserves the pinned base image and snapshot date, includes the security ar
 - [ ] Shared input preparation and A/B builds remain unstarted.
 
 The correction is source-reviewed but not yet container-build-verified. Do not mark the build environment as fixed until the AMD64 Docker build succeeds. No Panther X2 device, TF card or eMMC was accessed or modified.
+
+
+## 12. CI build-environment smoke and packaging preflight follow-up — 2026-12-07
+
+### 12.1 AMD64 build environment runtime validation
+
+GitHub Actions run `47825908255`, job `146652149690`, completed successfully on commit `bd92078321170798282cbfc1b0b25d2135e047c6`.
+
+The run's dependency static syntax gate passed, and the dedicated AMD64 build-environment smoke job verified:
+
+- The pinned Debian Bookworm AMD64 buildenv image builds successfully.
+- `perl` and `perl-base` both resolve to `5.36.0-7+deb12u4`; the earlier main/security archive version mismatch is closed.
+- The Arm GNU Toolchain 14.2.Rel1 archive passes its SHA-256 check and is installed.
+- The container can execute `aarch64-none-linux-gnu-gcc 14.2.1` and GNU ld `2.43.1` using the image's configured PATH.
+- The smoke container uses non-login `bash -c`, avoiding login-shell PATH replacement.
+
+This establishes successful Docker image construction and compiler execution inside a running container. It does not establish kernel compilation, DTB compilation, loop-device packaging, Etcher image generation, or hardware operation.
+
+### 12.2 Packaging script source-review correction
+
+A subsequent read-through of `scripts/panther-x2-n8-9/pack-image.sh` found that the final-DTB PHY-handle check passed an unset `$GMAC` variable to `fdtget`. The intended node path is the Panther X2 GMAC1 node `/ethernet@fe010000`.
+
+Corrected in commit `8f772c2f4d8f810c83493e6112b013a401852423` by explicitly setting:
+
+```bash
+GMAC="/ethernet@fe010000"
+```
+
+This is a source-level defect correction only. The packaging script has not yet been executed against a generated kernel payload or image.
+
+### 12.3 Remaining controlled preflight
+
+Before dispatching the A kernel build, one CI-only packaging prerequisite remains: verify that a privileged container on the hosted runner can create/attach a loop device, partition a disposable image file, format and mount its filesystems, perform a read/write check, unmount, and detach the loop device. This check must use only a temporary file and must not access physical block devices.
+
+No A/B kernel build has started. No DTB has been compiled by N8-9, no Etcher image has been generated, and no TF/eMMC/device operation has occurred.
