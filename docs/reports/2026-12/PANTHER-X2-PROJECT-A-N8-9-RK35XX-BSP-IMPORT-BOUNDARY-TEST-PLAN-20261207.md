@@ -147,4 +147,21 @@ N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 e
 A/B 两份 2025-04-01 配置模板的 `CONFIG_CC_VERSION_TEXT` 完全相同：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
 
-N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致；本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。不得把系统默认 GCC 当作已冻结工具链。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
+N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致；本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。不得把系统默认 GCC 当作已冻结工具链。 官方 x86_64 host/AArch64 target GCC 14.2.Rel1 tarball 已查到，size 152,227,388 bytes，GitHub Release asset SHA-256 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`；CI 下载后仍须实测 compiler --version 并校验该 SHA。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
+
+
+### 7.8 3E_DATA 工具箱与网络测试 initramfs（12-07）
+
+只读审阅分支 `project-a-3e-bl-2-n8-5-2` 的 `3e/Dockerfile`（blob `f1da14420b36720a5ca64c0304fcb8fcf4e4d128`）：基于 Debian Bookworm snapshot `20261201T000000Z`，已有 `iproute2`、`ethtool`、`tcpdump`、`trace-cmd`、`strace`、`iperf3`、`kmod`、`python3` 等；但没有 DHCP client、ping 和 DNS 工具。N8-9 专用工具箱应补入 `isc-dhcp-client`、`iputils-ping`、`bind9-dnsutils`，固定 package inventory，工具箱只构建一次供 A/B 共用。
+
+G6-A 的 uInitrd / 自动 BL-01 脚本不可复用。它排除了 `udhcpc`、ping、nc 等网络 applet，且自动 BL-01 行为与 N8-9 手动逐步测试不同。N8-9 需独立构建网络测试 initramfs：静态 ARM64 BusyBox、可审计 `/init`、固定 applet 清单；启动后只挂载 proc/sys/devtmpfs，识别并挂载 SU08G 的 3E_DATA，不挂载 eMMC；先输出启动/接口基线并进入 shell，不自动 DHCP、ping、ARP 或发测试帧。
+
+A/B 均有 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块、B 为内建。保留配置差异；两套 `modules_install` 分别放入同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 目录，由 kmod 按当前 `uname -r` 选择。最终检查 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+
+### 7.9 当前新增停止条件
+
+- GCC 14.2.1 工具链尚未实际下载/执行版本核验。
+- 3E_DATA 尚未补入 DHCP/ping/DNS 包；N8-9 新网络 initramfs 尚未构建。
+- B DTS 仍需移除无法解析的 xHCI override 并加入 DTB Makefile；USB2 provider/clock 关系作为 A/B 共通未验证项保留，不单独修改 B。
+- workflow/action SHA、host/container/build dependencies 仍需冻结。
+- 上述输入完成审阅前不触发 kernel build 或 Etcher packaging；输入冻结后每个内核只完整构建一次，失败从失败步骤恢复。
