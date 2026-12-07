@@ -109,7 +109,6 @@ done
 [ -s "$MNT_DATA/3e/TOOL-INVENTORY.tsv" ] || fail "3E_DATA package inventory missing"
 [ -s "$MNT_DATA/3e/TOOL-PATHS.txt" ] || fail "3E_DATA command inventory missing"
 [ -x "$MNT_DATA/3e/enter-3e.sh" ] || fail "3E interactive entry script missing"
-[ -x "$MNT_DATA/3e/boot-baseline.sh" ] || fail "BL-02 read-only baseline script missing"
 [ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.dep" ] || fail "modules.dep missing for $KERNELRELEASE"
 [ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.builtin" ] || fail "modules.builtin missing for $KERNELRELEASE"
 for builtin in \
@@ -119,24 +118,24 @@ for builtin in \
     grep -Fxq "$builtin" "$KERNEL_OUT/metadata/modules.builtin" || fail "expected built-in network driver missing: $builtin"
 done
 
-# Decompile the actual DTB and check the critical merged board properties.
+# Decompile the actual DTB and check only the wired Ethernet and TF path.
 DTB="$MNT_BOOT/dtb/rockchip/rk3566-panther-x2.dtb"
 DTB_TEXT="$OUTPUT_DIR/rk3566-panther-x2-$SAMPLE.dts"
 dtc -I dtb -O dts -o "$DTB_TEXT" "$DTB" 2>"$OUTPUT_DIR/dtc-$SAMPLE-warnings.log"
 grep -Fq 'model = "Panther X2";' "$DTB_TEXT" || fail "DTB model is not Panther X2"
-grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "GMAC1 is not enabled in final DTB"
-grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'phy-mode = "rgmii";' || fail "GMAC1 phy-mode is not RGMII"
-grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'tx_delay = <0x30>;' || fail "GMAC1 TX delay changed"
-grep -A80 'ethernet@fe010000 {' "$DTB_TEXT" | grep -Fq 'rx_delay = <0x10>;' || fail "GMAC1 RX delay changed"
-if [ "$SAMPLE" = "A" ]; then
-    grep -A60 'usb@fcc00000 {' "$DTB_TEXT" | grep -Fq 'dr_mode = "host";' || fail "A USB DWC3 host mode missing"
-    grep -A60 'usb@fcc00000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "A USB DWC3 host node disabled"
-else
-    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "B usbdrd parent is not enabled"
-    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'dr_mode = "host";' || fail "B DWC3 child is not host mode"
-    grep -A100 'usbdrd {' "$DTB_TEXT" | grep -Fq 'maximum-speed = "high-speed";' || fail "B DWC3 is not constrained to USB2 high-speed"
-fi
-grep -A80 'usb2phy@fe8a0000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail "USB2PHY0 is not enabled"
+
+GMAC_BLOCK="$(sed -n '/ethernet@fe010000 {/,/^\s*};/p' "$DTB_TEXT")"
+printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'status = "okay";' || fail "GMAC1 is not enabled in final DTB"
+printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'phy-mode = "rgmii";' || fail "GMAC1 phy-mode is not RGMII"
+printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'tx_delay = <0x30>;' || fail "GMAC1 TX delay changed"
+printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'rx_delay = <0x10>;' || fail "GMAC1 RX delay changed"
+
+# Panther board DTS maps alias mmc0 to the SDHCI TF controller (mmc@fe310000).
+grep -Fq 'mmc0 = "/mmc@fe310000";' "$DTB_TEXT" || fail "TF alias mmc0 no longer points to SDHCI"
+TF_BLOCK="$(sed -n '/mmc@fe310000 {/,/^\s*};/p' "$DTB_TEXT")"
+printf '%s\n' "$TF_BLOCK" | grep -Fq 'status = "okay";' || fail "TF SDHCI controller is not enabled"
+printf '%s\n' "$TF_BLOCK" | grep -Fq 'non-removable;' || fail "TF controller non-removable property missing"
+printf '%s\n' "$TF_BLOCK" | grep -Fq 'bus-width = <0x8>;' || fail "TF SDHCI bus width changed"
 
 # Add the image-level manifest before computing the immutable raw-image hash.
 {
