@@ -1,9 +1,9 @@
 #!/bin/sh
-# Enter the offline ARM64 3E environment and run its startup baseline.
+# Enter the offline ARM64 3E interactive environment.
 # ROOT is the already-mounted 3E_DATA partition.
 set -eu
 ROOT="${1:-/mnt/3e}"
-MODE="${2:---baseline}"
+MODE="${2:---interactive}"
 LOADER=""
 for candidate in \
   "$ROOT/lib/ld-linux-aarch64.so.1" \
