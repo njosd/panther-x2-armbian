@@ -1254,3 +1254,5 @@ USB2 provider 对应风险也已定位：Panther DTS 启用 host0 EHCI/OHCI 与 
 两份历史配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均指向 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1（2024-11-19 build）。N8-9 首选 A/B 共用该交叉编译器；官方 x86_64 tarball SHA256、host build container/dependencies 尚未固定。配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，A/B 使用独立 LOCALVERSION 与 modules manifests。
 
 Arm GNU Toolchain 14.2.Rel1 x86_64→AArch64 官方 tarball SHA256 候选已定位为 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，Buildroot 2026-03 recipe 标明该值来自 Arm 官方 checksum sidecar；尚未直接下载复核，构建前仍需实际 SHA256 验证。
+
+N8-9 后续静态核对还确认 B 的 Panther DTS include 闭包完整：rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi，以及 11 个 dt-bindings headers 均存在；尚未运行 dtc，不能视为 DTB 编译通过。
