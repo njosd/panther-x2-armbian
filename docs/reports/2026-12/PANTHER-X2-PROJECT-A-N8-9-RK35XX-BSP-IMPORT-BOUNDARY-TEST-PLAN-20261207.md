@@ -147,4 +147,4 @@ N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 e
 A/B 两份 2025-04-01 配置模板的 `CONFIG_CC_VERSION_TEXT` 完全相同：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
 
-N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；目前只完成配置元数据识别，尚未下载/验证官方 x86_64 host tarball 的 SHA256，也未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。不得把系统默认 GCC 当作已冻结工具链。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
+N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；官方 x86_64 host tarball 的候选 SHA256 为 `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`（Buildroot recipe 标注来自 Arm 官方 sidecar），但本轮未直接下载 sidecar/tarball 二次校验。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。不得把系统默认 GCC 当作已冻结工具链。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
