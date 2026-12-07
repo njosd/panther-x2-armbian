@@ -146,12 +146,12 @@ N8-9 镜像必须沿用当前设备现有 SPL 前置条件与相同 U-Boot prope
 A/B 两份 2025-04-01 配置模板的 `CONFIG_CC_VERSION_TEXT` 完全相同：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
 
-N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致。本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。A/B 配置差异（如 B 的 MODVERSIONS）按历史配置保留；USB 等非目标外设的 built-in/module 差异不做专门处理。kernel LOCALVERSION 分别标记，modules/install manifests 分开。
+N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致。本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。A/B 配置差异（如 B 的 MODVERSIONS）按历史配置保留；USB 等非目标外设的 built-in/module 差异不做专门处理。kernel LOCALVERSION 分别标记，最终 config/kernel manifests 分开。
 
 
 ### 7.8 3E_DATA 工具箱与交互 initramfs（12-07 更新）
 
-只读审阅分支 `project-a-3e-bl-2-n8-5-2` 的 `3e/Dockerfile`（blob `f1da14420b36720a5ca64c0304fcb8fcf4e4d128`）：基于 Debian Bookworm snapshot `20261201T000000Z`，已有 `iproute2`、`ethtool`、`tcpdump`、`trace-cmd`、`strace`、`iperf3`、`kmod`、`python3` 等；缺 DHCP client、ping、DNS 查询工具。N8-9 工具箱需补入 `isc-dhcp-client`、`iputils-ping`、`bind9-dnsutils`，固定 package inventory；工具箱只构建一次供 A/B 共用。
+只读审阅分支 `project-a-3e-bl-2-n8-5-2` 的 `3e/Dockerfile`（blob `f1da14420b36720a5ca64c0304fcb8fcf4e4d128`）：基于 Debian Bookworm snapshot `20261201T000000Z`，已有 `iproute2`、`ethtool`、`tcpdump`、`trace-cmd`、`strace`、`iperf3`、`kmod`、`python3` 等；缺 DHCP client、ping、DNS 查询工具。N8-9 工具箱需补入 `isc-dhcp-client`、`iputils-ping`、`bind9-dnsutils`，固定 package inventory；工具箱只构建一次供 A/B 共用。由于所需内核驱动均为 built-in，不需要在 3E_DATA 安装 kmod。
 
 已审阅 G6-A BusyBox 1.37.0 静态 binary，其 applets 包含 ash/cat/dmesg/echo/ip/ls/mkdir/mount/printf/sh/sleep/tail/test/uname。initramfs 通过动态 loader + chroot 进入 3E_DATA ARM64 工具环境，因此 DHCP/ping/DNS 客户端放在 3E_DATA，不需要塞入 BusyBox applet 集。
 
