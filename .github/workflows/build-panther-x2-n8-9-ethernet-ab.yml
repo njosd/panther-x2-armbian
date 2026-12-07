@@ -46,6 +46,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          PINNED_DEBIAN_BASE='debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e'
+          grep -Fxq "ARG DEBIAN_BASE=$PINNED_DEBIAN_BASE" scripts/panther-x2-n8-9/Dockerfile
+          grep -Fxq "ARG DEBIAN_BASE=$PINNED_DEBIAN_BASE" scripts/panther-x2-n8-9/buildenv/Dockerfile
           bash -n scripts/panther-x2-n8-9/build-kernel.sh
           bash -n scripts/panther-x2-n8-9/pack-image.sh
           bash -n scripts/panther-x2-n8-9/prepare-common.sh
