@@ -21,9 +21,6 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 require_config() {
     grep -Fxq "$1" "$SRC/.config" || fail "required kernel config missing: $1"
 }
-check_builtin() {
-    grep -Fxq "$1" "$SRC/modules.builtin" || fail "required built-in driver missing: $1"
-}
 
 case "$SAMPLE" in
     A)
@@ -58,8 +55,8 @@ echo "cross_compiler=$(aarch64-none-linux-gnu-gcc --version | head -n 1)"
 echo "buildenv_os=$(grep '^PRETTY_NAME=' /etc/os-release | cut -d= -f2-)"
 echo "toolchain_sha256=$TOOLCHAIN_SHA"
 
-# Reuse an already checked-out exact source tree on a retry; do not destroy
-# completed objects. A mismatched tree is rejected rather than silently reset.
+# Reuse an already checked-out exact source tree on a retry; never discard
+# completed objects. Reject a mismatched tree rather than silently resetting it.
 if [ -d "$SRC/.git" ]; then
     ACTUAL_SHA="$(git -C "$SRC" rev-parse HEAD)"
     [ "$ACTUAL_SHA" = "$SOURCE_SHA" ] || fail "existing source tree has unexpected SHA: $ACTUAL_SHA"
@@ -73,8 +70,8 @@ fi
 ACTUAL_SHA="$(git -C "$SRC" rev-parse HEAD)"
 [ "$ACTUAL_SHA" = "$SOURCE_SHA" ] || fail "kernel source SHA mismatch: $ACTUAL_SHA"
 
-# The source tree is isolated under WORK_ROOT. mrproper is run only when no
-# completed build marker exists; retries can continue from retained objects.
+# Prepare the pinned board DTS and historical config once. Retried builds keep
+# the source tree and object files so make can continue incrementally.
 if [ ! -f "$SRC/.n8-9-source-prepared" ]; then
     make -C "$SRC" ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu- mrproper
     if [ "$SAMPLE" = "B" ]; then
@@ -118,7 +115,8 @@ export KCONFIG_NOTIMESTAMP=1
 
 make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$OUT_DIR/logs/olddefconfig.log"
 
-# Only assert capabilities needed for TF boot and wired Ethernet diagnostics.
+# The only enforced capabilities are the Panther X2 wired Ethernet path,
+# SU08G TF boot/data access, and the RAM initramfs shell.
 for option in \
     CONFIG_ARM64=y CONFIG_ARCH_ROCKCHIP=y \
     CONFIG_NET=y CONFIG_NETDEVICES=y CONFIG_ETHERNET=y CONFIG_PACKET=y CONFIG_INET=y \
@@ -150,36 +148,27 @@ echo "kernelrelease=$KERNELRELEASE" | tee "$OUT_DIR/kernelrelease.txt"
 cp "$SRC/.config" "$OUT_DIR/kernel.config"
 cp "$CONFIG_TEMPLATE" "$OUT_DIR/config.template"
 
-# Build only the kernel payload and Panther DTB required by this comparison.
-make -C "$SRC" -j"$(nproc)" Image modules 2>&1 | tee "$BUILD_LOG"
+# The relevant Ethernet and MMC drivers are built into both kernels (=y).
+# Build only Image and the Panther X2 DTB; no unrelated modules are packaged.
+make -C "$SRC" -j"$(nproc)" Image 2>&1 | tee "$BUILD_LOG"
 make -C "$SRC" -j"$(nproc)" arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb \
     2>&1 | tee "$OUT_DIR/logs/dtb-build.log"
 
 test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
 test -s "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" || fail "Panther DTB missing"
 test -s "$SRC/System.map" || fail "System.map missing"
-test -s "$SRC/Module.symvers" || fail "Module.symvers missing"
-test -s "$SRC/modules.builtin" || fail "modules.builtin missing"
-check_builtin "drivers/net/ethernet/stmicro/stmmac/stmmac.ko"
-check_builtin "drivers/net/ethernet/stmicro/stmmac/dwmac-rk.ko"
-check_builtin "drivers/net/phy/realtek.ko"
 
-# Each sample receives a clean copy of the same common ARM64 tool rootfs.
+# The common network-diagnostic rootfs is identical for A and B.
+[ -s "$ROOTFS_TAR_ZST" ] || fail "common 3E_DATA rootfs archive missing"
 rm -rf "$ROOTFS"
 mkdir -p "$ROOTFS"
 zstd -q -d -c "$ROOTFS_TAR_ZST" | tar --numeric-owner -xpf - -C "$ROOTFS"
-make -C "$SRC" -j"$(nproc)" modules_install INSTALL_MOD_PATH="$ROOTFS"
-rm -f "$ROOTFS/lib/modules/$KERNELRELEASE/build" "$ROOTFS/lib/modules/$KERNELRELEASE/source"
-depmod -b "$ROOTFS" "$KERNELRELEASE"
 
 mkdir -p "$OUT_DIR/boot/dtb/rockchip" "$OUT_DIR/metadata"
 install -m 0644 "$SRC/arch/arm64/boot/Image" "$OUT_DIR/boot/Image"
 install -m 0644 "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" \
     "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb"
 install -m 0644 "$SRC/System.map" "$OUT_DIR/metadata/System.map"
-install -m 0644 "$SRC/Module.symvers" "$OUT_DIR/metadata/Module.symvers"
-install -m 0644 "$SRC/modules.builtin" "$OUT_DIR/metadata/modules.builtin"
-install -m 0644 "$SRC/modules.builtin.modinfo" "$OUT_DIR/metadata/modules.builtin.modinfo"
 install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPTATION.txt"
 
 {
@@ -201,6 +190,7 @@ install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPT
     echo "build_user=$KBUILD_BUILD_USER"
     echo "build_host=$KBUILD_BUILD_HOST"
     echo "localversion=$LOCALVERSION"
+    echo "modules_build=omitted_all_required_ethernet_and_mmc_drivers_builtin"
     echo "modules_modversions=$EXPECT_MODVERSIONS"
     echo "rootfs_snapshot=debian-bookworm-20261201T000000Z"
     echo "rootfs_tar_zst_sha256=$(sha256sum "$ROOTFS_TAR_ZST" | awk '{print $1}')"
@@ -213,9 +203,8 @@ install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPT
 (
     cd "$OUT_DIR"
     sha256sum boot/Image boot/dtb/rockchip/rk3566-panther-x2.dtb kernel.config \
-      config.template metadata/System.map metadata/Module.symvers metadata/modules.builtin \
-      metadata/modules.builtin.modinfo metadata/N8-9-DTS-ADAPTATION.txt \
+      config.template metadata/System.map metadata/N8-9-DTS-ADAPTATION.txt \
       kernelrelease.txt N8-9-KERNEL-MANIFEST.txt > SHA256SUMS
 )
 
-echo "N8-9 sample $SAMPLE kernel build complete: $KERNELRELEASE"
+echo "N8-9 sample $SAMPLE kernel payload complete: $KERNELRELEASE"
