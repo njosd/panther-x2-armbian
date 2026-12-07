@@ -212,7 +212,7 @@ A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP �
 - 非目标外设状态不纳入 N8-9 验收；
 - A/B `olddefconfig` 归一化结果；
 - 完整 patch stack、toolchain、workflow、U-Boot/SPL、rootfs/initramfs 的固定输入；
-- Image/modules/DTB 构建和 Etcher raw image 打包；
+- Image 与 Panther DTB 构建和 Etcher raw image 打包；
 - 实机启动与网络结果。
 
 ### 下一步
