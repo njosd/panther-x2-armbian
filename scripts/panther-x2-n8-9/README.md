@@ -48,6 +48,17 @@ The image uses the existing mixed boot chain:
 
 The Etcher image depends on the existing eMMC SPL and is not a standalone bootloader image. Use SU08G only; leave SN64G and eMMC untouched.
 
+## CI preparation scripts
+
+- `buildenv/Dockerfile` builds one AMD64 kernel build environment using the fixed Debian Bookworm snapshot and verifies the Arm GNU Toolchain tarball SHA before extraction.
+- `buildenv/buildenv-info.sh` records compiler and host-tool versions.
+- `Dockerfile` builds the ARM64 3E_DATA tool rootfs with the manually invoked DHCP/ping/DNS tools.
+- `prepare-common.sh` reuses the historical static BusyBox binary, replaces the old BL-01 `/init` with the N8-9 interactive init, creates one shared uInitrd and compresses the 3E_DATA rootfs.
+- `build-kernel.sh A|B ...` checks out the exact source/config commits, applies the B DTS mapping only for sample B, normalizes config with the pinned compiler, builds Image/modules/Panther DTB, and installs modules into the sample-specific 3E_DATA staging rootfs.
+- `pack-image.sh A|B ...` packages the sample into the frozen SU08G Etcher raw-image layout, checks the final DTB, filesystem/GPT, U-Boot proper and empty TF SPL region, and emits image hashes.
+
+These scripts have been authored but have **not** been executed as a pipeline. No kernel build, DTB build, Docker rootfs build, uInitrd build, Actions run, TF write or hardware boot has occurred.
+
 ## Build policy
 
 - One dedicated workflow dispatch for N8-9.
