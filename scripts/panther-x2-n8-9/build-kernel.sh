@@ -133,6 +133,16 @@ done
 grep -Fxq "CONFIG_LOCALVERSION=\"$LOCALVERSION\"" "$SRC/.config" || fail "LOCALVERSION not set"
 grep -Fxq "# CONFIG_LOCALVERSION_AUTO is not set" "$SRC/.config" || fail "LOCALVERSION_AUTO not disabled"
 
+# Preserve the historical A/B config distinction after olddefconfig.
+if [ "$SAMPLE" = "A" ]; then
+    require_config "CONFIG_STMMAC_SELFTESTS=y"
+else
+    require_config "CONFIG_STMMAC_FULL=y"
+    require_config "CONFIG_STMMAC_ETHTOOL=y"
+    require_config "CONFIG_DWMAC_ROCKCHIP_TOOL=y"
+    require_config "# CONFIG_STMMAC_SELFTESTS is not set"
+fi
+
 if [ "$EXPECT_MODVERSIONS" = "y" ]; then
     require_config "CONFIG_MODVERSIONS=y"
 else
