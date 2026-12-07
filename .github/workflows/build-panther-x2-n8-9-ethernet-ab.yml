@@ -101,6 +101,42 @@ jobs:
             aarch64-none-linux-gnu-ld --version | head -n 1
           '
 
+      - name: Verify privileged loop-device and filesystem packaging prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged panther-x2-n8-9-buildenv bash -c '
+            set -euo pipefail
+            image=/tmp/n8-9-loop-smoke.img
+            mount_dir=/tmp/n8-9-loop-mount
+            loop=""
+            cleanup() {
+              set +e
+              mountpoint -q "$mount_dir" && umount "$mount_dir"
+              [ -z "$loop" ] || losetup -d "$loop"
+              rm -f "$image"
+              rmdir "$mount_dir" 2>/dev/null || true
+            }
+            trap cleanup EXIT
+            truncate -s 64M "$image"
+            sgdisk --clear --new=1:2048:32767 --typecode=1:8300 "$image" >/dev/null
+            loop="$(losetup --find --show --partscan "$image")"
+            partprobe "$loop"
+            udevadm settle || true
+            test -b "${loop}p1"
+            mkfs.ext4 -F "${loop}p1" >/dev/null
+            mkdir -p "$mount_dir"
+            mount "${loop}p1" "$mount_dir"
+            printf "N8-9 loop mount smoke PASS\\n" > "$mount_dir/probe.txt"
+            grep -Fxq "N8-9 loop mount smoke PASS" "$mount_dir/probe.txt"
+            sync
+            umount "$mount_dir"
+            e2fsck -fn "${loop}p1"
+            losetup -d "$loop"
+            loop=""
+            echo "privileged loop attach/partition/mkfs/mount/read-write/unmount/fsck/detach: PASS"
+          '
+
   prepare-common:
     if: ${{ inputs.build_images }}
 
