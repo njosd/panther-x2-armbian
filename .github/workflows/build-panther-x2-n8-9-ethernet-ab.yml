@@ -105,7 +105,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --privileged panther-x2-n8-9-buildenv bash -c '
+          docker run --rm --privileged panther-x2-n8-9-buildenv-smoke bash -c '
             set -euo pipefail
             image=/tmp/n8-9-loop-smoke.img
             mount_dir=/tmp/n8-9-loop-mount
