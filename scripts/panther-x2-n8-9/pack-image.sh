@@ -122,6 +122,30 @@ printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'phy-mode = "rgmii";' || fail "GMAC1 phy-
 printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'tx_delay = <0x30>;' || fail "GMAC1 TX delay changed"
 printf '%s\n' "$GMAC_BLOCK" | grep -Fq 'rx_delay = <0x10>;' || fail "GMAC1 RX delay changed"
 
+
+# Verify the complete firmware-node relationship in the packaged DTB, not
+# merely the presence of a phy-handle property. The referenced PHY must be
+# under the GMAC's MDIO bus and expose the expected Clause 22 address.
+MDIO="/ethernet@fe010000/mdio"
+PHY="$MDIO/ethernet-phy@0"
+test "$(fdtget -t s "$DTB" "$MDIO" compatible)" = "snps,dwmac-mdio" || \
+    fail "GMAC1 MDIO bus compatible is missing or changed"
+test "$(fdtget -t s "$DTB" "$MDIO" status)" = "okay" || \
+    fail "GMAC1 MDIO bus is not enabled"
+test "$(fdtget -t s "$DTB" "$PHY" compatible)" = "ethernet-phy-ieee802.3-c22" || \
+    fail "MDIO PHY node compatible is missing or changed"
+test "$(fdtget -t s "$DTB" "$PHY" status)" = "okay" || \
+    fail "MDIO PHY node is not enabled"
+PHY_REG="$(fdtget -t x "$DTB" "$PHY" reg)" || fail "MDIO PHY reg property missing"
+test "$PHY_REG" = "0" || fail "MDIO PHY address changed: $PHY_REG"
+GMAC_PHY_HANDLE="$(fdtget -t x "$DTB" "$GMAC" phy-handle)" || \
+    fail "GMAC1 phy-handle property missing"
+PHY_PHANDLE="$(fdtget -t x "$DTB" "$PHY" phandle)" || \
+    fail "MDIO PHY phandle property missing"
+test "$GMAC_PHY_HANDLE" = "$PHY_PHANDLE" || \
+    fail "GMAC1 phy-handle does not reference the MDIO ethernet-phy@0 node"
+echo "DTB PHY binding: PASS (GMAC1 -> MDIO -> ethernet-phy@0, address 0)"
+
 # Panther board DTS maps alias mmc0 to the SDHCI TF controller (mmc@fe310000).
 grep -Fq 'mmc0 = "/mmc@fe310000";' "$DTB_TEXT" || fail "TF alias mmc0 no longer points to SDHCI"
 TF_BLOCK="$(sed -n '/mmc@fe310000 {/,/^\s*};/p' "$DTB_TEXT")"
