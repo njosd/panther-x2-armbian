@@ -104,7 +104,7 @@ A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；
 
 另发现 USB2 PHY provider 风险：Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`/ `u2phy0_*`；但 A/B 基础 SoC DTSI 中 host0 EHCI/OHCI 的 `phys` 与 clocks 指向 `usb2phy1` / `u2phy1_otg`。标签都存在，但 provider status/连接关系看似不匹配。尚未证明实机 probe 失败；需追溯原始 Panther DTS 修改历史与 BSP 构建实录的最终 DTS，并用合并 DTB 核实 `status`、`phys`、`clocks`。USB2 Host 路径目前也不能标为已兼容。
 
-两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB2 Host/PHY、UART2 console 保持目标状态。USB topology/PHY 对应关系核实前，N8-9 build-input freeze 暂停。
+两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB2 EHCI/OHCI/PHY、UART2 console 保持原始板级范围。USB2 provider 风险作为两样本共同的未验证状态记录，不在本轮单边修补。B DTS 只需删除无法解析的 xHCI override 并加入 DTB Makefile；该最小 DTS 仍须 dtc 编译验证后才可冻结。
 
 ### 7.4 构建状态与停止条件
 
