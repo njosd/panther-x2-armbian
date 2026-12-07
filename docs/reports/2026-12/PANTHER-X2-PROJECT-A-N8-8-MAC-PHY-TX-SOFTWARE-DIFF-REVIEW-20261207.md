@@ -309,12 +309,12 @@ R6 报告原先把“6.18 从 rk_gmac_probe 直接调用改为 plat_dat->init ca
 
 #### A2.4 更新后的候选等级
 
-- **EEE/LPI 管理模型差异：B 级（保持）**。源码差异及 6.18 条件链已经确认，但运行时 GMAC_HW_FEATURE0 bit13 未知，N8-7 发送瞬间 LPI 状态未知。两份 3E 日志的 EEE FAIL 不构成反证。
+- **EEE/LPI 管理模型差异：B 级（保持）**。结项后 `ethtool --show-eee eth0` 已确认 EEE enabled-active，且双方通告 100M/1G EEE；但 GMAC_HW_FEATURE0 bit13 原始值、N8-7 发送瞬间 TX LPI 状态及唤醒过程仍未知。两份 3E 日志的 EEE FAIL 不构成反证。
 - **EEE 不支持 / dma_cap.eee=0：未知，不得推断**。只有寄存器 feature bit 或已归档 ethtool capability 输出能确认。
 - **PHYCR2 bit5 最终状态：未知**。0x0023 不能替代 config_init 后读回。
 - **6.18 PHY init 省略旧版 soft reset：C 级（保持）**。没有新的最终 PHY 状态证据，优先级不变。
 
-**N8-8A-2 阶段结论：** 已把 EEE feature 判断精确定位到 GMAC_HW_FEATURE0 bit13，并纠正两份 G5-A2/3E 日志中 “EEE FAIL” 的证据含义：由于接口 DOWN 且 PHY 未 attach，该结果不能用于判断链路运行时 EEE。现有仓库资料仍没有 N8-7 实机 feature bit、运行态 EEE/LPI 或最终 PHYCR2 bit5 值。A1/A2 目前已完成静态路径和现有日志能提供的证据，不再要求用户重跑 3E 或 N8-7。下一步转入 N8-8D：只读梳理 Armbian 构建来源、patch stack、.config/DTB/镜像身份缺口；如构建输入无法闭环则明确标 unknown，不启动构建。
+**N8-8A-2 阶段结论：** 已把 EEE feature 判断精确定位到 GMAC_HW_FEATURE0 bit13，并纠正两份 G5-A2/3E 日志中 “EEE FAIL” 的证据含义：由于接口 DOWN 且 PHY 未 attach，该结果不能用于判断链路运行时 EEE。结项后补充证据已确认运行态 EEE enabled-active；仓库仍没有 N8-7 实机 GMAC feature bit 原始值、发送瞬间 TX LPI 状态或最终 PHYCR2 bit5 值。A1/A2 目前已完成静态路径和现有日志能提供的证据，不再要求用户重跑 3E 或 N8-7。下一步转入 N8-8D：只读梳理 Armbian 构建来源、patch stack、.config/DTB/镜像身份缺口；如构建输入无法闭环则明确标 unknown，不启动构建。
 
 
 
@@ -357,12 +357,12 @@ R6 报告原先把“6.18 从 rk_gmac_probe 直接调用改为 plat_dat->init ca
 
 #### A2.4 更新后的候选等级
 
-- **EEE/LPI 管理模型差异：B 级（保持）**。源码差异及 6.18 条件链已经确认，但运行时 GMAC_HW_FEATURE0 bit13 未知，N8-7 发送瞬间 LPI 状态未知。两份 3E 日志的 EEE FAIL 不构成反证。
+- **EEE/LPI 管理模型差异：B 级（保持）**。结项后 `ethtool --show-eee eth0` 已确认 EEE enabled-active，且双方通告 100M/1G EEE；但 GMAC_HW_FEATURE0 bit13 原始值、N8-7 发送瞬间 TX LPI 状态及唤醒过程仍未知。两份 3E 日志的 EEE FAIL 不构成反证。
 - **EEE 不支持 / dma_cap.eee=0：未知，不得推断**。只有寄存器 feature bit 或已归档 ethtool capability 输出能确认。
 - **PHYCR2 bit5 最终状态：未知**。0x0023 不能替代 config_init 后读回。
 - **6.18 PHY init 省略旧版 soft reset：C 级（保持）**。没有新的最终 PHY 状态证据，优先级不变。
 
-**N8-8A-2 阶段结论：** 已把 EEE feature 判断精确定位到 GMAC_HW_FEATURE0 bit13，并纠正两份 G5-A2/3E 日志中 “EEE FAIL” 的证据含义：由于接口 DOWN 且 PHY 未 attach，该结果不能用于判断链路运行时 EEE。现有仓库资料仍没有 N8-7 实机 feature bit、运行态 EEE/LPI 或最终 PHYCR2 bit5 值。A1/A2 目前已完成静态路径和现有日志能提供的证据，不再要求用户重跑 3E 或 N8-7。下一步转入 N8-8D：只读梳理 Armbian 构建来源、patch stack、.config/DTB/镜像身份缺口；如构建输入无法闭环则明确标 unknown，不启动构建。
+**N8-8A-2 阶段结论：** 已把 EEE feature 判断精确定位到 GMAC_HW_FEATURE0 bit13，并纠正两份 G5-A2/3E 日志中 “EEE FAIL” 的证据含义：由于接口 DOWN 且 PHY 未 attach，该结果不能用于判断链路运行时 EEE。结项后补充证据已确认运行态 EEE enabled-active；仓库仍没有 N8-7 实机 GMAC feature bit 原始值、发送瞬间 TX LPI 状态或最终 PHYCR2 bit5 值。A1/A2 目前已完成静态路径和现有日志能提供的证据，不再要求用户重跑 3E 或 N8-7。下一步转入 N8-8D：只读梳理 Armbian 构建来源、patch stack、.config/DTB/镜像身份缺口；如构建输入无法闭环则明确标 unknown，不启动构建。
 
 
 
@@ -597,7 +597,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 | PHY identity / mode | RTL8211F-CG ID 0x001cc916，addr0，RGMII | 同一普通 CG 匹配 | 同一普通 CG 匹配 | 设备/PHY 型号本身不是已知差异 |
 | PHY config_init EEE | 旧 PHY driver 不主动清 PHYCR2 bit5 | 6.1.174/6.12 PHY 分支保留旧配置模型 | 6.18 普通 CG 无条件清 PHYCR2 bit5，将 LPI 所有权交给 MAC | 真实执行路径变化；运行态条件仍 unknown |
 | PHY soft reset | 旧普通 CG config_init 末尾 genphy_soft_reset() | 旧路径 | Panther 默认属性下 6.18 不执行该无条件 reset | 源码差异真实，因果证据不足 |
-| EEE/LPI 管理 | STMMAC link-up phy_init_eee()/stmmac_eee_init() | 6.12 PHY state-machine差异只在 MDIO status error 分支；无该错误证据 | 若 GMAC_HW_FEATURE0 bit13=1 且平台未禁用，则 phylink-managed LPI | B级条件候选；不能把源码默认配置等同实机 active |
+| EEE/LPI 管理 | STMMAC link-up phy_init_eee()/stmmac_eee_init() | 6.12 PHY state-machine差异只在 MDIO status error 分支；无该错误证据 | 若 GMAC_HW_FEATURE0 bit13=1 且平台未禁用，则 phylink-managed LPI | B级运行态候选；EEE active 已确认，但不能把链路 active 等同于发送瞬间处于 LPI |
 | MAC/MTL TX queue | 旧 STMMAC queue setup | 无已确认的、命中 Panther 当前路径且可解释 N8-7 的差异 | N8-7 G4 已读出 queue enabled、TSF、FIFO非空/READ、TXPAUSED=0 | 暂无 MTL queue/flow-control 直接根因 |
 | TX DMA / descriptor / Tail / reclaim | 旧路径 | 不作为当前 N8-7 问题重跑 | G1-G3证明 mapping、OWN handoff、Tail write/readback、OWN-clear completion、reclaim | 已验证边界，不重复调查 |
 | MAC TX engine | 旧路径 | — | G4证明 GMAC TPESTS/TFCSTS进入 WAIT/XFER | 内部发送引擎有活动，不等于 SoC pad/PHY/wire 已发出有效帧 |
@@ -608,7 +608,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 | 优先级 | 候选/边界 | 当前证据 | 判断 |
 |---|---|---|---|
 | 1（未闭合边界，非已证实软件 bug） | GMAC pad → RGMII TXC/TXD → RTL8211F RX → 网线 | GMAC engine 已进入 XFER，但 iMac 未捕获；无引脚波形/PHY接收证据 | 最接近 N8-7 观测失败边界。软件静态配置已审，但物理输出仍未知；不得声称已经定位到 PHY 或 PCB |
-| 2（B级条件软件候选） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；实机 bit13 和 LPI active 未知 | 目前最值得保留的 6.18 PHY 软件候选；没有证据证明发送瞬间处于 LPI/wakeup transition |
+| 2（B级条件软件候选） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；EEE enabled-active 已确认；实机 bit13 原始值和发帧瞬间 LPI/wakeup 状态仍未知 | 目前最值得保留的 6.18 PHY 软件候选；EEE 已确认 enabled-active，但没有证据证明发送瞬间处于 LPI/wakeup transition |
 | 3（C级） | 6.18 省略旧 config_init 尾部 genphy_soft_reset | 源码调用差异明确；最终 PHY 状态和 reset 副作用未知 | 保留为次级候选，不因代码差异直接判根因 |
 | 4（C级/测试限定） | N8-7 instrumented Image 的 trace overhead | N8-7 patch在TX路径插入trace、G4只读寄存器采样；无sleep/delay/MMIO写 | N8-7结果只代表instrumented Image；但现有证据没有显示插桩改变了GMAC配置或阻止硬件发送 |
 | 历史回归（对6.1.174/6.12.81重要，对6.18不适用） | 逐项clock enable未检查 + 100–200µs settle | 两故障线源码明确；6.18已恢复bulk/5ms | 高价值历史回归候选，不能解释6.18 N8-7 |
@@ -625,7 +625,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 - 不重复构建 N8-7 kernel/Image/Etcher package，不触发重复 Actions。
 - 不对 SN64G 或 eMMC 做写入，不启动/切换黄金基线，不做 PHY/MAC loopback、寄存器写入或物理测量。
 
-**N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已修复；6.18 EEE/LPI 是唯一仍值得保留的条件性软件候选；最接近当前观测失败的层仍是 GMAC→RGMII→PHY→wire 的外部边界。下一步 N8-8F 形成结论与最小化后续建议，明确哪些问题只能靠已授权的只读运行态证据或物理测量解决；本轮不自行执行设备测试。
+**N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已修复；6.18 EEE/LPI 是唯一仍值得保留的 B 级运行态软件候选（EEE enabled-active 已确认，TX LPI/wakeup 因果未确认）；最接近当前观测失败的层仍是 GMAC→RGMII→PHY→wire 的外部边界。下一步 N8-8F 形成结论与最小化后续建议，明确哪些问题只能靠已授权的只读运行态证据或物理测量解决；本轮不自行执行设备测试。
 
 
 
@@ -660,7 +660,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 
 #### F3. 若要继续，最小化的下一步
 
-在不改变设备状态的前提下，唯一值得优先补齐的软件运行态证据是：**在已经处于 UP、PHY 已 attach 的 N8-7 环境中，单次只读采集 ethtool --show-eee eth0 输出**，记录 supported/enabled/active 状态；不执行 ethtool --set-eee、不 down/up interface、不发送帧、不读写 PHY/GRF/MMIO 寄存器。
+该只读 EEE 状态快照已完成，结果见报告末尾 addendum。当前不建议追加重复的 `--show-eee` 查询；它不能提供发帧瞬间的 LPI/wakeup 时间相关证据。任何更进一步的观测设计需先说明其只读范围和对现有服务的影响，并单独取得授权。
 
 该只读输出可以验证 PHY/phylink 对外呈现的 EEE 状态，但不能替代 GMAC_HW_FEATURE0 bit13 的原始硬件 feature readback，也不能证明发送瞬间的 LPI 状态。若要确认 RGMII TXC/TXD 是否真实出现在 SoC pad 或 PHY 输入端，则需要物理波形测量；这超出当前 N8-8 静态审查授权，必须另行评估和授权。
 
@@ -670,7 +670,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 - 保留 B 级 EEE/LPI 运行态候选（EEE enabled-active 已验证，但发送瞬间 LPI/唤醒因果未知）、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
 - 6.1.116 实际运行正常的证据继续有效；其 exact Image/build commit 身份缺口保留，不再为历史复现扩大溯源。
 - 任何新设备测试、物理测量、寄存器访问、启动黄金基线、切换启动介质、写卡或构建，都必须在单独说明必要性/影响范围后取得用户明确授权。
-- 后续只读 EEE 状态快照已由用户授权并完成，结果见本报告末尾 addendum；不重跑任何已完成测试，不重复构建，不同时启动多个 workflow。
+- 只读 EEE 状态快照已完成并归档于本报告末尾 addendum；后续对话不得重跑已完成测试或重复查询，不重复构建，不同时启动多个 workflow。
 
 **N8-8 最终状态：CLOSED（software-only review complete; root cause unresolved）。**
 
@@ -704,7 +704,7 @@ N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（
 4. **N8-8A-1/8A-2：RTL8211F/phylib/phylink/EEE/LPI — PARTIAL-CLOSED。** 6.18 PHYCR2 bit5 清除与 phylink-managed LPI 条件已确认；DWMAC4 EEE capability 位为 GMAC_HW_FEATURE0 bit13。实际 bit 值、运行态 LPI 和最终 PHYCR2 bit5 仍 unknown。
 5. **N8-8D-1/8D-2：构建来源与 base-image provenance — PARTIAL-CLOSED。** N8-7 final Image source commit、config SHA、patch stack、built-in driver config、DTB hash、initramfs/tool partition 与 U-Boot proper 继承链已追溯；6.1.116 Image exact identity、eMMC SPL 与 JP-TvBox 上游构建链仍未闭环。
 6. **N8-8E：统一五版本差异矩阵与候选排序 — CLOSED。** 已将实机结果、源码差异、最终 N8-7 patch overlay、命中条件与未知证据合并；当前没有可单独解释 N8-7 现象的已证实软件根因。
-7. **N8-8F：最终结论与最小后续建议 — CLOSED。** 当前无 A 级软件根因；保留 B 级 EEE/LPI 条件候选、C 级 PHY soft-reset 差异和未闭合的 GMAC→RGMII→PHY→wire 边界。任何额外证据采集都需单独授权。
+7. **N8-8F：最终结论与最小后续建议 — CLOSED。** 当前无 A 级软件根因；保留 B 级 EEE/LPI 运行态候选（EEE enabled-active 已确认，但 TX LPI/wakeup 因果未知）、C 级 PHY soft-reset 差异和未闭合的 GMAC→RGMII→PHY→wire 边界。`ethtool --show-eee` 只读快照已完成；任何进一步证据采集都需单独授权。
 
 ## 7. 本阶段明确不重复的工作
 
@@ -728,7 +728,7 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 B 级条件候选，PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。若另行批准，下一步仅考虑一次只读 EEE 状态快照；不自动执行设备测试、寄存器访问、物理测量、写卡或构建。
+**最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 B 级运行态候选（enabled-active 已确认，发帧瞬间 LPI/wakeup 因果未知），PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。EEE 只读状态快照已完成；进一步设备观测需另行授权，不执行配置变更、寄存器访问、物理测量、写卡或构建。
 
 ---
 
