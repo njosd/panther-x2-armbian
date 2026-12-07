@@ -40,9 +40,38 @@ N8-7 已完成唯一 1514-byte N87M one-shot：
 
 完整证据、寄存器值、artifact checksum 与 CI run 见 N8-7 结项报告；不重复执行 N8-7。
 
-## 3. 三条源码审查主线
+## 2.1 历史审查与实机证据的继承规则（强制）
 
-### N8-8A：Realtek RTL8211F / phylib / phylink（第一优先级）
+每个子项开始前，先检索并引用仓库既有报告、日志、trace、构建产物和源码结论。不得只凭计划摘要重新推导，也不得重复已完成实验。历史结论必须保留证据等级、版本适用范围和限制。
+
+本轮必须纳入综合判断的既有证据：
+- **N8-2 MAC loopback：** 已失败，rx_seen=0、-ETIMEDOUT；这是 MAC 内部 loopback 失败，不代表 PHY PCS 或外部 RGMII 失败；不重跑。
+- **N8-3 PHY PCS loopback：** 三次尝试均未形成有效数据路径测试，不能判 PCS PASS/FAIL；不重跑，不再写 BMCR/MDIO。
+- **N8-5 P2/P3：** 已有 TX descriptor completion/reclaim、Tail 和 MMC 统计证据；MMC good-only 分类未保留，广播/长度桶零值在黄金基线也存在，不能据此判帧错误；不重跑。
+- **N8-6：** DT/pinctrl/CRU/PMUCRU/IO-domain 只读运行时审查已完成。driver binding、supplier links 等有证据；live GRF/PMUGRF、实际电压/频率和物理波形仍有明确边界；不重复运行时审计。
+- **N8-7：** sendto、DMA mapping、descriptor OWN、Tail 写入/readback、GMAC TX engine WAIT/XFER、completion/reclaim 均有正向证据；trace 32/32 无丢失；iMac 未捕获目标帧。内部 XFER 不等于 RGMII/PHY 实际发射。不得重跑 N8-7 one-shot、trace 或 iMac capture。
+- **启动日志黄金对照：** 6.1.116 完整日志与 6.18.63 三份独立日志已对照；未见 Enabling HW TC / RX Parser marker。6.1.65 完整原始日志尚未找到，相关 marker 保持 unknown。
+- **RXP 风险：** DWMAC510 RXP 路径存在条件性旧值恢复覆盖风险，但 6.1.116 与 6.18.63 完整 probe 日志均未见启用 marker，Panther 实际 RXP 调用缺乏证据；除非找到新的调用证据，否则保持低优先级。
+- **GMAC clock 历史差异：** 6.1.116 与 6.12.81 曾发现 bulk/逐项 clock enable、等待时间及错误处理差异；必须继续核对 6.18 实际调用链与命中条件，不能仅凭 helper 文本推断。
+- **RGMII delay / PHY interface：** Panther 历史 DT 为普通 RTL8211F-CG（PHY ID 0x001cc916）、phy-mode=rgmii；PHY 侧 delay 与 SoC 侧 delay 的旧审查结论应复用，不重新做位域分析。
+- **JL2xx1 workaround：** 专项报告确认其原始用途为 JL2xx1 PHY，但旧版通用 STMMAC MDIO 注册路径没有 PHY ID 条件，可能向地址 0 发起四次写操作。它不是 Panther RTL8211F 专用配置；历史事务实际寄存器接受/最终状态无读回证据。专题已审查完成，列为历史差异/低优先级背景，不再重复审查调用链，不作为首要根因。
+
+具体引用至少包括 N8-7 closeout、N8-5 P2/P3、N8-6 readonly audit、N8-2/N8-3 报告、2026-12-06 boot log golden comparison，以及 2026-11 PHY/MDIO、RGMII delay、GMAC clock 专项报告。若某报告未能读取或证据缺失，明确标记缺口，不得声称已复核。
+
+## 2.2 统一判断框架：从差异到实际执行
+
+每个候选必须逐层回答：
+1. **源码差异：** 精确版本、commit、文件、函数、引入/删除该行为的 commit 或 patch。
+2. **构建身份：** 该代码是否进入实际运行的 Image/module/DTB；patch stack、.config、构建输入是否一致。
+3. **执行条件：** Panther 的 PHY ID、phy-mode、Synopsys ID/ops、feature bits、DTS 属性、Kconfig 和运行状态是否满足条件。
+4. **调用路径：** 哪个 probe/config_init/link_up/runtime PM/clock/reset callback 实际触发；调用顺序、分支、返回值和错误传播是什么。
+5. **最终状态：** 能否从既有只读日志/trace/readback 证明最终配置；没有读回时必须标 unknown，不能用写入意图代替最终值。
+6. **测试现象关联：** 是否解释 N8-5/N8-6/N8-7 的正向证据与外部未捕获现象；是否存在反证或更合理的替代解释。
+
+必须区分“源码相同但执行路径不同”和“源码不同但本机不命中”。每个结论明确标记：已实机验证、源码确认、构建输入确认、推断、未知。
+## 3. 审查主线与优先级（按故障边界排序）
+
+### N8-8A：Realtek RTL8211F / phylib / phylink（第三技术优先级）
 
 固定比较：
 - 6.18.63：ophub/linux-6.18.y，commit aee4e352a15d636cbc484f56819c6e59474dfd9f；
@@ -63,7 +92,9 @@ N8-7 已完成唯一 1514-byte N87M one-shot：
 - 6.18 显式 PHY-mode EEE 配置与 6.1 旧实现存在差异。
 每项差异都必须追踪来源 commit、适用 PHY ID/variant、实际调用条件及是否可能影响 TX。不得仅凭函数存在差异推断因果。
 
-### N8-8B：Synopsys STMMAC / DWMAC4 / GMAC TX 路径
+N8-8 不按源码目录机械遍历，也不以文件差异数量决定优先级。必须把历史源码审查、构建身份、实际调用条件、初始化顺序、最终运行状态和实机测试现象放在同一证据链中。源码相同但执行路径/前置状态不同，仍可能产生不同结果；源码不同但 Panther 不命中该分支，则不能作为根因。
+
+### N8-8B：Synopsys STMMAC / DWMAC4 / GMAC TX 路径（第一技术优先级）
 
 固定比较 Panther Synopsys ID 0x51 对应的实际 ops/platform path，覆盖：
 - stmmac_xmit、DMA mapping、descriptor OWN、tail pointer、writeback/completion；
@@ -75,7 +106,7 @@ N8-7 已完成唯一 1514-byte N87M one-shot：
 
 N8-7 已证明本次帧的 mapping、OWN、Tail、completion/reclaim 与 GMAC 内部 TX engine WAIT/XFER；不得把这些已验证步骤列为需要重跑的测试。比较重点是 6.18 与黄金版本是否存在能影响 doorbell 后 TX engine 到 GMII 的软件差异。
 
-### N8-8C：Rockchip RK3566 glue / DTS / 时钟 / pinctrl 集成
+### N8-8C：Rockchip RK3566 glue / DTS / 时钟 / pinctrl 集成（第二技术优先级）
 
 固定比较：
 - stmmac platform glue（dwmac-rk 等）、SoC match data、Synopsys ID 0x51 ops 选择；
@@ -123,15 +154,15 @@ Armbian 是构建与发行集成框架，不应预设它从零编写了 Panther 
 
 禁止仅凭“6.18 与 6.1 文件不同”判定根因。
 
-## 6. 执行顺序
+## 6. 执行顺序（单步推进，不并行开多个重复流程）
 
-1. **N8-8-0：构建身份冻结。** 先固定 6.1.65、6.1.116、6.18.63 实际运行镜像的源码 commit、补丁、config、DTS/DTB、Actions/manifest。身份不全的版本先列缺口，不补猜。
-2. **N8-8A：RTL8211F/phylib/phylink。** 从精确 commit 追踪差异和历史来源，建立函数级矩阵。
-3. **N8-8B：STMMAC/DWMAC4。** 只审查 N8-7 正向证据之后的 TX 状态推进与各版本软件路径差异。
-4. **N8-8C：Rockchip glue/DTS/clock/pinctrl。** 复用 N8-6 结论，只做版本输入与代码差分。
-5. **N8-8D：Armbian patch/build provenance。** 逐个 patch 映射到上游文件与最终构建，不把框架集成误认为驱动作者。
-6. **N8-8E：统一差异矩阵与根因排序。** 对每个候选说明证据链、实际命中条件和反证。
-7. **N8-8F：结论与下一步建议。** 输出最小、可证伪的软件验证建议；若现有证据不足以继续，明确停止边界，不为完成阶段而新增设备测试。
+1. **N8-8-0：历史证据回溯与构建身份冻结（当前第一步）。** 先读取 §2.1 所列历史报告和索引，形成已完成/不重做/尚缺证据清单。固定 6.1.65、6.1.116、6.1.174、6.12.81、6.18.63 的角色与证据等级；分别记录源码端点、实际构建身份、实际运行镜像身份，三者不得混为一谈。优先收集 source commit、patch stack、.config、DTS/DTB hash、Image/module 版本、Actions/build manifest。身份不全先列缺口，不补猜，不触碰设备。
+2. **N8-8B-1：DWMAC4 TX 最后执行路径（首个技术审查项）。** 以 N8-7 最后一个正向观测点 GMAC TX engine WAIT/XFER 为起点，向 GMII/RGMII 方向检查。核实 Panther Synopsys ID 0x51 实际选择的 core/DMA ops、MTL queue、TX enable、FIFO/Store-and-Forward、flow control、EEE/LPI wakeup、runtime PM 与错误恢复路径。不重审已验证的 sendto、DMA mapping、OWN、Tail、completion/reclaim；不重跑对应测试。每个差异必须说明 Panther 是否命中该分支，以及能否解释内部 TX engine 活动但 iMac 未捕获。
+3. **N8-8C-1：RK3566 glue / clock / reset / DTS 执行链。** 复用 N8-6 运行时只读结论，不重复设备读取或已完成的 pinctrl/IO-domain 项。重点比较 6.1.116→6.1.174→6.12.81→6.18.63 的时钟 enable/parent/rate、reset、GRF interface 和错误传播；沿调用者追踪实际调用时序与分支，不只比较 helper。对照 PHY link-up、MAC link-up、clock rate callback、runtime PM 的先后顺序。
+4. **N8-8A-1：RTL8211F/phylib/phylink 实际初始化与生命周期路径。** 只追 Panther 普通 RTL8211F-CG（PHY ID 0x001cc916）和 phy-mode=rgmii 实际命中路径。复用既有 PHYCR1/PHYCR2、RGMII delay、MDIO paged API、PHY state machine 和 JL2xx1 专项结论；不重复位域审计或 JL2xx1 调用链审计。重点核对 6.18 probe/config_init/soft reset/EEE 与旧版差异的调用时序、错误传播、最终状态及对 TX 的可能影响；对无 Panther DT 属性的 LED/optional clock/VD 分支降级。
+5. **N8-8D：Armbian patch/build provenance。** 将实际构建中的 framework、Rockchip BSP、upstream、Realtek、Panther/community 和项目 patch 按应用顺序映射到最终文件。确认 .config、Image、modules、DTS/DTB 与启动日志的身份闭环；未知项保留 unknown。
+6. **N8-8E：统一差异矩阵与根因排序。** 将源码差异、构建身份、执行条件、调用顺序、最终状态、N8 测试现象和反证放入同一矩阵。依证据强度排序，而不是依文件差异数量排序；明确 A/B/C/D 级候选及降级/排除理由。
+7. **N8-8F：结论与下一步建议。** 输出软件根因结论或最小可证伪的只读验证建议；若静态证据不足，明确缺口和停止条件。任何新实机验证、启动黄金基线、切换介质或构建都必须先说明目标、必要性、影响范围和可回退方式，并单独取得授权；不得由本计划自动放行。
 
 ## 7. 本阶段明确不重复的工作
 
@@ -153,4 +184,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 READY / NOT STARTED。** 首项工作仅为回溯仓库并冻结三版本构建身份；不操作 Panther 设备。
+**当前状态：N8-8 READY / NOT STARTED；当前执行点为 N8-8-0。** 首项工作是回溯历史证据并冻结构建身份；完成后进入 N8-8B-1。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
