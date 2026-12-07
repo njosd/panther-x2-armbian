@@ -834,3 +834,14 @@ PCAP：`N8EEEON01.pcap`、`N8EEEOFF01.pcap`（历史记录位置：`/Users/osd/D
 4. 再将 6.1.116 与 6.18 RTL8211F `config_init()` 的 PHYCR2 写入/soft-reset/link-up 顺序做逐步调用图对照。C 级 reset sequencing mismatch 保留为待证差异，不直接补 reset。
 
 **明确禁止：** 不安排示波器、逻辑分析仪、探针、电压或波形测试；不重跑 N8-01/N8-2/N8-3/N8-5/N8-6/N8-7；不写寄存器、不切换 EEE、不重启、不刷写 SN64G/eMMC、不重复构建、不并行触发 Actions。
+### N8-8 软件-only 续查首轮：G5-A1 patch 0003 的 runtime-PM API 语义（2026-12-07）
+
+**本轮只完成 API 语义核对，不代表 patch 0003 的完整生命周期审计已经结束。** 已读取 G5-A2 definition commit `39d4344a9c94b0150cc8c55179cd37989d8cef77` 中的原始 patch `patches/6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch`，并对照固定 Linux 6.18.63 source commit `aee4e352a15d636cbc484f56819c6e59474dfd9f` 的 `include/linux/pm_runtime.h` 与 `drivers/base/power/runtime.c`。
+
+1. patch 0003 在 `rk_gmac_powerup()` 中调用 `pm_runtime_get_sync(dev)`；若返回负值且不是 `-EACCES`，执行 `pm_runtime_put_noidle()` 回滚并退出；若为 `-EACCES`，保留引用并设置 `pm_ref_held=true`。
+2. Linux 6.18 `pm_runtime_get_sync()` 的 API 注释明确：usage counter 在所有返回情况下都会递增，即使返回错误；其底层 `__pm_runtime_resume()` 先执行 `atomic_inc(&dev->power.usage_count)`，再调用 `rpm_resume()`。`rpm_check_suspend_allowed()` 在 `disable_depth > 0` 时返回 `-EACCES`。
+3. 因此，当 Rockchip `plat_dat->init` 在 STMMAC core 启用 runtime PM 之前执行时，`pm_runtime_get_sync()` 返回 `-EACCES` 但 usage reference 已经增加；patch 对 `-EACCES` 特殊放行并保留 `pm_ref_held`，在 API 语义上符合“runtime PM disabled 阶段取得 no-resume usage reference”的设计意图。**不能仅凭 `-EACCES` 就认定此处是 probe 错误或引用泄漏。**
+4. `pm_ref_held`、`phy_supply_enabled`、`integrated_phy_enabled` 三个状态标志用于避免重复获取/释放资源；但仅核实 get_sync 的 API 语义，还不足以证明 init→probe→runtime PM→suspend/resume→exit 全路径引用严格配对。
+5. N8-7 归档启动日志显示 GMAC probe、RGMII 初始化、DWMAC4 capability decode、PHYCR2 probe readback 均继续完成；日志没有出现本次检索范围内的 runtime-PM usage-count underflow 文本。该日志证据支持正常 probe 路径，但不能替代完整的 PM reference lifecycle 静态证明。
+
+**当前结论：** patch 0003 的 `-EACCES` 处理与 Linux 6.18 runtime-PM API 语义一致；暂未发现这个单点逻辑本身存在错误。完整状态机与 callback 配对仍是下一项静态审查任务，不对设备做测试。
