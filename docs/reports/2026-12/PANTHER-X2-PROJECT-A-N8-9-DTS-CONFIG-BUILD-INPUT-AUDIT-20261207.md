@@ -54,7 +54,7 @@ A 配置模板标注 6.1.132，比 A 源码 6.1.134 早两个 patchlevel；B 配
 - B 启用 `CONFIG_MODVERSIONS=y`，A 未启用；
 - A/B 的 USB 模块配置差异属于非目标外设，不纳入本轮验收；
 - 两份配置均 `CONFIG_LOCALVERSION=""`，构建时应显式指定不同的 `LOCALVERSION`（例如 `-n8-9-a` / `-n8-9-b`），避免 modules install 路径/版本标识混淆；
-- A/B 的 kernel release、最终 `.config` SHA、`Module.symvers`、modules manifest 必须分别记录。
+- A/B 的 kernel release、最终 `.config` SHA、Image/DTB SHA 和构建 manifest 必须分别记录。
 
 **重要陷阱：** B 源码自带的 `rockchip_linux_defconfig` 未显式启用 `CONFIG_REALTEK_PHY`，不能直接作为最终测试配置。B 应使用上述 RK35xx 配置模板。A/B 均须在各自源码树运行 `make olddefconfig`，保存归一化后的最终 `.config` 并重新核验关键选项；模板原文不等于最终配置。
 
@@ -104,7 +104,7 @@ B 的 SoC 树中存在 Panther DTS 所需的 GMAC1、MDIO1 和相关 RGMII/MDIO 
 - 自动 patch 目录及 patch 顺序；
 - toolchain/container/action 版本；
 - DTS patch 与 DTB Makefile 改动；
-- Image/modules/DTB 打包、U-Boot/SPL、rootfs/initramfs 和 bootargs。
+- Image/DTB 打包、U-Boot/SPL、rootfs/initramfs 和 bootargs。
 
 官方构建 workflow 使用动态依赖（例如 source branch HEAD、配置仓库 main、Actions main），不可直接照搬为可追溯 N8-9 构建。官方脚本默认 `auto_patch=false`；目标构建仍需固定脚本版本、patch 输入及配置，不能只凭默认值推断全部输入。
 
@@ -257,7 +257,7 @@ N8-9 专用 3E_DATA rootfs 应在同一固定 snapshot 下补入 `isc-dhcp-clien
 
 不能直接复用 G6-A artifact 的旧 `uInitrd`：其 `/init` 固定调用 `enter-3e.sh --baseline`，manifest 标注 BL-01 会拉起 eth0 并在必要时调整 EEE。当前分支 `project-a-3e-bl-2-n8-5-2` 已有 BL-02 read-only `boot-baseline.sh`，且 `enter-3e.sh` 支持 `--interactive`。N8-9 应基于同一 BusyBox 二进制和当前脚本重建一个小型 uInitrd，启动时识别 SU08G、挂载 3E_DATA、bind mount proc/sys/dev 后执行 `enter-3e.sh --interactive`，不自动拉起 eth0、不修改 EEE、不配置 IP、不发包。进入交互 shell 后，由用户按测试计划手动执行 DHCP、ping、tcpdump、iperf3 等命令。
 
-A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Image、DTB、modules 按版本分别构建。保留历史配置差异，不为 USB 等非目标外设调整模块选项。分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收只核对网络诊断所需模块的 vermagic、depmod 索引和 GMAC/PHY 关键驱动。
+A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只分别构建 kernel Image 与 Panther DTB。历史配置中 GMAC/STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F、MMC/DW Rockchip 均为 `=y`，所需驱动直接编入内核，不需要 `make modules`、`modules_install`、kmod 或模块目录。保留历史配置差异（包括 B 的 MODVERSIONS），不为无关外设改配置。构建验收核对最终 `.config` 关键选项、kernel release、Image/DTB 生成和 SHA。
 
 本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加网络包，交互 uInitrd 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
 
@@ -278,7 +278,7 @@ A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Ima
 
 因此该 workflow 证明 Ophub 正式使用 GCC 14.2 和 RK35xx config，但**不能原样作为 N8-9 的可复现构建流程**：源码、build action、host dependency 脚本和上传 action 都有动态引用。
 
-审阅 `ophub/amlogic-s9xxx-armbian@eb99c3c6f8f6780e280d5e90ed03c932725164cc` 的 `action.yml` / compile script：提供 `kernel_config`、`kernel_toolchain`、`kernel_patch`、`auto_patch` 等输入；默认 `auto_patch=false`。但它仍按 repo branch clone，不能仅靠固定 action commit 来锁定目标 kernel source SHA。N8-9 应采用自有 workflow：显式 clone 后 checkout 完整 commit SHA，复制固定 config blob，执行 `make olddefconfig`，再构建 Image/modules/dtbs；不调用动态 `@main` action。
+审阅 `ophub/amlogic-s9xxx-armbian@eb99c3c6f8f6780e280d5e90ed03c932725164cc` 的 `action.yml` / compile script：提供 `kernel_config`、`kernel_toolchain`、`kernel_patch`、`auto_patch` 等输入；默认 `auto_patch=false`。但它仍按 repo branch clone，不能仅靠固定 action commit 来锁定目标 kernel source SHA。N8-9 应采用自有 workflow：显式 clone 后 checkout 完整 commit SHA，复制固定 config blob，执行 `make olddefconfig`，再构建 Image 和 Panther DTB；不调用动态 `@main` action。
 
 ### 9.2 已解析的 GitHub Actions 固定 commit 候选
 
