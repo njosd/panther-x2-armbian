@@ -22,7 +22,7 @@ if mmc dev 1; then
                 booti 0x00280000 0x0a200000 0x0a100000
                 echo "ERROR: booti returned; automatic fallback is blocked."
             else
-                echo "ERROR: G5-A2 Panther X2 DTB load failed; automatic fallback is blocked."
+                echo "ERROR: N8-9 Panther X2 DTB load failed; automatic fallback is blocked."
             fi
         else
             echo "ERROR: N8-9 interactive uInitrd load failed; automatic fallback is blocked."
