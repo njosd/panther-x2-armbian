@@ -81,28 +81,44 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 
 将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是 `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC、UART、I²C、EHCI/OHCI 与 USB2 PHY 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
 
-### 3.3 USB3 节点：找到 Panther X2 USB2-only 的专项旁证
+### 3.3 USB3/USB2 DWC3 节点：已找到可追溯的 BSP 等价节点
 
-此前逐节点核对已经确认：A 的 `usb_host0_xhci` 位于 `0xfcc00000`，B 将该地址节点拆成 OTG0 `usbdrd_dwc3`；B 另有 OTG1 `usbhost_dwc3` 位于 `0xfd000000`。不能按地址/名称将它们互相替换。
+A 的通用 `rk356x.dtsi` 定义 `usb_host0_xhci`：
+- compatible 为 `rockchip,rk3568-dwc3`, `snps,dwc3`；
+- MMIO 地址 `0xfcc00000`；
+- Panther 板级 overlay 设置 `dr_mode = "host"`、`status = "okay"`；
+- Panther 同时启用 `usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。
 
-进一步检索仓库既有资料，找到 2026-07-15 的 Panther X2 RK3566 BSP 构建实录（2026-07-17 更新）：作者明确记录“Panther X2 没有 USB3.0 口，唯一 USB 为 2.0”，并在从通用 DTS 移植到 Rockchip BSP 时删除 `&usb_host0_xhci { dr_mode = "host"; status = "okay"; };`。来源：https://lxnchan.cn/rockchip-mpp-kernel.html（§4 编译步骤第 4 项）。该文章使用同型号 Panther X2，并报告其 BSP 6.1.118 系统启动及 MPP 测试；但 USB 端口速率仍是第三方实测/记录，不是 Panther X2 原理图或本项目用户对接口速率的直接确认。
+B 将同一个控制器拆成父/子节点：
+- `usbdrd30` 父节点，包含 USB3OTG0 clocks/reset，默认 `status = "disabled"`；
+- `usbdrd_dwc3` 子节点，MMIO 地址同为 `0xfcc00000`，默认 `dr_mode = "otg"`、`status = "disabled"`；
+- B 的 `rk3566.dtsi` 明确给 `usbdrd_dwc3` 增加 `phys = <&u2phy0_otg>`、`phy-names = "usb2-phy"`、`extcon = <&usb2phy0>`、`maximum-speed = "high-speed"`。这使 RK3566 BSP 的该 DWC3 实例只声明 USB2 high-speed 能力。
 
-证据边界：本项目既有 `BOOT-DEPENDENCY-AUDIT.md §14.1` 记录用户确认机身只有一个外露 USB 接口，但当时接口速率仍标为未知。因此当前可将“USB2-only、删除继承的 USB3 xHCI 板级启用片段”作为有较强旁证的适配方向，不能把它升级为原理图级已验证事实。无论如何，不应将该节点映射到 BSP OTG0/OTG1 来假造 USB3 Host 能力。
+这与 Panther 板级原有 `usb_host0_xhci` 的 MMIO 地址、host mode 和 USB2PHY0 host/OTG 使能关系相吻合。因此 B 的等价适配方向已可具体化为：
+```dts
+&usbdrd30 {
+        status = "okay";
+};
 
-**处理方向：** A/B 的 Panther DTS 均应评估移除继承的 `usb_host0_xhci` host override；B 不增加 `usbdrd_dwc3` 或 `usbhost_dwc3` 的启用。保留 USB2 EHCI/OHCI 和 USB2 PHY 路径，但其 provider 对应关系还需单独审计（见下节）。
+&usbdrd_dwc3 {
+        dr_mode = "host";
+        status = "okay";
+};
+```
+保留原有 `usb2phy0`、`usb2phy0_host`、`usb2phy0_otg` 节点。**不启用** B 的 OTG1 `usbhost30/usbhost_dwc3`（地址 `0xfd000000`，使用 `u2phy0_host` + `combphy1_usq`，是不同的控制器/PHY 路径）。
 
-### 3.4 USB2 PHY 对应关系：历史基线与共同风险
+2026-07-15 的同型号 Panther X2 BSP 构建实录（7-17 更新）称设备没有 USB3.0 外露接口、唯一 USB 为 USB2.0，并删除通用 DTS 的 `usb_host0_xhci` override。来源：https://lxnchan.cn/rockchip-mpp-kernel.html（§4 编译步骤第 4 项）。这条实录支持“不要假设板上有 SuperSpeed 端口”，但其删除节点的选择不等于 USB Host 功能不需要 DWC3；本项目应以 RK3566 BSP 的 USB2 high-speed 等价节点保留原板级 host 意图，而不是照搬删除操作。该第三方记录不是原理图或本项目实机枚举证明。
 
-A 的 Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，`usb_host0_ehci` 与 `usb_host0_ohci` 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；Panther 板级 DTS 没有显式启用 `usb2phy1` / `u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码快照 `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`，不是 6.1.99 BSP 新引入的差异。
+### 3.4 USB2 EHCI/OHCI 的独立 provider 风险
 
-原始 Panther DTS 历史进一步确认：
+A 的 Panther DTS 还启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`、`usb2phy0_host` 和 `usb2phy0_otg`。但 A/B 共同的 SoC 基础 DTSI 中，host0 EHCI/OHCI 的 `phys` 指向 `u2phy1_otg`，clocks 也引用 `usb2phy1`；Panther overlay 没有显式启用 `usb2phy1` / `u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码快照 `unifreq/linux-6.1.y@4428b96f34a16e9a0beeed1dcb0ae3d4326145fc`，不是 6.1.99 BSP 新引入的差异。
+
+原始 Panther DTS 历史：
 - `afaa1a194f812e30a9faedd88d6c09e7a49d909a`（2023-07-07）首次添加 Panther X2 DTS；
-- `80101d21c55ec1c87a00a52a0c3e137a37ac7a80`（2023-07-11，父提交 `bee0b2d744dac879fb8fce0d1be01b73205cfaf0`）提交说明为“Modify usb mode to host”，明确新增/启用 `usb_host0_xhci`、`usb_host0_ohci`、`usb_host0_ehci`，并启用 `usb2phy0`、`usb2phy0_host`、`usb2phy0_otg`。
-- 该历史提交证明原始板级 DTS 的配置意图，但没有证明 PHY provider 与 PCB 走线的真实对应，也没有证明 USB2 host 实机功能。
+- `80101d21c55ec1c87a00a52a0c3e137a37ac7a80`（2023-07-11，父提交 `bee0b2d744dac879fb8fce0d1be01b73205cfaf0`）提交说明为“Modify usb mode to host”，启用 `usb_host0_xhci`、`usb_host0_ohci`、`usb_host0_ehci` 及 `usb2phy0` / `u2phy0_*`。
+- 这证明板级 DTS 的 host 意图，但不能证明 EHCI/OHCI 的 PHY provider 与 PCB 走线真实对应。
 
-因此，EHCI/OHCI 与 PHY provider 的表面不一致是跨 6.1.65、6.1.134、6.1.99 的共同历史风险，不是本次 general→BSP 分界的单独变量。N8-9 不应为修复 USB 而只改动 B，污染网络 A/B 对照；两样本应尽可能继承同一 USB2 配置，并将 provider/实机 USB 枚举作为独立未验证项记录。只有在必要时才另立 USB 专项，不在本轮擅自更改 PHY phandle。
-
-这不等于已证明 EHCI/OHCI 在实机必然 probe 失败。最终 DTB 构建仍应检查合并后的 `phys`、`clocks`、`status`；实机 USB Host 功能目前未验证。
+处理原则：B 只为 DWC3 主 host 控制器做上述父子节点映射；EHCI/OHCI 节点保持与 A 相同，不在 N8-9 单边修复其历史 provider 风险，以免污染网络 A/B 对照。最终 DTB 需核对合并后的 `status`、`phys`、`clocks`；EHCI/OHCI 实机 probe/USB 枚举仍未验证。
 
 ### 3.5 GMAC 与其余板级范围
 
@@ -217,21 +233,20 @@ A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP �
 ### 已确认（静态）
 1. A/B 源码候选及 commit 已识别。
 2. 两份匹配时期的配置模板已找到，均启用 STMMAC、Rockchip DWMAC 和 RTL8211F PHY 驱动。
-3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项是 USB3 `usb_host0_xhci`。同型号第三方 BSP 构建实录称 Panther X2 只有 USB2.0，并删除该继承的 xHCI override；这是强旁证，但尚非原理图级确认。
-4. A/B 的 USB2 EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther 板级 overlay 启用 `usb2phy0`/`u2phy0_*`；该关系也存在于 6.1.65 黄金源码，是跨版本共同历史风险，不应只修改 B 来污染网络 A/B 对照。
+3. B 的 SoC/pinctrl 标签可解析 Panther DTS 83 个 phandle 中的 82 个；唯一未解析项 `usb_host0_xhci` 已定位到 BSP 的同地址 `usbdrd_dwc3`，并找到 RK3566 专用 USB2 PHY0/high-speed override。B 适配方向为启用 `usbdrd30` 父节点及 `usbdrd_dwc3` 子节点、设 host mode；不启用 OTG1 `usbhost_dwc3`。
+4. EHCI/OHCI 节点 `phys`/clock 指向 `usb2phy1`，而 Panther overlay 启用 `usb2phy0`/`u2phy0_*`；该关系也存在于 6.1.65 黄金源码，是跨版本共同历史风险，不在 N8-9 单边修补。
 5. B 不应使用缺少显式 RTL8211F PHY 配置的原始 `rockchip_linux_defconfig`。
 
 ### 未验证 / 阻塞
-- 第三方 USB2-only 硬件说明的原理图级确认；
+- DWC3 host 父子节点映射的 dtc/DTB 编译与合并后属性核验；
 - USB2 EHCI/OHCI 与 PHY provider 的实际硬件映射/运行可用性；
-- B Panther DTS patch（移除未解析 xHCI overlay）和 dtc/DTB 编译；
 - A/B `olddefconfig` 归一化结果；
 - 完整 patch stack、toolchain、workflow、U-Boot/SPL、rootfs/initramfs 的固定输入；
 - Image/modules/DTB 构建和 Etcher raw image 打包；
 - 实机启动与网络结果。
 
 ### 下一步
-1. 只读整理原始 Panther DTS USB host 变更、6.1.65 黄金树与 A/B SoC DTSI 的共通关系；将 USB2 provider 风险留作共同未验证项，不在本轮单边修补。
+1. 按 `usbdrd30` + `usbdrd_dwc3` 的等价映射准备最小 B DTS patch；保留 EHCI/OHCI 共通配置并记录 provider 风险。
 2. 冻结 A/B patch stack、toolchain、workflow、启动链及 rootfs 输入。
 3. 在任何构建前生成完整 manifest，并定义配置归一化核验项。
 4. 输入冻结后，按授权每个版本只构建一次 Etcher raw image；失败从失败步骤恢复。
