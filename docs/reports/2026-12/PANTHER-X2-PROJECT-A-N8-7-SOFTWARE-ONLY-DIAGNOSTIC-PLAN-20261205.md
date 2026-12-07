@@ -746,3 +746,51 @@ workflow 在固定 G5-A2/N8-5 patch stack 重建后，依次完成：
 4. 后续 Panther 实机验证仍按既有授权边界分阶段执行，单次人工触发 N87M 1514-byte one-shot，并与 iMac capture 对齐；不循环发帧。
 
 本次 workflow 没有执行 kernel build、image packaging、Panther 访问、写卡、重启或发帧。
+
+
+---
+
+## 6.23 N8-7 最终结项与 N8-8 移交（2026-12-07）
+
+> **本节为最终状态，优先于本文此前所有“待构建/待发帧/待实机验证”的历史计划状态。N8-7 已 CLOSED；不得再按旧待办重复执行。**
+
+### 6.23.1 结项状态
+
+N8-7 已完成 G1–G4 trace patch 的静态审查、构建、Etcher 镜像工件打包和 SU08G 唯一 one-shot 实机验证。最终结项报告：
+
+[PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md](PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)
+
+最终候选工件：
+- Static review Run：47710831678
+- Main build Run：47710817127
+- Final artifact Run：47710847360
+- Artifact ID：16014951376
+- ZIP SHA-256：0f060dfe18f3a34f8220f6609053c08822f8ebb6dc084dda3ec7e3a1d0a8b0f8
+- Raw image SHA-256：6352c1e5edc1307be457364618fab0c67d9dc91d020ad16673bf0cd9470d914b
+- Etcher compressed image SHA-256：f3441645f718844787c9456efcaea1222e2598affc0f3675feec0af4d7e6f902
+- N8-7 patch SHA-256：8d3baa65164a5ad0fc55e369c181990b78ea1d0ae616f0e157403e0848e8873b
+
+### 6.23.2 one-shot 实机最终结果
+
+唯一 1514-byte N87M/sequence=1 帧：
+- sender sendto_rc=1514，sendto_errno=0；
+- G1 marker 命中；
+- G2 DMA mapping、descriptor OWN handoff、q0 Tail 写入/readback 匹配；
+- G4 20 个只读样本中 GMAC_DEBUG TPESTS bit16 由 0 变为 1，TFCSTS bits18:17 由 IDLE(0) 经 WAIT(1) 进入 XFER(3)；
+- G3 OWN 清零并在 dma_rmb() 后记录 completion，随后 driver reclaim；
+- trace 共 32/32 events，overrun/commit overrun/dropped 均为 0；
+- iMac en0 同步 tcpdump 未捕获目标帧：0 packets captured，2385 packets received by filter，0 dropped by kernel。
+
+**最终证据边界：** Linux sender、STMMAC、DMA/descriptor/Tail、GMAC 内部 TX protocol engine 与 reclaim 均有正向证据；iMac 未捕获目标帧。GMAC 内部 TPESTS/TFCSTS 活动不能证明 RGMII 电气输出或 RTL8211F 收到该帧。MAC→RGMII→PHY→switch/cable→iMac 的外部交付边界仍未知。
+
+### 6.23.3 旧计划状态的解释
+
+本文 §3–§6.22 中“尚未实现/未构建/未发帧”等内容是对应日期的历史状态记录。它们不代表当前状态。N8-7 后续实现、CI、工件和实机结果以 §6.23 与结项报告为准。历史计划保留，不覆盖原始记录。
+
+### 6.23.4 后继阶段
+
+所有未解决软件差异转入 [N8-8 MAC—PHY TX 路径软件差异审查](PANTHER-X2-PROJECT-A-N8-8-MAC-PHY-TX-SOFTWARE-DIFF-REVIEW-20261207.md)。
+
+N8-8 默认仅研究固定源码 commit、Armbian patch stack、kernel config、DTS/DTB、构建 manifest 和已有日志；优先顺序为 RTL8211F/phylib/phylink、STMMAC/DWMAC4、Rockchip RK3566 glue/DTS/clock/pinctrl，再统一追踪 Armbian 构建来源。不得重跑 N8-7，不重复 N8-6，不默认进行新硬件测试、寄存器写入、loopback、物理测量、写卡或部署。
+
+**阶段结论：N8-7 CLOSED；TX 外部交付问题 OPEN；后续进入 N8-8。**
