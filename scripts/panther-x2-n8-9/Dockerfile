@@ -1,4 +1,5 @@
-FROM --platform=linux/arm64 debian:bookworm-slim
+ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM --platform=linux/arm64 ${DEBIAN_BASE}
 
 ARG SNAPSHOT=20261201T000000Z
 ENV DEBIAN_FRONTEND=noninteractive
@@ -16,7 +17,7 @@ RUN mkdir -p /3e /dev /proc /sys /evidence/network /archive /tmp/3e
 COPY 3e/enter-3e.sh /3e/enter-3e.sh
 
 RUN chmod 0755 /3e/enter-3e.sh && \
-    printf '%s\n' \
+    printf '%s\\n' \
       'project=Panther-X2-Project-A-N8-9' \
       'mode=interactive-manual-network-test' \
       'scope=onboard-Ethernet-and-SU08G-TF-only' \
