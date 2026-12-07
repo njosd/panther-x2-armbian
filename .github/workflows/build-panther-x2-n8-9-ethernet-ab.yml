@@ -236,7 +236,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/common
           docker run --rm -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -lc 'scripts/panther-x2-n8-9/prepare-common.sh work/g6a-initramfs work/rootfs.tar work/common /work'
+            bash -c 'scripts/panther-x2-n8-9/prepare-common.sh work/g6a-initramfs work/rootfs.tar work/common /work'
           test -s work/common/uInitrd
           test -s work/common/3e-rootfs.tar.zst
           (cd work/common && sha256sum --check COMMON-SHA256SUMS)
@@ -324,7 +324,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -lc 'WORK_ROOT=/work/n8-9-a scripts/panther-x2-n8-9/build-kernel.sh A work/kernel-A work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh A work/kernel-A work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-A /work'
+            bash -c 'WORK_ROOT=/work/n8-9-a scripts/panther-x2-n8-9/build-kernel.sh A work/kernel-A work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh A work/kernel-A work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-A /work'
 
       - name: Save A build state for failed-step recovery
         if: always()
@@ -393,7 +393,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -lc 'WORK_ROOT=/work/n8-9-b scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
+            bash -c 'WORK_ROOT=/work/n8-9-b scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
 
       - name: Save B build state for failed-step recovery
         if: always()
