@@ -206,7 +206,7 @@ N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复�
 
 ### N8-8C-1：RK3566/RK3568 GMAC clock、GRF 与 powerup 执行链首轮审查（2026-12-07）
 
-**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；N8-8D-1 kernel Image source/config/patch provenance CLOSED；N8-8D-2 base-image lineage PARTIAL-CLOSED、6.1.116 exact Image identity UNKNOWN；下一项进入 N8-8E 统一证据矩阵。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
+**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；N8-8D-1 kernel Image source/config/patch provenance CLOSED；N8-8D-2 base-image lineage PARTIAL-CLOSED、6.1.116 exact Image identity UNKNOWN；N8-8E 五版本统一矩阵 CLOSED；下一项 N8-8F 结论与最小后续建议。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
 
 #### C1.1 版本源码路径对照
 
@@ -522,6 +522,62 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 5. Armbian 仍可能参与早期 G4/G6 boot-support 或历史发行镜像的来源，但不是 N8-7 kernel Image 的直接编译器，也不是 N87 工具环境的 rootfs 发行版来源。
 
 **N8-8D-2 阶段结论：** N8-7 的运行内核、DTB、initramfs、只读工具分区和 U-Boot proper 继承关系已足够支持后续软件归因；不存在可供归因的传统 Armbian rootfs/network-manager 层。U-Boot proper 二进制有固定 SHA，但 SPL 来源及上游构建链仍 partial；6.1.116 的运行结果可信，但实际 Image 与 build commit 仍未绑定。下一步进入 N8-8E：统一版本矩阵，将“实机结果、源码差异、最终 N8-7 patch overlay、实际命中路径、未知证据”放到同一张表，按因果距离重新排序，不再扩大通用源码阅读。
+
+
+
+### N8-8E：五版本统一证据矩阵与候选重新排序（2026-12-07）
+
+**状态：首轮统一矩阵 CLOSED；因果结论进入 N8-8F。** 本节只汇总已经完成的测试、源码审查和 N8-7 最终 patch overlay，不重复测试。
+
+#### E1. 五版本运行结果与身份可信度
+
+| 版本 | 实机结果 / 观测边界 | 源码/构建身份 | 身份等级 |
+|---|---|---|---|
+| 6.1.65 | 原始 Armbian 镜像已在 Panther X2 TF 实机启动；eth0 建链并取得 DHCP/IPv4，作为历史正常基线 | 原始镜像 SHA256 0326e757...；Kernel SHA256 d11b0c78...；源码候选 unifreq/linux-6.1.y@4428b96f... 与 banner/DTS吻合，但原始 Actions checkout SHA 不可证 | 镜像/运行事实高；source commit 为候选 |
+| 6.1.116 | 实际 eMMC 系统运行；RTL8211F 1Gbps/full，DHCP、hEX 和 iMac IPv4 通信正常 | 源码比较端点 unifreq/linux-6.1.y@5eb841b...；磁盘 DTB SHA256 5d2e5ff...、runtime FDT f6d95e...；归档有 kernel.config/dmesg，但没有与实际运行 Image 绑定的完整 Image/build manifest | 运行事实高；source endpoint 高置信候选，exact binary identity 未闭环 |
+| 6.1.174 | 最早有明确历史故障证据的版本；记录显示网络/DHCP 异常，不能把故障起点提前指定到 6.1.117 | ophub/linux-6.1.y-rockchip@c2f148de...；此前 build/run 证据支持该源码端点，但实际运行 Image 的完整 hash/build manifest 未与设备二进制绑定 | source endpoint 高置信；runtime binary identity 部分 |
+| 6.12.81 | 已知故障版本；旧 Project B 的 GMAC/PHY 实验结论已归档，不重跑 | ophub/linux-6.12.y-rockchip@661b2d8...；SN64G 历史比较系统，保持保护 | source endpoint 固定；具体镜像字节身份不作为本轮重测目标 |
+| 6.18.63 N8-7 | eth0 注册、RTL8211F 绑定、1Gbps/full；N87M sendto_rc=1514；G1-G3 完成，G4 TPESTS/TFCSTS 到 WAIT/XFER；iMac capture 目标帧 0 | Ophub Linux commit aee4e352... + G5-A1/G5-A2/N8-7 patch stack；config SHA aa7edf...；final DTB SHA 5f78520...；Etcher artifact/image hashes见 N8-7 closeout | kernel Image/build/patch/DTB identity 高；运行环境为 instrumented N8-7 package |
+
+#### E2. 实际调用路径矩阵（源码差异必须看命中条件）
+
+| 路径 | 6.1.65/6.1.116 正常线 | 6.1.174/6.12.81 故障线 | 6.18.63 N8-7 实际代码 | 结论 |
+|---|---|---|---|---|
+| Rockchip GMAC clock enable | bulk prepare/enable、检查错误、5ms settle | 逐项 enable 未检查返回、100–200µs settle | upstream bulk enable、检查错误、5ms；G5-A1 powerup ownership patch 叠加 | 可解释旧故障窗口；不能单独解释 6.18 |
+| RK3568 RGMII GRF | selector/value/enable 的旧专用 helper | CON1 interface/enable 先于 CON0 delay value | G5-A1 checked callback：selector→CON0→CON1，readback/rollback | 6.18 最终运行代码已纳入 checked callback；没有日志证据显示 GRF 写入失败 |
+| CSU | 无有效 Panther CSU disable 路径 | 调用 CSU helper，但 RK3566 provider 不匹配，实际 no-op | 不走旧 CSU disable 路径 | 不作为根因 |
+| PHY identity / mode | RTL8211F-CG ID 0x001cc916，addr0，RGMII | 同一普通 CG 匹配 | 同一普通 CG 匹配 | 设备/PHY 型号本身不是已知差异 |
+| PHY config_init EEE | 旧 PHY driver 不主动清 PHYCR2 bit5 | 6.1.174/6.12 PHY 分支保留旧配置模型 | 6.18 普通 CG 无条件清 PHYCR2 bit5，将 LPI 所有权交给 MAC | 真实执行路径变化；运行态条件仍 unknown |
+| PHY soft reset | 旧普通 CG config_init 末尾 genphy_soft_reset() | 旧路径 | Panther 默认属性下 6.18 不执行该无条件 reset | 源码差异真实，因果证据不足 |
+| EEE/LPI 管理 | STMMAC link-up phy_init_eee()/stmmac_eee_init() | 6.12 PHY state-machine差异只在 MDIO status error 分支；无该错误证据 | 若 GMAC_HW_FEATURE0 bit13=1 且平台未禁用，则 phylink-managed LPI | B级条件候选；不能把源码默认配置等同实机 active |
+| MAC/MTL TX queue | 旧 STMMAC queue setup | 无已确认的、命中 Panther 当前路径且可解释 N8-7 的差异 | N8-7 G4 已读出 queue enabled、TSF、FIFO非空/READ、TXPAUSED=0 | 暂无 MTL queue/flow-control 直接根因 |
+| TX DMA / descriptor / Tail / reclaim | 旧路径 | 不作为当前 N8-7 问题重跑 | G1-G3证明 mapping、OWN handoff、Tail write/readback、OWN-clear completion、reclaim | 已验证边界，不重复调查 |
+| MAC TX engine | 旧路径 | — | G4证明 GMAC TPESTS/TFCSTS进入 WAIT/XFER | 内部发送引擎有活动，不等于 SoC pad/PHY/wire 已发出有效帧 |
+| RGMII pin / PHY RX / wire | 无新证据 | — | 没有 TXC/TXD 波形或 PHY 接收端物理观测；iMac未捕获目标帧 | 这是当前 N8-7 最靠近观测失败边界的未闭合层 |
+
+#### E3. 候选重新排序（按对现象的因果距离，不按代码改动大小）
+
+| 优先级 | 候选/边界 | 当前证据 | 判断 |
+|---|---|---|---|
+| 1（未闭合边界，非已证实软件 bug） | GMAC pad → RGMII TXC/TXD → RTL8211F RX → 网线 | GMAC engine 已进入 XFER，但 iMac 未捕获；无引脚波形/PHY接收证据 | 最接近 N8-7 观测失败边界。软件静态配置已审，但物理输出仍未知；不得声称已经定位到 PHY 或 PCB |
+| 2（B级条件软件候选） | 6.18 EEE/LPI 所有权变化 | PHYCR2 bit5 无条件 clear；phylink EEE path 依赖 HW feature bit13；实机 bit13 和 LPI active 未知 | 目前最值得保留的 6.18 PHY 软件候选；没有证据证明发送瞬间处于 LPI/wakeup transition |
+| 3（C级） | 6.18 省略旧 config_init 尾部 genphy_soft_reset | 源码调用差异明确；最终 PHY 状态和 reset 副作用未知 | 保留为次级候选，不因代码差异直接判根因 |
+| 4（C级/测试限定） | N8-7 instrumented Image 的 trace overhead | N8-7 patch在TX路径插入trace、G4只读寄存器采样；无sleep/delay/MMIO写 | N8-7结果只代表instrumented Image；但现有证据没有显示插桩改变了GMAC配置或阻止硬件发送 |
+| 历史回归（对6.1.174/6.12.81重要，对6.18不适用） | 逐项clock enable未检查 + 100–200µs settle | 两故障线源码明确；6.18已恢复bulk/5ms | 高价值历史回归候选，不能解释6.18 N8-7 |
+| 降级/排除 | MTL queue/flow-control | G4寄存器显示queue active、FIFO read、未pause | 未发现直接回归 |
+| 降级/排除 | JL2xx1 workaround | 通用MDIO注册路径旧写事务已审；用途不匹配且无因果证据；不是RTL8211F专用条件分支 | 不再作为首要方向 |
+| 降级/排除 | CSU disable | RK3566无对应provider，helper no-op | 不作为根因 |
+| 降级/排除 | WOL PME cleanup、LED、ALDPS opt-in、resume | Panther当前普通CG/冷启动路径不命中或与TX无直接关系 | 不再扩大调查 |
+
+#### E4. 本轮明确不做的重复工作
+
+- 不重跑 N8-2 MAC loopback、N8-3 PHY PCS loopback、N8-5 P2/P3、N8-6、N8-7。
+- 不重复 TX descriptor、Tail pointer、completion/reclaim、G4 queue/MTL状态解码。
+- 不重复 PHYCR2 位域、JL2xx1 MDIO事务、RGMII delay/pinctrl/IO-domain审计。
+- 不重复构建 N8-7 kernel/Image/Etcher package，不触发重复 Actions。
+- 不对 SN64G 或 eMMC 做写入，不启动/切换黄金基线，不做 PHY/MAC loopback、寄存器写入或物理测量。
+
+**N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已修复；6.18 EEE/LPI 是唯一仍值得保留的条件性软件候选；最接近当前观测失败的层仍是 GMAC→RGMII→PHY→wire 的外部边界。下一步 N8-8F 形成结论与最小化后续建议，明确哪些问题只能靠已授权的只读运行态证据或物理测量解决；本轮不自行执行设备测试。
 
 
 ## 4. Armbian 构建与驱动来源归因（贯穿 A/B/C）
