@@ -162,7 +162,7 @@ cp "$CONFIG_TEMPLATE" "$OUT_DIR/config.template"
 # The relevant Ethernet and MMC drivers are built into both kernels (=y).
 # Build only Image and the Panther X2 DTB; no unrelated modules are packaged.
 make -C "$SRC" -j"$(nproc)" Image 2>&1 | tee "$BUILD_LOG"
-make -C "$SRC" -j"$(nproc)" arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb \
+make -C "$SRC" -j"$(nproc)" rockchip/rk3566-panther-x2.dtb \
     2>&1 | tee "$OUT_DIR/logs/dtb-build.log"
 
 test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
