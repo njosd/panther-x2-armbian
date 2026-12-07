@@ -169,6 +169,7 @@ grep -A80 'usb2phy@fe8a0000 {' "$DTB_TEXT" | grep -Fq 'status = "okay";' || fail
     echo "hardware_boot=not_run"
 } > "$MNT_BOOT/N8-9-IMAGE-MANIFEST.txt"
 cat "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" >> "$MNT_BOOT/N8-9-IMAGE-MANIFEST.txt"
+cp "$MNT_BOOT/N8-9-IMAGE-MANIFEST.txt" "$OUTPUT_DIR/N8-9-IMAGE-MANIFEST.txt"
 
 sync
 umount "$MNT_DATA"
