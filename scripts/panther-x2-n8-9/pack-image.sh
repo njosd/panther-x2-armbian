@@ -51,7 +51,9 @@ trap cleanup EXIT
 echo "=== N8-9 $SAMPLE Etcher image packaging ==="
 echo "base_gzip_sha256=$BASE_GZIP_SHA"
 echo "uboot_proper_sha256=$UBOOT_SHA"
-gzip -dc "$BASE_IMAGE_GZ" > "$IMAGE"
+# Recreate the frozen base image as a sparse file: preserve its exact logical
+# byte stream while avoiding allocation for the large zero-filled free regions.
+gzip -dc "$BASE_IMAGE_GZ" | dd of="$IMAGE" bs=4M conv=sparse status=none
 RAW_BYTES="$(stat -c '%s' "$IMAGE")"
 [ "$RAW_BYTES" = "$EXPECTED_RAW_BYTES" ] || fail "unexpected base raw image size: $RAW_BYTES"
 
