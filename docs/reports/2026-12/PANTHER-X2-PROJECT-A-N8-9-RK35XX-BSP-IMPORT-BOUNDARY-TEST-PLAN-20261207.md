@@ -137,7 +137,7 @@ A 的 `usb_host0_xhci` 与 B 的 `usbdrd_dwc3` 同位于 `0xfcc00000`。B 的 `r
 
 N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 eMMC；manifest 明确写出该 Etcher image 依赖当前 eMMC SPL，不宣称任意设备独立启动。
 
-可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、G6-A uInitrd 或 3E BL-01 自动启动脚本。已下载并审阅 G6-A initramfs artifact，BusyBox 1.37.0 为静态版但排除了 udhcpc/ping/nc 等网络 applet，manifest 明确没有 DHCP/IP 配置；N8-9 需另建网络测试 initramfs。
+可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、旧 G6-A uInitrd 或 BL-01 自动启动脚本。已审阅 BusyBox 1.37.0 静态二进制及 applet 清单；其缺少 DHCP/ping/DNS applet，但 initramfs 会 chroot 进入 3E_DATA ARM64 工具环境，因此这些客户端应安装在 3E_DATA，而非 BusyBox。N8-9 复用该 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd；该 initramfs 不自动拉起 eth0、不改 EEE、不配置 IP、不发包。3E_DATA Dockerfile 在 Debian snapshot 20261201T000000Z 下补入 isc-dhcp-client、iputils-ping、bind9-dnsutils。
 
 现有 3E workflow 不是 N8-9 kernel build workflow，且 action tags/runner apt 依赖未完全不可变固定。N8-9 应建立专用 workflow，固定 actions SHA、container/toolchain、apt snapshot、kernel/config/patch/build manifest；A/B kernel、DTB、modules、initramfs 和 Etcher raw image 均单独标识并校验 SHA256。
 
