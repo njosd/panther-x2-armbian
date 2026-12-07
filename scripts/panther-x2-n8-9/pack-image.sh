@@ -11,6 +11,7 @@ REPO_ROOT="${7:?missing checked-out project repository}"
 
 EXPECTED_BASE_GZIP_SHA="5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb"
 EXPECTED_UBOOT_SHA="a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+EXPECTED_TOOLCHAIN_SHA="47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1"
 EXPECTED_RAW_BYTES="7948206080"
 EMMC_SPL_SHA="990afd3e1a96094a1b6ef0b32ea55cb9cb2d6de53bd7e368d6c77fea4eddd91e"
 
@@ -163,13 +164,15 @@ losetup -d "$LOOP"
 LOOP=""
 
 sgdisk -v "$IMAGE"
-e2fsck -fn "$(losetup --find --show --partscan "$IMAGE")p1" || true
-# The two ext4 filesystems were cleanly unmounted above; run fsck using a
-# temporary loop attachment and detach it after checks.
-CHECK_LOOP="$(losetup --find --show --partscan "$IMAGE")"
-e2fsck -fn "${CHECK_LOOP}p1"
-e2fsck -fn "${CHECK_LOOP}p2"
-losetup -d "$CHECK_LOOP"
+# The two ext4 filesystems were cleanly unmounted above; reattach only the
+# generated image file for read-only filesystem verification.
+LOOP="$(losetup --find --show --partscan "$IMAGE")"
+partprobe "$LOOP"
+udevadm settle || true
+e2fsck -fn "${LOOP}p1"
+e2fsck -fn "${LOOP}p2"
+losetup -d "$LOOP"
+LOOP=""
 
 # The U-Boot proper at TF LBA 16384 must remain byte-identical to the frozen source.
 dd if="$IMAGE" bs=512 skip=16384 count=2861 status=none of="$OUTPUT_DIR/u-boot-proper-from-image.itb"
