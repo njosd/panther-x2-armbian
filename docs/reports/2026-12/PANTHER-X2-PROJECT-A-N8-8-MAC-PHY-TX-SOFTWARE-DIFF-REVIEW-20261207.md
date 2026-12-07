@@ -206,7 +206,7 @@ N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复�
 
 ### N8-8C-1：RK3566/RK3568 GMAC clock、GRF 与 powerup 执行链首轮审查（2026-12-07）
 
-**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；下一项转 N8-8D（只读构建来源与身份审计）。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
+**状态：首轮静态执行链审查 PARTIAL-CLOSED；N8-8A-1 首轮静态调用链 PARTIAL-CLOSED；N8-8A-2 capability 位定义 CLOSED、实机值 UNKNOWN；N8-8D-1 N8-7 kernel Image source/config/patch provenance CLOSED、base image lineage PARTIAL；下一项为 N8-8D-2（只读追溯 base-image 与 6.1.116 身份缺口）。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
 
 #### C1.1 版本源码路径对照
 
@@ -239,6 +239,8 @@ Panther 实际匹配 RK3568 ops，GMAC1 resource base 0xfe010000，实例 ID=1�
 - 两版 delay 字段仍为 CON0 RX[14:8]、TX[6:0]，enable 仍为 CON1 bit1/bit0；6.18 GRF_FIELD 与旧 HIWORD_UPDATE 的 7-bit mask/value 语义相同。
 
 因此，6.1.174/6.12.81 的 enable-before-value 顺序是实际源码差异，但 6.18 已恢复 value-before-enable。6.18 当前失败不能直接归因于 6.1.174/6.12.81 的写入顺序。
+
+**针对最终 N8-7 Image 的补丁栈限定：** 上表描述的是固定 6.18 源码函数的基础行为。最终 N8-7 Image 还应用了 Panther G5-A1 patch 0002（RK3568 checked RGMII callback）。因此最终运行代码不是仅有上游的 generic interface-select + void callback：checked callback 被选择时会跳过 generic selector 分支，在一个 callback 中按 selector(CON1) → CON0 delay values → CON1 mode/delay-enable 的顺序写入，随后 readback 校验 CON0/CON1；失败时按 CON1、CON0 顺序尝试 rollback。该补丁没有改变已确认的 selector/value/enable 先后关系，但增加了错误传播、readback 和失败回滚。
 
 #### C1.4 powerup callback 的真实调用时序更正
 
@@ -403,6 +405,63 @@ Panther 的 PHY ID 0x001cc916 命中 realtek_drvs[] 中 exact RTL8211F 项，普
 - 6.18 对普通 RTL8211F 的 resume 会重新配置 RGMII delay；相关新代码必须检查具体 PHY variant 与调用条件；
 - 6.18 显式 PHY-mode EEE 配置与 6.1 旧实现存在差异。
 每项差异都必须追踪来源 commit、适用 PHY ID/variant、实际调用条件及是否可能影响 TX。不得仅凭函数存在差异推断因果。
+
+
+### N8-8D-1：N8-7 最终 Image 的 kernel source / patch / config provenance（2026-12-07）
+
+**状态：N8-7 内核 Image 身份与项目补丁栈 CLOSED；基础镜像其余组件来源 PARTIAL。** 本节读取了真实 Actions workflow 与 run 元数据，不仅依据报告摘要。
+
+#### D1.1 最终 Image 的实际构建记录
+
+- 最终 Etcher package workflow：run 47710847360，workflow ID 443424247，workflow path .github/workflows/build-panther-x2-n8-7-etcher-package.yml，branch project-a-n8-7-g2-g4-static-audit，workflow head commit efecb0764502111ab489a706d704ae6d5937b3e6。
+- 同一 workflow 的前序 run 47710817127 使用同一 workflow、同一分支，后续 run 47710847360 是最终候选 artifact；本节不要求重跑任何 workflow。
+- N8-7 workflow 固定 KERNEL_SOURCE_REPO=https://github.com/ophub/linux-6.18.y.git，KERNEL_SOURCE_COMMIT=aee4e352a15d636cbc484f56819c6e59474dfd9f；在 ubuntu-24.04 runner 使用 aarch64-linux-gnu 工具链直接 make Image。
+- 最终 kernel release 被检查为 6.18.63+；构建时从冻结 G5-A2 artifact 取 kernel.config，SHA256=aa7edf0ae325669372a0ba2a6eb3e81eb5f1d0ac9c1de8157f73fd97eb014045，执行 olddefconfig 后逐项比较，确认配置没有 drift。
+- 最终 Etcher artifact ID 16014951376，ZIP size 119,690,602 bytes；ZIP SHA256 0f060dfe18f3a34f8220f6609053c08822f8ebb6dc084dda3ec7e3a1d0a8b0f8。Raw image SHA256 6352c1e5edc1307be457364618fab0c67d9dc91d020ad16673bf0cd9470d914b；compressed image SHA256 f3441645f718844787c9456efcaea1222e2598affc0f3675feec0af4d7e6f902。与 N8-7 closeout 记录一致。
+
+#### D1.2 最终 N8-7 Image 的 patch stack（按实际应用顺序）
+
+N8-7 workflow 在固定 Ophub source commit 上，先从 G5-A2 definition commit 39d4344a9c94b0150cc8c55179cd37989d8cef77 取出并应用以下 6 个 patch，然后应用 N8-7 trace patch，并执行 rework-tracepoint-layout.py，最后编译 Image：
+
+| 顺序 | 项目补丁 | SHA-256 | 实际影响 |
+|---|---|---|---|
+| 1 | 6.18.63/0001-net-stmmac-rockchip-safe-gmac-exit.patch | 2504e3ab21c21ff28cc069410ea6c26e3f740ad02664a1560b1b2f504ca24772 | 保护失败 probe/exit 路径，不在正常成功 powerup/powerdown 序列改变行为 |
+| 2 | 6.18.63/0002-net-stmmac-rockchip-check-rk3568-rgmii-grf.patch | 042c207dc77dfdcfe3765854452dd221ee6bc7aba729a390cd99db447ef744bf | Panther RK3568 RGMII 使用 checked callback；selector→CON0→CON1 写入、readback 和 rollback |
+| 3 | 6.18.63/0003-net-stmmac-rockchip-pair-powerup-powerdown-state.patch | faedaa0cda2e5ba526538aa317aa47786f109bcf920423b444389d533083f9f1 | 增加 PHY supply、runtime-PM ref、integrated-PHY power ownership 状态；powerup 错误时 unwind |
+| 4 | 6.18.63/0004-net-stmmac-balance-runtime-pm-on-probe-error.patch | 1c90798801230edd9ff6fa9b2c925de900d65fed74896168aa0cff15c66d6552 | 只修复 STMMAC probe 失败分支的 runtime-PM 引用平衡 |
+| 5 | 6.18.63-g5-a2/0001-net-phy-realtek-log-rtl8211f-phycr2-readback.patch | 9fb9d22810bd928a61fead0284db25aacb987ae93d198897a874bf3af1a97d8f | 在 RTL8211F probe PME cleanup 后只读 PHYCR2；不写 PHYCR2 数据寄存器 |
+| 6 | 6.18.63-g5-a2/0002-phy-core-guard-runtime-put-when-disabled.patch | 036d2530759c668b4ebb57420ef5383672a5b76f36ea395cd6f55069cf8777b4 | generic PHY runtime-PM disabled 时跳过不匹配的 put |
+| 7 | 6.18.63-n8-7/0001-net-stmmac-n87-g1-g4-tracepoints.patch（rework 后最终 patch） | 8d3baa65164a5ad0fc55e369c181990b78ea1d0ae616f0e157403e0848e8873b | N8-7 G1-G4 trace/只读 G4 状态采样 |
+
+**特别纠正 N8-5 与 N8-7 Image 的关系：** N87 READY-WAIT base-image run 47606277384 的制作 workflow 曾下载 N8-5 passive-probe Image，并把它暂时装入 base image；但 N8-7 最终 kernel workflow 从固定 Ophub source commit 重新编译新的 N8-7 Image，并覆盖 base image 中的 Image 与 kernel.config。N8-7 最终 workflow 实际 patch loop 只应用上述 G5-A1/G5-A2 六个 patch + N8-7 patch，**没有应用 N8-5 P2/P3 patches**。因此 N8-5 patch 不属于最终 N8-7 kernel Image 的代码身份；N8-5 工具/脚本是否作为用户态辅助文件留在 data partition，不改变这一结论。
+
+#### D1.3 最终 kernel config 与 DTB 证据
+
+- G5-A2 kernel build run 46799140824（workflow commit 39d4344a9c94b0150cc8c55179cd37989d8cef77）从冻结 G4-P1 kernel.config 与 G5-A1 network fragment 合并，olddefconfig 后生成 SHA256=aa7edf... 的 config；workflow 明确验证 CONFIG_STMMAC_ETH、CONFIG_STMMAC_PLATFORM、CONFIG_DWMAC_ROCKCHIP、CONFIG_MDIO_BUS、CONFIG_PHYLIB、CONFIG_REALTEK_PHY 等为 y。
+- N87 package workflow run 47606277384 又明确验证 CONFIG_PHYLINK=y、CONFIG_PHYLIB=y、CONFIG_REALTEK_PHY=y、CONFIG_STMMAC_ETH=y、CONFIG_DWMAC_ROCKCHIP=y 等 required symbols；N8-7 workflow复用相同 G5-A2 config SHA 并确认 olddefconfig 无 drift。故最终 N8-7 Image 中这些驱动均为 built-in 配置，不是依赖模块加载顺序。
+- N87 base-image workflow从 G5-A2 DTB artifact 读取 Panther DTB，并验证 SHA256=5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0；N8-7 workflow只覆盖 Image/kernel.config，不覆盖 DTB。因此 N8-7 final package 继承该 G5-A2 DTB。注意 R6-3 早期 driver-inspection DTB SHA 5d2e5ff... 是另一份工件，不能替代最终 DTB hash。
+- N8-7 workflow从 N87 base image 提取 u-boot.itb，并与仓库 JP-TvBox-u-boot.itb 做 cmp；但该 workflow没有重新编译 U-Boot。U-Boot、boot.scr、uInitrd、rootfs/data partition 均继承 base-image 流程，不能把它们误说成由 N8-7 kernel compile 产生。
+
+#### D1.4 Armbian / Ophub / Panther 的来源归因
+
+| 层 | 当前可证来源 | 不能外推的内容 |
+|---|---|---|
+| N8-7 Linux kernel 基础代码 | ophub/linux-6.18.y 固定 commit aee4e352... | 不能称为 Armbian framework 自行编写的驱动；也不能仅凭 Ophub repo 名称将全部代码归为 Rockchip BSP |
+| RK3566 glue、Realtek PHY、STMMAC | 固定 Linux source commit 中的相应文件 + Panther 项目 patch stack | 各个 upstream/vendor 原始贡献的更早 ancestry 尚未逐 commit 归因 |
+| Panther board/kernel integration | 上表 G5-A1/G5-A2/N8-7 项目补丁及固定 DTB | 不是 Armbian 通用补丁；具体每个 patch 都属于本仓库的 Panther Project A overlay |
+| N8-7 kernel build | 本仓库 GitHub Actions 直接 fetch kernel source、套用项目 patch、用交叉编译器构建 Image | 不是从 Armbian Build framework 完整执行一次标准 kernel packaging |
+| DTB/U-Boot/rootfs/base image | 从 G5-A2/G6-A/N87 base-image artifacts 继承；其中 DTB hash 已固定 | G6-A 更早的 Armbian rootfs、U-Boot build provenance 仍需追溯，当前不能声称整张 Etcher 镜像全部由 N8-7 workflow 从 Armbian 源码重建 |
+
+#### D1.5 对 N8-8B/C/A 既有结论的影响
+
+1. N8-8C-1 的 upstream source comparison 需要以上述最终 patch overlay 为准。C1.3 的 RGMII selector/value/enable 顺序结论仍成立，但最终 N8-7 Image 实际执行的是 G5-A1 patch 0002 的 checked callback，增加 GRF readback、rollback 和错误传播；不能只写成未打补丁的 upstream callback。
+2. G5-A1 patch 0003 会在 Panther powerup/powerdown 路径执行资源 ownership/runtime-PM 引用管理；这不是 6.18 upstream 默认代码。其是否发生异常没有当前日志证据，但它属于真实运行代码，后续统一矩阵必须纳入。
+3. G5-A1 patch 0001 与 0004 分别只作用于 exit/probe error path；N8-7 正常 probe/link-up 的现有证据没有显示这些错误分支命中，优先级低。
+4. G5-A2 PHYCR2 readback patch 只在 probe PME cleanup 后读取 PHYCR2，不改变 bit5；它解释了 0x0023 的观测时点。G5-A2 generic PHY runtime-PM patch修正 disabled-PM 的 put guard，不是 RTL8211F config_init 或 TX data path 配置。
+5. N8-7 trace patch属于运行 Image 的真实代码身份；N87M 发送时启用 trace events，存在观测插桩开销，但没有引入 sleep/delay、寄存器写入或新的硬件配置。故 N8-7 现象首先限定为“该 instrumented Image 下的单帧结果”，不能不加区分地外推到无 N8-7 patch 的 clean 6.18 kernel。
+
+**N8-8D-1 阶段结论：** N8-7 kernel Image 的 source commit、config SHA、patch stack 和 built-in 网络驱动配置已经闭环；最终 DTB SHA 也可从 base-image workflow 固定。N8-7 kernel 不是 N8-5 patch overlay，也不是直接安装 Armbian kernel package。剩余缺口集中在 G6-A rootfs/U-Boot 更早来源、6.1.116 黄金镜像 exact build provenance，以及各 Linux source file 的 upstream/vendor ancestry。下一项 N8-8D-2：只读追溯 N87 base-image 的 DTB/U-Boot/rootfs 来源与 6.1.116 identity 缺口；不启动构建、不重跑 workflow、不操作设备。
+
 
 ## 4. Armbian 构建与驱动来源归因（贯穿 A/B/C）
 
