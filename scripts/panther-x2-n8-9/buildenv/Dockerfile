@@ -19,7 +19,7 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       dwarves device-tree-compiler kmod rsync git curl ca-certificates \
       python3 python3-yaml python3-pyelftools perl pkg-config \
       gawk patch diffutils file xz-utils zstd cpio tar gzip bzip2 unzip \
-      e2fsprogs gdisk util-linux u-boot-tools \
+      e2fsprogs gdisk util-linux parted u-boot-tools \
       && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
 RUN curl --fail --location --retry 5 --retry-delay 2 "$TOOLCHAIN_URL" -o /tmp/arm-toolchain.tar.xz && \
