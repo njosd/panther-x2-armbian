@@ -269,7 +269,7 @@ Ophub kernel `toolchain` Release 提供匹配的 x86_64 host / AArch64 target �
 
 因此 A/B 可以使用同一 GCC 14.2.1 工具链。**当前只核对 GitHub Release asset digest，尚未下载、解包或执行 compiler --version**；后续构建前必须在 CI 中重新校验下载文件 SHA 和 compiler/binutils 版本。Host OS/container、dtc、make、bison/flex、OpenSSL、pahole 等 build dependencies 仍需固定。
 
-### 8.2 3E_DATA 工具箱已有基础，但缺 DHCP / ping
+### 8.2 3E_DATA 工具箱已有基础，补入网络客户端即可
 
 在分支 `project-a-3e-bl-2-n8-5-2` 审阅：
 - `3e/Dockerfile` blob：`f1da14420b36720a5ca64c0304fcb8fcf4e4d128`。
@@ -277,12 +277,17 @@ Ophub kernel `toolchain` Release 提供匹配的 x86_64 host / AArch64 target �
 - 已安装 `iproute2`、`ethtool`、`tcpdump`、`trace-cmd`、`strace`、`iperf3`、`dtc`、`kmod`、`python3` 等。
 - 当前 Dockerfile 未安装 DHCP client、ping 或 DNS 查询工具。
 
-N8-9 专用 3E_DATA rootfs 应在固定 snapshot 下补入 `isc-dhcp-client`、`iputils-ping` 和 `bind9-dnsutils`。现有 `iperf3` 足以承担 TCP/UDP 性能/双向传输测试，`tcpdump` 用于报文证据，`iproute2` 与 `ethtool` 用于接口、路由、PHY/link/EEE 状态。该 ARM64 工具箱只构建一次，A/B 共用；不在 Panther 上联网安装软件。
+N8-9 专用 3E_DATA rootfs 应在同一固定 snapshot 下补入 `isc-dhcp-client`、`iputils-ping` 和 `bind9-dnsutils`。现有 `iperf3` 足以承担 TCP/UDP 双向传输，`tcpdump` 用于报文证据，`iproute2` 与 `ethtool` 用于接口、路由、PHY/link/EEE 状态。该 ARM64 工具箱只构建一次，A/B 共用；不在 Panther 上联网安装软件。
 
-### 8.3 新 initramfs 必须独立构建，模块按 release 隔离
+### 8.3 initramfs 可复用 BusyBox 二进制，但必须重建交互启动包装
 
-不得复用 G6-A 的 `uInitrd` 或自动 BL-01 启动脚本。N8-9 需单独构建静态 ARM64 网络测试 initramfs，包含可审计的 `/init`、BusyBox applet 清单和固定 bootargs；启动时只挂载 proc/sys/devtmpfs，识别并挂载 SU08G 的 3E_DATA，不挂载 eMMC；启动后先报告环境并进入交互 shell，不自动 DHCP、ping、ARP 或发测试帧。
+已审阅现有 G6-A initramfs artifact：
+- BusyBox 1.37.0 静态二进制 SHA-256：`539a33a01536709eb038c69e97705c7089f5cf68b16da6c7bbe94e6ce39b1851`；
+- applets：ash、cat、dmesg、echo、ip、ls、mkdir、mount、printf、sh、sleep、tail、test、uname；
+- 它不含 udhcpc/ping/DNS applets，但 initramfs 通过动态 loader + chroot 进入 3E_DATA ARM64 工具环境，因此网络客户端不必放在 BusyBox initramfs 内。
 
-A/B 均启用 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块，B 为内建。保留原配置差异；分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收需核对模块 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+不能直接复用 G6-A artifact 的旧 `uInitrd`：其 `/init` 固定调用 `enter-3e.sh --baseline`，manifest 标注 BL-01 会拉起 eth0 并在必要时调整 EEE。当前分支 `project-a-3e-bl-2-n8-5-2` 已有 BL-02 read-only `boot-baseline.sh`，且 `enter-3e.sh` 支持 `--interactive`。N8-9 应基于同一 BusyBox 二进制和当前脚本重建一个小型 uInitrd，启动时识别 SU08G、挂载 3E_DATA、bind mount proc/sys/dev 后执行 `enter-3e.sh --interactive`，不自动拉起 eth0、不修改 EEE、不配置 IP、不发包。进入交互 shell 后，由用户按测试计划手动执行 DHCP、ping、tcpdump、iperf3 等命令。
 
-本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加软件包，新网络 initramfs 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
+A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只 kernel Image、DTB、modules 按版本分别构建。A/B 均启用 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块，B 为内建。保留原配置差异；分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收需核对模块 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+
+本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加网络包，交互 uInitrd 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
