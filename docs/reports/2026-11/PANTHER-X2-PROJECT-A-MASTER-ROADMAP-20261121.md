@@ -1266,3 +1266,5 @@ N8-9 两份历史配置记录相同 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1。�
 ### 2026-12-07：N8-9 workflow 可复现性审计
 
 审阅 Ophub RK35xx 官方 workflow 后确认，它读取 kernel source branch HEAD、从动态 URL 安装 host dependencies，并调用 `ophub/amlogic-s9xxx-armbian@main`；不能原样用于 N8-9 固定源码构建。已解析 checkout/cache/download-artifact/upload-artifact/setup-qemu/setup-buildx 的固定 commit SHA，详见 N8-9 专项报告 §9 和计划 §7.10。下一步应建立单一专用 workflow：A/B 串行构建、A artifact 先独立保存、B 失败只重跑 B；3E_DATA 工具箱与新网络 initramfs 各构建一次并由两样本共用。Host/container digest、apt/build dependencies 和 dtc 仍未固定，故不触发构建。
+
+N8-9 源码准备骨架已提交：`scripts/panther-x2-n8-9/prepare-bsp-dts.py`（B 的 USB2 DWC3 parent/child 适配与 Makefile 项）、`initramfs/init`（SU08G 识别、只挂载 TF 3E_DATA、调用 `--interactive`，不自动配置网络）、3E_DATA Bookworm snapshot Dockerfile 与交互脚本、准备说明 README。init 脚本通过 host `sh -n`，但 DTS 脚本尚未运行、dtc 未执行、Dockerfile/uInitrd 未构建，专用 Actions workflow 仍未创建或触发。
