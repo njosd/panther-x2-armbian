@@ -236,7 +236,7 @@ jobs:
           set -euo pipefail
           mkdir -p work/common
           docker run --rm -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -c 'scripts/panther-x2-n8-9/prepare-common.sh work/g6a-initramfs work/rootfs.tar work/common /work'
+            bash -c 'bash scripts/panther-x2-n8-9/prepare-common.sh work/g6a-initramfs work/rootfs.tar work/common /work'
           test -s work/common/uInitrd
           test -s work/common/3e-rootfs.tar.zst
           (cd work/common && sha256sum --check COMMON-SHA256SUMS)
