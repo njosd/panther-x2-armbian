@@ -98,7 +98,7 @@
 
 ### 7.3 DTS 适配结论（12-07 后续证据更新）
 
-A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。
+A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。 Panther DTS→rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi 的 include 闭包以及 11 个 dt-bindings headers 均已静态确认存在，尚未运行 dtc。
 
 同型号 Panther X2 的第三方 BSP 构建实录（2026-07-15，7-17 更新）明确称设备没有 USB3.0 外露接口、唯一 USB 为 USB2.0，并在移植板级 DTS 时删除继承的 `usb_host0_xhci` host override。该证据是强旁证，但本项目既有硬件记录仍将外露接口速率列为用户未确认；不可将第三方文章升级为原理图级事实。当前方向是评估 A/B 均移除该无效 xHCI override，不映射到 BSP OTG0/OTG1。
 
