@@ -71,6 +71,14 @@ B 的首次导入快照没有 Panther X2 板级 DTS，也没有对应 Makefile D
 - `rk3568-pinctrl.dtsi`
 - `rockchip-pinconf.dtsi`
 
+继续检查 include 闭包：
+- Panther DTS 直接 include `rk3566.dtsi`；
+- `rk3566.dtsi` include `rk356x.dtsi`；
+- `rk356x.dtsi` include `rk3568-dram-default-timing.dtsi` 与 `rk3568-pinctrl.dtsi`；
+- `rk3568-pinctrl.dtsi` include `rockchip-pinconf.dtsi`；
+- Panther DTS 与 SoC DTSI 引用的 11 个 dt-bindings headers 均在 B 源码树中存在。
+本轮未发现上述 include 路径缺文件。此项仍是静态文件存在性检查，未运行 dtc。
+
 将 A 的 Panther DTS 与 B 上述定义进行 phandle 标签静态核对，83 个不同的 `&label` 引用中，82 个可解析；唯一未解析标签是 `usb_host0_xhci`。GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC、UART、I²C、EHCI/OHCI 与 USB2 PHY 标签均存在。此结论只表示标签解析层面，不代表时钟、复位、电源时序或运行行为已经验证。
 
 ### 3.3 USB3 节点：找到 Panther X2 USB2-only 的专项旁证
