@@ -580,42 +580,27 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 **N8-8E 阶段结论：** 目前没有一项静态软件差异能够单独解释 6.18.63 中“Linux/DMA/descriptor/GMAC内部发送已推进，但外部接收端无帧”的现象。旧 6.1.174/6.12.81 clock bring-up 退化是历史故障候选，6.18 已修复；6.18 EEE/LPI 是唯一仍值得保留的条件性软件候选；最接近当前观测失败的层仍是 GMAC→RGMII→PHY→wire 的外部边界。下一步 N8-8F 形成结论与最小化后续建议，明确哪些问题只能靠已授权的只读运行态证据或物理测量解决；本轮不自行执行设备测试。
 
 
-## 4. Armbian 构建与驱动来源归因（贯穿 A/B/C）
 
-Armbian 是构建与发行集成框架，不应预设它从零编写了 Panther 网卡驱动，也不应预设它只是原样安装厂商驱动。需要逐版本重建：
-1. kernel source repository、branch/tag、commit；
-2. board/family config 选择的 kernel source/branch/patch directory；
-3. Armbian framework patches、Rockchip BSP patches、用户/社区 patches 的应用顺序；
-4. kernel .config、DTS/DTB 来源与编译目标；
-5. U-Boot、rootfs 和最终镜像的集成身份；
-6. 实际运行镜像与构建 manifest、Image、DTB、模块版本的一致性。
+## 4. Armbian / Ophub / Panther 驱动来源归因（本轮结论）
 
-每个驱动代码片段必须标注其来源：Linux upstream、Rockchip vendor/BSP、Realtek PHY driver、Armbian framework patch、Panther board/community patch 或本项目 patch。若来源无法确认，标记 unknown，不猜测。
+- **N8-7 kernel Image：** 直接从固定 Ophub Linux source commit 编译；不是通过 Armbian Build framework 完整构建。STMMAC、DWMAC4、Rockchip glue、Realtek PHY 代码来自该固定 kernel source tree，叠加 G5-A1/G5-A2/N8-7 Panther Project patch stack。
+- **Armbian framework：** 是历史 6.1.65 / 6.1.116 发行系统与部分早期 boot-support 的来源线索；不是 N8-7 kernel Image 的直接编译步骤。6.1.65 的历史 Armbian build checkout SHA 未证；6.1.116 的实际 Image build identity 未闭环。
+- **Rockchip vendor/BSP：** 6.1.174/6.12.81 的 RK35xx Rockchip source endpoints 属独立源码线；不能把它们的 dwmac-rk.c 行为等同于通用 6.1.116 或 6.18.63。
+- **Realtek PHY：** 6.18 普通 RTL8211F-CG 路径位于固定 source commit 的 drivers/net/phy/realtek/realtek_main.c；G5-A2 只加 probe 后只读 PHYCR2 readback，不改 PHYCR2 数据寄存器。
+- **Panther Project patch：** 最终 N8-7 Image 的实际 patch 顺序与 SHA 已在 D1.2 固定。尤其 checked RGMII callback、powerup/runtime-PM ownership patch 均为实际运行代码，不能只看未打补丁的 upstream helper。
+- **未知项：** 6.1.116 精确 Image/build commit、JP-TvBox U-Boot proper 上游可复现构建链、实际 eMMC SPL 二进制身份仍未知。未知项不通过名称或时间相似性补猜。
 
-## 5. 比较矩阵与证据等级
+## 5. 统一矩阵与证据等级
 
-建立逐文件/逐函数矩阵，至少包含：
+N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（E2）及候选重新排序（E3）。后续引用时以 E1–E3 为唯一汇总口径，避免在不同章节维护多份不一致表格。
 
-| 字段 | 要求 |
-|---|---|
-| 版本/运行镜像 | 6.1.65、6.1.116、6.18.63，记录实机身份 |
-| 源码 repo/commit | 完整 SHA，不只写版本号 |
-| patch stack | patch 文件、顺序、SHA-256 |
-| kernel config | 原始 .config 与 SHA-256 |
-| DTS/DTB | 源 DTS、编译器/目标、DTB SHA-256 |
-| 差异位置 | 文件、函数、commit、代码段 |
-| 差异来源 | upstream/vendor/Armbian/Panther/community |
-| 触发条件 | PHY ID、interface mode、ops、feature bits、调用条件 |
-| N8-7 关联 | 是否能解释 G1–G4 正向证据和 iMac 未捕获 |
-| 证据状态 | 已验证 / 源码确认 / 构建输入确认 / 推断 / 未知 |
+根因等级仍按以下规则解释：
+- **A：** 差异明确存在于实际运行构建，触发条件已证实，且能解释 N8-7 的正向/反向证据；
+- **B：** 差异明确、机制合理，但实际 feature/call condition 或运行态状态缺证；
+- **C：** 源码差异存在，但当前命中证据弱，或无法解释 N8-7 的观测边界；
+- **D：** 无实质差异、未命中当前路径，或已由现有证据降级。
 
-根因候选分级：
-- A：差异明确存在，实际运行构建包含该差异，执行条件已满足，且能解释 N8-7 证据；
-- B：差异明确且机制合理，但构建身份或实际调用条件尚缺证据；
-- C：存在代码差异，但未命中本机路径或无法解释观测；
-- D：无实质差异或已由现有证据降级。
-
-禁止仅凭“6.18 与 6.1 文件不同”判定根因。
+当前没有 A 级软件根因；EEE/LPI 为 B 级条件候选；旧 PHY soft-reset 差异为 C 级；6.1.174/6.12.81 clock bring-up 是历史故障候选，不适用于解释已恢复 clock 路径的 6.18.63。
 
 ## 6. 执行顺序与当前进度（单步推进，不并行开多个重复流程）
 
