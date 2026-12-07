@@ -2,7 +2,7 @@
 
 - 日期：2026-12-07
 - 阶段：N8-9 前置静态审计
-- 状态：**STATIC AUDIT PARTIAL / USB3 DTS MAPPING BLOCKS INPUT FREEZE**
+- 状态：**STATIC AUDIT ADVANCED / TOOLCHAIN ASSET IDENTIFIED; DTS, INITRAMFS AND WORKFLOW FREEZE REMAIN**
 - 目标：为 BSP 首次导入前后的 A/B 内核建立可复现构建输入；本报告不代表已构建或已实机验证。
 - 操作范围：公开 GitHub 源码与仓库文档只读审计；未触发 Actions 构建，未修改设备、TF 或 eMMC。
 
@@ -252,3 +252,36 @@ A/B 对照不是单变量源代码回归：源码树、kernel patchlevel、BSP �
 4. 输入冻结后，按授权每个版本只构建一次 Etcher raw image；失败从失败步骤恢复。
 
 当前未构建、未写 TF、未访问 Panther 实机、未触碰 eMMC 或 SN64G；SU08G 仍为指定测试介质。
+
+
+## 8. Toolchain 与 3E_DATA 离线工具输入补充（2026-12-07）
+
+### 8.1 GCC 14.2.1 官方交叉编译器资产已取得 SHA
+
+A/B 两份配置模板的 `CONFIG_CC_VERSION_TEXT` 完全一致，记录 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1，GNU assembler/linker 2.43.1。
+
+Ophub kernel `toolchain` Release 提供匹配的 x86_64 host / AArch64 target 交叉编译器：
+- Asset：`arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz`
+- Size：152,227,388 bytes
+- SHA-256：`47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`
+- Release：[ophub/kernel toolchain](https://github.com/ophub/kernel/releases/tag/toolchain)
+
+因此 A/B 可以使用同一 GCC 14.2.1 工具链。**当前只核对 GitHub Release asset digest，尚未下载、解包或执行 compiler --version**；后续构建前必须在 CI 中重新校验下载文件 SHA 和 compiler/binutils 版本。Host OS/container、dtc、make、bison/flex、OpenSSL、pahole 等 build dependencies 仍需固定。
+
+### 8.2 3E_DATA 工具箱已有基础，但缺 DHCP / ping
+
+在分支 `project-a-3e-bl-2-n8-5-2` 审阅：
+- `3e/Dockerfile` blob：`f1da14420b36720a5ca64c0304fcb8fcf4e4d128`。
+- Debian Bookworm snapshot：`20261201T000000Z`。
+- 已安装 `iproute2`、`ethtool`、`tcpdump`、`trace-cmd`、`strace`、`iperf3`、`dtc`、`kmod`、`python3` 等。
+- 当前 Dockerfile 未安装 DHCP client、ping 或 DNS 查询工具。
+
+N8-9 专用 3E_DATA rootfs 应在固定 snapshot 下补入 `isc-dhcp-client`、`iputils-ping` 和 `bind9-dnsutils`。现有 `iperf3` 足以承担 TCP/UDP 性能/双向传输测试，`tcpdump` 用于报文证据，`iproute2` 与 `ethtool` 用于接口、路由、PHY/link/EEE 状态。该 ARM64 工具箱只构建一次，A/B 共用；不在 Panther 上联网安装软件。
+
+### 8.3 新 initramfs 必须独立构建，模块按 release 隔离
+
+不得复用 G6-A 的 `uInitrd` 或自动 BL-01 启动脚本。N8-9 需单独构建静态 ARM64 网络测试 initramfs，包含可审计的 `/init`、BusyBox applet 清单和固定 bootargs；启动时只挂载 proc/sys/devtmpfs，识别并挂载 SU08G 的 3E_DATA，不挂载 eMMC；启动后先报告环境并进入交互 shell，不自动 DHCP、ping、ARP 或发测试帧。
+
+A/B 均启用 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块，B 为内建。保留原配置差异；分别执行 `modules_install`，将两套模块安装到同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 不同目录。3E_DATA 已包含 `kmod`，可按当前 `uname -r` 选择模块。构建验收需核对模块 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+
+本节不改变当前状态：工具链尚未下载验证，3E_DATA 尚未增加软件包，新网络 initramfs 尚未构建；没有触发 Actions、没有写 TF、没有访问 Panther 实机或写 eMMC。
