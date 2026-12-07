@@ -96,15 +96,13 @@
 
 两者均启用 STMMAC、Rockchip DWMAC、PHYLINK、PHYLIB、RTL8211F PHY 驱动；不允许 B 直接退回未显式启用 REALTEK_PHY 的 `rockchip_linux_defconfig`。
 
-### 7.3 DTS 适配结论（12-07 后续证据更新）
+### 7.3 DTS 适配结论（12-07 范围收缩）
 
-A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl 依赖的静态 phandle 检查中，83 个引用有 82 个可解析，唯一未解析标签是 `usb_host0_xhci`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。Panther DTS→rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi 的 include 闭包以及 11 个 dt-bindings headers 均已静态确认存在，尚未运行 dtc。
+A 自带 Panther X2 DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；SoC/pinctrl include 闭包及 11 个 dt-bindings headers 已静态确认存在。83 个 phandle 标签中唯一未解析项为 `usb_host0_xhci`；GMAC1、MDIO1、RGMII/MDIO pinctrl、PHY reset GPIO、电源、MMC/TF 和 UART 引用均可解析。
 
-A 的 `usb_host0_xhci` 与 B 的 `usbdrd_dwc3` 同位于 `0xfcc00000`。B 的 `rk3566.dtsi` 将 `usbdrd_dwc3` 连接到 `u2phy0_otg`、`usb2phy0`，并限制 `maximum-speed="high-speed"`。因此 B 的最小等价适配方向为同时启用 `usbdrd30` 父节点与 `usbdrd_dwc3` 子节点，设置 `dr_mode="host"`；不启用 OTG1 `usbhost_dwc3`。同型号第三方 BSP 构建实录称 Panther X2 无 USB3.0 外露接口、唯一 USB 为 USB2.0，但其删除 xHCI override 的做法不能直接证明应禁用 USB Host；本项目保留 USB2 host 意图，以 RK3566 BSP high-speed 节点作为候选等价实现。尚未运行 dtc 或实机 USB 枚举。
+N8-9 不测试 USB。B 的 DTS 适配仅删除这一条通用源码特有且 BSP 不存在的 `&usb_host0_xhci` 板级 override，然后添加 Panther DTB Makefile 项；不做 DWC3/USB2 PHY/EHCI/OHCI 映射或修复。USB provider 风险不再是构建阻塞项，也不纳入实机验收。
 
-另发现 USB2 EHCI/OHCI provider 风险：Panther DTS 启用 `usb_host0_ehci`、`usb_host0_ohci`、`usb2phy0`/`u2phy0_*`；但 A/B 基础 SoC DTSI 中 host0 EHCI/OHCI 的 `phys` 与 clocks 指向 `usb2phy1`/`u2phy1_otg`。同一引用关系也存在于 6.1.65 黄金源码；该风险是跨版本共同历史状态，不应只修改 B 来污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改明确启用了上述 host0 EHCI/OHCI 和 usb2phy0 节点，但未证明 EHCI/OHCI PHY 与 PCB 走线对应。尚未证明实机 probe 失败；DTB 合并后需记录 provider status/phys/clocks，EHCI/OHCI 运行可用性仍未验证。
-
-两个样本仍需统一 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。B DTS 需将原 `usb_host0_xhci` 映射到 `usbdrd30` + `usbdrd_dwc3` 并加入 DTB Makefile；EHCI/OHCI 的共享 provider 风险不在本轮单边修补。该最小 DTS 仍须 dtc 编译验证后才可冻结。
+保留 Panther DTS 中与板载 GMAC/RTL8211F、TF/MMC、UART2 启动日志相关的板级定义。其余非网络外设不做适配。DTS 仍须在构建中正常生成目标 DTB，并检查 GMAC/PHY、MMC/TF、UART 的合并属性；不要求 USB 枚举。
 
 ### 7.4 构建状态与停止条件
 
@@ -147,7 +145,7 @@ N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 e
 A/B 两份 2025-04-01 配置模板的 `CONFIG_CC_VERSION_TEXT` 完全相同：
 `aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
 
-N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致。本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
+N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Release tag `toolchain` 已提供匹配的 x86_64 host asset，size 152,227,388 bytes，GitHub API asset digest 为 `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，并与 Buildroot recipe 引用的 Arm 官方 sidecar SHA 一致。本轮未下载 tarball，构建前仍需独立计算 SHA256 和核验 compiler/binutils 版本。尚未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。A/B 配置差异（如 B 的 MODVERSIONS）按历史配置保留；USB 等非目标外设的 built-in/module 差异不做专门处理。kernel LOCALVERSION 分别标记，modules/install manifests 分开。
 
 
 ### 7.8 3E_DATA 工具箱与交互 initramfs（12-07 更新）
@@ -158,13 +156,13 @@ N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；`ophub/kernel` GitHub Relea
 
 G6-A 旧 uInitrd 的 `/init` 固定调用 `enter-3e.sh --baseline`，对应旧 BL-01 自动行为，不能直接复用。当前 3E 分支已有 BL-02 read-only baseline 和 `enter-3e.sh --interactive` 模式。N8-9 复用 BusyBox binary，重建一个调用 `enter-3e.sh --interactive` 的 uInitrd：识别 SU08G、挂载 3E_DATA、bind mount proc/sys/dev 后进入 shell；不自动拉起 eth0、不改 EEE、不配置 IP、不发包。之后用户按测试步骤手动运行 DHCP、ping、tcpdump、iperf3 等。
 
-A/B 均有 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块、B 为内建。保留配置差异；两套 `modules_install` 分别放入同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 目录，由 kmod 按当前 `uname -r` 选择。最终检查 vermagic、depmod 索引和网络关键驱动 built-in 状态。
+A/B 均有 `CONFIG_MODULES=y`。两套 `modules_install` 分别放入同一个 3E_DATA 的 `/lib/modules/<kernel-release>` 目录，由 kmod 按当前 `uname -r` 选择。最终只检查网络诊断所需模块的 vermagic、depmod 索引和 GMAC/PHY 关键驱动是否可用；不检查 USB 模块。
 
 ### 7.9 当前新增停止条件
 
 - GCC 14.2.1 工具链尚未实际下载/执行版本核验。
 - 3E_DATA 尚未补入 DHCP/ping/DNS 包；`--interactive` uInitrd 尚未构建。
-- B DTS 需将 `usb_host0_xhci` 映射到 `usbdrd30`/`usbdrd_dwc3` 并加入 DTB Makefile；EHCI/OHCI provider 风险作为 A/B 共通未验证项保留，不单独修改 B。
+- B DTS 只需删除未解析的 USB xHCI overlay，并加入 Panther DTB Makefile；USB 不适配、不验收，不构成阻塞。
 - workflow/action SHA、host/container/build dependencies 仍需冻结。
 - 已新增源代码准备脚本 `scripts/panther-x2-n8-9/prepare-bsp-dts.py`、交互 initramfs `initramfs/init`、N8-9 3E_DATA Dockerfile 与脚本、准备说明 README；DTS 脚本尚未运行，Dockerfile/uInitrd 尚未构建。
 - `initramfs/init` 已通过 host POSIX `sh -n` 语法检查；ARM64 BusyBox binary 无法在 x86_64 host 原生执行，尚未做 QEMU/runtime 验证。
