@@ -1,4 +1,4 @@
-ARG DEBIAN_BASE=debian:bookworm-slim
+ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 FROM --platform=linux/amd64 ${DEBIAN_BASE}
 
 ARG DEBIAN_SNAPSHOT=20261201T000000Z
@@ -31,8 +31,6 @@ RUN curl --fail --location --retry 5 --retry-delay 2 "$TOOLCHAIN_URL" -o /tmp/ar
 
 COPY buildenv-info.sh /usr/local/bin/n8-9-buildenv-info
 RUN chmod 0755 /usr/local/bin/n8-9-buildenv-info
-
-
 
 WORKDIR /work
 CMD ["/bin/bash"]
