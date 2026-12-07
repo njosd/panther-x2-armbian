@@ -113,3 +113,15 @@ A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项；
 - 仍不构建、不刷卡、不操作 Panther X2；输入冻结后每个版本只完整构建一次，失败从失败步骤恢复。
 - 实机介质仍为 SU08G TF；不写 eMMC。
 - 详见 [N8-9 DTS、配置与构建输入静态审计](PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。
+
+
+### 7.5 A/B 网络驱动关键路径静态差异（12-07）
+
+专项报告 §5 已增加 A/B 固定源码的函数级比较：
+- A/B 的 `stmmac_xmit()`、`stmmac_flush_tx_descriptors()`、DWMAC4 core init/debug/IRQ/setup 函数相同；基础 descriptor submit、OWN handoff、wmb 与 tail-pointer 计算未发现函数体差异。
+- B 的 `dwmac-rk.c` clock init/enable 与 A 不同：A 使用 bulk clock get/enable 并检查错误、等待 5ms；B 分项获取/enable，多个错误只记录或忽略，等待 100–200µs，并增加 CSU 操作。
+- B 的 RK3568 RGMII GRF 写入顺序为先 enable 再写 delay value；A 为先写 value 再 enable。Panther plain RGMII 的最终 delay 语义对应相同值，但顺序不同。
+- RTL8211F `rtl821x_probe()`、resume、aneg 核心路径相同；`rtl8211f_config_init()` 的差异仅为 A 的可选 LED data 配置，Panther DTS 不含该属性。
+- B 的 `stmmac_tx_clean()` completion pending scheduling 有差异；`stmmac_init_phy()` 新增 integrated PHY power callback，Panther 外接 RTL8211F 不走该 integrated-PHY 路径。
+
+这些是静态候选，不是根因结论。实机 A/B 若有差异，需结合启动日志和已冻结输入判断；不得仅凭代码差异直接宣称根因。该比较不改变版本选择，也不授权额外探针或写寄存器。
