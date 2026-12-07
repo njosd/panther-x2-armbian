@@ -644,7 +644,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 3. iMac capture 未看到目标帧。因此“Linux 接受帧”与“GMAC 内部 TX engine 活动”已证实，但“RGMII 引脚输出、RTL8211F 接收、线缆上出现有效帧”均未证实。
 4. 6.18.63 最终 N8-7 Image 的 source/config/patch/DTB 身份已基本闭环；其实际运行环境是 N87 RAM initramfs + 只读工具分区，不是完整 Armbian rootfs。
 5. 6.1.174/6.12.81 的逐项 clock enable 错误处理和 100–200µs settle 是历史故障窗口中的高价值回归候选；6.18.63 已恢复 bulk enable、错误检查和 5ms settle，故该差异不能单独解释 N8-7。
-6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI；这是当前唯一值得保留的条件性软件候选，但 N8-7 实机 GMAC_HW_FEATURE0 bit13、phylink LPI active 和发帧瞬间状态均未知。
+6. 6.18 普通 RTL8211F-CG 初始化无条件清 PHYCR2 bit5，并在硬件 EEE capability 成立时使用 phylink-managed LPI。结项后只读 `ethtool --show-eee eth0` 已确认 EEE `enabled - active`，本端与 link partner 均通告 100M/1G EEE；TX LPI timer 为 1,000,000µs。故 EEE 已启用是实机事实，但 GMAC HW_FEATURE0 bit13 原始值、发送瞬间是否处于 TX LPI、LPI exit/wakeup 是否异常仍未知；该方向维持 B 级，不能判定因果。
 7. 6.18 省略旧版 config_init 尾部 genphy_soft_reset 是真实源码差异，但目前只有 C 级证据；没有最终 PHY 状态或因果证据。
 8. G5-A1 checked RGMII callback、powerup/runtime-PM ownership patch 属于 N8-7 最终 Image 的真实代码；已有正常 probe、PHY attach 和 1Gbps/full link 证据，没有记录其错误回滚路径被触发。
 
@@ -667,10 +667,10 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 #### F4. 停止条件与交接
 
 - N8-8 软件静态审查到此完成；不把“未找到软件根因”写成“已证明硬件故障”。
-- 保留 B 级 EEE/LPI 条件候选、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
+- 保留 B 级 EEE/LPI 运行态候选（EEE enabled-active 已验证，但发送瞬间 LPI/唤醒因果未知）、C 级 PHY soft-reset 差异，以及 GMAC→RGMII→PHY→wire 未闭合边界。
 - 6.1.116 实际运行正常的证据继续有效；其 exact Image/build commit 身份缺口保留，不再为历史复现扩大溯源。
 - 任何新设备测试、物理测量、寄存器访问、启动黄金基线、切换启动介质、写卡或构建，都必须在单独说明必要性/影响范围后取得用户明确授权。
-- 后续对话应从“是否批准一次只读 EEE 状态快照”开始，不重跑任何已完成测试，不重复构建，不同时启动多个 workflow。
+- 后续只读 EEE 状态快照已由用户授权并完成，结果见本报告末尾 addendum；不重跑任何已完成测试，不重复构建，不同时启动多个 workflow。
 
 **N8-8 最终状态：CLOSED（software-only review complete; root cause unresolved）。**
 
@@ -729,3 +729,32 @@ N8-8 最终交付：
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
 **最终状态：N8-8 CLOSED（software-only review complete; root cause unresolved）。** 当前没有 A 级软件根因；EEE/LPI 为 B 级条件候选，PHY soft-reset 为 C 级；GMAC→RGMII→PHY→wire 外部边界仍未闭合。若另行批准，下一步仅考虑一次只读 EEE 状态快照；不自动执行设备测试、寄存器访问、物理测量、写卡或构建。
+
+---
+
+## N8-8 结项后只读运行态补充：EEE negotiated/active（2026-12-07）
+
+**证据来源：** 用户在 N8-7 正在运行、eth0 已 UP 的环境中执行一次 `ethtool --show-eee eth0`，并提供完整终端输出。未执行 set-eee、interface down/up、发送测试帧或寄存器访问。
+
+原始输出要点：
+
+| 字段 | 实机结果 | 可支持的结论 |
+|---|---|---|
+| EEE status | `enabled - active` | EEE 已启用，当前链路报告为 active |
+| Tx LPI | `1000000 (us)` | TX LPI timer 配置值为 1,000,000 µs（1 秒）；不是对实际 LPI 驻留时间或某次发送唤醒延迟的测量 |
+| Supported EEE link modes | 100baseT/Full、1000baseT/Full | 本端报告支持两种 EEE 链路模式 |
+| Advertised EEE link modes | 100baseT/Full、1000baseT/Full | 本端通告两种 EEE 链路模式 |
+| Link partner advertised EEE link modes | 100baseT/Full、1000baseT/Full | 对端通告相同两种 EEE 链路模式 |
+
+### 证据等级更新
+
+1. **已实机验证：** EEE 在本次 N8-7 运行态中为 `enabled - active`；本端和 link partner 均通告 100M/1G EEE 模式。EEE 不再只是“源码支持但是否启用未知”的候选。
+2. **仍未知：** 这份 ethtool 输出没有显示 GMAC `HW_FEATURE0` bit13 原始 readback，也没有给出某一具体发帧时刻 MAC/PHY 是否处于 TX LPI、LPI exit/wakeup 是否正常。
+3. **因果结论不升级：** EEE active 使 EEE/LPI 成为更强的 B 级运行态候选，但不能据此判定它导致 N8-7 帧未到达 iMac。没有时间相关的 LPI 状态、唤醒事件或 RGMII 波形证据，不能从“链路支持并启用 EEE”跳到“TX 在 LPI 中丢帧”。
+4. **不建议立即关闭 EEE：** 当前没有获批任何配置变更；不执行 `ethtool --set-eee`，不改 PHYCR2 bit5，不 down/up eth0，也不制作关闭 EEE 的补丁。
+
+### 对后续排查的影响
+
+- N8-8 原静态审查状态保持 **CLOSED（software-only review complete; root cause unresolved）**；本节作为结项后的只读证据补充，不重开已完成的 N8-8 子项。
+- EEE/LPI 排查优先级上调：从 B 级“执行条件未知”更新为 **B 级“EEE 已启用且链路 active，但发送瞬间 LPI/唤醒因果未知”**。
+- 若要进一步确认因果，需要新的、独立授权的观测设计；不得以本次 `--show-eee` 输出为依据直接改变链路状态或寄存器。
