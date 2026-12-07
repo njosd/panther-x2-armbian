@@ -167,3 +167,18 @@ A/B 均有 `CONFIG_MODULES=y`，但 A 的 OHCI/平台 OHCI 为模块、B 为内�
 - B DTS 需将 `usb_host0_xhci` 映射到 `usbdrd30`/`usbdrd_dwc3` 并加入 DTB Makefile；EHCI/OHCI provider 风险作为 A/B 共通未验证项保留，不单独修改 B。
 - workflow/action SHA、host/container/build dependencies 仍需冻结。
 - 上述输入完成审阅前不触发 kernel build 或 Etcher packaging；输入冻结后每个内核只完整构建一次，失败从失败步骤恢复。
+
+
+### 7.10 Actions SHA 与 workflow 结构候选（12-07）
+
+已从 tag ref 解析出可 pin 的 Actions commit：
+- checkout v6：`d23441a48e516b6c34aea4fa41551a30e30af803`
+- cache v5：`caa296126883cff596d87d8935842f9db880ef25`
+- download-artifact v6：`018cc2cf5baa6db3ef3c5f8a56943fffe632ef53`
+- upload-artifact v6：`b7c566a772e6b6bfb58ed0dc250532a479d7789f`
+- setup-qemu-action v3：`c7c53464625b32c7a7e944ae62b3e17d2b600130`
+- setup-buildx-action v3：`8d2750c68a42422c14e847fe6c8ac0403b4cbd6f`
+
+Ophub 官方 RK35xx workflow 使用动态 source branch HEAD、host dependency URL、`ophub/amlogic-s9xxx-armbian@main` 和 upload action `@main`，不能直接用作 N8-9 可复现 workflow。N8-9 应自建一个专用 workflow，直接 checkout A/B 完整 source SHA，取固定 config blob，显式 `make olddefconfig`，不调用动态 @main kernel build action。
+
+建议单 workflow 内 A/B 顺序构建：A 完成即上传 immutable artifact；B 失败只重跑 B；共用 3E_DATA 工具箱与 N8-9 initramfs 各构建一次；A/B 各自 packaging。cache key 至少包含 source/config/toolchain/patch/workflow SHA。上述 action SHA 目前只完成解析，尚未创建或运行 workflow；container/host image、apt/build dependencies、dtc 等仍待固定。
