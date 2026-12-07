@@ -584,7 +584,7 @@ N87 uInitrd 则从 G6-A BusyBox initramfs 派生，替换 /init 为 N87 READY/WA
 
 ### N8-8F：最终结论与最小后续建议（2026-12-07）
 
-<badge color="success">软件静态审查完成</badge>
+**状态：软件静态审查完成；根因未闭环。**
 
 #### F1. 最终结论
 
@@ -656,7 +656,7 @@ N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（
 4. **N8-8A-1/8A-2：RTL8211F/phylib/phylink/EEE/LPI — PARTIAL-CLOSED。** 6.18 PHYCR2 bit5 清除与 phylink-managed LPI 条件已确认；DWMAC4 EEE capability 位为 GMAC_HW_FEATURE0 bit13。实际 bit 值、运行态 LPI 和最终 PHYCR2 bit5 仍 unknown。
 5. **N8-8D-1/8D-2：构建来源与 base-image provenance — PARTIAL-CLOSED。** N8-7 final Image source commit、config SHA、patch stack、built-in driver config、DTB hash、initramfs/tool partition 与 U-Boot proper 继承链已追溯；6.1.116 Image exact identity、eMMC SPL 与 JP-TvBox 上游构建链仍未闭环。
 6. **N8-8E：统一五版本差异矩阵与候选排序 — CLOSED。** 已将实机结果、源码差异、最终 N8-7 patch overlay、命中条件与未知证据合并；当前没有可单独解释 N8-7 现象的已证实软件根因。
-7. **N8-8F：最终结论与最小后续建议 — NEXT。** 只总结已证实、条件候选和外部物理边界；明确哪些额外证据需要单独授权。不得由报告自动放行任何 Panther 设备测试、寄存器访问、物理测量、写卡或构建。
+7. **N8-8F：最终结论与最小后续建议 — CLOSED。** 当前无 A 级软件根因；保留 B 级 EEE/LPI 条件候选、C 级 PHY soft-reset 差异和未闭合的 GMAC→RGMII→PHY→wire 边界。任何额外证据采集都需单独授权。
 
 ## 7. 本阶段明确不重复的工作
 
@@ -668,6 +668,8 @@ N8-8E 已完成五版本运行结果矩阵（E1）、实际调用路径矩阵（
 - 不同时启动多个重复 workflow；每个必要 CI 任务先检查是否已有可复用成功工件。
 
 ## 8. 结项交付
+
+**N8-8 已完成 software-only review，root cause unresolved。** 后续仅在用户单独授权后考虑一次只读 EEE 状态快照；不自动执行设备操作。
 
 N8-8 最终交付：
 1. 三个内核版本的精确构建身份清单；
