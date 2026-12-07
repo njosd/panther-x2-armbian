@@ -70,7 +70,7 @@ def main() -> None:
 
     # Preserve the Ethernet, TF/MMC and UART board definitions byte-for-byte
     # within the copied DTS; this script makes no network/clock/pinctrl edits.
-    for label in ("gmac1", "sdmmc0", "uart2"):
+    for label in ("gmac1", "sdhci", "uart2"):
         require(re.search(r"&" + label + r"\s*\{", adapted) is not None,
                 f"expected Panther board override &{label} is missing")
 
@@ -90,7 +90,7 @@ def main() -> None:
         "source_board_repo=unifreq/linux-6.1.y\n"
         "target_board_repo=unifreq/linux-6.1.y-rockchip\n"
         "usb_xhci_overlay=omitted_out_of_scope_unresolved_general_label\n"
-        "ethernet_mmc_uart_overrides=preserved_from_pinned_general_board_dts\n"
+        "ethernet_sdhci_mmc0_tf_uart_overrides=preserved_from_pinned_general_board_dts\n"
         f"source_board_sha256={sha256(source_board)}\n"
         f"removed_usb_overlay_sha256={hashlib.sha256(removed_usb.encode()).hexdigest()}\n"
         f"adapted_board_sha256={sha256(target_board)}\n"
