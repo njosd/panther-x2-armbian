@@ -1246,3 +1246,5 @@ DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/
 USB2 provider 对应风险也已定位：Panther DTS 启用 host0 EHCI/OHCI 与 usb2phy0/u2phy0_*，而 A/B SoC 基础 DTSI 的 host0 EHCI/OHCI phys/clocks 指向 usb2phy1/u2phy1_otg。相同关系也存在于 6.1.65 黄金源码，因此是跨版本共同历史风险，不应只改 B 污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改记录了 EHCI/OHCI 与 usb2phy0 节点启用，但没有证明 PHY 与 PCB 走线一一对应。尚未证明实机 probe 失败；最终 DTB 仍需核验 provider status/phys/clocks。B DTS 的最小适配方向是移除无法解析的 xHCI override、添加 DTB Makefile 项，USB2 节点保持 A/B 一致。
 
 本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对与配置输入已识别；B DTS 最小适配方向已收敛，但 USB2 host 运行可用性未验证；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
+
+另完成 A/B 网络驱动函数级静态比较（见专项报告 §5）：A/B 的 `stmmac_xmit()`、`stmmac_flush_tx_descriptors()`、DWMAC4 core init/debug/IRQ/setup 关键函数相同；B 的 RK3568 BSP GMAC clock get/enable 错误处理、5ms 对 100–200µs 稳定等待及 RGMII GRF delay 写入顺序与 A 不同。RTL8211F probe/resume/aneg 核心路径相同，config_init 差异仅为 Panther 未使用的可选 LED-data 分支。B 的 `stmmac_tx_clean()` completion scheduling 有差异，但 TX descriptor submit/tail pointer 主体未发现差异。该证据把后续实机重点收敛到平台初始化/clock/GRF，不构成根因结论。
