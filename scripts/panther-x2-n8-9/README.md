@@ -33,7 +33,7 @@ The script does not adapt USB or any other peripheral. It preserves the board's 
 ## Interactive test environment
 
 - `Dockerfile` builds the ARM64 Bookworm 3E_DATA tool environment from Debian snapshot `20261201T000000Z`.
-- Required network tools: `iproute2`, `ethtool`, `tcpdump`, `iperf3`, `isc-dhcp-client`, `iputils-ping`, `bind9-dnsutils`, `kmod`.
+- Required network tools: `iproute2`, `ethtool`, `tcpdump`, `iperf3`, `isc-dhcp-client`, `iputils-ping`, `bind9-dnsutils`.
 - `initramfs/init` reuses the existing static BusyBox applet set and calls `3e/enter-3e.sh --interactive` after mounting the SU08G TF 3E_DATA partition.
 - It does not mount eMMC, automatically raise eth0, change EEE, configure IP, send ARP/ping, or emit test frames. User manually starts each network test.
 - The G6-A old uInitrd and BL-01 automatic startup are not reused. Build one shared N8-9 interactive uInitrd and one shared 3E_DATA tool rootfs for A/B.
