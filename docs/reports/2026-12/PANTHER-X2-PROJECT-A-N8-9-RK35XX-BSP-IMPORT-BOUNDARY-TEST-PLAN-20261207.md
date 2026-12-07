@@ -164,7 +164,7 @@ A/B 均有 `CONFIG_MODULES=y`。两套 `modules_install` 分别放入同一个 3
 - 3E_DATA 尚未补入 DHCP/ping/DNS 包；`--interactive` uInitrd 尚未构建。
 - B DTS 只需删除未解析的 USB xHCI overlay，并加入 Panther DTB Makefile；USB 不适配、不验收，不构成阻塞。
 - workflow/action SHA、host/container/build dependencies 仍需冻结。
-- 已新增源代码准备脚本 `scripts/panther-x2-n8-9/prepare-bsp-dts.py`、交互 initramfs `initramfs/init`、N8-9 3E_DATA Dockerfile 与脚本、准备说明 README；DTS 脚本尚未运行，Dockerfile/uInitrd 尚未构建。
+- 已新增源代码准备脚本 `prepare-bsp-dts.py`、`build-kernel.sh`、`prepare-common.sh`、`pack-image.sh`、交互 initramfs `initramfs/init`、N8-9 3E_DATA Dockerfile、AMD64 buildenv Dockerfile/版本清单脚本及准备说明 README；这些脚本尚未作为流水线执行，DTS 脚本尚未运行，Dockerfile/uInitrd/内核/DTB/Etcher 镜像均未构建。
 - `initramfs/init` 已通过 host POSIX `sh -n` 语法检查；ARM64 BusyBox binary 无法在 x86_64 host 原生执行，尚未做 QEMU/runtime 验证。
 - 上述输入完成审阅前不触发 kernel build 或 Etcher packaging；输入冻结后每个内核只完整构建一次，失败从失败步骤恢复。
 
