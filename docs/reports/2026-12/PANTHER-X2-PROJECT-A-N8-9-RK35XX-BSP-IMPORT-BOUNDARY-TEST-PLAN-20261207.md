@@ -140,3 +140,11 @@ N8-9 镜像必须沿用相同 SPL 前置条件与相同 U-Boot proper，不写 e
 可复用现有 G6-A raw image 的 8GB 容量、GPT/分区布局和工具数据分区作为包装参考；不得复用其 6.18.63 Image、G5-A2 DTB、G6-A uInitrd 或 3E BL-01 自动启动脚本。已下载并审阅 G6-A initramfs artifact，BusyBox 1.37.0 为静态版但排除了 udhcpc/ping/nc 等网络 applet，manifest 明确没有 DHCP/IP 配置；N8-9 需另建网络测试 initramfs。
 
 现有 3E workflow 不是 N8-9 kernel build workflow，且 action tags/runner apt 依赖未完全不可变固定。N8-9 应建立专用 workflow，固定 actions SHA、container/toolchain、apt snapshot、kernel/config/patch/build manifest；A/B kernel、DTB、modules、initramfs 和 Etcher raw image 均单独标识并校验 SHA256。
+
+
+### 7.7 交叉编译器候选已从配置元数据收敛（12-07）
+
+A/B 两份 2025-04-01 配置模板的 `CONFIG_CC_VERSION_TEXT` 完全相同：
+`aarch64-none-linux-gnu-gcc (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119`。
+
+N8-9 首选 A/B 共用 Arm GNU Toolchain 14.2.Rel1；目前只完成配置元数据识别，尚未下载/验证官方 x86_64 host tarball 的 SHA256，也未冻结 container/host OS、dtc、make、binutils、bison/flex/openssl 等 host build dependencies。不得把系统默认 GCC 当作已冻结工具链。A/B 配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，kernel LOCALVERSION 分别标记，modules/install manifests 分开。
