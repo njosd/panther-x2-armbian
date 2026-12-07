@@ -1237,10 +1237,10 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 新增报告：[6.1.65→6.1.116 内核升级渠道只读溯源](../2026-12/PANTHER-X2-PROJECT-A-N8-9-KERNEL-UPDATE-CHANNEL-PROVENANCE-20261207.md)。静态审计 Ophub `armbian-update` 后确认：更新程序从 `/etc/ophub-release` 读取 `KERNEL_REPO/KERNEL_TAGS`，按既定渠道查询和安装内核；只有显式指定渠道参数才覆盖默认渠道，不会因为 SoC 是 RK3566 或 BSP 已存在而自动迁移。因此 6.1.65→6.1.116 属于通用内核渠道内部升级，6.1.174 则属于后续 RK35xx BSP 产品线。6.1.116 历史 tag 记录同时出现 `stable` 与 `6.1.y`，逐次升级命令、当时脚本版本及 metadata 变化仍未闭环。此次仅做公开源码与仓库资料审计，未访问 Panther 实机、未运行升级工具、未修改设备。N8-9 继续进行 6.1.99 Panther DTS / config / patch stack / buildability 审计；升级渠道溯源不改变 A/B 候选版本。
 
 
-### 2026-12-07：N8-9 DTS / config / build-input 静态审计完成一轮
+### 2026-12-07：N8-9 DTS / config / build-input 静态审计与 USB3 映射更正
 
 新增专项报告：[N8-9 DTS、配置与构建输入静态审计](../2026-12/PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)，并更新 N8-9 计划。A/B 源码候选为 6.1.134 general 与 6.1.99 首次导入 RK35xx BSP root commit。两份配置固定于同一个 `ophub/kernel@bb8963e7` 历史快照，分别为 general 6.1.132 和 rk35xx 6.1.99；STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F 驱动均启用。B 的默认 `rockchip_linux_defconfig` 不显式启用 REALTEK_PHY，禁止误用作测试配置。
 
-DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一需要适配的是 USB3 控制器标签 `usb_host0_xhci` 到 BSP `usbdrd30/usbdrd_dwc3` 节点结构，并增加 Panther DTS/Makefile 条目。GMAC1/RGMII/PHY 板级配置与后续 BSP Panther DTS 等价。两个样本仍需统一禁用 Wi-Fi/BT，保留 GMAC、eMMC、TF/SD、USB Host/PHY 和 UART2。
+DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一未解析标签是 USB3 `usb_host0_xhci`。此前将其初步映射为 `usbdrd_dwc3` 的判断已撤回：B 的 OTG0 `usbdrd_dwc3` 与 OTG1 `usbhost_dwc3` 使用不同控制器地址/PHY 结构，不能仅凭名称或相同地址决定物理端口映射。Panther USB3 controller/PHY 连接尚待仓库硬件资料核实，B DTS patch 和 build-input freeze 暂停。GMAC1/MDIO/RGMII 相关 phandle 均可解析，但时钟/复位/运行兼容性未验证。
 
-本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对已识别，配置输入已找到，B DTS 适配方向明确；最终 toolchain/workflow SHA、DTB 构建和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
+本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对已识别，配置输入已找到，USB3 DTS 映射是构建前阻塞项；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
