@@ -319,6 +319,54 @@ R6 报告原先把“6.18 从 rk_gmac_probe 直接调用改为 plat_dat->init ca
 
 
 
+
+### N8-8A-2：DWMAC4 EEE capability bit 与既有日志核查（2026-12-07）
+
+**状态：源码位定义 CLOSED；实际硬件 feature 值与运行态 EEE 仍 UNKNOWN。** 本项只读取固定源码和仓库已有日志，没有设备操作。
+
+#### A2.1 DWMAC4 capability 的确切来源
+
+6.18.63 固定源码中：
+- GMAC HW Feature 0 寄存器地址由 DWMAC4 定义为 GMAC_HW_FEATURE0；
+- bit 13 定义为 GMAC_HW_FEAT_EEESEL；
+- dwmac4_get_hw_feature() 从 ioaddr + GMAC_HW_FEATURE0 读取该寄存器，并执行 dma_cap->eee = (hw_cap & GMAC_HW_FEAT_EEESEL) >> 13；
+- stmmac_hw_init() 调用 stmmac_get_hw_features()，成功时打印 “DMA HW capability register supported”，并把读取结果保存在 priv->dma_cap。
+
+因此 6.18 EEE 是否进入 phylink-managed 路径，不是由 CONFIG_REALTEK_PHY 或 DTS 单独决定，而是依赖运行时 GMAC_HW_FEATURE0 bit13，同时要求平台未设置 STMMAC_FLAG_EEE_DISABLE。RGMII 已在 6.18 STMMAC 的 LPI interface mask 支持集合内。
+
+#### A2.2 既有启动日志能证明什么
+
+已读取并核对：
+- evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log；
+- evidence/boot/2026-12-04-panther-x2-6.18.63-g5-a2-3e-bl02-uart-redacted.log。
+
+两份日志都出现：
+- rk_gmac-dwmac fe010000.ethernet: DMA HW capability register supported；
+- G5-A2 probe diagnostic 输出 PHYCR2 post-reset readback 0x0023；
+- 3E-BL-02 只读阶段的 eth0 始终为 state DOWN，phydev sysfs link absent，PHY association FAIL，Link detected=no；
+- 该阶段没有打开 eth0，且策略明确禁止 raise eth0 / alter EEE / transmit frames；
+- ethtool EEE 查询返回 netlink error: Operation not supported，脚本据此记录 “EEE enabled/active: FAIL”。
+
+**必须更正对该 EEE FAIL 的解读：** 该失败发生在 eth0 DOWN、PHY 未 attach 的只读阶段，不能证明硬件不支持 EEE，也不能证明 N8-7 链路运行时 EEE disabled。它只是“接口未打开时无法取得 EEE 状态”的预期结果。两份日志均只打印 capability register supported，没有打印 GMAC_HW_FEATURE0 原始值或 EEESEL bit13，因此不能从日志反推出 dma_cap.eee。
+
+同理，PHYCR2=0x0023 是 G5-A2 专用 probe/readback 位置的早期值，发生在后续 attach/config_init 路径之前；不能作为 config_init 后 bit5 的最终状态，也不能作为 N8-7 发帧瞬间 PHY EEE 状态。
+
+#### A2.3 构建配置与运行身份缺口
+
+当前仓库可见的 B1 kernel.config.fragment 与本次 6.18 N8-7 镜像不是同一构建输入，不能拿来代表 N8-7 的最终 .config。已检索当前仓库文件树，未找到可直接关联 N8-7 最终 Image 的完整 .config 或逐项 Kconfig manifest；N8-8-0 已记录的 build/image/source identity 缺口继续保留。当前可确认的 6.18 源码路径包含 REALTEK_PHY driver 与 PHYLINK 调用，但最终镜像中的 CONFIG_REALTEK_PHY / CONFIG_PHYLINK 配置值仍应以该镜像构建记录或 config artifact 为准。
+
+#### A2.4 更新后的候选等级
+
+- **EEE/LPI 管理模型差异：B 级（保持）**。源码差异及 6.18 条件链已经确认，但运行时 GMAC_HW_FEATURE0 bit13 未知，N8-7 发送瞬间 LPI 状态未知。两份 3E 日志的 EEE FAIL 不构成反证。
+- **EEE 不支持 / dma_cap.eee=0：未知，不得推断**。只有寄存器 feature bit 或已归档 ethtool capability 输出能确认。
+- **PHYCR2 bit5 最终状态：未知**。0x0023 不能替代 config_init 后读回。
+- **6.18 PHY init 省略旧版 soft reset：C 级（保持）**。没有新的最终 PHY 状态证据，优先级不变。
+
+**N8-8A-2 阶段结论：** 已把 EEE feature 判断精确定位到 GMAC_HW_FEATURE0 bit13，并纠正两份 G5-A2/3E 日志中 “EEE FAIL” 的证据含义：由于接口 DOWN 且 PHY 未 attach，该结果不能用于判断链路运行时 EEE。现有仓库资料仍没有 N8-7 实机 feature bit、运行态 EEE/LPI 或最终 PHYCR2 bit5 值。A1/A2 目前已完成静态路径和现有日志能提供的证据，不再要求用户重跑 3E 或 N8-7。下一步转入 N8-8D：只读梳理 Armbian 构建来源、patch stack、.config/DTB/镜像身份缺口；如构建输入无法闭环则明确标 unknown，不启动构建。
+
+
+
+
 ### N8-8A-1：RTL8211F-CG → phylib/phylink → STMMAC EEE/LPI 实际执行路径（2026-12-07）
 
 **状态：静态调用链首轮 PARTIAL-CLOSED。** 固定源码：
