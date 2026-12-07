@@ -2,7 +2,7 @@
 
 - 建立日期：2026-12-07
 - 阶段：N8-9
-- 状态：**PLANNED / VERSION BOUNDARY NOT YET PINNED**
+- 状态：**PLANNED / VERSION PAIR IDENTIFIED; BUILD INPUT FREEZE PENDING**
 - 前置：N8-8 补充审查（黄金版本继承状态与 general-kernel / RK35xx-BSP 分界）
 - 目标设备：Panther X2 / RK3566
 - 目标交付：两个独立、可校验、Etcher 可烧录的 TF 测试镜像；随后在 Panther X2 上进行受控对照。
@@ -75,3 +75,36 @@
 - 尚未执行：版本锁定、内核构建、镜像打包、物理 TF 写入、Panther X2 实机启动。
 - 不会触碰 eMMC，不会修改现有常驻系统，不会重复 N8-7/N8-5 已完成的实验。
 - **用户已明确版本边界定义：** 以仓库 Git 历史中 RK35xx BSP 内核首次导入的历史提交为分界，测试导入前一个可构建的旧版本，以及导入提交后的新版本。不再把“首次导入”的含义作为待确认项。若导入提交的直接父提交并非完整可构建内核树，则选择同一上游项目/分支中导入前最近的可构建版本，并记录与导入提交之间的提交距离及差异，不能把空仓库/不完整父树当作测试版本。
+
+
+## 7. 2026-12-07 静态输入审计更新
+
+专项报告：[N8-9 DTS、配置与构建输入静态审计](PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。
+
+### 7.1 候选源码已识别
+
+- A：6.1.134，`unifreq/linux-6.1.y@c3c74d9402655c1e32aeed2276b937aa27cb067d`，2025-04-11 03:49:10Z。
+- B：6.1.99，`unifreq/linux-6.1.y-rockchip@e1ae5c80f59ecd3f7cdd285c35110d21d42923d8`，2025-04-11 16:24:46Z，首次完整 BSP 源码导入 root commit。
+
+该版本对已从 Git 历史中识别的首次 BSP 导入边界有效。A/B 不是连续版本号，属于通用内核与 BSP 两条源码线的对照。
+
+### 7.2 配置输入已找到
+
+两份配置均固定在 `ophub/kernel@bb8963e789d1be07ac41ed25a8f04de96768dc18`（2025-04-01）：
+- A general `config-6.1`：6.1.132，blob `bfa1f06a8bfc2f680df59366b348ccdb43fcf356`。
+- B rk35xx `config-6.1`：6.1.99，blob `eb7a286fb28d786feb3bc051450f2800dec13856`。
+
+两者均启用 STMMAC、Rockchip DWMAC、PHYLINK、PHYLIB、RTL8211F PHY 驱动；不允许 B 直接退回未显式启用 REALTEK_PHY 的 `rockchip_linux_defconfig`。
+
+### 7.3 DTS 适配结论
+
+A 自带 Panther DTS 和 DTB Makefile 项。B 缺少 Panther DTS/Makefile 项，但 SoC/pinctrl 依赖已静态核对；原 Panther DTS 83 个 phandle 引用中只有 `usb_host0_xhci` 需要映射到 BSP 的 `usbdrd_dwc3`，并启用父节点 `usbdrd30`。B 的 GMAC1、MDIO、RGMII pinctrl 等标签均存在。
+
+两个样本都需要应用相同的 Wi-Fi/BT 排除测试范围；GMAC1、eMMC、TF/SD、USB Host/PHY、UART2 console 保持目标状态。B 的 USB3 DWC3 节点适配尚未由 dtc/DTB 构建验证。
+
+### 7.4 构建状态与停止条件
+
+- 已完成：源码、配置模板、关键 DTS phandle 和构建脚本默认补丁行为的静态审计。
+- 未完成：最终 toolchain/action/build script SHA 冻结、B DTS patch 定稿、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
+- 仍不构建、不刷卡、不操作 Panther X2；输入冻结后每个版本只完整构建一次，失败从失败步骤恢复。
+- 实机介质仍为 SU08G TF；不写 eMMC。
