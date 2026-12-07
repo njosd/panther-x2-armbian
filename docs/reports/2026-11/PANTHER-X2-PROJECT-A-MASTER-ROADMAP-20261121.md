@@ -1237,26 +1237,17 @@ N8-7 旧计划中“不得新增测试帧/不构建/不部署”的阶段限制�
 新增报告：[6.1.65→6.1.116 内核升级渠道只读溯源](../2026-12/PANTHER-X2-PROJECT-A-N8-9-KERNEL-UPDATE-CHANNEL-PROVENANCE-20261207.md)。静态审计 Ophub `armbian-update` 后确认：更新程序从 `/etc/ophub-release` 读取 `KERNEL_REPO/KERNEL_TAGS`，按既定渠道查询和安装内核；只有显式指定渠道参数才覆盖默认渠道，不会因为 SoC 是 RK3566 或 BSP 已存在而自动迁移。因此 6.1.65→6.1.116 属于通用内核渠道内部升级，6.1.174 则属于后续 RK35xx BSP 产品线。6.1.116 历史 tag 记录同时出现 `stable` 与 `6.1.y`，逐次升级命令、当时脚本版本及 metadata 变化仍未闭环。此次仅做公开源码与仓库资料审计，未访问 Panther 实机、未运行升级工具、未修改设备。N8-9 继续进行 6.1.99 Panther DTS / config / patch stack / buildability 审计；升级渠道溯源不改变 A/B 候选版本。
 
 
-### 2026-12-07：N8-9 DTS / config / build-input 静态审计与 USB2 DWC3 等价映射
+### 2026-12-07：N8-9 DTS / config / build-input 静态审计（范围已收敛）
 
-新增专项报告：[N8-9 DTS、配置与构建输入静态审计](../2026-12/PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)，并更新 N8-9 计划。A/B 源码候选为 6.1.134 general 与 6.1.99 首次导入 RK35xx BSP root commit。两份配置固定于同一个 `ophub/kernel@bb8963e7` 历史快照，分别为 general 6.1.132 和 rk35xx 6.1.99；STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F 驱动均启用。B 的默认 `rockchip_linux_defconfig` 不显式启用 REALTEK_PHY，禁止误用作测试配置。
+专项报告：[N8-9 DTS、配置与构建输入静态审计](../2026-12/PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。A/B 样本为 6.1.134 general 与 6.1.99 首次导入 RK35xx BSP root commit；两份历史配置均启用 STMMAC、Rockchip DWMAC、PHYLINK/PHYLIB、RTL8211F 和 MMC/TF。B 的默认 `rockchip_linux_defconfig` 不显式启用 REALTEK_PHY，不能误用作测试配置。
 
-DTS 静态检查确认 B 的 SoC/pinctrl 树可解析 Panther 板级 DTS 的 82/83 个引用；唯一未解析标签是 USB3 `usb_host0_xhci`。2026-07 同型号 Panther X2 BSP 构建实录明确称设备无 USB3.0 外露接口、唯一 USB 为 USB2.0，并在移植 DTS 时删除继承的 xHCI override；这是强第三方旁证，但项目既有用户记录仍未确认外露接口速率，故不当作原理图级事实。A/B 均不应把该节点映射到 BSP OTG0/OTG1。
+**用户已明确收紧 N8-9 范围：只验证板载有线网口和 SU08G TF 启动/数据分区，UART 仅用于日志。** A/B 是诊断样本，不是生产系统，不要求完整 BSP 外设功能。USB、Wi-Fi、蓝牙、音视频、显示、GPU/NPU 及其他非网络外设不再适配、不验收，也不作为构建阻塞项。
 
-另有 EHCI/OHCI provider 共同风险：Panther DTS 启用 host0 EHCI/OHCI 与 usb2phy0/u2phy0_*，而 A/B SoC 基础 DTSI 的 host0 EHCI/OHCI phys/clocks 指向 usb2phy1/u2phy1_otg；相同关系也存在于 6.1.65 黄金源码，不应只改 B 污染网络 A/B 对照。原始 Panther DTS 2023-07-11 的 host-mode 修改记录了 EHCI/OHCI 与 usb2phy0 节点启用，但没有证明 EHCI/OHCI PHY 与 PCB 走线对应。B DTS 的最小适配方向是将 `usb_host0_xhci` 映射到 `usbdrd30`/`usbdrd_dwc3`，添加 Panther DTS/Makefile 项；EHCI/OHCI 节点保持 A/B 一致。
+B DTS 仅复制 A 的 Panther 板级 DTS、删除 BSP 不存在的唯一非目标 `usb_host0_xhci` overlay，并增加 DTB Makefile 项；不再研究或映射 DWC3/EHCI/OHCI/USB PHY。保留 GMAC1/RGMII/RTL8211F、SDMMC0 TF 和 UART2 板级定义。只需在构建中生成 DTB，并检查 GMAC/PHY、TF/MMC、UART 的合并属性。
 
-本轮仅静态审计，未运行 dtc、内核构建或 Actions，未访问 Panther 实机、未写 TF/eMMC。当前状态：**版本对与配置输入已识别；B DWC3 host 等价映射方向已收敛，EHCI/OHCI provider 风险保留为共同未验证项；最终 toolchain/workflow SHA、olddefconfig、DTB 和镜像构建仍待完成。** 输入冻结后每个版本只构建一次，失败从对应步骤恢复。
+静态驱动比较已把关注点收敛到 A/B 的 RK3568 GMAC glue 差异（clock 获取/enable 错误处理、稳定等待、RGMII GRF delay 写入顺序）；STMMAC TX submit/tail-pointer 与 DWMAC4 DMA 关键路径未发现同等量级差异。实机重点观察 eth0/driver/PHY binding、PHY ID、carrier、speed/duplex、DHCP、双向 TCP/UDP 和完整 UART log。不得把 DTS 标签可解析或内核启动等同于网络 PASS。
 
-另完成 A/B 网络驱动函数级静态比较（见专项报告 §5）：A/B 的 `stmmac_xmit()`、`stmmac_flush_tx_descriptors()`、DWMAC4 core init/debug/IRQ/setup 关键函数相同；B 的 RK3568 BSP GMAC clock get/enable 错误处理、5ms 对 100–200µs 稳定等待及 RGMII GRF delay 写入顺序与 A 不同。RTL8211F probe/resume/aneg 核心路径相同，config_init 差异仅为 Panther 未使用的可选 LED-data 分支。B 的 `stmmac_tx_clean()` completion scheduling 有差异，但 TX descriptor submit/tail pointer 主体未发现差异。该证据把后续实机重点收敛到平台初始化/clock/GRF，不构成根因结论。
-
-另审计现有 G6-A SU08G Etcher artifact（run 46822082317 / artifact 15575948214），对 raw image 解压后确认 LBA64–16383 无 SPL，LBA16384 的 JP-TvBox U-Boot proper 与独立 artifact 逐字节相同（SHA-256 a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce）。这符合既有混合启动链：eMMC LBA64 现有 SPL → TF LBA16384 JP-TvBox proper → TF kernel/initramfs/DTB；N8-9 不写 eMMC，manifest 必须明确依赖当前 eMMC SPL。现有 G6-A raw layout/工具数据分区可作为打包参考，但 6.18.63 Image、G5-A2 DTB、旧 G6-A uInitrd 和 BL-01 自动脚本不能直接复用。可复用 BusyBox 1.37.0 静态二进制并重建调用 `enter-3e.sh --interactive` 的 uInitrd；DHCP/ping/DNS 工具补入 3E_DATA Debian snapshot rootfs，initramfs 本身不自动拉起 eth0、不改 EEE、不配置 IP、不发包。
-
-两份历史配置的 `CONFIG_CC_VERSION_TEXT` 完全一致，均指向 Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1（2024-11-19 build）。N8-9 首选 A/B 共用该交叉编译器；官方 x86_64 tarball SHA256、host build container/dependencies 尚未固定。配置差异（B 的 MODVERSIONS、OHCI built-in vs A module）保留，A/B 使用独立 LOCALVERSION 与 modules manifests。
-
-Arm GNU Toolchain 14.2.Rel1 x86_64→AArch64 官方 tarball 已在 `ophub/kernel` GitHub Release `toolchain` 中找到，asset size 152,227,388 bytes、API digest `sha256:47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`，与 Buildroot 2026-03 recipe 引用的 Arm 官方 checksum sidecar 一致；尚未下载 tarball，构建前仍需实际 SHA256 验证。
-
-N8-9 后续静态核对还确认 B 的 Panther DTS include 闭包完整：rk3566.dtsi→rk356x.dtsi→rk3568-pinctrl.dtsi/rockchip-pinconf.dtsi，以及 11 个 dt-bindings headers 均存在；尚未运行 dtc，不能视为 DTB 编译通过。
-
+未写 TF/eMMC、未触发构建。每个内核只完整构建一次，A artifact 先独立保存，再构建 B；失败从失败步骤恢复。
 
 ### 2026-12-07：N8-9 工具链与网络测试用户态输入进一步收敛
 
