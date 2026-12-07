@@ -1,4 +1,5 @@
-FROM --platform=linux/amd64 debian:bookworm-slim
+ARG DEBIAN_BASE=debian:bookworm-slim
+FROM --platform=linux/amd64 ${DEBIAN_BASE}
 
 ARG DEBIAN_SNAPSHOT=20261201T000000Z
 ARG TOOLCHAIN_SHA256=47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1
