@@ -173,11 +173,16 @@ test "$GMAC_PHY_HANDLE" = "$PHY_PHANDLE" || \
 echo "DTB PHY binding: PASS (GMAC1 -> MDIO -> ethernet-phy@0, address 0)"
 
 # Panther board DTS maps alias mmc0 to the SDHCI TF controller (mmc@fe310000).
-grep -Fq 'mmc0 = "/mmc@fe310000";' "$DTB_TEXT" || fail "TF alias mmc0 no longer points to SDHCI"
-TF_BLOCK="$(sed -n '/mmc@fe310000 {/,/^\s*};/p' "$DTB_TEXT")"
-printf '%s\n' "$TF_BLOCK" | grep -Fq 'status = "okay";' || fail "TF SDHCI controller is not enabled"
-printf '%s\n' "$TF_BLOCK" | grep -Fq 'non-removable;' || fail "TF controller non-removable property missing"
-printf '%s\n' "$TF_BLOCK" | grep -Fq 'bus-width = <0x8>;' || fail "TF SDHCI bus width changed"
+# Read the final DTB directly: textual decompilation/indentation must not decide
+# whether a required controller property exists.
+TF_NODE="/mmc@fe310000"
+TF_ALIAS="$(fdtget -t s "$DTB" /aliases mmc0)" || fail "TF alias mmc0 is missing"
+test "$TF_ALIAS" = "$TF_NODE" || fail "TF alias mmc0 no longer points to SDHCI: $TF_ALIAS"
+TF_STATUS="$(fdtget -t s "$DTB" "$TF_NODE" status)" || fail "TF SDHCI status property is missing"
+test "$TF_STATUS" = "okay" || fail "TF SDHCI controller is not enabled: $TF_STATUS"
+TF_BUS_WIDTH="$(fdtget -t u "$DTB" "$TF_NODE" bus-width)" || fail "TF SDHCI bus-width property is missing"
+test "$TF_BUS_WIDTH" = "8" || fail "TF SDHCI bus width changed: $TF_BUS_WIDTH"
+fdtget -p "$DTB" "$TF_NODE" | grep -Fxq 'non-removable' || fail "TF controller non-removable property missing"
 
 # Add the image-level manifest before computing the immutable raw-image hash.
 {
