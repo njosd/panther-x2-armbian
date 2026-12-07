@@ -83,6 +83,8 @@ install -m 0644 "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
 install -m 0644 "$REPO_ROOT/scripts/panther-x2-n8-9/boot.cmd" "$MNT_BOOT/boot.cmd"
 mkimage -A arm -O linux -T script -C none -n "Panther X2 N8-9 $SAMPLE" \
     -d "$MNT_BOOT/boot.cmd" "$MNT_BOOT/boot.scr" >/dev/null
+strings "$MNT_BOOT/boot.scr" | grep -q 'rdinit=/init' || fail "boot.scr does not contain rdinit=/init"
+strings "$MNT_BOOT/boot.scr" | grep -q 'load mmc 1:1' || fail "boot.scr does not load the SU08G TF boot partition"
 
 # Preserve build inputs and output evidence on the TF boot partition.
 mkdir -p "$MNT_BOOT/n8-9"
@@ -98,10 +100,14 @@ install -m 0644 "$KERNEL_OUT/SHA256SUMS" "$MNT_BOOT/n8-9/KERNEL-SHA256SUMS"
 
 # Verify the tool environment and per-kernel module directory before finalizing.
 for command_path in \
-    /bin/bash /usr/sbin/chroot /usr/bin/ip /usr/sbin/ethtool /usr/bin/tcpdump \
-    /usr/bin/iperf3 /usr/sbin/dhclient /usr/bin/ping /usr/bin/dig; do
+    /bin/bash /usr/sbin/ethtool /usr/bin/tcpdump /usr/bin/iperf3 \
+    /usr/sbin/dhclient /usr/bin/ping /usr/bin/dig; do
     [ -x "$MNT_DATA$command_path" ] || fail "required 3E_DATA command missing: $command_path"
 done
+[ -x "$MNT_DATA/usr/sbin/chroot" ] || [ -x "$MNT_DATA/usr/bin/chroot" ] || fail "chroot binary missing"
+[ -x "$MNT_DATA/usr/sbin/ip" ] || [ -x "$MNT_DATA/usr/bin/ip" ] || fail "iproute2 binary missing"
+[ -s "$MNT_DATA/3e/TOOL-INVENTORY.tsv" ] || fail "3E_DATA package inventory missing"
+[ -s "$MNT_DATA/3e/TOOL-PATHS.txt" ] || fail "3E_DATA command inventory missing"
 [ -x "$MNT_DATA/3e/enter-3e.sh" ] || fail "3E interactive entry script missing"
 [ -x "$MNT_DATA/3e/boot-baseline.sh" ] || fail "BL-02 read-only baseline script missing"
 [ -s "$MNT_DATA/lib/modules/$KERNELRELEASE/modules.dep" ] || fail "modules.dep missing for $KERNELRELEASE"
