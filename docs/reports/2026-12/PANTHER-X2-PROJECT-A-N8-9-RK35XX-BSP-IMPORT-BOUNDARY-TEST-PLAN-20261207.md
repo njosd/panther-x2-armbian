@@ -107,7 +107,7 @@ N8-9 不测试 USB。B 的 DTS 适配仅删除这一条通用源码特有且 BSP
 ### 7.4 构建状态与停止条件
 
 - 已完成：源码候选、配置模板、关键 DTS phandle 和构建脚本默认补丁行为的静态审计。
-- 未完成：B 的 `usbdrd30`/`usbdrd_dwc3` 最小等价 DTS patch 与 DTB 编译、最终 toolchain/action/build script SHA 冻结、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
+- 未完成：B DTS 删除非目标 USB xHCI overlay 后的 DTB 编译、最终 toolchain/action/build script SHA 冻结、`make olddefconfig` 归一化结果、完整 Image/modules/DTB 构建。
 - 仍不构建、不刷卡、不操作 Panther X2；输入冻结后每个版本只完整构建一次，失败从失败步骤恢复。
 - 实机介质仍为 SU08G TF；不写 eMMC。
 - 详见 [N8-9 DTS、配置与构建输入静态审计](PANTHER-X2-PROJECT-A-N8-9-DTS-CONFIG-BUILD-INPUT-AUDIT-20261207.md)。
