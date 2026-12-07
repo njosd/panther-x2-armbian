@@ -139,6 +139,59 @@ N8-8 不按源码目录机械遍历，也不以文件差异数量决定优先级
 
 N8-7 已证明本次帧的 mapping、OWN、Tail、completion/reclaim 与 GMAC 内部 TX engine WAIT/XFER；不得把这些已验证步骤列为需要重跑的测试。比较重点是 6.18 与黄金版本是否存在能影响 doorbell 后 TX engine 到 GMII 的软件差异。
 
+### N8-8B-1：DWMAC4 TX queue → MTL FIFO → GMAC protocol engine 首轮审查（2026-12-07）
+
+**状态：首轮静态审查 PARTIAL-CLOSED；未发现可解释当前 N8-7 现象的 MTL queue/TE/flow-control 直接软件回归。下一项转 N8-8C-1；EEE/LPI 生命周期差异保留为跨层待核项，交由 N8-8A-1 结合 RTL8211F 实际配置条件复核。**
+
+#### B1.1 N8-7 G4 原始样本的位域重解码
+
+本节只重解释已经归档的 G4 只读数据，不重新读取设备、不重新发帧、不重复 trace。
+
+| G4 归档值 | 固定源码位定义 | 可支持的判断 |
+|---|---|---|
+| GMAC_CONFIG = 0x08072203 | GMAC_CONFIG_TE=BIT(1)，RE=BIT(0) | TE=1、RE=1；发送窗口中 MAC transmitter 处于 enable 配置 |
+| MTL TX OP MODE = 0x003f000a | TXQEN=BIT(3)，TXQEN_AV=BIT(2)，TSF=BIT(1)，TQS=bits[24:16] | TXQEN=1、TSF=1、TQS=0x3f；TX queue enabled，Store-and-Forward enabled |
+| MTL TX DEBUG = 0x00010012 | TXSTSFSTS=BIT(5)，TXFSTS=BIT(4)，TWCSTS=BIT(3)，TRCSTS=bits[2:1]，TXPAUSED=BIT(0) | TX status FIFO not full；TX FIFO not empty；FIFO controller active bit=0；read controller state=READ；TXPAUSED=0 |
+| GMAC_DEBUG = 0x00000000 → 0x00030000 → 0x00070000 | TPESTS=BIT(16)；TFCSTS=bits[18:17]；TFCSTS 0=IDLE、1=WAIT、3=XFER | GMAC TX protocol engine 由 IDLE 进入 WAIT，再进入 XFER |
+
+N8-7 报告记录 G4 共 20 次 GMAC_DEBUG 样本，首末样本跨度约 44.041µs，间隔约 2–3.5µs。GMAC_CONFIG、MTL TX OP MODE、MTL TX DEBUG 是同一 G4 采样窗口的只读快照；不可把不同寄存器读数夸大为同一硬件周期的原子快照。
+
+**综合边界：** 已有证据不止证明 DMA descriptor 被回收；它还显示 TX queue enabled、Store-and-Forward、MTL FIFO 非空且 read controller 正在 READ、队列未处于 TXPAUSED，GMAC TX protocol engine 最终进入 XFER。软件可见链条已经推进至 GMAC 的 GMII/MII TX protocol engine。它仍不证明 TXC/TXD/TX_CTL 在 SoC pad 上出现正确电气波形，也不证明 RTL8211F 输入端收到信号。
+
+#### B1.2 与 6.1.116 的 MTL TX queue 配置源码对照
+
+固定源码：
+- 6.1.116：unifreq/linux-6.1.y@5eb841b59d6ead6e264163785a634e78f0253c8e；
+- 6.18.63：ophub/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9。
+
+两版 dwmac4_dma.c 的 dwmac4_dma_tx_chan_op_mode()：
+- SF_DMA_MODE 分支均置位 MTL_OP_MODE_TSF；
+- 均按 qmode 设置 TXQEN / TXQEN_AV；
+- 均按 fifosz 计算 TQS=fifosz/256-1；
+- 6.18 改用 dwmac4_addrs 地址描述和 u32_replace_bits()，6.1.116 使用固定地址宏及 mask/shift；对 Panther default DWMAC4 layout、queue0/channel0 的正常 SF 配置，未发现行为差异。
+
+6.1.116 的 cut-through threshold 分支存在旧表达式 mtl_tx_op &= MTL_OP_MODE_TTC_MASK，而 6.18 使用 mtl_tx_op &= ~MTL_OP_MODE_TTC_MASK。该差异仅在非 SF_DMA_MODE 的 threshold/cut-through 分支触发；N8-7 实际 MTL TX OP MODE 的 TSF=1，说明当前发送配置是 Store-and-Forward，不能把该旧表达式差异当作本次帧的命中根因。归类 C（源码差异存在，但 Panther 本次配置不命中）。
+
+两版 dwmac4_debug() 对 TX FIFO not-empty、status FIFO full、FIFO controller active、read-controller state、TXPAUSED 的位定义和统计语义一致；6.18 使用 FIELD_GET()，6.1.116 使用 shift/mask，未发现含义回归。
+
+#### B1.3 Flow control 与 EEE/LPI 的实际条件
+
+- N8-7 MTL TX DEBUG 的 TXPAUSED=0，GMAC TFCSTS 最终为 XFER 而不是 GEN_PAUSE；现有采样不支持“TX queue 正被 pause flow control 阻塞”作为解释。
+- 6.18 phylink MAC ops 新增/使用 mac_enable_tx_lpi、mac_disable_tx_lpi 回调；6.1.116 则在 stmmac_mac_link_up() 内调用 phy_init_eee()、stmmac_eee_init() 和 stmmac_set_eee_pls()，并使用旧的 EEE timer / xmit disable 路径。两者均有硬件 LPI timer 与软件 timer fallback，但生命周期由驱动内部管理迁移为 phylink MAC callbacks，必须作为真实执行路径差异保留。
+- 6.18 stmmac_mac_enable_tx_lpi() 只有在 STMMAC_FLAG_EN_TX_LPI_CLK_PHY_CAP 被平台设置时才使用 PHY 传入的 tx_clk_stop；默认 tx_lpi_clk_stop 来自 STMMAC_FLAG_EN_TX_LPI_CLOCKGATING。通用 DT parser 仅在 DT 存在 snps,en-tx-lpi-clockgating 时设置旧 flag；Panther DTS 没有该属性，Rockchip dwmac-rk glue 也未设置对应 LPI clock-gating flag。因此现有源码/DTS 证据不支持 Panther 启用 TX LPI clock gating；此结论是构建/源码条件确认，不是对 N8-7 当时 LPI_CTRL_STATUS 的运行时读回。
+- N8-6 曾记录 6.18 系统 EEE enabled/active；但 N8-7 G4 未采样 GMAC4_LPI_CTRL_STATUS，故目标帧发送窗口内的 LPIEN、LPITXA、LPIATE、LPITCSE 状态仍为 unknown。
+- N8-7 目标帧确实从 MTL FIFO 推进到 GMAC TX protocol engine XFER，降低了“EEE/LPI 使本帧完全无法唤醒 MAC TX engine”的可能性；但不能仅凭 XFER 排除 LPI 与 RGMII/PHY 之间的跨层时序问题。
+
+EEE/LPI 当前分级：**B/C 之间的跨层待核项**（6.18 调用模型差异和 6.18 EEE runtime-active 有证据；N8-7 目标帧瞬间 LPI 状态及 PHY 侧执行结果缺证据）。不据此修改 EEE、不做新实机测试；N8-8A-1 结合 RTL8211F PHY-mode EEE 配置、phylink negotiation 和回调调用条件继续静态核对。
+
+#### B1.4 N8-8B-1 首轮结论
+
+1. 本帧 GMAC_CONFIG.TE=1 已由 N8-7 G4 读回，不再列为未知，也不再围绕 TE 生命周期重复审查。
+2. TX queue enabled、TSF enabled、MTL FIFO not-empty/read、TXPAUSED=0、GMAC TPESTS/TFCSTS WAIT→XFER 均有既有运行时证据。
+3. 6.1.116 与 6.18 的正常 SF queue setup 语义一致；6.1.116 cut-through threshold mask 差异未被 Panther 本次 SF 配置命中。
+4. 未发现新的 DWMAC4 MTL queue/flow-control 源码差异能够解释“GMAC 内部已 XFER，但 iMac 未捕获”。
+5. 目前最后一个软件可见正向点仍是 GMAC TX protocol engine；再往后需要 RK3566 TX clock / GRF / RGMII interface 与 PHY 实际执行链证据。下一步 N8-8C-1 复用 R6、G6-B 和 GMAC clock 历史审计，重点重排真实调用者、初始化顺序和构建版本，不重复 N8-6 运行时审计。
+
 ### N8-8C：Rockchip RK3566 glue / DTS / 时钟 / pinctrl 集成（第二技术优先级）
 
 固定比较：
@@ -238,4 +291,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 IN PROGRESS；N8-8-0 历史证据回溯与身份矩阵首轮完成（PARTIAL-CLOSED），下一项为 N8-8B-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
+**当前状态：N8-8 IN PROGRESS；N8-8-0 身份矩阵 PARTIAL-CLOSED；N8-8B-1 首轮静态审查 PARTIAL-CLOSED；下一项为 N8-8C-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
