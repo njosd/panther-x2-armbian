@@ -117,6 +117,7 @@ PANTHER-X2-6.1.174-BSP-GMAC-CLOCK-ENABLE-AND-RGMII-ORDER-DIFF-20261119.md 曾依
 - 6.1.174：run #296 的源码和构建参数已确认；历史实机安装文件与官方 6.1.174.tar.gz 的逐字节同一性未确认。
 - 6.12.81：run/source/config 与运行时 Image/DTB hash 已有强证据；官方包与历史安装文件逐字节关系未确认。
 - 6.18.63 N8-7：源码 commit、G5-A2 frozen input、N8-7 patch 和最终 Etcher artifact 已确认；最终镜像内部 Image、最终 .config、完整基础 patch stack 的独立 hash 未在结项报告中逐项列明。
+- **6.18 DTB artifact identity must not be conflated:** R6-3 的早期 driver-inspection artifact DTB SHA256 为 5d2e5ff87df7a4e4e0d199efa8db24fbf8ef5143b5ba39f7b15cc50e1352df82，且与当时归档的 6.1.116 DTB 字节级相同；G5-A2 manifest 记录的 DTB SHA256 则为 5f78520e7948e3c13a9e500c021d72f1e3a80558cac4a0fb524de2801af284f0，两者不同。它们是不同构建工件，不能用 R6-3 的 hash equality 代替 N8-7 G5-A2 DTB 身份。N8-6 报告记录了 2026-12-05 运行时 DT 属性，但未单独记录该运行时 DTB 的 SHA256；运行时属性证据有效，二进制 hash 关联仍未闭环。
 - 所有版本：不以 kernel release 字符串替代 source commit；不以源码 endpoint 替代运行 Image 身份；不以 DT source 相同替代实际加载 DTB hash。
 
 **N8-8-0 阶段结论：** 五版本角色、已知源码端点、构建来源证据等级、关键资产 hash 和历史实机现象已形成统一矩阵。精确源码到历史运行 Image 的密码学级闭环并非所有版本都能取得；该缺口已显式记录，不阻止以高/中置信度源码端点继续进行静态差分，但任何结论必须注明比较限制。
@@ -202,6 +203,69 @@ EEE/LPI 当前分级：**B/C 之间的跨层待核项**（6.18 调用模型差�
 - 6.1.65、6.1.116 与 6.18.63 的设备树编译输入、overlay、DTB hash 和启动时实际加载身份。
 
 N8-6 已完成的运行时 DT/pinctrl/clock/IO-domain 只读核查不得重复。N8-8 对这些内容只比较源码、DTS 和构建输入，明确区分 DTS 声明、driver call、运行时读数与真实电气状态。
+
+### N8-8C-1：RK3566/RK3568 GMAC clock、GRF 与 powerup 执行链首轮审查（2026-12-07）
+
+**状态：首轮静态执行链审查 PARTIAL-CLOSED；下一项为 N8-8A-1。** 本节复用 R6、G6-B、N8-6 与既有 GMAC clock regression 报告；不重复 pinctrl/CRU/IO-domain 运行时读取，不访问设备。
+
+#### C1.1 版本源码路径对照
+
+| 项目 | 6.1.116 正常基线 | 6.1.174 / 6.12.81 故障线 | 6.18.63 N8-7 |
+|---|---|---|---|
+| clock enable | bulk prepare/enable；随后 enable clk_phy；检查 bulk/PHY clock 返回；等待 5ms | 逐项 clk_prepare_enable；未检查逐项返回；等待 100–200µs；设置 clk_enabled=true | bulk prepare/enable；enable clk_phy 并检查错误，失败时回滚 bulk clocks；RK3568 的 IO clock select / RMII gate helper 无 mask、实际 no-op；等待 5ms |
+| CSU | 无 CSU disable 路径 | 调用 rockchip_csu_disable(csu_aclk/pclk) | 不再调用该 CSU 路径 |
+| RGMII GRF 顺序 | CON0 delay values → CON1 interface selection + delay enable | CON1 interface selection + delay enable → CON0 delay values | generic masked interface selection（bits[6:4]）→ CON0 delay values → CON1 bit7 clear + delay enable |
+| PHY regulator | regulator_enable 错误会打印，但旧 rk_gmac_phy_power_on() 最终仍返回 0 | 同 6.1.116 | regulator_enable 错误会向上返回并使 powerup/probe 失败 |
+| powerup 调用 | rk_gmac_probe() 在 stmmac_dvr_probe() 前直接调用 rk_gmac_powerup() | 同旧式 probe 调用路径 | rk_gmac_probe() 注册 plat_dat->init；stmmac_dvr_probe() 入口立即调用 init，再进入 __stmmac_dvr_probe() |
+
+6.1.174 的源代码身份已由 run #296/job #129816642520 锁定为 ophub/linux-6.1.y-rockchip@c2f148dece4b67ebd30aefad1bdd1990f41e5633；6.12.81 为 ophub/linux-6.12.y-rockchip@661b2d8bf1284556f8876d5ed5fb80c64b22f94c。两者的 Panther RK3568 RGMII helper 与逐项 clock enable/100–200µs 等待路径在本次检查的函数范围内一致。
+
+#### C1.2 clock enable 差异的实际意义
+
+1. 6.1.174/6.12.81 的逐项 clock enable 返回值不检查；若某个 clock prepare/enable 失败，函数仍可能继续并把 clk_enabled 标为 true。这是明确的错误处理退化。
+2. 6.1.174/6.12.81 在 clocks enable 与 GRF/RGMII 配置、PHY regulator 上电之间只等待 100–200µs；6.1.116 和 6.18.63 均等待 5ms。该等待发生在 PHY regulator enable 之前，不能错误描述为“PHY 上电后少等 5ms”。
+3. CSU 调用不是 Panther 当前路径上的有效动作：6.1.174 的 rockchip_csu provider 仅匹配 rk3562-csu；6.12.81 仅匹配 rk3562-csu / rk3572-csu，没有 rk3566-csu。两版 rk_gmac_csu_init() 在 rockchip_csu_get() 失败时将句柄设为 NULL；CSU helper 对未注册 provider 或 NULL handle 返回 0。因此 Panther RK3566 的 rockchip_csu_disable() 调用是 no-op，不能将其作为当前故障原因。
+4. 6.18.63 恢复了 6.1.116 的 bulk enable + 5ms settle + enable error checking 方式。因此 6.1.174/6.12.81 的 clock enable 退化可以解释历史故障窗口中的一个高价值回归候选，但**不能单独解释 6.18.63 N8-7 仍然存在的外部帧未捕获**；6.18 已不走该退化路径。
+5. 6.18 的 phy-supply regulator error handling 更严格；N8-6 已观察到 RTL8211F 绑定、1000/full link，N8-7 也有正常 RX 与 GMAC TX engine 活动，这与 regulator enable 失败不相符。没有必要为此重复 regulator 测试。
+
+#### C1.3 RGMII GRF 写入顺序与位语义
+
+Panther 实际匹配 RK3568 ops，GMAC1 resource base 0xfe010000，实例 ID=1；phy-mode=rgmii，TX/RX delay=0x30/0x10。
+
+- 6.1.116：RK3568 专用 set_to_rgmii() 先写 CON0 的 RX/TX delay 值，再写 CON1 的 RGMII interface selection bits[6:4] 和 delay enable bits[1:0]。
+- 6.1.174/6.12.81：set_to_rgmii() 先写 CON1（interface selection + delay enable），再写 CON0 delay 值；即 enable 早于 delay value。
+- 6.18：rk3568_ops 新增 rk3568_init() 设置 GMAC1_CON1 地址和 gmac_phy_intf_sel_mask=GENMASK_U16(6,4)。rk_gmac_powerup() 先通过通用 mask path 设置 interface selection；随后 RK3568 helper 写 CON0 delay 值，再写 CON1 的 bit7 clear 与 delay enable。该顺序在 delay enable 前先装载 delay value，与 6.1.116 的关键顺序相近。
+- G6-B/TRM 核对已确认 RK3568 CON1 bit7=0 对应 RMII/RGMII，bit7=1 对应 SGMII/QSGMII。6.1.65/6.1.116 的 RGMII 写入未将 bit7 纳入 write mask；6.18 明确清 bit7。按 TRM，6.18 的显式 clear 符合 RGMII 目标，不能仅因其与旧代码不同就判为回归。
+- 两版 delay 字段仍为 CON0 RX[14:8]、TX[6:0]，enable 仍为 CON1 bit1/bit0；6.18 GRF_FIELD 与旧 HIWORD_UPDATE 的 7-bit mask/value 语义相同。
+
+因此，6.1.174/6.12.81 的 enable-before-value 顺序是实际源码差异，但 6.18 已恢复 value-before-enable。6.18 当前失败不能直接归因于 6.1.174/6.12.81 的写入顺序。
+
+#### C1.4 powerup callback 的真实调用时序更正
+
+R6 报告原先把“6.18 从 rk_gmac_probe 直接调用改为 plat_dat->init callback”推导成相对 STMMAC core probe 的时序改变。2026-12-07 对固定源码调用图复核后，已在 R6 报告中更正：
+
+- 6.1.116：rk_gmac_probe() 在调用 stmmac_dvr_probe() 之前直接调用 rk_gmac_powerup()。
+- 6.18：rk_gmac_probe() 注册 plat_dat->init=rk_gmac_init，再调用 devm_stmmac_pltfr_probe()；该路径进入 stmmac_dvr_probe()，其第一步调用 plat_dat->init()，之后才进入 __stmmac_dvr_probe()。
+
+所以两个版本都在 STMMAC core 的 __stmmac_dvr_probe() reset/初始化路径之前执行 Rockchip powerup。变化是 callback/API 归属，不是相对 core reset 的先后顺序。不得再把 callback relocation 单独列为时序回归。
+
+#### C1.5 125MHz 外部 clock 链与既有运行时证据
+
+- Panther DT 声明 clock_in_out=input，SCLK_GMAC1 parent 指向 external fixed-clock gmac1_clkin，clock-frequency=125,000,000Hz。该项是设备树/CCF 模型，不是物理测量。
+- N8-6 运行时 PHYCR2 readback 为 0x0023；按既有 RTL8211F 位域审计，bit0=CLKOUT_EN，因此软件寄存器状态显示 PHY CLKOUT enable 已置位。该证据削弱“6.18 因缺少 JL2xx1 workaround 而必然没有 CLKOUT enable”的推断；不重做 JL2xx1 事务审计。
+- 但 PHYCR2 bit0=1 不等于示波器确认 CLKOUT pin 实际输出 125MHz；N8-6 未取得 live clk_summary/rate，未测 PHY CLKOUT 波形，也未测 RGMII TXC/TXD。
+- N8-7 G4 的 GMAC_CONFIG.TE=1、MTL FIFO READ、GMAC TFCSTS=XFER 证明 MAC 内部时钟/发送状态机已活动到协议引擎；仍不证明 SoC pad 上的 RGMII 时钟/数据波形。
+- 6.18 RK3568 speed callback 对 1Gbps 设置 clk_mac_speed=125MHz。与旧版一样，clk_set_rate 错误会记录日志，但不会阻止后续 MAC enable。N8-7 GMAC_CONFIG 的 1Gbps speed 字段不能替代 CCF live rate 或引脚波形测量。
+
+#### C1.6 N8-8C-1 首轮结论与候选排序
+
+1. **历史回归候选（6.1.116→6.1.174/6.12.81）：** 逐项 clock enable 未检查错误 + settle 从 5ms 缩短到 100–200µs，源码与构建身份有直接证据，且发生在 RGMII/PHY 初始化前。属于高价值历史回归候选；尚无时钟失败日志/波形证明它就是根因。
+2. **当前 6.18.63 N8-7 故障：** 6.18 已恢复 bulk clock enable、错误检查和 5ms settle；因此前述历史回归不能单独解释 N8-7 的 GMAC 内部 XFER 后未捕获。
+3. **GRF bit7 / delay 顺序：** 6.18 显式清 bit7 符合 TRM 的 RGMII 编码；delay value-before-enable 顺序与 6.1.116 相近。没有 live GRF readback 但没有证据支持把它列为首要根因。
+4. **外部 125MHz clock：** DT parent 链与 PHYCR2 CLKOUT_EN=1 已有软件证据；物理 clock waveform 和 live CCF rate 仍 unknown。保持为硬件边界未证实项，不通过新增设备探测来填补。
+5. **callback/init 时序：** 相对 STMMAC core reset 的顺序没有变化，降级排除。
+
+**N8-8C-1 阶段结论：** 当前可用静态证据已解释 6.1.174/6.12.81 的 clock bring-up 退化，并证明 6.18 采用更接近 6.1.116 的 bulk/5ms 路径；但 N8-7 仍未跨过 MAC→RGMII 物理输出边界。下一项进入 N8-8A-1，只复核 6.18 RTL8211F/phylib/EEE/CLKOUT 实际调用条件和时序，复用既有 PHYCR2/JL2xx1/RGMII 位域结论，不重复位域审计或硬件测试。
 
 ### N8-8A：Realtek RTL8211F / phylib / phylink（第三技术优先级）
 
@@ -291,4 +355,4 @@ N8-8 最终交付：
 6. 统一根因候选矩阵，清楚标注已验证/源码确认/推断/未知；
 7. 软件修复或版本选择建议；如没有足够证据，明确结论与停止条件。
 
-**当前状态：N8-8 IN PROGRESS；N8-8-0 身份矩阵 PARTIAL-CLOSED；N8-8B-1 首轮静态审查 PARTIAL-CLOSED；下一项为 N8-8C-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
+**当前状态：N8-8 IN PROGRESS；N8-8-0 身份矩阵 PARTIAL-CLOSED；N8-8B-1 首轮静态审查 PARTIAL-CLOSED；N8-8C-1 首轮静态审查 PARTIAL-CLOSED；下一项为 N8-8A-1。** 源码到历史运行 Image 的精确绑定缺口已列明，不以猜测补齐。按单步推进，不并行触发重复 workflow，不操作 Panther 设备。
