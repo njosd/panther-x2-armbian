@@ -306,3 +306,55 @@ A/B 共用这一个交互 initramfs 和同一 3E_DATA 工具箱；只分别构�
 - object cache key 至少包含 source SHA、config blob SHA、toolchain SHA、patch SHA、workflow SHA；cache miss 才全量编译，失败优先恢复同一 key 的对象树。
 
 这只是建议的 workflow 结构，尚未创建或触发 workflow。最终 workflow 必须在触发前由 manifest 完整列出所有 SHA 和容器/host 依赖版本。
+
+
+## 9. Ethernet/TF-only build freeze review — 2026-12-07
+
+This section supersedes earlier preparation-status statements in sections 4, 7 and 8 where those statements predate the N8-9 build scripts and workflow now present in the repository.
+
+### 9.1 Correct TF controller dependency
+
+The Panther X2 board DTS maps `mmc0 = &sdhci`; the TF controller is the Rockchip DesignWare Mobile Storage Host Controller (DWCMSHC), not the legacy `dw_mmc` host. Both pinned historical config templates contain:
+
+- `CONFIG_MMC_SDHCI=y`
+- `CONFIG_MMC_SDHCI_PLTFM=y`
+- `CONFIG_MMC_SDHCI_OF_DWCMSHC=y`
+
+The build gate now explicitly requires all three options after `olddefconfig`. The previous check for `CONFIG_MMC_DW_ROCKCHIP=y` was not a sufficient TF-controller check and has been removed from the mandatory list. This is a source/configuration verification; actual Linux TF enumeration still awaits the SU08G boot test.
+
+### 9.2 Existing N8-9 workflow and scripts verified
+
+The dedicated workflow already exists at `.github/workflows/build-panther-x2-n8-9-ethernet-ab.yml`; the earlier statement that it had not yet been created is superseded. It has three ordered stages:
+
+1. Static syntax gate.
+2. One shared interactive initramfs + ARM64 3E_DATA build, using the frozen G6-A base image and BusyBox artifacts.
+3. A 6.1.134 build and Etcher artifact upload, followed only on A success by the 6.1.99 BSP build and Etcher artifact upload.
+
+All referenced GitHub Actions use full commit SHAs. A and B are separate jobs; the workflow includes per-sample cache save/restore to support retrying failed work. **The workflow has not been dispatched.**
+
+### 9.3 Existing input artifact availability
+
+GitHub Actions API confirms both required source artifacts still exist and are not expired as of this review:
+
+- Base SU08G image: run `46822082317`, artifact `15575948214`, created 2026-12-02, expires 2027-01-01; GitHub digest `2f896a7dc5d593ce656936ff1aaa73ff9ee2e47d73913f9eab0f2e8f32e8067c`.
+- G6-A initramfs/BusyBox: run `46819463117`, artifact `15575316065`, created 2026-12-02, expires 2027-01-01; GitHub digest `2f9213bce7fd42179acdca45801aa64f0f11f829d7d954301a5c5302f571133b`.
+
+The workflow verifies the downloaded base image gzip SHA, embedded U-Boot proper SHA, BusyBox binary SHA, ARM64 ELF identity and static linkage. The artifact ZIP digests above are recorded GitHub metadata; the workflow does not independently re-hash the downloaded ZIP container.
+
+### 9.4 Minimal path review
+
+- `initramfs/init` identifies the TF by MMC product name `SU08G`, then mounts only partition 2 (`3E_DATA`) and enters the interactive ARM64 environment. It does not mount eMMC or configure the network.
+- `3e/enter-3e.sh` bind-mounts `/dev`, `/proc`, `/sys` into the TF data rootfs and enters its ARM64 shell through the dynamic loader/chroot.
+- `build-kernel.sh` builds only `Image` and the Panther X2 DTB. Required GMAC/PHY and TF controller drivers are built in; no modules are packaged.
+- `pack-image.sh` modifies only a loop-mounted copy of the frozen raw-image file, verifies the final GMAC and SDHCI DTB properties, checks both ext4 filesystems, and verifies the embedded TF U-Boot proper. It has no physical block-device target and records `emmc_write=none`.
+
+### 9.5 Remaining pre-dispatch checks
+
+The source/config/action inputs are sufficiently identified for a first controlled build, but two small checks remain before dispatch:
+
+1. Run the workflow's existing static syntax gate against the current HEAD (the gate is part of the workflow and has not yet run).
+2. Confirm the build environment can access loop devices and mount filesystems under the GitHub hosted runner's privileged Docker container; this is a CI packaging prerequisite, not a Panther hardware test.
+
+The Debian package source is pinned to snapshot `20261201T000000Z`; the Arm cross-toolchain is SHA-pinned and checked during image build. The `debian:bookworm-slim` base tag and `ubuntu-24.04` hosted runner are not immutable image digests, so full bit-for-bit host-environment reproducibility is not claimed.
+
+No workflow run, kernel build, TF write, device access or eMMC write occurred during this review.
