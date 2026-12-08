@@ -31,7 +31,9 @@ UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
 [ "$BASE_GZIP_SHA" = "$EXPECTED_BASE_GZIP_SHA" ] || fail "frozen base image gzip SHA mismatch: $BASE_GZIP_SHA"
 [ "$UBOOT_SHA" = "$EXPECTED_UBOOT_SHA" ] || fail "JP-TvBox U-Boot SHA mismatch: $UBOOT_SHA"
 
-KERNELRELEASE="$(cat "$KERNEL_OUT/kernelrelease.txt")"
+KERNELRELEASE="$(sed -n 's/^kernelrelease=//p' "$KERNEL_OUT/kernelrelease.txt")"
+[ -n "$KERNELRELEASE" ] || fail "kernelrelease.txt has no kernelrelease= value"
+[ "$(grep -c '^kernelrelease=' "$KERNEL_OUT/kernelrelease.txt")" -eq 1 ] || fail "kernelrelease.txt must contain exactly one kernelrelease= value"
 # Enforce sample/source/release identity before placing kernel bytes in the image.
 MANIFEST="$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt"
 [ -s "$MANIFEST" ] || fail "kernel build manifest missing"
