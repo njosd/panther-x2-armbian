@@ -211,7 +211,7 @@ fdtget -p "$DTB" "$TF_NODE" | grep -Fxq 'non-removable' || fail "TF controller n
 
 # Add the image-level manifest before computing the immutable raw-image hash.
 {
-    echo "project=Panther-X2-Project-A-N8-9"
+    echo "project=Panther-X2-N8-9"
     echo "sample=$SAMPLE"
     echo "kernel_release=$KERNELRELEASE"
     echo "source_commit=$(grep '^source_commit=' "$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt" | cut -d= -f2-)"
@@ -298,9 +298,9 @@ RAW_BYTES="$(stat -c '%s' "$IMAGE")"
     echo "emmc_spl_reference_sha256=$EMMC_SPL_REFERENCE_SHA"
     echo "emmc_spl_current_device_check=not_performed"
     echo "image_is_self_contained_bootloader=no"
-    echo "etcher_input=$IMAGE_GZ"
+    echo "etcher_input=$(basename "$IMAGE_GZ")"
 } > "$OUTPUT_DIR/IMAGE-SHA256-MANIFEST.txt"
-sha256sum "$IMAGE_GZ" > "$OUTPUT_DIR/IMAGE-SHA256SUMS"
+(cd "$OUTPUT_DIR" && sha256sum "$(basename "$IMAGE_GZ")" > IMAGE-SHA256SUMS)
 cp "$BASE_UBOOT" "$OUTPUT_DIR/JP-TvBox-u-boot.itb"
 rm -f "$IMAGE"
 rm -rf "$MNT_ROOT"
