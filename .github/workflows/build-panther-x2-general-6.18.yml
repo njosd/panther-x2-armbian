@@ -1,0 +1,85 @@
+name: Panther X2 General Linux 6.18.67 — SU08G Ethernet test image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-panther-x2-general-6.18.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-general-linux-6.18.67-single-build
+  cancel-in-progress: false
+
+env:
+  SHARED_INPUTS_RUN_ID: "47857108001"
+  SHARED_INPUTS_ARTIFACT: "panther-x2-n8-9-shared-inputs"
+
+jobs:
+  build:
+    name: Build one general 6.18.67 SU08G Etcher image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download audited shared boot and test assets
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ env.SHARED_INPUTS_ARTIFACT }}
+          path: work/downloaded-shared
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SHARED_INPUTS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify shared payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST="$(find work/downloaded-shared -type f -name SHARED-INPUTS-MANIFEST.txt -print -quit)"
+          test -n "$MANIFEST"
+          ROOT="$(dirname "$MANIFEST")"
+          mkdir -p work/shared
+          cp -a "$ROOT"/. work/shared/
+          # The historical shared checksum file contains a non-applicable self-hash entry.
+          # Verify every other entry, including the manifest, U-Boot, base image and common payload.
+          grep -v 'SHARED-SHA256SUMS$' work/shared/SHARED-SHA256SUMS > work/shared/SHA256SUMS.verify
+          sha256sum --check work/shared/SHA256SUMS.verify
+          (cd work/shared/common && sha256sum --check COMMON-SHA256SUMS)
+          gzip -t work/shared/base/base.img.gz
+          zstd -t work/shared/common/3e-rootfs.tar.zst
+          test -s work/shared/base/JP-TvBox-u-boot.itb
+          test -s work/shared/common/initramfs.cpio.gz
+          echo "Verified immutable shared inputs; ignored only the checksum file's self-referential line."
+
+      - name: Build pinned AMD64 build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            -t panther-x2-general-6.18-buildenv \
+            -f scripts/panther-x2-general-6.18/buildenv/Dockerfile \
+            scripts/panther-x2-general-6.18/buildenv
+
+      - name: Build kernel and package Etcher image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-general-6.18-buildenv \
+            bash -lc 'WORK_ROOT=/work/general-6.18 bash scripts/panther-x2-general-6.18/build-kernel.sh work/kernel work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-general-6.18/pack-image.sh work/kernel work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output /work'
+          test -s work/output/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img.gz
+          grep -Fxq 'kernel_release=6.18.67-panther-general' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
+          grep -Fxq 'hardware_boot=NOT_RUN' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
+          sha256sum work/output/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img.gz
+
+      - name: Upload the single Etcher image and evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY
+          path: work/output/
+          if-no-files-found: error
+          retention-days: 30
