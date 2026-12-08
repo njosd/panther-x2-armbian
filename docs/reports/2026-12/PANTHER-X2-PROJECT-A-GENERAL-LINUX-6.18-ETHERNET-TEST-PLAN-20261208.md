@@ -136,3 +136,17 @@ Not yet verified:
 - Etcher image build, artifact upload, hardware boot, or physical Ethernet.
 
 No build was launched, no artifact was generated, no device was accessed, and no media was written in this phase.
+
+## 9. Shared interactive environment audit (2026-12-08)
+
+The previously uploaded N8-9 shared artifact was inspected read-only. The following findings apply to the payload bytes actually downloaded, not merely to its manifest:
+
+- The initramfs `/init` mounts procfs, sysfs, and devtmpfs, then searches `/sys/block/mmcblk*/device/name` for the exact MMC product name `SU08G`. It selects partition 2 of that identified card and mounts it at `/mnt/3e`.
+- This startup path does not assume a fixed Linux `mmcblkN` number. It does not mount eMMC, bring up eth0, change EEE, run DHCP, ping, ARP, or transmit test frames.
+- The 3E entry script bind-mounts /dev, /proc, and /sys into the TF rootfs and starts an ARM64 Bash login shell through the rootfs dynamic loader and chroot. The inspected Debian `/etc/profile`, `/etc/bash.bashrc`, and `/root/.bashrc` contain no automatic network setup commands.
+- The declared tools include `ip`, `ethtool`, `dhclient`, `ping`, `tcpdump`, `iperf3`, and `dig`. This audit confirms their paths are declared by the payload; final packaging must still verify each executable exists and is executable.
+- The existing helper scripts carry N8-9 labels and are therefore not to be copied unchanged as the new test package's user-facing startup files. Their minimal mechanics may be reused after renaming and updating the scope banner.
+- The old packer has a stale TF assertion: it expects `mmc0` to point to an SDHCI node with 8-bit, non-removable properties. The frozen 6.18.67 native Panther DTS instead maps `mmc0=sdhci (eMMC)`, `mmc1=sdmmc0 (TF)`, and `mmc2=sdmmc1 (SDIO)`. The new packer must verify the actual TF node `sdmmc0` and its controller properties, not the old N8-9 assertion.
+- The frozen base image contains the two expected labeled partitions `PANTHER_BOOT` and `3E_DATA`; the old packer replaces only those filesystems inside a generated image file. The new packer must retain that image-file-only behavior and must never open a physical block device.
+
+Audit boundary: static payload/script inspection only. No Panther hardware was accessed, no image was flashed, no physical media was written, and no kernel build was run.
