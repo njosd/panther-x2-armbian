@@ -183,9 +183,10 @@ make -C "$SRC" -j"$(nproc)" rockchip/rk3566-panther-x2.dtb \
 test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
 test -s "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" || fail "Panther DTB missing"
 test -s "$SRC/System.map" || fail "System.map missing"
-# Independently inspect the built Image banner; kernelrelease.txt alone is not enough.
-strings "$SRC/arch/arm64/boot/Image" | grep -Fq "Linux version $KERNELRELEASE" || \
-    fail "Image embedded Linux version does not match kernelrelease.txt: $KERNELRELEASE"
+# Verify the embedded release banner in the linked ELF kernel. Inspect vmlinux,
+# not the flat arm64 Image payload.
+strings "$SRC/vmlinux" | grep -Fq "Linux version $KERNELRELEASE" || \
+    fail "vmlinux embedded Linux version does not match kernelrelease.txt: $KERNELRELEASE"
 
 # The common network-diagnostic rootfs is identical for A and B.
 [ -s "$ROOTFS_TAR_ZST" ] || fail "common 3E_DATA rootfs archive missing"
