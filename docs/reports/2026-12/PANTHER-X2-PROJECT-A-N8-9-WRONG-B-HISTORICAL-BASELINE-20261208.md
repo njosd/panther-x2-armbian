@@ -129,3 +129,50 @@ A 的独立文件哈希与 SU08G 卡上文件一致；实机观察到 RTL8211F�
 - GitHub Artifact 原始 ZIP/镜像本体仍由 Artifact ID 指向；本 Markdown 不替代二进制 Artifact，也不声称把二进制镜像重新上传到仓库。
 - 原始日志如含 MAC、家庭网络地址、序列号、账号或内核指针，应按仓库隐私规则脱敏后再归档；未取得原始证据不得补造。
 - 不触发新构建、不刷写 TF、不操作 eMMC、不重复 A 已完成的采集。
+
+
+## 10. 2026-12-08 错误 B 实机运行补充与身份定义修正（优先于 §1、§7 的旧证据状态）
+
+用户已明确确认：本次实机采集对象就是错误 B。错误 B 的打包内容是**B 版本的非内核部分 + 误打包进去的 A 版本内核**。因此，错误 B 的身份不得按运行时内核版本字符串判断；uname -r、/proc/version、LOCALVERSION 等内核版本字段在这个混合包中只描述被误装入的 A 内核，不代表整个镜像属于 A。
+
+### 10.1 错误 B 的固定定义
+
+- 内核：误用了 A 版本 Linux 6.1.134 内核。
+- 内核以外的内容：属于 B 版本，包括本样本原有的 B 版非内核打包内容；不得因内核显示 A 的版本号而整体归类为 A。
+- 身份规则：**错误 B 不看内核版本号判断样本身份**。必须结合该历史 Artifact 的非内核文件、打包输入、DTB、boot.scr、uInitrd/rootfs 和 Artifact 来源识别。
+- 错误性质：构建/打包时发生跨样本内核混装；不是简单的 Manifest 字段拼写错误。
+- 历史 Artifact 原样保留，不覆盖、不重命名、不重写历史哈希。
+
+### 10.2 本次实机采集（用户终端原始输出）
+
+当前运行环境报告：
+- 板卡：Panther X2 / RK3566；4× Cortex-A55；约 4 GiB RAM。
+- uname -a /proc/version：6.1.134-n8-9-a+，构建时间 2025-04-11 03:49:10 UTC。按上述定义，这是错误 B 中误打包的 A 内核身份，不是错误 B 镜像身份。
+- /proc/cmdline：console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init。
+- 运行时 FDT 大小 114816 bytes；SHA-256 88493522abf0f0c21d92e8d808bf3a2a71bbcfa9a4d009d7b352e9b8c5350960。该值是运行时 flattened device tree 的哈希，不与磁盘 DTB 文件哈希直接等同。
+- eth0：UP / LOWER_UP；MAC 在仓库外部原始记录中保留，本档案不重复暴露完整 MAC。
+- 驱动：st_gmac；设备路径 fe010000.ethernet。
+- PHY：RTL8211F；PHY ID 0x001cc916；MDIO stmmac-0:00；RGMII。
+- 链路：1000 Mbps Full Duplex，autonegotiation enabled。
+- IPv4：192.168.9.123/24；默认网关 192.168.9.1；DNS 配置 192.168.9.1。
+- 网关 Ping：5 transmitted / 5 received / 0% loss，平均 RTT 0.598 ms。
+- ip -s link：RX 3745 packets、dropped 20、errors 0；TX 156 packets、errors/dropped/carrier/collisions 均为 0。
+- ethtool -S：TX frame count 156、RX frame count 3745；TX underflow/carrier/collision、RX CRC/alignment/run/jabber/FIFO overflow 等所列错误均为 0；fatal bus error IRQ、TX/RX process stopped 均为 0。
+- dmesg 确认 rk_gmac-dwmac fe010000.ethernet probe、DWMAC4/5、RTL8211F attach、RGMII 配置和 1Gbps Full link up。
+- /proc/config.gz 中与 A 内核一致的关键项包括 # CONFIG_MODVERSIONS is not set、CONFIG_STMMAC_SELFTESTS=y；这与历史 B 构建配置记录 CONFIG_MODVERSIONS=y、CONFIG_STMMAC_SELFTESTS disabled 不同，符合“运行的是 A 内核”的混合包解释。
+
+### 10.3 实机结论与边界
+
+**错误 B 当前混合组合的基础有线网络实机测试：PASS。** 已验证 GMAC probe、RTL8211F PHY 绑定、千兆全双工链路、IPv4 地址/默认路由、网关 ICMP 5/5 和采集时所列收发错误计数为零。
+
+该结果证明“B 版非内核内容 + A 版误打包内核”这一组合能够完成基础网络通信；**不能**作为 B 原生 6.1.99 BSP 内核的实机通过证据，也不能扩展为外网、DNS 解析、TCP/UDP、持续吞吐或长期稳定性 PASS。
+
+设备 date -u 返回 1970-01-01，属于设备时钟未设置的采集限制；报告日期以本次会话记录为准。
+
+### 10.4 后续三方样本定义
+
+1. A：A 版内核 + A 版其余内容。
+2. 错误 B：A 版误打包内核 + B 版非内核内容（本档案，不可覆盖）。
+3. 正确 B：B 版内核 + B 版非内核内容（新构建，独立 Artifact 和报告）。
+
+所有后续三方矩阵必须按上述实际组合拆分内核与非内核内容。**禁止使用 uname / 内核版本字符串将错误 B 整包归类为 A。** 对正确 B 必须增加内核二进制内嵌版本、源码 Commit、最终 .config、Image SHA、DTB SHA 与样本 Manifest 的交叉校验，防止再次发生跨样本混装。
