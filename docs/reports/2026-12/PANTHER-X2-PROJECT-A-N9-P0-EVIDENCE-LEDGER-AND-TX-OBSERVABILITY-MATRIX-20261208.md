@@ -211,3 +211,19 @@ MMC GB 字段命名与源码定义均指向 good+bad aggregate 类计数。驱�
 - tx_normal_irq_n 的 TI interrupt increment 条件：**固定源码已确认**。
 - B 快照中 213 次 clean 是否对应 timer、NAPI 或其他具体调度：**未确认**。
 - B 的 MMC 读数与目标帧物理发送的逐帧关联：**未确认**。
+
+## 11. N9 新增样本：传统/通用 Linux 6.18.7X 实机链路与 DHCP（2026-12-08）
+
+独立报告：[N9 传统 Linux 6.18.7X 网口链路与 DHCP 失败](./PANTHER-X2-PROJECT-A-N9-GENERAL-LINUX-6.18.7X-DHCP-FAIL-20261208.md)。
+
+样本 ID：**N9-GENERAL-6.18.7X-DHCP-FAIL**。本样本与 N8-5/N8-7 的 6.18.63 单帧 trace、N8-9 的 6.1.134/6.1.99 A/B 运行快照严格隔离。
+
+- 实机已观察：`eth0` 可置为 UP；`rk_gmac-dwmac fe010000.ethernet` 初始化；RTL8211F PHY 绑定；RGMII 配置；随后链路为 1Gbps/Full，RX/TX flow control。
+- 实机已观察：ISC DHCP Client 4.4.3-P1 正常启动并多次打印 DHCPDISCOVER；单轮尝试结束时报告 `No DHCPOFFERS received`，没有获得租约。
+- 独立用户空间问题：`dhclient-script` 因当前 `/bin/sh` 不支持 `$((arith))` 而报错。该问题可能影响租约后的地址/路由配置，但不能解释没有收到 DHCPOFFER。
+- 证据边界：客户端日志不能证明帧已物理发出或被对端收到；无对端 pcap、网关 ping 或双向 TCP/UDP 证据。不能据此定位 TX/RX/回程断点。
+- 包体身份边界：本轮未核对实际镜像 manifest、精确 kernel release/source commit、构建 Run/Artifact 与 SHA-256。6.18.7X 是当前测试包标签；不能把它直接等同于已冻结的 6.18.67 计划输入，也不能将打包正确性记为已验证。
+- 条件性判断：**若包体打包正确，本次结果支持“传统/通用 Linux 6.18+ 在 Panther X2 上仍未实现可用基础网络通信”的阶段性结论**；目前不应推广为所有 6.18+ 内核的普遍结论。
+- 不追加探针、不重复 DHCP；若后续需要提升证据等级，先只读核对本次实际镜像身份与既有 Artifact/SHA，不先重建或刷写。
+
+本样本不涉及 B1 RAM-only 环境，也不恢复已关闭的 Project B / 6.12 GMAC 调查。
