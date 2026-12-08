@@ -1,7 +1,7 @@
 # Panther X2 Project A — General Linux 6.18 LTS Ethernet validation build plan
 
 - Date: 2026-12-08
-- Status: **TARGET FROZEN / BUILD INPUT AUDIT IN PROGRESS**
+- Status: **TARGET FROZEN / CONFIG SEED IDENTIFIED / BUILD INPUT AUDIT IN PROGRESS**
 - Purpose: build one Etcher-ready SU08G test image using the non-RK35xx-BSP Linux 6.18.y kernel line, then test Panther X2 onboard Ethernet.
 - This is a new validation task. It does not reopen N8-9 BSP A/B testing and does not replace N9's read-only TX root-cause work.
 
@@ -68,11 +68,21 @@ Not reusable as final payload:
 - BSP DTS or BSP-specific patches.
 - Historical 6.18.63 uInitrd unless its exact startup behavior and checksum are re-audited against the current manual-only test boundary.
 
+### Configuration seed candidate inspected on 2026-12-08
+
+A broad 6.18.67 ARM64 configuration exists at `ophub/kernel` path `kernel-config/release/stable/config-6.18`.
+- Repository tree commit: `2af535ce9b9bccd4da311e220a68c1f6ac0458b5`
+- Config blob SHA: `4cd6cd3da416e751c42e129c4981cc94996b7d42`
+- File header identifies Linux/arm64 6.18.67.
+- Static inspection confirms `CONFIG_ARM64=y`, `CONFIG_ARCH_ROCKCHIP=y`, `CONFIG_MMC_DW_ROCKCHIP=y`, `CONFIG_STMMAC_ETH=y`, `CONFIG_DWMAC_ROCKCHIP=y`, `CONFIG_REALTEK_PHY=y`, `CONFIG_EXT4_FS=y`, and `CONFIG_BLK_DEV_INITRD=y`.
+- This is a **candidate seed only**, not yet proven compatible with the selected `unifreq/linux-6.18.y` commit. It was generated with Arm GNU Toolchain 15.3.Rel2; the project's previously audited GCC 14.2.1 may require `olddefconfig` normalization and config-diff review.
+- Next check: verify all TF controller/SDHCI, MMC block, initramfs compression, PHYLIB/MDIO, and Panther-specific requirements; then normalize against the exact frozen kernel source. If configuration normalization drops required options or the build exposes source/config incompatibility, stop and adjust minimally rather than switching to BSP.
+
 ## 5. Build input gates — do not start the full build until all pass
 
 1. **Source identity:** checkout exact commit `2d5847180c2c39d8b4a1b1b73a75a266e24b5ca2`; assert Makefile version is 6.18.67 and repository is the general line.
-2. **Config provenance:** locate and pin a suitable general 6.18 configuration. Do not silently reuse the old 6.18.63 Ophub config or N8-9 6.1 config. Save template SHA and final normalized `.config` SHA.
-3. **Required options:** assert ARM64/RK3566, initramfs, ext4, MMC/SDHCI/DWCMSHC TF, STMMAC/platform, Rockchip DWMAC, phylink/PHYLIB, MDIO, and Realtek PHY support are built-in (`=y`) where needed by the boot/test design.
+2. **Config strategy (not constrained by N8-9):** this is a controlled compatibility test, not a production-minimal kernel. N8-9 config is not a constraint or mandatory starting point. Prefer a known-good broad ARM64/Rockchip 6.18 config as the seed, then run `olddefconfig` against the frozen source/toolchain and make only a small, documented set of Panther test-specific adjustments. Do not aggressively strip unrelated drivers; retain broad defaults when they do not undermine test control. Save seed provenance/SHA, config-diff, and final normalized `.config` SHA.
+3. **Required options:** verify ARM64/RK3566, initramfs, ext4, MMC/SDHCI/DWCMSHC TF, STMMAC/platform, Rockchip DWMAC, phylink/PHYLIB, MDIO, and Realtek PHY support. Prefer built-in (`=y`) for components required before or during early boot; modules are acceptable for non-early components only if the test initramfs can load them reliably.
 4. **DTS:** compile the native Panther X2 DTB from this exact source commit; inspect the resulting DTB's model, GMAC1, MDIO PHY address 0, RGMII, TF controller, and UART2 console properties.
 5. **Toolchain/build environment:** pin the container/base image, GCC toolchain digest, build dependencies, action SHAs, and all external artifact identities.
 6. **Boot/test payload:** re-verify base SU08G image, U-Boot proper, interactive initramfs, and 3E_DATA tool archive by their recorded hashes. Confirm no automatic DHCP, interface-up, EEE changes, or packet transmission.
@@ -114,10 +124,11 @@ Verified from repository/source metadata:
 - Source Makefile declares Linux 6.18.67.
 - Native Panther X2 DTS exists in that source tree and includes the GMAC1/RGMII/MDIO board description.
 - Project has prior 6.18.63 general-kernel and N8-9 Etcher packaging history to reuse selectively.
+- A broad 6.18.67 ARM64 config seed has been found; key RK3566 Ethernet, Realtek PHY, MMC-DW-Rockchip, ext4, and initramfs options are enabled in the seed.
 
 Not yet verified:
-- A suitable general 6.18.67 config template and its provenance.
-- Normalized config and required built-in options.
+- Compatibility of the inspected Ophub stable 6.18.67 config seed with the selected `unifreq/linux-6.18.y` source.
+- Normalized config, complete required-option audit, and final config hash.
 - DTB compile result and binary property checks.
 - Current boot/test artifact hashes and behavior.
 - Dedicated workflow syntax and complete input pinning.
