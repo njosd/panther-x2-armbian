@@ -1,0 +1,126 @@
+# Panther X2 Project A — General Linux 6.18 LTS Ethernet validation build plan
+
+- Date: 2026-12-08
+- Status: **TARGET FROZEN / BUILD INPUT AUDIT IN PROGRESS**
+- Purpose: build one Etcher-ready SU08G test image using the non-RK35xx-BSP Linux 6.18.y kernel line, then test Panther X2 onboard Ethernet.
+- This is a new validation task. It does not reopen N8-9 BSP A/B testing and does not replace N9's read-only TX root-cause work.
+
+## 1. User decision and scope
+
+The user has chosen to pause the Rockchip RK35xx BSP kernel route and first test a conventional/general Linux 6.18.y kernel.
+
+Only the following are in scope:
+1. Boot Panther X2 from the existing approved SU08G TF test card using the already-audited mixed boot chain.
+2. Read the SU08G TF data partition.
+3. Bring up the onboard GMAC1 + RGMII + RTL8211F wired Ethernet path.
+4. Check PHY binding, link/speed/duplex, DHCP, gateway reachability, and bidirectional traffic.
+5. Capture complete UART logs and preserve the image/build manifest.
+
+Explicitly out of scope: BSP kernel source, Wi-Fi/SDIO wireless, Bluetooth, USB, GPU/NPU, display/audio/video, eMMC installation, production deployment, and unrelated peripheral adaptation.
+
+Safety constraints:
+- Build/package only; no physical media writes, Panther hardware access, flashing, or booting is performed by CI.
+- Use SU08G only if the user later chooses to flash. Never touch SN64G or eMMC.
+- No automatic network tests at boot; DHCP, ping, tcpdump, and iperf3 are manually invoked by the user after boot.
+- No kernel/DTB driver patches unless the static build audit proves a required Panther Ethernet/TF support gap and the user approves the change.
+- Do not mix this test image with N8-5/N8-7 diagnostic probes or B-native BSP artifacts.
+
+## 2. Kernel source target
+
+Selected source family: `unifreq/linux-6.18.y`, the general/non-`-rockchip` kernel line already used by the project's 6.18.63 work.
+
+Frozen source commit observed on 2026-12-08:
+- Repository: `https://github.com/unifreq/linux-6.18.y`
+- Commit: `2d5847180c2c39d8b4a1b1b73a75a266e24b5ca2`
+- Commit date: `2026-12-08T07:57:06Z`
+- The source Makefile at this commit declares `VERSION=6`, `PATCHLEVEL=18`, `SUBLEVEL=67`; expected base kernel version is **6.18.67**.
+- This is not `unifreq/linux-6.18.y-rockchip` and not the RK35xx BSP source line.
+
+The upstream kernel.org release index identifies 6.18 as an LTS line and lists 6.18.67 as the current 6.18 longterm release on 2026-12-06. Source: https://www.kernel.org/
+
+Historical comparison reference:
+- Previously audited general source: `unifreq/linux-6.18.y@aee4e352a15d636cbc484f56819c6e59474dfd9`, Linux 6.18.63.
+- That historical source and its diagnostic artifacts are reference material only; they are not to be copied as the new kernel payload.
+
+## 3. Panther X2 board support
+
+The frozen 6.18.67 general source contains:
+`arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts`
+
+The inspected DTS identifies `model = "Panther X2"`, `compatible = "panther,x2", "rockchip,rk3566"`, GMAC1 with `phy-mode = "rgmii"`, an MDIO PHY at address 0, and the board's TF/eMMC aliases. This is a static source inspection only; DTB compilation and runtime binding remain unverified for this frozen commit.
+
+The test must use the native Panther X2 DTS from the selected general source unless compilation reveals a concrete issue. Do not import the BSP DTS or apply the N8-9 B-only DTS preparation script.
+
+Wireless/BT nodes and drivers are outside the test objective. The final DTB/config must be reviewed to ensure they are not accidentally made part of the validation scope; do not spend time porting or repairing them.
+
+## 4. Reuse boundary from prior project work
+
+Reusable, subject to checksum verification:
+- N8-9 SU08G Etcher raw-image/GPT/ext4 layout and packaging checks.
+- Audited JP-TvBox U-Boot proper artifact and its SHA-256: `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`.
+- Existing mixed boot-chain assumptions: current device eMMC SPL prerequisite + TF LBA16384 U-Boot proper + TF PANTHER_BOOT payload. CI must not write eMMC.
+- Existing interactive 3E environment and manual network test approach, after verifying exact artifact identity and ensuring it does not auto-configure or transmit at boot.
+- Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1 asset digest already recorded in N8-9 materials: `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`.
+
+Not reusable as final payload:
+- N8-5/N8-7 diagnostic kernel Image and probe patches.
+- 6.1.134 or 6.1.99 kernels/configs.
+- BSP DTS or BSP-specific patches.
+- Historical 6.18.63 uInitrd unless its exact startup behavior and checksum are re-audited against the current manual-only test boundary.
+
+## 5. Build input gates — do not start the full build until all pass
+
+1. **Source identity:** checkout exact commit `2d5847180c2c39d8b4a1b1b73a75a266e24b5ca2`; assert Makefile version is 6.18.67 and repository is the general line.
+2. **Config provenance:** locate and pin a suitable general 6.18 configuration. Do not silently reuse the old 6.18.63 Ophub config or N8-9 6.1 config. Save template SHA and final normalized `.config` SHA.
+3. **Required options:** assert ARM64/RK3566, initramfs, ext4, MMC/SDHCI/DWCMSHC TF, STMMAC/platform, Rockchip DWMAC, phylink/PHYLIB, MDIO, and Realtek PHY support are built-in (`=y`) where needed by the boot/test design.
+4. **DTS:** compile the native Panther X2 DTB from this exact source commit; inspect the resulting DTB's model, GMAC1, MDIO PHY address 0, RGMII, TF controller, and UART2 console properties.
+5. **Toolchain/build environment:** pin the container/base image, GCC toolchain digest, build dependencies, action SHAs, and all external artifact identities.
+6. **Boot/test payload:** re-verify base SU08G image, U-Boot proper, interactive initramfs, and 3E_DATA tool archive by their recorded hashes. Confirm no automatic DHCP, interface-up, EEE changes, or packet transmission.
+7. **Manifest:** record source commit, kernel release, config source/hash, final config hash, DTB/Image/initramfs/U-Boot hashes, build toolchain, rootfs snapshot, image layout, and explicit no-hardware/no-media-write assertions.
+
+If a gate fails, stop at that gate and fix only that input. Do not launch multiple competing builds.
+
+## 6. Single-build and artifact policy
+
+After the above gates are frozen, run one dedicated build/package workflow:
+- One general 6.18.67 kernel Image and native Panther X2 DTB build.
+- Reuse only checksum-verified common boot/test assets.
+- Package one SU08G Etcher-ready compressed raw image.
+- Verify GPT, filesystem, boot payload, U-Boot placement/readback, compressed-image integrity, and all SHA-256 values.
+- Upload one artifact set with a unique name such as `panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY`.
+- If a job fails, resume/re-run only the failed job or step where supported; do not rebuild successful components unnecessarily.
+
+CI result is PREPARE-ONLY. It is not evidence of hardware boot or Ethernet success. The user separately decides whether to flash SU08G and perform the runtime test.
+
+## 7. Runtime acceptance sequence
+
+After the user authorizes and performs the SU08G test:
+1. Capture full UART boot log; confirm kernel release exactly identifies the general 6.18.67 build.
+2. Confirm TF data partition is readable and interactive shell is available.
+3. Inspect eth0 driver, PHY binding, link state, negotiated speed/duplex, and counters without changing settings.
+4. Manually run DHCP; record DORA result and assigned route.
+5. Ping gateway and DNS resolver.
+6. Run controlled bidirectional TCP and UDP tests with the iMac peer, preserving peer-side packet capture.
+7. Record PASS/FAIL/NOT TESTED independently for boot, TF, link, DHCP, gateway, DNS, TCP, UDP, and stability.
+
+A successful PHY link alone is not a successful Ethernet test. Driver/MAC counters alone do not prove physical delivery; peer-side capture and bidirectional traffic are required.
+
+## 8. Current status
+
+**TARGET FROZEN / BUILD INPUT AUDIT IN PROGRESS**
+
+Verified from repository/source metadata:
+- General source repository and exact commit identified.
+- Source Makefile declares Linux 6.18.67.
+- Native Panther X2 DTS exists in that source tree and includes the GMAC1/RGMII/MDIO board description.
+- Project has prior 6.18.63 general-kernel and N8-9 Etcher packaging history to reuse selectively.
+
+Not yet verified:
+- A suitable general 6.18.67 config template and its provenance.
+- Normalized config and required built-in options.
+- DTB compile result and binary property checks.
+- Current boot/test artifact hashes and behavior.
+- Dedicated workflow syntax and complete input pinning.
+- Etcher image build, artifact upload, hardware boot, or physical Ethernet.
+
+No build was launched, no artifact was generated, no device was accessed, and no media was written in this phase.
