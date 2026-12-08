@@ -111,3 +111,64 @@ N9 必须对 A 6.1.134 与 B 6.1.99 固定源码逐项定位：
 - counter 语义溯源：待完成。
 - 首个行为分歧点：未定位。
 - 新设备测试/构建/刷写：本轮未执行，也未授权。
+
+
+## 9. N9-P0 固定源码首轮映射补充（A 6.1.134 vs B-native 6.1.99）
+
+本节直接读取以下固定源码端点，不以 6.1.174 或 6.18.63 代替：
+- A：unifreq/linux-6.1.y @ c3c74d9402655c1e32aeed2276b937aa27cb067d
+- B-native：unifreq/linux-6.1.y-rockchip @ e1ae5c80f59ecd3f7cdd285c35110d21d42923d8
+
+### 9.1 第一批可直接确认的函数/文件关系
+
+| 项目 | A / 6.1.134 | B-native / 6.1.99 | 当前结论 |
+|---|---|---|---|
+| stmmac_main.c blob | f3cffb050cd1568853fc3ed31dc7dae34e032bbd | 0671017f170691ceefb30a4e641d3175fcabc58f | 文件不同 |
+| stmmac_xmit() | 函数体 7132 bytes | 函数体 7132 bytes | 逐字相同；不支持普通 TX submit 主体存在直接差异 |
+| stmmac_flush_tx_descriptors() | 函数体 688 bytes | 函数体 688 bytes | 逐字相同；均选择 descriptor size、执行 wmb()、计算 dma_tx_phy + cur_tx*desc_size、调用 set_tx_tail_ptr |
+| stmmac_tx_clean() | 签名含 bool *pending_packets | 无 pending_packets 参数 | 函数体/调度结构不同，需进一步细化 |
+| dwmac4_dma.c blob | d99fa028c6468ef988482c80dc5a941283e530f9 | d99fa028c6468ef988482c80dc5a941283e530f9 | 文件完全相同 |
+| dwmac4_lib.c blob | 7c26394f665e450a02ceeceeca8e7f7dc7e9580e | 3b9e4db3717a67f28350a4d8bf46564e29b37475 | 文件不同；已确认 reset poll interval 差异 |
+| stmmac_platform.c blob | c368ef3cd9cb4e83d19ec004a3a2a804f3532847 | be80ca6534ac99634160c54b8057efaf740f968f | 文件不同，待逐函数映射 |
+| dwmac-rk.c blob | 514f1ac0dea2d49cd4f581a48db2b02160187d0a | a0d227a6fec2cc49f5d31bcc3d37d478efde0f59 | 文件不同，平台 glue 为重点待查层 |
+
+### 9.2 已核实的 completion/reclaim 调度差异
+
+A 版 stmmac_tx_clean()：
+- 入口签名：stmmac_tx_clean(priv, budget, queue, &pending_packets)。
+- 每次进入函数立即执行 priv->xstats.tx_clean++。
+- 检查 descriptor OWN；OWN 清零后执行 dma_rmb()。
+- 根据 tx_not_ls / tx_err 判定是否增加 tx_packets、tx_pkt_n 和 queue tx_pkt_n。
+- 完成 DMA unmap、descriptor release、skb consume 与 dirty_tx 前移。
+- 若 dirty_tx != cur_tx，则设置 pending_packets=true；由 stmmac_napi_poll_tx()/stmmac_napi_poll_rxtx() 在 clean 返回后调用 stmmac_tx_timer_arm()。
+
+B-native 版 stmmac_tx_clean()：
+- 入口签名：stmmac_tx_clean(priv, budget, queue)。
+- 同样每次进入函数立即执行 priv->xstats.tx_clean++。
+- descriptor OWN 检查、dma_rmb()、tx_pkt_n 增量条件、DMA unmap、descriptor release、skb consume 的核心顺序在已读片段中一致。
+- 若 dirty_tx != cur_tx，则在 stmmac_tx_clean() 内部直接调用 stmmac_tx_timer_arm(priv, queue)。
+
+这意味着 B 的 tx_clean=213 **是函数调用/清理轮次计数，不是已清理 213 个 descriptor 或发送 213 帧**。它不能单独证明 213 帧 DMA completion。B 的 tx_pkt_n=7 与 q0_tx_pkt_n=7 则来自 last-segment 且 status 未报 tx_err 的完成统计路径；它们比 tx_clean 更接近 descriptor completion accounting，但仍不是 PHY/线路输出证明。
+
+N8-9 B 快照中 tx_normal_irq_n=0、q0_tx_irq_n=0，而 tx_clean 有调用，并不必然矛盾：TX clean 可以在 NAPI poll/timer 调度路径运行；必须继续追踪该版本 TX timer、NAPI、IRQ 计数器各自 increment 点，才能解释这组计数的来源。不得仅凭 IRQ 计数为 0 推断 clean 不可能执行。
+
+### 9.3 已确认的 DMA reset poll 间隔差异
+
+dwmac4_dma_reset()：
+- A 6.1.134：readl_poll_timeout(..., 10000, 1000000)，poll interval 10000 µs，timeout 1000000 µs。
+- B-native 6.1.99：readl_poll_timeout(..., 500, 1000000)，poll interval 500 µs，timeout 同为 1000000 µs。
+
+这是实际源码差异，但该函数属于 DMA software reset 路径；目前没有证据证明它在本次 B 实机启动时遇到 reset 延迟/超时，也没有证据证明它直接造成每帧 TX fetch 失败。列为“平台初始化候选/需确认运行条件”，不得升级为根因。
+
+### 9.4 Rockchip powerup 初步差异
+
+A/B 的 rk_gmac_powerup() 在 RGMII 分支都调用 set_to_rgmii(tx_delay, rx_delay)；B 版在调用前增加 ops/function pointer 空值检查。RGMII_ID/RXID/TXID 分支的参数处理不同，但 N8-9 live DT 显示使用普通 RGMII，因此不能将这些其他 interface mode 的差异直接关联到本机故障。
+
+此处仅完成 powerup 函数局部核对；尚未完成 A/B 对 gmac_clk_enable()、clock/reset sequence、rk3568_ops 的实际 Panther 命中函数和 GRF 写入顺序的全链追踪。
+
+### 9.5 当前判断更新
+
+1. 已排除一个简单方向：A/B 的 stmmac_xmit() 函数体相同，stmmac_flush_tx_descriptors() 函数体相同，DWMAC4 DMA ops 文件也完全相同；因此下一步不应把精力放在重复比较这几个相同函数的文本。
+2. A/B completion/reclaim 的调用/调度框架确有差异；B tx_clean 统计的正确语义已明确为调用次数，不是 descriptor 数量。
+3. DMA reset poll interval 与 Rockchip glue 存在差异，但还没有运行时因果证据。
+4. **首个行为分歧点仍未定位。** 当前最值得继续读的是 A/B TX timer/NAPI/IRQ 触发关系、stmmac_tx_clean() 全部差异、Rockchip gmac clock/reset/init 路径，以及 DMA API/IOMMU 映射配置；不进行新硬件采集。
