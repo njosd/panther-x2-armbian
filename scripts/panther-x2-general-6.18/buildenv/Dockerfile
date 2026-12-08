@@ -2,7 +2,7 @@ ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c5
 FROM --platform=linux/amd64 ${DEBIAN_BASE}
 
 ARG DEBIAN_SNAPSHOT=20261201T000000Z
-ARG TOOLCHAIN_SHA256=8020be7aa1013704756158400cb5ba438d6f09b2909795d13617b9e7bac53286
+ARG TOOLCHAIN_SHA256=ea12d99f87848009270277afe5d03fac873cb869784a39387183835f743014d9
 ARG TOOLCHAIN_URL=https://github.com/ophub/kernel/releases/download/toolchain/arm-gnu-toolchain-15.3.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
 
 ENV DEBIAN_FRONTEND=noninteractive
