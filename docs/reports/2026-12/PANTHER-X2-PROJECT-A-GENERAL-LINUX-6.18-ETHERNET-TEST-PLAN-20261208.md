@@ -60,7 +60,7 @@ Reusable, subject to checksum verification:
 - Audited JP-TvBox U-Boot proper artifact and its SHA-256: `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`.
 - Existing mixed boot-chain assumptions: current device eMMC SPL prerequisite + TF LBA16384 U-Boot proper + TF PANTHER_BOOT payload. CI must not write eMMC.
 - Existing interactive 3E environment and manual network test approach, after verifying exact artifact identity and ensuring it does not auto-configure or transmit at boot.
-- Arm GNU Toolchain 14.2.Rel1 / GCC 14.2.1 asset digest already recorded in N8-9 materials: `47aeefc02b0ee39f6d4d1812110952975542d365872a7474b5306924bca4faa1`.
+- Arm GNU Toolchain 15.3.Rel1 / GCC 15.3 is selected for this validation build. Official `ophub/kernel` release `toolchain` x86_64 → AArch64 GNU/Linux asset: `arm-gnu-toolchain-15.3.rel1-x86_64-aarch64-none-linux-gnu.tar.xz`, size 159,671,488 bytes, SHA-256 `8020be7aa1013704756158400cb5ba438d6f09b2909795d13617b9e7bac53286`. The previous N8-9 GCC 14.2.1 asset is not used for this build.
 
 Not reusable as final payload:
 - N8-5/N8-7 diagnostic kernel Image and probe patches.
@@ -75,8 +75,9 @@ A broad 6.18.67 ARM64 configuration exists at `ophub/kernel` path `kernel-config
 - Config blob SHA: `4cd6cd3da416e751c42e129c4981cc94996b7d42`
 - File header identifies Linux/arm64 6.18.67.
 - Static inspection confirms `CONFIG_ARM64=y`, `CONFIG_ARCH_ROCKCHIP=y`, `CONFIG_MMC_DW_ROCKCHIP=y`, `CONFIG_STMMAC_ETH=y`, `CONFIG_DWMAC_ROCKCHIP=y`, `CONFIG_REALTEK_PHY=y`, `CONFIG_EXT4_FS=y`, and `CONFIG_BLK_DEV_INITRD=y`.
-- This is a **candidate seed only**, not yet proven compatible with the selected `unifreq/linux-6.18.y` commit. It was generated with Arm GNU Toolchain 15.3.Rel2; the project's previously audited GCC 14.2.1 may require `olddefconfig` normalization and config-diff review.
-- Next check: verify all TF controller/SDHCI, MMC block, initramfs compression, PHYLIB/MDIO, and Panther-specific requirements; then normalize against the exact frozen kernel source. If configuration normalization drops required options or the build exposes source/config incompatibility, stop and adjust minimally rather than switching to BSP.
+- This is a **candidate seed only**, not yet proven compatible with the selected `unifreq/linux-6.18.y` commit. GCC 15.3.Rel1 is now selected to align with the seed's generation toolchain family.
+- Additional static inspection confirms `CONFIG_NET=y`, `CONFIG_PACKET=y`, `CONFIG_INET=y`, `CONFIG_MMC=y`, `CONFIG_MMC_BLOCK=y`, `CONFIG_MMC_SDHCI=y`, `CONFIG_MMC_SDHCI_PLTFM=y`, `CONFIG_MMC_SDHCI_OF_DWCMSHC=y`, `CONFIG_MMC_DW=y`, `CONFIG_MMC_DW_PLTFM=y`, `CONFIG_MMC_DW_ROCKCHIP=y`, `CONFIG_PHYLINK=y`, `CONFIG_PHYLIB=y`, `CONFIG_MDIO_BUS=y`, `CONFIG_OF_MDIO=y`, `CONFIG_SERIAL_8250=y`, `CONFIG_SERIAL_8250_CONSOLE=y`, `CONFIG_PROC_FS=y`, `CONFIG_SYSFS=y`, and `CONFIG_TMPFS=y`. `CONFIG_MDIO=m` is also present; this must be reconciled with the selected source's Kconfig dependency graph during `olddefconfig` and runtime boot strategy.
+- Next check: normalize against the exact frozen kernel source using GCC 15.3.Rel1, inspect the complete config diff and confirm the Panther Ethernet/TF dependency chain. If normalization drops a required option or reveals a source/config incompatibility, stop and adjust minimally rather than switching to BSP.
 
 ## 5. Build input gates — do not start the full build until all pass
 
@@ -124,11 +125,11 @@ Verified from repository/source metadata:
 - Source Makefile declares Linux 6.18.67.
 - Native Panther X2 DTS exists in that source tree and includes the GMAC1/RGMII/MDIO board description.
 - Project has prior 6.18.63 general-kernel and N8-9 Etcher packaging history to reuse selectively.
-- A broad 6.18.67 ARM64 config seed has been found; key RK3566 Ethernet, Realtek PHY, MMC-DW-Rockchip, ext4, and initramfs options are enabled in the seed.
+- A broad 6.18.67 ARM64 config seed has been found; static review confirms the core Ethernet, Realtek PHY, MDIO bus, MMC/SDHCI/DWCMSHC, Rockchip DWC-MMC, ext4, initramfs, serial console, and userspace filesystem options are enabled. GCC 15.3.Rel1 is selected and its asset SHA is recorded.
 
 Not yet verified:
 - Compatibility of the inspected Ophub stable 6.18.67 config seed with the selected `unifreq/linux-6.18.y` source.
-- Normalized config, complete required-option audit, and final config hash.
+- Normalized config against the frozen source, complete dependency/config-diff audit, and final config hash.
 - DTB compile result and binary property checks.
 - Current boot/test artifact hashes and behavior.
 - Dedicated workflow syntax and complete input pinning.
