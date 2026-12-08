@@ -1,7 +1,7 @@
 # Panther X2 Project A — General Linux 6.18 LTS Ethernet validation build plan
 
 - Date: 2026-12-08
-- Status: **TARGET FROZEN / CONFIG SEED IDENTIFIED / BUILD INPUT AUDIT IN PROGRESS**
+- Status: **RUNTIME TEST EXECUTED ON 6.18.7X PACKAGE / DHCP FAIL / PACKAGE IDENTITY AUDIT PENDING**
 - Purpose: build one Etcher-ready SU08G test image using the non-RK35xx-BSP Linux 6.18.y kernel line, then test Panther X2 onboard Ethernet.
 - This is a new validation task. It does not reopen N8-9 BSP A/B testing and does not replace N9's read-only TX root-cause work.
 
@@ -150,3 +150,24 @@ The previously uploaded N8-9 shared artifact was inspected read-only. The follow
 - The frozen base image contains the two expected labeled partitions `PANTHER_BOOT` and `3E_DATA`; the old packer replaces only those filesystems inside a generated image file. The new packer must retain that image-file-only behavior and must never open a physical block device.
 
 Audit boundary: static payload/script inspection only. No Panther hardware was accessed, no image was flashed, no physical media was written, and no kernel build was run.
+
+
+## 10. Runtime result update — 6.18.7X test package (2026-12-08)
+
+The earlier sections describe the frozen 6.18.67 source/build target and the pre-runtime audit state. A subsequent user-run hardware session tested a package labeled **6.18.7X**. Do not silently equate this package label with the frozen 6.18.67 source commit until its manifest and hashes are matched.
+
+Observed on Panther X2 / SU08G:
+- `ip link set dev eth0 up` succeeded.
+- `rk_gmac-dwmac` initialized; RTL8211F PHY bound; RGMII mode configured.
+- Link subsequently came up at 1Gbps/Full with RX/TX flow control.
+- ISC DHCP Client 4.4.3-P1 ran with a one-shot limit and printed DHCPDISCOVER attempts, but ended with `No DHCPOFFERS received`; no lease was obtained.
+- The TF rootfs EXT4 partition was mounted read-only with `ro,noload` to inspect existing DHCP tools. No software was installed and no persistent filesystem was intentionally modified.
+- `dhclient-script` emitted a shell arithmetic-expansion compatibility error. This is a separate post-lease configuration issue and does not explain the absence of DHCPOFFER.
+
+Runtime evidence and limitations are recorded in [N9 6.18.7X Ethernet/DHCP report](PANTHER-X2-PROJECT-A-N9-GENERAL-LINUX-6.18.7X-DHCP-FAIL-20261208.md).
+
+**Current runtime result:** link-layer negotiation PASS; DHCP FAIL; address/route, gateway, DNS, TCP/UDP and sustained bidirectional networking NOT VERIFIED.
+
+**Packaging identity remains unverified:** the session did not capture the exact kernel release/build commit, image manifest, workflow Run, Artifact identity, or SHA-256. Therefore the user’s conditional conclusion stands: if the package was correctly assembled, this is evidence that the tested conventional/general Linux 6.18+ package still does not provide working basic network communication on Panther X2. This single sample does not establish that every 6.18+ kernel is broken.
+
+No additional probe or repeated DHCP run is authorized by this record. Any next step should first be a read-only identity/hash audit of the already-used image and existing build artifact; no rebuild or reflash is implied.
