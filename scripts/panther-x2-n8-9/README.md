@@ -68,3 +68,15 @@ CI status for run `47857108001`: all five jobs completed successfully (static sy
 - Do not add optional peripheral firmware, modules, or tests merely to make either image feature-complete.
 - No TF flashing or real-device test is performed by CI. User flashes SU08G and performs the controlled Ethernet comparison.
 - Do not trigger the workflow until host/container dependencies, action SHAs, final configs, minimal DTS patch and artifact inputs are frozen.
+
+
+## 2026-12-08 实机基线与错误 B 历史样本归档（状态更新）
+
+本节覆盖上方较早的 PREPARE-ONLY / 未实机测试状态说明；历史构建记录保留，不删除。
+
+- A 实机基础网络报告：[N8-9 A / Linux 6.1.134 实机网络基线](../../docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-9-A-6.1.134-ETHERNET-BASELINE-20261208.md)。已核实 SU08G 卡上 A 文件身份；实机 RTL8211F 1Gbps Full、DHCP DORA、网关 Ping 5/5。仅基础有线网络 PASS。
+- 错误 B 独立历史档案：[N8-9 错误 B 样本历史基线档案](../../docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-9-WRONG-B-HISTORICAL-BASELINE-20261208.md)。Artifact ID `16125971989`，记录 ZIP、压缩镜像、原始镜像、Image、DTB、uInitrd、boot.scr 哈希，以及源码/配置/DTS/启动链和 A/B 差异。
+- 错误 B Manifest 的 `project=Panther-X2-Project-A-N8-9` 是历史打包元数据错误，按原样记录，不代表 B 实际内核来自 A。
+- **B 实机证据边界：**现存 B Manifest 标记 `hardware_boot=NOT_RUN`，而历史 SU08G 文件哈希对应 A。故本档案不把 A 的实机网络日志转记为 B PASS；B Artifact 构建身份已确认，B 的独立实机身份/网络证据待闭环。
+- 三方对照原则：保留 A 与错误 B 的共同项和差异项，不把任何一类提前定性为根因；待正确 B 独立归档后，再比较 A / 错误 B / 正确 B 的源码、配置、Image、DTB、启动资产、运行态和网络结果。
+- 本次只新增文档归档与索引，不触发构建、不刷写 TF、不操作 eMMC，也不重复 A 已完成的实机采集。
