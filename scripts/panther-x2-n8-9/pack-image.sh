@@ -32,6 +32,29 @@ UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
 [ "$UBOOT_SHA" = "$EXPECTED_UBOOT_SHA" ] || fail "JP-TvBox U-Boot SHA mismatch: $UBOOT_SHA"
 
 KERNELRELEASE="$(cat "$KERNEL_OUT/kernelrelease.txt")"
+# Enforce sample/source/release identity before placing kernel bytes in the image.
+MANIFEST="$KERNEL_OUT/N8-9-KERNEL-MANIFEST.txt"
+[ -s "$MANIFEST" ] || fail "kernel build manifest missing"
+MANIFEST_SAMPLE="$(grep '^sample=' "$MANIFEST" | cut -d= -f2-)"
+MANIFEST_RELEASE="$(grep '^kernel_release=' "$MANIFEST" | cut -d= -f2-)"
+MANIFEST_SOURCE="$(grep '^source_commit=' "$MANIFEST" | cut -d= -f2-)"
+MANIFEST_IMAGE_SHA="$(grep '^image_sha256=' "$MANIFEST" | cut -d= -f2-)"
+[ "$MANIFEST_SAMPLE" = "$SAMPLE" ] || fail "kernel manifest sample mismatch: $MANIFEST_SAMPLE"
+[ "$MANIFEST_RELEASE" = "$KERNELRELEASE" ] || fail "kernel manifest release mismatch"
+[ -n "$MANIFEST_IMAGE_SHA" ] || fail "kernel manifest lacks Image hash"
+ACTUAL_IMAGE_SHA="$(sha256sum "$KERNEL_OUT/boot/Image" | awk '{print $1}')"
+[ "$ACTUAL_IMAGE_SHA" = "$MANIFEST_IMAGE_SHA" ] || fail "kernel Image hash differs from build manifest"
+case "$SAMPLE" in
+  A)
+    [ "$KERNELRELEASE" = "6.1.134-n8-9-a+" ] || fail "unexpected A kernel release: $KERNELRELEASE"
+    [ "$MANIFEST_SOURCE" = "c3c74d9402655c1e32aeed2276b937aa27cb067d" ] || fail "A source commit mismatch"
+    ;;
+  B)
+    [ "$KERNELRELEASE" = "6.1.99-n8-9-b" ] || fail "unexpected B kernel release: $KERNELRELEASE"
+    [ "$MANIFEST_SOURCE" = "e1ae5c80f59ecd3f7cdd285c35110d21d42923d8" ] || fail "B source commit mismatch"
+    strings "$KERNEL_OUT/boot/Image" | grep -Fq "Linux version 6.1.99-n8-9-b" || fail "B Image does not contain the expected embedded release"
+    ;;
+esac
 IMAGE="$OUTPUT_DIR/panther-x2-n8-9-$SAMPLE-$KERNELRELEASE.img"
 IMAGE_GZ="$IMAGE.gz"
 MNT_ROOT="$OUTPUT_DIR/mnt"
