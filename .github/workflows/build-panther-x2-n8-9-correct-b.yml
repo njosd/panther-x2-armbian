@@ -54,7 +54,8 @@ jobs:
           test -s "$SHARED_ROOT/common/3e-rootfs.tar.zst"
           mkdir -p work/shared
           cp -a "$SHARED_ROOT"/. work/shared/
-          (cd "$GITHUB_WORKSPACE" && sha256sum --check work/shared/SHARED-SHA256SUMS)
+          grep -v 'SHARED-SHA256SUMS$' work/shared/SHARED-SHA256SUMS > work/shared/SHA256SUMS.verify
+          (cd "$GITHUB_WORKSPACE" && sha256sum --check work/shared/SHA256SUMS.verify)
           echo "shared_artifact_id=$SHARED_INPUTS_ARTIFACT_ID"
           echo "shared_artifact_zip_sha256=$SHARED_INPUTS_ARTIFACT_SHA256"
           echo "B-only build: A kernel and A image are not built."
