@@ -19,6 +19,7 @@ for f in "$BASE_IMAGE_GZ" "$BASE_UBOOT" "$COMMON_DIR/initramfs.cpio.gz" "$COMMON
 done
 [ -s "$KERNEL_OUT/KERNEL-MANIFEST.txt" ] || fail "kernel manifest missing"
 mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 
 BASE_SHA="$(sha256sum "$BASE_IMAGE_GZ" | awk '{print $1}')"
 UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
