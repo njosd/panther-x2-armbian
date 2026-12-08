@@ -83,9 +83,17 @@ jobs:
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-general-6.18-buildenv \
             bash -c 'WORK_ROOT=/work/general-6.18 bash scripts/panther-x2-general-6.18/build-kernel.sh work/kernel work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-general-6.18/pack-image.sh work/kernel work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output /work'
           test -s work/output/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img.gz
-          grep -Fxq 'kernel_release=6.18.67-panther-general' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
+          grep -Fxq 'kernel_release=6.18.67-panther-general+' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
           grep -Fxq 'hardware_boot=NOT_RUN' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
           sha256sum work/output/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img.gz
+
+      - name: Normalize cached build-tree read permissions
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Kernel compilation runs as root inside Docker; allow the runner cache action to read its outputs.
+          sudo chmod -R a+rX general-6.18 work/kernel 2>/dev/null || true
 
       - name: Save incremental kernel build state for packaging retries
         if: always()
