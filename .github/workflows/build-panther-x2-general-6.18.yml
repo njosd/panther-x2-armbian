@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-general-6.18-buildenv \
-            bash -lc 'WORK_ROOT=/work/general-6.18 bash scripts/panther-x2-general-6.18/build-kernel.sh work/kernel work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-general-6.18/pack-image.sh work/kernel work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output /work'
+            bash -c 'WORK_ROOT=/work/general-6.18 bash scripts/panther-x2-general-6.18/build-kernel.sh work/kernel work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-general-6.18/pack-image.sh work/kernel work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output /work'
           test -s work/output/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img.gz
           grep -Fxq 'kernel_release=6.18.67-panther-general' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
           grep -Fxq 'hardware_boot=NOT_RUN' work/output/GENERAL-6.18-IMAGE-MANIFEST.txt
