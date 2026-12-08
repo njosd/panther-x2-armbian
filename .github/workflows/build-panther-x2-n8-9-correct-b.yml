@@ -1,0 +1,84 @@
+name: Panther X2 N8-9 Correct B — B-only Etcher image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/build-panther-x2-n8-9-correct-b.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-n8-9-correct-b-only
+  cancel-in-progress: false
+
+env:
+  SHARED_INPUTS_RUN_ID: "47857108001"
+  SHARED_INPUTS_ARTIFACT: "panther-x2-n8-9-shared-inputs"
+  SHARED_INPUTS_ARTIFACT_ID: "16077231033"
+  SHARED_INPUTS_ARTIFACT_SHA256: "efb0031ec5e56097021e5ea36f431cb1dedc7b75767a37cd4675396c0844bcd3"
+
+jobs:
+  build-correct-b:
+    name: Build correct B kernel + B package only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout pinned N8-9 build definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download previously verified immutable shared inputs
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ env.SHARED_INPUTS_ARTIFACT }}
+          path: work/shared
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SHARED_INPUTS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify shared inputs and their frozen checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s work/shared/SHARED-INPUTS-MANIFEST.txt
+          test -s work/shared/SHARED-SHA256SUMS
+          (cd work/shared && sha256sum --check SHARED-SHA256SUMS)
+          test -s work/shared/base/base.img.gz
+          test -s work/shared/base/JP-TvBox-u-boot.itb
+          test -s work/shared/common/uInitrd
+          test -s work/shared/common/3e-rootfs.tar.zst
+          echo "shared_artifact_id=$SHARED_INPUTS_ARTIFACT_ID"
+          echo "shared_artifact_zip_sha256=$SHARED_INPUTS_ARTIFACT_SHA256"
+          echo "B-only build: A kernel and A image are not built."
+
+      - name: Build pinned AMD64 kernel build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            -t panther-x2-n8-9-buildenv \
+            -f scripts/panther-x2-n8-9/buildenv/Dockerfile \
+            scripts/panther-x2-n8-9/buildenv
+
+      - name: Build and package correct B only
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
+            bash -c 'WORK_ROOT=/work/n8-9-b bash scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B work/shared/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
+          grep -Fxq 'sample=B' work/output-B/N8-9-IMAGE-MANIFEST.txt
+          grep -Fxq 'kernel_release=6.1.99-n8-9-b' work/output-B/N8-9-IMAGE-MANIFEST.txt
+          grep -Fxq 'source_commit=e1ae5c80f59ecd3f7cdd285c35110d21d42923d8' work/output-B/N8-9-IMAGE-MANIFEST.txt
+          test -s work/output-B/panther-x2-n8-9-B-6.1.99-n8-9-b.img.gz
+          sha256sum work/output-B/panther-x2-n8-9-B-6.1.99-n8-9-b.img.gz
+
+      - name: Upload correct B Etcher image and build evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-n8-9-CORRECT-B-linux-6.1.99-RK35xx-Etcher-PREPARE-ONLY
+          path: work/output-B/
+          if-no-files-found: error
+          retention-days: 30
