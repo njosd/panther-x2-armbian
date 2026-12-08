@@ -1,6 +1,6 @@
 # Panther X2 Project A — N8-9 Ethernet/TF comparison build
 
-Status: **A/B Etcher PREPARE-ONLY images built and uploaded.** Run `47857108001` completed all jobs successfully. A general Linux 6.1.134 and B RK35xx BSP Linux 6.1.99 both built the kernel Image and Panther X2 DTB, passed static DTB PHY binding and TF image-layout checks, and produced uploaded Etcher images. The B-only Mali disable retry fix in commit `55c0f4a172f3f40460506515c536ab32ecf9eaeb` is validated: the cache-restored B build passed configuration checks and completed packaging. No TF flashing, hardware boot, or physical Ethernet test has occurred.
+Status: **N8-9 evidence frozen; N8-9 CLOSED for evidence collection / root cause unresolved. N9 is the active next research phase.** A/B Etcher PREPARE-ONLY images and runtime evidence are archived; see the [N8-9 evidence freeze](../../docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-9-EVIDENCE-FREEZE-20261208.md) and [N9 investigation plan](../../docs/reports/2026-12/PANTHER-X2-PROJECT-A-N9-TX-EXECUTION-DATAFLOW-ROOT-CAUSE-PLAN-20261208.md). Run `47857108001` completed all jobs successfully. A general Linux 6.1.134 and B RK35xx BSP Linux 6.1.99 both built the kernel Image and Panther X2 DTB, passed static DTB PHY binding and TF image-layout checks, and produced uploaded Etcher images. The B-only Mali disable retry fix in commit `55c0f4a172f3f40460506515c536ab32ecf9eaeb` is validated: the cache-restored B build passed configuration checks and completed packaging. No TF flashing, hardware boot, or physical Ethernet test has occurred.
 
 ## Purpose and strict scope
 
@@ -93,3 +93,8 @@ CI status for run `47857108001`: all five jobs completed successfully (static sy
 - build-kernel.sh 在编译后检查 Image 内嵌 Linux version 与 kernelrelease.txt 一致，并把 Image/DTB SHA 写入内核 Manifest。
 - pack-image.sh 独立校验样本标识、B kernel release、B 源码 Commit、Manifest 和实际 Image SHA，并再次检查 Image 内嵌版本；任何 A 内核混入 B 包都必须失败。
 - 正确 B 使用独立 B-only workflow，只复用已完成的 N8-9 shared inputs（run 47857108001 / artifact 16077231033）；不重建 A，不触碰 TF/eMMC。
+
+
+## 2026-12-08 阶段交接：N8-9 → N9
+
+N8-9 已完成证据冻结：A 6.1.134 基础网络 PASS；B-native 6.1.99 的 TX/RX 异常数据已登记；错误 B 混合包继续作为不可覆盖的独立历史样本。**N8-9 只关闭证据收集阶段，不表示根因已解决。** 不重复启动/PHY/DHCP/统计采集。后续转入 N9，重点不再是文件级源码 diff，而是同一数据包从 SKB、DMA mapping、descriptor/OWN、barrier/cache、tail pointer、DMA fetch、MTL/MAC 到 PHY/对端及 completion/reclaim 的实际执行行为和最终流向。N9 第一轮只读建立证据账本、固定源码函数映射和计数器语义表；新探针、构建、烧卡或设备操作均不由本阶段文档自动授权。
