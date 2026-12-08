@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - '.github/workflows/build-panther-x2-n8-9-correct-b.yml'
+      - 'scripts/panther-x2-n8-9/build-kernel.sh'
+      - 'scripts/panther-x2-n8-9/pack-image.sh'
 
 permissions:
   contents: read
