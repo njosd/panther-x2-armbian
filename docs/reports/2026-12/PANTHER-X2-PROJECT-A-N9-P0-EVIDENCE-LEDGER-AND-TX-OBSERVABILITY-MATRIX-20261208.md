@@ -172,3 +172,42 @@ A/B 的 rk_gmac_powerup() 在 RGMII 分支都调用 set_to_rgmii(tx_delay, rx_de
 2. A/B completion/reclaim 的调用/调度框架确有差异；B tx_clean 统计的正确语义已明确为调用次数，不是 descriptor 数量。
 3. DMA reset poll interval 与 Rockchip glue 存在差异，但还没有运行时因果证据。
 4. **首个行为分歧点仍未定位。** 当前最值得继续读的是 A/B TX timer/NAPI/IRQ 触发关系、stmmac_tx_clean() 全部差异、Rockchip gmac clock/reset/init 路径，以及 DMA API/IOMMU 映射配置；不进行新硬件采集。
+
+
+## 10. N9-P0 计数器语义首轮溯源（B-native 6.1.99）
+
+固定源码：unifreq/linux-6.1.y-rockchip @ e1ae5c80f59ecd3f7cdd285c35110d21d42923d8。
+
+| 统计字段 | 源码位置/触发条件 | 可解释内容 | 不可解释内容 |
+|---|---|---|---|
+| tx_clean | stmmac_main.c / stmmac_tx_clean() 入口处无条件 ++ | clean 函数调用次数 | 不是 descriptor 数、TX frame 数或物理发送数 |
+| tx_pkt_n | stmmac_main.c / stmmac_tx_clean()：last segment 且 status 不含 tx_err 时 ++ | 驱动完成路径认可的 TX packet 计数 | 不证明 RGMII/PHY/对端交付 |
+| q0_tx_pkt_n | per-queue txq_stats[queue].tx_pkt_n；与 tx_pkt_n 同一完成统计路径 | 指定 TX queue 的完成包统计 | 不等于 queue submit 次数 |
+| tx_normal_irq_n | dwmac4_lib.c：DMA channel interrupt status 含 DMA_CHAN_STATUS_TI 时 ++ | 收到并识别 TX normal interrupt 的次数 | 不能代表所有 TX clean 调度来源 |
+| MMC TX GB frame/octet | mmc_core.c 从 MMC TX_OCTETCOUNT_GB / TX_FRAMECOUNT_GB 寄存器读取并累加 | MAC MMC good+bad 聚合统计寄存器读值 | 不是 good-only 分类，也不是对端接收证明 |
+
+因此 B-native 某快照的 tx_clean=213 应改读为“TX clean routine 被调用 213 次”；tx_pkt_n=7 / q0_tx_pkt_n=7 则表明驱动 clean/completion 统计路径记录了 7 个无 TX error 的 last-segment packet。tx_normal_irq_n=0 只表示该计数器没有记录到 DMA TI normal interrupt；不能据此排除 TX timer/NAPI 等其他 clean 调度来源。
+
+### 10.1 IRQ 与 timer 调度路径
+
+A 6.1.134：
+- stmmac_tx_clean() 在 dirty_tx != cur_tx 时通过 pending_packets 输出待清理状态；
+- stmmac_napi_poll_tx()/stmmac_napi_poll_rxtx() 在 clean 返回后检查 pending_packets，再 arm TX timer。
+
+B-native 6.1.99：
+- stmmac_tx_clean() 在 dirty_tx != cur_tx 时直接调用 stmmac_tx_timer_arm()；
+- NAPI poll 调用 clean routine，clean 与 timer arm 的组织位置和 A 不同。
+
+两者的 timer arm 所在层级不同，但仅凭静态调用位置不能证明 B 的 timer 实际触发过，也不能解释某次统计快照中的 IRQ 来源。下一步应固定比较 stmmac_tx_timer_arm() 的实现、timer callback、IRQ handler 对 NAPI scheduling 的调用顺序，以及 B 版 qstats 的导出/聚合代码。
+
+### 10.2 MMC 计数器注意事项
+
+MMC GB 字段命名与源码定义均指向 good+bad aggregate 类计数。驱动 ethtool 读取会调用 MMC counter read/accumulate 路径；若 MMC 配置了 RESET_ON_READ，读取本身会消费硬件计数并累加软件 shadow。故不同时间的 ethtool -S 快照不能简单相减或当作独立、无副作用的瞬时读数，必须保留读取顺序与基线状态。
+
+### 10.3 证据状态
+
+- tx_clean 的调用次数语义：**固定源码已确认**。
+- tx_pkt_n / per-queue tx_pkt_n 的 completion accounting 语义：**固定源码已确认**。
+- tx_normal_irq_n 的 TI interrupt increment 条件：**固定源码已确认**。
+- B 快照中 213 次 clean 是否对应 timer、NAPI 或其他具体调度：**未确认**。
+- B 的 MMC 读数与目标帧物理发送的逐帧关联：**未确认**。
