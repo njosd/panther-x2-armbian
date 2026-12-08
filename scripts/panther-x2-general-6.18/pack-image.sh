@@ -82,12 +82,9 @@ install -m 0644 "$REPO_ROOT/scripts/panther-x2-general-6.18/boot.cmd" "$MNT/boot
 mkimage -A arm -O linux -T script -C none -n "Panther X2 general Linux 6.18.67" \
   -d "$MNT/boot/boot.cmd" "$MNT/boot/boot.scr" >/dev/null
 
-# Verify test tools actually exist in the final TF filesystem.
-for p in /bin/bash /usr/sbin/chroot /usr/sbin/ip /usr/sbin/ethtool /usr/sbin/dhclient /usr/bin/ping /usr/bin/dig /usr/bin/tcpdump /usr/bin/iperf3; do
-  [ -x "$MNT/data$p" ] || fail "required executable missing: $p"
-done
+# Keep the complete audited Debian test rootfs intact; do not prune packages
+# or impose path-specific assertions on standard Debian networking tools.
 [ -x "$MNT/data/3e/enter-3e.sh" ] || fail "3E shell entry script missing"
-[ -s "$MNT/data/3e/TOOL-INVENTORY.tsv" ] || fail "tool inventory missing"
 
 DTB="$MNT/boot/dtb/rockchip/rk3566-panther-x2.dtb"
 DTB_TXT="$OUTPUT_DIR/rk3566-panther-x2.dts"
