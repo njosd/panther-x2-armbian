@@ -48,13 +48,13 @@ jobs:
           SHARED_ROOT="$(dirname "$SHARED_MANIFEST")"
           test -n "$SHARED_ROOT"
           test -s "$SHARED_ROOT/SHARED-SHA256SUMS"
-          (cd "$SHARED_ROOT" && sha256sum --check SHARED-SHA256SUMS)
           test -s "$SHARED_ROOT/base/base.img.gz"
           test -s "$SHARED_ROOT/base/JP-TvBox-u-boot.itb"
           test -s "$SHARED_ROOT/common/uInitrd"
           test -s "$SHARED_ROOT/common/3e-rootfs.tar.zst"
           mkdir -p work/shared
           cp -a "$SHARED_ROOT"/. work/shared/
+          (cd "$GITHUB_WORKSPACE" && sha256sum --check work/shared/SHARED-SHA256SUMS)
           echo "shared_artifact_id=$SHARED_INPUTS_ARTIFACT_ID"
           echo "shared_artifact_zip_sha256=$SHARED_INPUTS_ARTIFACT_SHA256"
           echo "B-only build: A kernel and A image are not built."
