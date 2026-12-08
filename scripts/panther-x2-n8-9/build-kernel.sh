@@ -183,6 +183,9 @@ make -C "$SRC" -j"$(nproc)" rockchip/rk3566-panther-x2.dtb \
 test -s "$SRC/arch/arm64/boot/Image" || fail "kernel Image missing"
 test -s "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" || fail "Panther DTB missing"
 test -s "$SRC/System.map" || fail "System.map missing"
+# Independently inspect the built Image banner; kernelrelease.txt alone is not enough.
+strings "$SRC/arch/arm64/boot/Image" | grep -Fq "Linux version $KERNELRELEASE" || \
+    fail "Image embedded Linux version does not match kernelrelease.txt: $KERNELRELEASE"
 
 # The common network-diagnostic rootfs is identical for A and B.
 [ -s "$ROOTFS_TAR_ZST" ] || fail "common 3E_DATA rootfs archive missing"
@@ -203,6 +206,8 @@ install -m 0644 "$SRC/N8-9-DTS-ADAPTATION.txt" "$OUT_DIR/metadata/N8-9-DTS-ADAPT
     echo "source_commit=$SOURCE_SHA"
     echo "source_date_utc=$BUILD_DATE"
     echo "kernel_release=$KERNELRELEASE"
+    echo "image_sha256=$(sha256sum "$SRC/arch/arm64/boot/Image" | awk '{print $1}')"
+    echo "dtb_sha256=$(sha256sum "$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
     echo "config_repo=ophub/kernel"
     echo "config_commit=$CONFIG_SHA"
     echo "config_path=$CONFIG_PATH"
