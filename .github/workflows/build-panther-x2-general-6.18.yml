@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/build-panther-x2-general-6.18.yml'
+      - 'scripts/panther-x2-general-6.18/**'
 
 permissions:
   contents: read
