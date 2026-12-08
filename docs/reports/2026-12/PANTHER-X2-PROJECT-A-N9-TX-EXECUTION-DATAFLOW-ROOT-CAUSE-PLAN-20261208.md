@@ -1,7 +1,7 @@
 # Panther X2 Project A — N9 TX 执行行为与数据流根因定位
 
 - 阶段：**N9**
-- 状态：**PLANNED / evidence-first**
+- 状态：**N9-P0 PARTIAL COMPLETE / 新增 6.18.7X 通用内核实机失败证据；根因未闭环**
 - 前置阶段：N8-9 证据冻结完成；根因未闭环
 - 研究对象：Panther X2 / RK3566 板载 GMAC1、STMMAC/DWMAC4、RTL8211F 与相关 DMA/平台 glue 路径
 - 研究目标：定位传统 Linux 核心与 Rockchip BSP 核心在同一硬件上的 TX 实际执行行为分歧，并以证据解释 TX 数据为何未完成端到端物理发送。
@@ -136,7 +136,21 @@ PHY、RGMII delay、EEE、DTS 或 stmmac 中任一项都不能仅凭“版本不
 
 ## 8. N9 状态边界
 
-- 当前状态：**N9-P0 PARTIAL COMPLETE**。历史证据账本与 TX 执行路径观测矩阵已完成；固定 A/B 源码逐函数映射、计数器 increment/read/reset 语义仍待完成。详见 [N9-P0 证据账本与观测矩阵](PANTHER-X2-PROJECT-A-N9-P0-EVIDENCE-LEDGER-AND-TX-OBSERVABILITY-MATRIX-20261208.md)。
+- 当前状态：**N9-P0 PARTIAL COMPLETE**。历史证据账本与 TX 执行路径观测矩阵已完成；固定 A/B 源码逐函数映射、计数器 increment/read/reset 语义仍待完成。另已追加传统/通用 Linux 6.18.7X 独立实机样本：PHY/link 初始化成功但 DHCP 无 DHCPOFFER；包体身份/打包正确性仍待只读核验。详见 [N9-P0 证据账本与观测矩阵](PANTHER-X2-PROJECT-A-N9-P0-EVIDENCE-LEDGER-AND-TX-OBSERVABILITY-MATRIX-20261208.md) 与 [6.18.7X 实机结果](./PANTHER-X2-PROJECT-A-N9-GENERAL-LINUX-6.18.7X-DHCP-FAIL-20261208.md).
 - 本文不授权构建、刷写、设备运行、寄存器写入或新硬件采集。
 - 已完成第一步：只读回溯 N8-5/N8-7/N8-8/N8-9 报告，建立跨样本证据账本与执行路径观测矩阵。下一步继续只读固定 A/B 源码函数、DMA/descriptor/register 映射及计数器语义。
 - 所有结论继续标记为已验证、静态确认、推断、待验证；根因未确认前不得写成已解决。
+
+
+## 9. N9 新增实机证据：传统/通用 Linux 6.18.7X（2026-12-08）
+
+- 新样本：**N9-GENERAL-6.18.7X-DHCP-FAIL**；详细日志与边界见 [独立实机报告](./PANTHER-X2-PROJECT-A-N9-GENERAL-LINUX-6.18.7X-DHCP-FAIL-20261208.md)。
+- 已验证：GMAC 驱动初始化、RTL8211F PHY binding、RGMII 配置、1Gbps/Full carrier。
+- 已验证：ISC DHCP Client 4.4.3-P1 运行并打印 DHCPDISCOVER；最终未收到 DHCPOFFER，未取得租约。
+- 另有 dhclient-script 算术扩展不兼容错误；它影响后续配置脚本，不解释 DHCPOFFER 缺失。
+- 结论采用条件表述：若实际包体无误，本次结果支持传统/通用 Linux 6.18+ 在 Panther X2 上仍无法完成基础网络通信；但不能据此断言所有 6.18+ 版本均失败。
+- 未取得本次运行镜像的 manifest、精确 kernel release/source commit、Artifact/Run 与 SHA-256；打包正确性未验证。
+- 没有对端 pcap、网关 ping 或双向 TCP/UDP；DHCPDISCOVER 日志不是物理发送证明，TX/RX 断点仍未定位。
+- 本次不追加探针或重复 DHCP；后续若需继续，只读核实实际镜像身份及现有 Artifact/SHA。
+
+此样本独立于 6.18.63 N8-5/N8-7 单帧 trace、6.1.134/6.1.99 N8-9 A/B 样本；不涉及 B1，也不恢复已关闭的 Project B。
