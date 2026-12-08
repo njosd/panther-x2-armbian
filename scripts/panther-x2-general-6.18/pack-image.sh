@@ -95,7 +95,7 @@ GMAC="/ethernet@fe010000"
 [ "$(fdtget -t s "$DTB" "$GMAC" phy-mode)" = "rgmii" ] || fail "GMAC1 is not RGMII"
 MDIO="$GMAC/mdio"; PHY="$MDIO/ethernet-phy@0"
 [ "$(fdtget -t x "$DTB" "$PHY" reg)" = "0" ] || fail "expected PHY address 0 missing"
-[ "$(fdtget -t s "$DTB" "$GMAC" phy-handle)" = "$(fdtget -t x "$DTB" "$PHY" phandle)" ] || fail "GMAC PHY handle mismatch"
+[ "$(fdtget -t x "$DTB" "$GMAC" phy-handle)" = "$(fdtget -t x "$DTB" "$PHY" phandle)" ] || fail "GMAC PHY handle mismatch"
 
 # Resolve aliases from the actual compiled DTB. mmc1 is TF (sdmmc0); mmc0 is eMMC (sdhci).
 TF_NODE="$(fdtget -t s "$DTB" /aliases mmc1)" || fail "mmc1 TF alias missing"
