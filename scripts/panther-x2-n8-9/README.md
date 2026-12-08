@@ -80,3 +80,16 @@ CI status for run `47857108001`: all five jobs completed successfully (static sy
 - **B 实机证据边界：**现存 B Manifest 标记 `hardware_boot=NOT_RUN`，而历史 SU08G 文件哈希对应 A。故本档案不把 A 的实机网络日志转记为 B PASS；B Artifact 构建身份已确认，B 的独立实机身份/网络证据待闭环。
 - 三方对照原则：保留 A 与错误 B 的共同项和差异项，不把任何一类提前定性为根因；待正确 B 独立归档后，再比较 A / 错误 B / 正确 B 的源码、配置、Image、DTB、启动资产、运行态和网络结果。
 - 本次只新增文档归档与索引，不触发构建、不刷写 TF、不操作 eMMC，也不重复 A 已完成的实机采集。
+
+
+## 2026-12-08 错误 B 实机结论与正确 B 修复构建
+
+**错误 B 的身份规则已修正：不得看内核版本号。** 错误 B 是 B 版非内核打包内容与误打包的 A 版 6.1.134 内核组成的混合包。实机 uname 显示 A，只说明内核误装成 A；不改变整包的错误 B 身份。该混合组合已在 Panther X2 实机通过基础网络：RTL8211F / RGMII、1000Mbps Full、DHCP 地址 192.168.9.123/24、网关 Ping 5/5、采集到的 TX/RX 错误计数为 0。它不代表原生 B 6.1.99 内核已通过实机测试。
+
+详细记录：错误 B 历史基线档案 §10（../../docs/reports/2026-12/PANTHER-X2-PROJECT-A-N8-9-WRONG-B-HISTORICAL-BASELINE-20261208.md）。
+
+正确 B 构建的防错约束：
+- B 内核必须来自 unifreq/linux-6.1.y-rockchip@e1ae5c80f59ecd3f7cdd285c35110d21d42923d8，配置必须来自 ophub/kernel@bb8963e789d1be07ac41ed25a8f04de96768dc18:kernel-config/release/rk35xx/config-6.1。
+- build-kernel.sh 在编译后检查 Image 内嵌 Linux version 与 kernelrelease.txt 一致，并把 Image/DTB SHA 写入内核 Manifest。
+- pack-image.sh 独立校验样本标识、B kernel release、B 源码 Commit、Manifest 和实际 Image SHA，并再次检查 Image 内嵌版本；任何 A 内核混入 B 包都必须失败。
+- 正确 B 使用独立 B-only workflow，只复用已完成的 N8-9 shared inputs（run 47857108001 / artifact 16077231033）；不重建 A，不触碰 TF/eMMC。
