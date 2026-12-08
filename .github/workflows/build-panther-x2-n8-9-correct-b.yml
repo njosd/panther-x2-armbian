@@ -50,7 +50,7 @@ jobs:
           test -s "$SHARED_ROOT/base/base.img.gz"
           test -s "$SHARED_ROOT/base/JP-TvBox-u-boot.itb"
           test -s "$SHARED_ROOT/common/uInitrd"
-          test -s "work/shared/common/3e-rootfs.tar.zst"
+          test -s "$SHARED_ROOT/common/3e-rootfs.tar.zst"
           mkdir -p work/shared
           cp -a "$SHARED_ROOT"/. work/shared/
           echo "shared_artifact_id=$SHARED_INPUTS_ARTIFACT_ID"
