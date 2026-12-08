@@ -50,8 +50,9 @@ jobs:
           test -s "$SHARED_ROOT/base/base.img.gz"
           test -s "$SHARED_ROOT/base/JP-TvBox-u-boot.itb"
           test -s "$SHARED_ROOT/common/uInitrd"
-          test -s "$SHARED_ROOT/common/3e-rootfs.tar.zst"
-          echo "SHARED_ROOT=$GITHUB_WORKSPACE/$SHARED_ROOT" >> "$GITHUB_ENV"
+          test -s "work/shared/common/3e-rootfs.tar.zst"
+          mkdir -p work/shared
+          cp -a "$SHARED_ROOT"/. work/shared/
           echo "shared_artifact_id=$SHARED_INPUTS_ARTIFACT_ID"
           echo "shared_artifact_zip_sha256=$SHARED_INPUTS_ARTIFACT_SHA256"
           echo "B-only build: A kernel and A image are not built."
@@ -70,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm --privileged -v "$PWD:/work" -w /work panther-x2-n8-9-buildenv \
-            bash -c 'WORK_ROOT=/work/n8-9-b bash scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B $SHARED_ROOT/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B $SHARED_ROOT/common $SHARED_ROOT/base/base.img.gz $SHARED_ROOT/base/JP-TvBox-u-boot.itb work/output-B /work'
+            bash -c 'WORK_ROOT=/work/n8-9-b bash scripts/panther-x2-n8-9/build-kernel.sh B work/kernel-B $SHARED_ROOT/common/3e-rootfs.tar.zst /work && bash scripts/panther-x2-n8-9/pack-image.sh B work/kernel-B work/shared/common work/shared/base/base.img.gz work/shared/base/JP-TvBox-u-boot.itb work/output-B /work'
           grep -Fxq 'sample=B' work/output-B/N8-9-IMAGE-MANIFEST.txt
           grep -Fxq 'kernel_release=6.1.99-n8-9-b' work/output-B/N8-9-IMAGE-MANIFEST.txt
           grep -Fxq 'source_commit=e1ae5c80f59ecd3f7cdd285c35110d21d42923d8' work/output-B/N8-9-IMAGE-MANIFEST.txt
