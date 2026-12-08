@@ -26,7 +26,7 @@ UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
 [ "$UBOOT_SHA" = "$EXPECTED_UBOOT_SHA" ] || fail "U-Boot proper SHA mismatch"
 
 KERNELRELEASE="$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
-[ "$KERNELRELEASE" = "6.18.67-panther-general" ] || fail "unexpected kernel release: $KERNELRELEASE"
+[ "$KERNELRELEASE" = "6.18.67-panther-general+" ] || fail "unexpected kernel release: $KERNELRELEASE"
 IMAGE="$OUTPUT_DIR/panther-x2-general-linux-6.18.67-SU08G-Etcher-PREPARE-ONLY.img"
 IMAGE_GZ="$IMAGE.gz"
 MNT="$OUTPUT_DIR/mnt"
