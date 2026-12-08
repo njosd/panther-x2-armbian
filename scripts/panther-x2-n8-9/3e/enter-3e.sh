@@ -27,11 +27,12 @@ fi
 
 echo "Using ARM64 dynamic loader: ${LOADER#"$ROOT"}"
 
+# BusyBox mount uses the portable -o bind form; GNU mount's --bind long
+# option is not guaranteed to exist in the minimal initramfs applet.
 # Bind mounts intentionally remain for the rest of this RAM-only boot session.
-# Reboot discards them; this avoids requiring an umount applet in the minimal initramfs.
 for pair in "/dev:$ROOT/dev" "/proc:$ROOT/proc" "/sys:$ROOT/sys"; do
   src=${pair%%:*}; dst=${pair#*:}
-  mount --bind "$src" "$dst"
+  mount -o bind "$src" "$dst"
 done
 
 if test "$MODE" = "--baseline"; then
