@@ -217,3 +217,173 @@ DHCP 后 ip -s link：
 5. 记录测试前后 /proc/interrupts 与 ethtool -S 的差值，而非只看单次累计值。
 
 补测沿用当前 A 会话，不重新烧录，不操作 eMMC/SN64G，不修改网卡参数。
+
+
+## 5. A 样本补充只读采集 — GMAC DT / MDIO PHY / 驱动运行态（2026-12-08）
+
+本节依据后续补充的实机终端输出追加。所有 MAC 和家庭网络地址均按 §1 规则脱敏；未上传原始粘贴件。
+
+### 5.1 运行设备树：GMAC 节点
+
+节点：`/proc/device-tree/ethernet@fe010000`。该节点存在以下关键属性（这里只记录对照有意义的属性，不把 phandle 数值误解为时钟/复位 ID）：
+
+| 属性 | 实测值 / 原始值 | 备注 |
+|---|---|---|
+| `status` | `okay` | 节点启用 |
+| `compatible` | `rockchip,rk3568-gmac`, `snps,dwmac-4.20a` | 与前述 uevent 一致 |
+| `reg` | `00 00 00 00 fe 01 00 00 00 00 00 00 00 01 00 00` | 64-bit address/size cells；基址对应 `0xfe010000` |
+| `phy-mode` | `rgmii` | PHY interface |
+| `phy-handle` | phandle `0x4f` | 解析到下述 MDIO PHY 节点 |
+| `clock-names` | `stmmaceth mac_clk_rx mac_clk_tx clk_mac_refout aclk_mac pclk_mac clk_mac_speed ptp_ref` | 共 8 个命名时钟 |
+| `interrupt-names` | `macirq eth_wake_irq` | 两个中断名称 |
+| `interrupts` | `00 00 00 00 00 00 00 20 00 00 00 04 00 00 00 00 00 00 00 1d 00 00 00 04` | 保留原始 cells；未脱离 interrupt-parent 单独解释 |
+| `reset-names` | `stmmaceth` | 单一 reset 名称 |
+| `resets` | phandle/cell：`00 00 00 0e 00 00 00 ec` | 保留原始引用 |
+| `rockchip,grf` | phandle `0x1d` | GRF 引用 |
+| `pinctrl-names` | `default` | 默认 pinctrl |
+| `pinctrl-0` | phandles `0x48–0x4d` | 共 6 个引用 |
+| `tx_delay` | `0x30`（48） | 与启动日志 TX delay(0x30) 一致 |
+| `rx_delay` | `0x10`（16） | 与启动日志 RX delay(0x10) 一致 |
+| `snps,reset-delays-us` | `0, 20000, 100000` | 原始三 cells：`00 00 00 00 00 00 4e 20 00 01 86 a0` |
+| `snps,reset-gpio` | `00 00 00 4e 00 00 00 01 00 00 00 01` | 保留原始引用/cells，不推断 GPIO 极性语义 |
+| `snps,axi-config` | phandle `0x44` | 引用节点存在 |
+| `snps,mtl-rx-config` | phandle `0x45` | 引用节点存在 |
+| `snps,mtl-tx-config` | phandle `0x46` | 引用节点存在 |
+| `snps,mixed-burst`, `snps,reset-active-low`, `snps,tso` | 属性存在，零长度 | Boolean properties |
+
+另有 `assigned-clocks`、`assigned-clock-parents`、`clocks` 等属性，已采集其原始 phandle/cell 字节；当前记录不将 phandle 数值直接映射为时钟名称或频率。要确认实际频率仍需读取对应 clock provider/consumer 运行态，不能从 DT 引用本身推断。
+
+### 5.2 MDIO 与 PHY 节点确认
+
+通过 sysfs 软链接确认 PHY 对象：
+
+```
+/sys/class/net/eth0/phydev
+  -> ../../mdio_bus/stmmac-0/stmmac-0:00
+```
+
+PHY uevent 的关键字段：
+
+```
+DEVTYPE=PHY
+DRIVER=RTL8211F Gigabit Ethernet
+OF_NAME=ethernet-phy
+OF_FULLNAME=/ethernet@fe010000/mdio/ethernet-phy@0
+OF_COMPATIBLE_0=ethernet-phy-ieee802.3-c22
+```
+
+- `phy_id=0x001cc916`
+- `phy_interface=rgmii`
+- MDIO bus/device：`stmmac-0:00`，PHY address 0
+- PHY driver：`RTL8211F Gigabit Ethernet`
+- GMAC PHY handle 的实际解析目标为 `/ethernet@fe010000/mdio/ethernet-phy@0`。
+
+`attached_dev` 是 sysfs 目录而非普通文本文件，尝试 `cat` 返回 “Is a directory”；此项不视为 PHY 绑定失败，因为软链接、uevent、PHY ID、driver 和链路均已提供正向绑定证据。之前对 `/proc/device-tree` 做目录/文件名 grep 没有输出，不能据此判断 MDIO 节点不存在；sysfs uevent 已明确给出 PHY 的 OF_FULLNAME。
+
+### 5.3 PHY 链路协商补充
+
+`ethtool eth0` 补充读数：
+
+- Supported / Advertised：10baseT Half/Full、100baseT Half/Full、1000baseT Full。
+- Link partner advertised：10baseT Half/Full、100baseT Half/Full、1000baseT Half/Full。
+- Speed=1000Mb/s；Duplex=Full；Auto-negotiation=on；Link detected=yes。
+- master-slave cfg=preferred slave；master-slave status=slave。
+- PHYAD=0；Port=Twisted Pair；Transceiver=external。
+- Supports Wake-on=ug；Wake-on=d。
+- `ethtool -i` 再次确认 driver=`st_gmac`、version=`6.1.134-n8-9-a+`，supports-register-dump=yes、supports-priv-flags=no。
+
+### 5.4 扩展 GMAC 日志与统计快照
+
+本次 dmesg 补充确认 probe 阶段日志：
+
+```
+IRQ eth_lpi not found
+clock input or output? (input)
+TX delay(0x30)
+RX delay(0x10)
+integrated PHY? (no)
+clock input from PHY
+init for RGMII
+User ID: 0x30, Synopsys ID: 0x51
+DWMAC4/5
+DMA HW capability register supported
+RX Checksum Offload Engine supported
+TX Checksum insertion supported
+Wake-Up On Lan supported
+TSO supported
+Enable RX Mitigation via HW Watchdog Timer
+Enabled RFS Flow TC (entries=10)
+TSO feature enabled
+Using 32/32 bits DMA host/device width
+```
+
+后续统计快照（与 §2.5 的较早快照时间不同，累计值不可直接视为同一时点）：
+
+- `mmc_tx_octetcount_gb=11852`；`mmc_tx_framecount_gb=143`；`mmc_tx_underflow_error=0`；`mmc_tx_carrier_error=0`。
+- `mmc_rx_framecount_gb=1613`；`mmc_rx_octetcount_gb=123490`；`mmc_rx_crc_error=0`；`mmc_rx_align_error=0`；`mmc_rx_fifo_overflow=0`；`mmc_rx_watchdog_error=0`。
+- `tx_pkt_n=143`；`rx_pkt_n=1613`；`normal_irq_n=1616`；`rx_normal_irq_n=1611`；`tx_normal_irq_n=5`。
+- `napi_poll=10261`；`tx_clean=8650`；`q0_tx_pkt_n=143`；`q0_rx_pkt_n=1613`。
+- `fatal_bus_error_irq=0`；`rx_buf_unav_irq=0`；`rx_process_stopped_irq=0`；`tx_process_stopped_irq=0`；`rx_gmac_overflow=0`；`rx_missed_cntr=0`。
+- `phy_eee_wakeup_error_n=0`；`irq_rgmii_n=0`；`mtl_tx_status_fifo_full=0`；`mtl_tx_fifo_not_empty=0`。
+- MMC IPv4/IPv6 classifier counters：`mmc_rx_ipv4_gd=174`、`mmc_rx_ipv6_gd=8`；相应 IPv4/IPv6 header error 与 UDP/TCP checksum error 计数为 0。
+- `ip -s -s link`：RX 117038 bytes / 1613 packets，TX 9678 bytes / 143 packets；RX/TX errors、dropped、missed、carrier、collisions 均为 0；RX length/CRC/frame/FIFO/overrun 与 TX aborted/FIFO/window/heartbeat 均为 0。
+- 中断：IRQ 65 eth0 = 8538（CPU0），IRQ 66 eth0 = 0；`/proc/interrupts` 的 Err=0。
+
+这些计数器证明本次采集期间驱动/MAC 有双向收发活动且所列错误计数为零；它们不是固定负载测试，也不等价于外部对端抓包或线路层帧完整性证明。
+
+### 5.5 相关内核配置补充
+
+补充 `zcat /proc/config.gz` 的筛选输出：
+
+```
+CONFIG_MDIO=m
+CONFIG_STMMAC_ETH=y
+CONFIG_STMMAC_SELFTESTS=y
+CONFIG_STMMAC_PLATFORM=y
+CONFIG_DWMAC_DWC_QOS_ETH=y
+CONFIG_DWMAC_GENERIC=y
+CONFIG_DWMAC_MESON=y
+CONFIG_DWMAC_ROCKCHIP=y
+CONFIG_DWMAC_SUNXI=y
+CONFIG_DWMAC_SUN8I=y
+# CONFIG_DWMAC_INTEL_PLAT is not set
+# CONFIG_STMMAC_PCI is not set
+CONFIG_PHYLINK=y
+CONFIG_PHYLIB=y
+CONFIG_PHYLIB_LEDS=y
+CONFIG_REALTEK_PHY=y
+CONFIG_ROCKCHIP_PHY=y
+CONFIG_MDIO_DEVICE=y
+CONFIG_MDIO_BUS=y
+CONFIG_MDIO_DEVRES=y
+CONFIG_MDIO_SUN4I=y
+CONFIG_DMADEVICES=y
+CONFIG_DMA_ENGINE=y
+CONFIG_DMA_OF=y
+CONFIG_ROCKCHIP_GRF=y
+CONFIG_ROCKCHIP_IODOMAIN=y
+CONFIG_ROCKCHIP_IOMMU=y
+```
+
+原始 grep 结果还包含大量与本轮目标无关的 `NET_VENDOR_*` 和 USB/MIPI/显示 PHY 配置，未将其作为网络判定依据。特别是 `CONFIG_MDIO=m` 与当前实际 PHY 正常绑定的事实同时存在；本报告只记录配置实值，不在缺少模块清单/加载状态证据时推断其运行机制。
+
+### 5.6 A/B 对照价值与状态
+
+新增证据把 A 基线从“eth0/PHY/链路可用”细化到可直接对照的几层：
+
+1. **DT 层：** GMAC 节点属性、RGMII mode、TX/RX delay、reset/clock/pinctrl/GRF 引用、队列配置 phandle。
+2. **MDIO/PHY 层：** PHY 节点路径、PHY ID `0x001cc916`、MDIO address 0、PHY interface 与 driver。
+3. **MAC/驱动层：** DWMAC4/5 识别、32-bit DMA width、offload 能力、Ring/Coalesce、驱动统计。
+4. **中断/NAPI 层：** eth0 IRQ 65/66 分布、NAPI poll、TX clean 与错误计数。
+5. **链路层：** 1Gbps Full、双方 advertised modes、master/slave 状态、EEE wakeup error counter。
+
+**A 版补充采集已完成的部分：** 上述只读运行态证据已足够作为 B 版同项采集的对照模板；不需要为 A 重复采集同样数据。
+
+**仍未完成/不应误判：**
+- DT clock phandle 尚未映射到 provider 名称与实际运行频率。
+- reset/pinctrl/GRF phandle 尚未逐一反解到 provider/pad 配置；未读取或写入寄存器。
+- IRQ 65/66 的 affinity/effective affinity 尚未采集。
+- 本轮没有执行 register dump；虽然驱动报告支持 register dump，但暂不为 A 追加宽范围寄存器读取。
+- 外网、DNS、TCP/UDP、长期稳定性、断链恢复与 DHCP renew 仍按 §3 保持未验证。
+
+B 版测试时应复用同一采集项和同一命令集合；即使 B 版没有 eth0 或 PHY 未绑定，也应保留 dmesg、live DT、设备节点、内核配置和可读取的 sysfs 结果，并将不适用命令标记为 unavailable，而不是跳过整份采集。
