@@ -1,12 +1,6 @@
 name: Panther X2 Project-A N8-9 Ethernet A/B Etcher images
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/build-panther-x2-n8-9-ethernet-ab.yml'
-      - 'scripts/panther-x2-n8-9/**'
   workflow_dispatch:
     inputs:
       purpose:
