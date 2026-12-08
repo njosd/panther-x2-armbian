@@ -42,6 +42,11 @@ fi
 # Replace the old G6-A BL-01 /init. The new init enters 3E_DATA interactively
 # and deliberately does not start the interface, change EEE, run DHCP or send traffic.
 install -m 0755 "$REPO_ROOT/scripts/panther-x2-n8-9/initramfs/init" "$WORK/init"
+ENTRY_HELPER="$REPO_ROOT/scripts/panther-x2-n8-9/3e/enter-3e.sh"
+grep -Fq 'mount -o bind' "$ENTRY_HELPER" || fail "3E entry helper must use BusyBox-compatible mount -o bind"
+if grep -Fq 'mount --bind' "$ENTRY_HELPER"; then
+    fail "3E entry helper uses GNU-only mount --bind syntax incompatible with minimal BusyBox"
+fi
 if grep -Eq '^[[:space:]]*(ip[[:space:]]+link[[:space:]]+set|dhclient|ping|arping|ethtool.*--set-eee)' "$WORK/init"; then
     fail "N8-9 init unexpectedly contains automatic network actions"
 fi
