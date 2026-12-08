@@ -509,3 +509,39 @@ A source review found that the shared preparation and A/B build commands still i
 - [ ] A/B kernel source preparation, `olddefconfig`, Kconfig assertions, Image/DTB compilation, and Etcher image packaging remain unexecuted.
 
 The latest preflight run intentionally skipped `prepare-common`, Build A, and Build B. No kernel build or Etcher image has started; no physical TF, eMMC, SN64G, or Panther X2 device operation has occurred.
+
+
+## 13. Runtime discovery: N8-9 3E interactive environment was not entered — 2026-12-08
+
+### 13.1 Hardware observation
+
+During A / Linux 6.1.134 Ethernet validation, the user observed the prompt `(panther-x2-n8-9) #` and the following runtime environment:
+
+- BusyBox applets: `ash cat dmesg echo ip ls mkdir mount printf sh sleep tail test uname`.
+- `/usr/bin` does not exist.
+- `/bin/udhcpc` and `/sbin/udhcpc` do not exist.
+- The expected DHCP client is not part of the minimal initramfs BusyBox; the design instead installs `isc-dhcp-client` in the ARM64 Debian 3E_DATA rootfs and enters that rootfs through `3e/enter-3e.sh`.
+- Therefore the observation is consistent with /init falling back to its RAM initramfs shell before the 3E chroot is entered. It does not establish that the packaged 3E_DATA rootfs lacks DHCP tools.
+
+### 13.2 Source defect found and corrected
+
+The 3E entry helper previously used GNU-style `mount --bind` for /dev, /proc and /sys. The only mount applet available in the observed initramfs is BusyBox mount. The portable BusyBox form is `mount -o bind`.
+
+Corrected in commit `de3b88612ab89f8feeeeb2e407f1b09c35f2c2b2`:
+- Replace `mount --bind "$src" "$dst"` with `mount -o bind "$src" "$dst"`.
+- Preserve the same three bind mounts and the existing read-only kernel/device scope.
+
+Added a build-time guard in commit `c61b5e43f959494841cf1455f91514c5afa71189`:
+- Require the N8-9 entry helper to contain `mount -o bind`.
+- Reject `mount --bind` before producing the shared A/B common payload.
+
+The N8-9 static syntax gate passed on run `47963943356`. The runtime entry fix is not yet hardware-verified; the next A/B image build must confirm that the common initramfs enters the ARM64 3E_DATA shell and exposes `dhclient`, `ping`, `dig`, `ethtool`, `tcpdump`, and `iperf3`.
+
+### 13.3 Rebuild policy and status
+
+The dedicated workflow was adjusted in commit `36b11a4332325b679aaee6c1f27535dfe0df3adf` so a source push starts the shared-payload build followed by A and then B. The shared ARM64 Debian rootfs is built once and embedded identically into both Etcher images; A and B differ only in their kernel/DTB build payloads and their preserved historical configs.
+
+- A's previously observed 1Gbps/Full RTL8211F link result remains valid for the prior A artifact.
+- Do not use the prior A/B artifacts for the next DHCP comparison because their common 3E entry helper contains the defect described above.
+- No additional device operation is requested until both corrected Etcher artifacts are ready.
+- The pending corrected build run is `47964107544`; no new hardware test or TF/eMMC write has occurred.
