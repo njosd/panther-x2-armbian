@@ -136,7 +136,7 @@ PHY、RGMII delay、EEE、DTS 或 stmmac 中任一项都不能仅凭“版本不
 
 ## 8. N9 状态边界
 
-- 当前状态：PLANNED；尚未执行 N9-P0 源码逐项溯源和证据账本。
+- 当前状态：**N9-P0 PARTIAL COMPLETE**。历史证据账本与 TX 执行路径观测矩阵已完成；固定 A/B 源码逐函数映射、计数器 increment/read/reset 语义仍待完成。详见 [N9-P0 证据账本与观测矩阵](PANTHER-X2-PROJECT-A-N9-P0-EVIDENCE-LEDGER-AND-TX-OBSERVABILITY-MATRIX-20261208.md)。
 - 本文不授权构建、刷写、设备运行、寄存器写入或新硬件采集。
-- 允许的第一步是只读读取仓库已有报告/固定源码，并建立执行路径与证据矩阵。
+- 已完成第一步：只读回溯 N8-5/N8-7/N8-8/N8-9 报告，建立跨样本证据账本与执行路径观测矩阵。下一步继续只读固定 A/B 源码函数、DMA/descriptor/register 映射及计数器语义。
 - 所有结论继续标记为已验证、静态确认、推断、待验证；根因未确认前不得写成已解决。
