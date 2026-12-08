@@ -52,7 +52,7 @@ case "$SAMPLE" in
   B)
     [ "$KERNELRELEASE" = "6.1.99-n8-9-b" ] || fail "unexpected B kernel release: $KERNELRELEASE"
     [ "$MANIFEST_SOURCE" = "e1ae5c80f59ecd3f7cdd285c35110d21d42923d8" ] || fail "B source commit mismatch"
-    strings "$KERNEL_OUT/boot/Image" | grep -Fq "Linux version 6.1.99-n8-9-b" || fail "B Image does not contain the expected embedded release"
+    [ "$ACTUAL_IMAGE_SHA" = "$MANIFEST_IMAGE_SHA" ] || fail "B Image is not the exact binary recorded by its B kernel build manifest"
     ;;
 esac
 IMAGE="$OUTPUT_DIR/panther-x2-n8-9-$SAMPLE-$KERNELRELEASE.img"
