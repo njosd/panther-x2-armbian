@@ -194,3 +194,23 @@ Ophub 官方 RK35xx workflow 使用动态 source branch HEAD、host dependency U
 - Reviewed the execution chain: `initramfs/init` identifies SU08G by MMC product name, mounts only its p2 `3E_DATA` partition, and enters the ARM64 rootfs; the kernel build outputs only Image + Panther DTB; packaging edits a loop-mounted image file, checks GMAC and SDHCI DTB properties and verifies the embedded U-Boot proper. No physical block device or eMMC is targeted.
 - Remaining pre-dispatch checks are the workflow's own shell/Python syntax gate and confirmation that privileged Docker on the hosted runner can use loop devices and mount image filesystems. No N8-9 workflow run or kernel build has yet occurred.
 - Build environment uses Debian snapshot `20261201T000000Z` and a SHA-verified Arm GNU Toolchain 14.2.1. The Debian base image tag and hosted runner image remain mutable; do not claim bit-for-bit host-environment reproducibility.
+
+
+## 14. A 样本实机网络验证结果 — 2026-12-08
+
+A / Linux 6.1.134 已完成基础有线网络实机验证，详见 [A 版脱敏基线报告](PANTHER-X2-PROJECT-A-N8-9-A-6.1.134-ETHERNET-BASELINE-20261208.md)。
+
+**已通过：**
+- A 镜像启动 Linux 6.1.134-n8-9-a+。
+- 当前启动会话从 initramfs 手动挂载 SU08G 的 3E_DATA ext4 分区，并成功进入 Debian 12 ARM64。
+- eth0 绑定 rk_gmac-dwmac / st_gmac，识别 RTL8211F，PHY 地址 0。
+- 1000Mb/s Full Duplex，carrier=1。
+- DHCPv4 Discover/Offer/Request/ACK 成功，获取 IPv4 与默认路由。
+- RX/TX 均有数据；采集的 CRC、FIFO、overflow、carrier 等错误计数为 0。
+- 网关 ICMP 5/5 成功，0% 丢包。
+
+**独立发现：** initramfs 的 ext4 mount 参数 noatime 被当前 ext4 实现拒绝，导致自动挂载失败并落入 fallback shell。手动使用 mount -t ext4 -o rw 后成功。此问题属于 initramfs 启动挂载参数，不应与 GMAC/PHY 网络结果混为一谈。修复后的 initramfs 版本仍需后续镜像验证；本次 A 实机网络 PASS 不依赖重烧镜像。
+
+**仍待验证：** 外网 IPv4、DNS、TCP/UDP 双向数据传输、长时间稳定性及 DHCP renew。B / 6.1.99 尚未进行实机验证。
+
+A 结果只作为 N8-9 A 样本基线，不改变 B 样本测试要求，也不宣称整个 N8-9 A/B 对照完成。
