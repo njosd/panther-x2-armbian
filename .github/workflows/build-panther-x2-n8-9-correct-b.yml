@@ -43,7 +43,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SHARED_ROOT="$(find work/downloaded-shared -type f -name SHARED-INPUTS-MANIFEST.txt -printf '%h\\n' -quit)"
+          SHARED_MANIFEST="$(find work/downloaded-shared -type f -name SHARED-INPUTS-MANIFEST.txt -print -quit)"
+          test -n "$SHARED_MANIFEST"
+          SHARED_ROOT="$(dirname "$SHARED_MANIFEST")"
           test -n "$SHARED_ROOT"
           test -s "$SHARED_ROOT/SHARED-SHA256SUMS"
           (cd "$SHARED_ROOT" && sha256sum --check SHARED-SHA256SUMS)
