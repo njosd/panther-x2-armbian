@@ -77,8 +77,12 @@ mknod "$INITRD/dev/null" c 1 3
     find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 2>/dev/null | gzip -n -9 > "$OUTPUT_DIR/initramfs.cpio.gz"
 )
 gzip -dc "$OUTPUT_DIR/initramfs.cpio.gz" | cpio -t > "$OUTPUT_DIR/initramfs-file-list.txt"
-grep -Eq '^(./)?init
-grep -Eq '^(./)?bin/busybox
+archive_has() {
+    local wanted="$1"
+    awk -v wanted="$wanted" '{ path=$0; sub(/^\.\//, "", path); if (path == wanted) found=1 } END { exit !found }' "$OUTPUT_DIR/initramfs-file-list.txt"
+}
+archive_has init || fail "initramfs /init missing"
+archive_has bin/busybox || fail "initramfs BusyBox missing"
 mkimage -A arm64 -O linux -T ramdisk -C gzip -n "Panther X2 N10 Debian root switch" -d "$OUTPUT_DIR/initramfs.cpio.gz" "$OUTPUT_DIR/uInitrd" >/dev/null
 install -m 0644 "$KERNEL_OUT/boot/Image" "$MNT/boot/Image"
 install -m 0644 "$OUTPUT_DIR/uInitrd" "$MNT/boot/uInitrd"
