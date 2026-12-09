@@ -12,10 +12,10 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
       ca-certificates kmod passwd && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
 
-COPY n10-network.sh /usr/local/sbin/n10-network.sh
-COPY n10-network.service /etc/systemd/system/n10-network.service
+COPY panther-x2-network.sh /usr/local/sbin/panther-x2-network.sh
+COPY panther-x2-network.service /etc/systemd/system/panther-x2-network.service
 
-# N10 is a controlled test image: permit passwordless root autologin only
+# This is a controlled kernel-screening image: permit passwordless root autologin only
 # on the serial test console (ttyS2). Do not enable passwordless login on tty1.
 RUN passwd -d root && \
     printf 'ttyS2\n' > /etc/securetty && \
@@ -25,9 +25,9 @@ RUN passwd -d root && \
 
 # BuildKit bind-mounts /etc/hosts and /etc/hostname read-only during RUN.
 # Configure these files after exporting the rootfs in the host workflow instead.
-RUN chmod 0755 /usr/local/sbin/n10-network.sh && \
+RUN chmod 0755 /usr/local/sbin/panther-x2-network.sh && \
     mkdir -p /etc/systemd/system/multi-user.target.wants /var/log/journal /var/lib/dhcp && \
-    ln -sf ../n10-network.service /etc/systemd/system/multi-user.target.wants/n10-network.service && \
+    ln -sf ../panther-x2-network.service /etc/systemd/system/multi-user.target.wants/panther-x2-network.service && \
     ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target && \
     touch /etc/machine-id && \
     awk -F: '$1 == "root" && $2 == "" { ok=1 } END { exit !ok }' /etc/shadow && \
