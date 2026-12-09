@@ -46,13 +46,12 @@ jobs:
           sh -n scripts/panther-x2-n10/rootfs/n10-network.sh
           echo "N10 shell syntax: PASS"
 
-      - name: Restore incremental kernel build state
+      - name: Restore reusable kernel payload
+        id: kernel-payload-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
-          path: |
-            n10-build
-            work/kernel
-          key: panther-x2-n10-6.1.142-${{ hashFiles('scripts/panther-x2-n10/**', '.github/workflows/build-panther-x2-n10.yml') }}-${{ github.run_attempt }}
+          path: work/kernel
+          key: panther-x2-n10-kernel-payload-6.1.142-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
           restore-keys: |
             panther-x2-n10-6.1.142-
 
@@ -125,14 +124,54 @@ jobs:
           grep -Fxq '127.0.1.1 panther-x2-n10' work/rootfs/etc/hosts
           echo "Debian ARM64 rootfs, hostname, hosts and DHCP tools: PASS"
 
-      - name: Build 6.1.142 kernel using the single fixed config
+      - name: Reuse verified kernel payload or build 6.1.142
         shell: bash
         env:
           WORK_ROOT: ${{ github.workspace }}/n10-build
         run: |
           set -euo pipefail
-          bash scripts/panther-x2-n10/build-kernel.sh \
-            work/kernel "$GITHUB_WORKSPACE" "${{ inputs.dts_choice }}"
+          KERNEL_OUT="work/kernel"
+          SOURCE_COMMIT="23d903e9acb6e411a65609b9d93493a6e72e3286"
+          CONFIG_COMMIT="bb8963e789d1be07ac41ed25a8f04de96768dc18"
+          CONFIG_SHA256="159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27"
+          REUSE_KERNEL=no
+
+          if [ -s "$KERNEL_OUT/boot/Image" ] &&
+             [ -s "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" ] &&
+             [ -s "$KERNEL_OUT/KERNEL-MANIFEST.txt" ] &&
+             [ -s "$KERNEL_OUT/KERNEL-SHA256SUMS" ] &&
+             (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS >/dev/null) &&
+             grep -Fxq "source_commit=$SOURCE_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "config_commit=$CONFIG_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "config_template_sha256=$CONFIG_SHA256" "$KERNEL_OUT/KERNEL-MANIFEST.txt"; then
+            DTS_SELECTION="$(sed -n 's/^dts_selection=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            DTS_BLOB="$(sed -n 's/^dts_source_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            DTS_DEFAULT_BLOB="$(sed -n 's/^dts_default_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            if [ "${{ inputs.dts_choice }}" = "current_default" ]; then
+              [ "$DTS_SELECTION" = "current-version-default" ] && [ "$DTS_BLOB" = "$DTS_DEFAULT_BLOB" ] && REUSE_KERNEL=yes
+            else
+              if [ "$DTS_BLOB" = "$DTS_DEFAULT_BLOB" ] || [ "$DTS_SELECTION" = "A-version" ]; then
+                REUSE_KERNEL=yes
+              fi
+            fi
+          fi
+
+          if [ "$REUSE_KERNEL" = yes ]; then
+            echo "Verified cached kernel payload: reuse Image and Panther X2 DTB; skip kernel compilation."
+            grep -E '^(kernel_release|source_commit|config_commit|dts_selection|image_sha256|dtb_sha256)=' "$KERNEL_OUT/KERNEL-MANIFEST.txt"
+          else
+            echo "No valid matching kernel payload cache; compile kernel once."
+            rm -rf "$KERNEL_OUT"
+            bash scripts/panther-x2-n10/build-kernel.sh \
+              "$KERNEL_OUT" "$GITHUB_WORKSPACE" "${{ inputs.dts_choice }}"
+          fi
+
+      - name: Save reusable kernel payload
+        if: success()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/kernel
+          key: panther-x2-n10-kernel-payload-6.1.142-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
 
       - name: Assemble the single SU08G Etcher image
         shell: bash
@@ -146,22 +185,6 @@ jobs:
           test "$IMAGE_COUNT" -eq 1
           grep -Fxq 'hardware_boot=NOT_RUN' work/output/N10-IMAGE-MANIFEST.txt
           sha256sum work/output/*.img.gz
-
-      - name: Normalize cached build-tree permissions
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo chmod -R a+rX n10-build work/kernel 2>/dev/null || true
-
-      - name: Cache kernel build state
-        if: always()
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
-        with:
-          path: |
-            n10-build
-            work/kernel
-          key: panther-x2-n10-6.1.142-${{ hashFiles('scripts/panther-x2-n10/**', '.github/workflows/build-panther-x2-n10.yml') }}-${{ github.run_attempt }}
 
       - name: Upload the single Etcher image and its manifests
         if: success()
