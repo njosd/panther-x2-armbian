@@ -1,6 +1,6 @@
 # Panther X2 N10 — implementation baseline
 
-Status: implementation files prepared on branch `n10-6.1.142-first-build`; CI build not run; hardware boot not run.
+Status: **CLOSED — CI build PASS and hardware acceptance PASS (2026-12-09).** Linux 6.1.142 is a Panther X2 wired-network golden baseline. See [N10 closeout report](../reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md).
 
 ## Scope
 
@@ -89,19 +89,38 @@ The kernel manifest records:
 
 The image manifest additionally records initramfs and image hashes. Build-time provenance and runtime observations are separate. Missing runtime values are reported as unavailable/unknown and do not crash the DHCP service.
 
-## Safety and acceptance
+## Final status and hardware acceptance
 
-- No physical media is accessed by the workflow; only a generated image file is loop-mounted.
-- The image remains PREPARE-ONLY; `hardware_boot=NOT_RUN`.
-- SN64G and the Panther X2 eMMC are not touched.
-- No hardware boot result may be marked PASS until the user independently writes the image to the intended SU08G card, boots Panther X2, and supplies serial/network evidence.
+N10 is closed. The CI build completed and uploaded one Etcher PREPARE-ONLY artifact; the user then booted that image on Panther X2 from SU08G TF and supplied UART evidence.
 
-CI acceptance still required:
-- shell syntax and workflow validation;
-- source commit and config blob/hash checks;
-- DTS compare/selection behavior;
-- `olddefconfig` completion without manual config mutation;
-- Debian ARM64 rootfs and initramfs construction;
-- one-image packaging, partition/filesystem checks, and checksums.
+Hardware acceptance PASS:
+- Linux 6.1.142+ boots and identifies the board as Panther X2.
+- SU08G is detected as mmcblk1; its mmcblk1p2 / 3E_DATA ext4 root partition mounts.
+- Initramfs switches root to Debian GNU/Linux 12 Bookworm ARM64; systemd reaches multi-user.target.
+- Onboard Ethernet enumerates as end0 with RTL8211F Gigabit Ethernet.
+- Kernel logs link-up at 1Gbps/Full; DHCP receives DHCPOFFER and DHCPACK and records dhcp_result=SUCCESS.
+- The startup provenance/status summary is printed.
+- ttyS2 reaches root automatic login and a root shell prompt.
 
-The Actions workflow has not been dispatched. The GitHub connection available to this session can write repository objects but cannot start workflow runs; a user must start it from the repository's Actions page.
+The final summary's Link field reports down / -1Mbps / unknown even though the kernel log earlier records 1Gbps/Full link-up and DHCP succeeds. This is preserved as a summary-display inconsistency, not a failed network acceptance.
+
+Build identity:
+- Actions run: [48225239489](https://github.com/njosd/panther-x2-armbian/actions/runs/48225239489)
+- Build recipe commit: `dac59e294bc62bff9c09fcec92a084966a188b48`
+- Etcher artifact: [panther-x2-n10-6.1.142-SU08G-Etcher-PREPARE-ONLY](https://github.com/njosd/panther-x2-armbian/actions/runs/48225239489/artifacts/16248235453)
+- Compressed artifact SHA-256: `f4ab30fde8b305aebee0294b562df448a49a2a4234aae58bc914c654f85723a3`
+- Kernel source: `unifreq/linux-6.1.y@23d903e9acb6e411a65609b9d93493a6e72e3286`
+- Kernel Image SHA-256: `0a8f1fc77dfd951ac390923eb7d3339e2ca911416b0841d00ecd7fd4c21bff45`
+- DTB SHA-256: `b689bd45d298961b0d49cabbdb32fdccb03b4ac6c9f3175ea0158a49b14011ec`
+
+The redacted UART excerpt and its manifest are archived under `evidence/uart/`. The original complete transcript remains private.
+
+Safety:
+- The image booted from SU08G TF. N10 initramfs did not mount eMMC.
+- SN64G was not part of this test.
+- The root password is empty and ttyS2 automatic login is enabled for test convenience only; this is not a production security configuration.
+- No throughput, ping, EEE/PHY tuning, packet injection, or long-term stability claim is made.
+
+## Next stage
+
+N11 is the next independent version-screening stage. Reuse the N10 packaging and acceptance workflow to test the final candidate in the already established known-good network version range. Do not mix N11 into N10, do not rebuild N10 without a concrete evidence gap, and do not start duplicate concurrent image builds. The exact N11 candidate remains subject to the existing version-range evidence and is not guessed in this closeout document.
