@@ -171,6 +171,15 @@ jobs:
             REUSE_KERNEL=yes
           fi
 
+          if [ "$REUSE_KERNEL" = yes ]; then
+            if [ "$DTS_CHOICE" = auto ]; then
+              grep -Fxq "dts_selected_source=current-version-default" "$KERNEL_OUT/KERNEL-MANIFEST.txt" || REUSE_KERNEL=no
+            else
+              grep -Fxq "dts_selected_source=A-version" "$KERNEL_OUT/KERNEL-MANIFEST.txt" || REUSE_KERNEL=no
+              grep -Fxq "dts_selected_git_blob_sha1=$A_DTS_BLOB" "$KERNEL_OUT/KERNEL-MANIFEST.txt" || REUSE_KERNEL=no
+            fi
+          fi
+
           if [ "$REUSE_KERNEL" != yes ]; then
             echo "No valid exact N12B cache payload; compile requested source commit."
             rm -rf "$KERNEL_OUT"
