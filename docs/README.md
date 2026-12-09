@@ -1,6 +1,13 @@
 # 文档总索引
 
-本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据。
+本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的 N10/N11 内核版本筛选记录。
+
+## 独立版本筛选线：N10 / N11
+
+- [N10 Linux 6.1.142 有线网络黄金基线与结项（2026-12-09）](reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：CI 与实机验收 PASS；SU08G TF 启动 Debian 12、RTL8211F 1Gbps/Full、DHCP 成功、启动摘要和 ttyS2 root 自动登录均已验证。UART 脱敏摘录位于 `../evidence/uart/`。N10 已 CLOSED。
+- **N11 下一步**：复用 N10 的单镜像 Etcher 打包流程和硬件验收标准，筛选既定候选范围内最后一个网络正常的版本。N11 独立于项目 A，不重跑 N10，也不并行构建同一候选镜像。
+
+## 当前唯一执行主线：项目 A
 
 ## 当前唯一执行主线：项目 A
 - [N8-5 P2/P3 单帧 TX 运行时证据与 MMC 统计复核（2026-12-05，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：单帧 descriptor completion/reclaim 已验证；MMC TX 聚合计数记录一帧/68 字节，good-only 值未保留；发送后既有 GMAC Reg0 解码为 GMAC_CONFIG、TE=1/RE=1；与 6.1.116 黄金基线对照后确认广播分类/长度桶零值无判别力。
