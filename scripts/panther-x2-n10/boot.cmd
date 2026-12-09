@@ -1,7 +1,7 @@
-# Panther X2 N10 6.1.142 single-version screening image.
+# Panther X2 parameterized kernel screening image.
 # Existing eMMC SPL prerequisite -> TF U-Boot proper -> TF kernel/initramfs/DTB.
 setenv bootargs 'console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init'
-echo "Panther X2 N10 PREPARE-ONLY: kernel boot, TF, Ethernet enumeration and DHCP"
+echo "Panther X2 PREPARE-ONLY: kernel boot, TF, Ethernet enumeration and DHCP"
 if mmc dev 1; then
   if load mmc 1:1 0x00280000 /Image; then
     if load mmc 1:1 0x0a200000 /uInitrd; then
