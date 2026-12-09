@@ -1,8 +1,8 @@
 # 文档总索引
 
-本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的 N10/N11 内核版本筛选记录。
+本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
-## 独立版本筛选线：N10 / N11
+## 独立内核版本筛选线：通用 Etcher 打包体系
 
 - [N10 Linux 6.1.142 有线网络黄金基线与结项（2026-12-09）](reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：CI 与实机验收 PASS；SU08G TF 启动 Debian 12、RTL8211F 1Gbps/Full、DHCP 成功、启动摘要和 ttyS2 root 自动登录均已验证。UART 脱敏摘录位于 `../evidence/uart/`。N10 已 CLOSED。
 - 原 N10 单版本 Workflow 已原位通用化，版本与完整源码 commit 参数化；配置/DTS 约束、根文件系统、网络服务、分区布局、镜像检查均共用，缓存按完整 commit 隔离。下一样本为 6.1.160（`e329a16684894999cd305f06a7154b0a81f01a5d`），不另建 N11 打包脚本。
