@@ -1,10 +1,10 @@
-# Panther X2 N10 — implementation baseline
+# Panther X2 kernel screening — shared implementation baseline
 
 Status: **CLOSED — CI build PASS and hardware acceptance PASS (2026-12-09).** Linux 6.1.142 is a Panther X2 wired-network golden baseline. See [N10 closeout report](../reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md).
 
 ## Scope
 
-N10 is a single-version kernel screening image. The first run is Linux 6.1.142. It checks only:
+The N10 implementation has been generalized into a parameterized kernel-screening pipeline. Linux 6.1.142 remains the first hardware-validated golden baseline; later versions are supplied as a version plus exact source commit. The shared pipeline checks only:
 
 - kernel boot;
 - SU08G TF detection and root filesystem startup;
@@ -27,12 +27,14 @@ Pinned candidate template (source identity audited previously; no separate user 
 
 The build verifies both blob identity and SHA256 before using this candidate. No Kconfig override or required-driver assertion is present.
 
-## First kernel source
+## First validated kernel source
 
 - Repository: `unifreq/linux-6.1.y`
+- Version: `6.1.142`
 - Commit: `23d903e9acb6e411a65609b9d93493a6e72e3286`
 - Commit subject: `up to 6.1.142`
-- Source branch recorded: `main` (the repository branch containing the pinned commit).
+
+The generalized workflow accepts `kernel_version` and a full `kernel_commit` as required inputs. The build verifies that the Kbuild release begins with the requested version and records the exact commit.
 
 The source repository is a conventional Linux kernel tree; its README directs builders to the normal kernel build documentation. The implementation uses Kbuild directly. The cross-compiler is supplied by the Ubuntu Actions runner's unpinned `gcc-aarch64-linux-gnu` package and its actual version is recorded in the manifest; no custom toolchain archive or version pin is introduced.
 
@@ -52,7 +54,7 @@ For every target kernel independently, the build:
 4. If different, honors the workflow choice: A-version DTS or target-version default DTS.
 5. Stops if either required DTS is absent; it does not silently fall back.
 
-For 6.1.142 the DTS was already found identical to A-version, so the first run automatically uses the target version's default DTS. The workflow choice is therefore ignored for this first build.
+For 6.1.142 the DTS was found identical to A-version, so the target-version default was selected automatically. Every later target commit is independently compared against the same A-version DTS blob; the choice is only used when they differ.
 
 ## Runtime environment and boot
 
@@ -68,11 +70,11 @@ Build provenance is copied into `/etc/n10-build-manifest` and emitted by the net
 - Kernel build: `scripts/panther-x2-n10/build-kernel.sh`
 - Image packaging: `scripts/panther-x2-n10/pack-image.sh`
 - Rootfs: `scripts/panther-x2-n10/rootfs/Dockerfile`
-- Runtime network service: `scripts/panther-x2-n10/rootfs/n10-network.service` and `n10-network.sh`
+- Runtime network service: `scripts/panther-x2-n10/rootfs/panther-x2-network.service` and `panther-x2-network.sh`
 - Initramfs: `scripts/panther-x2-n10/initramfs/init`
 - U-Boot script: `scripts/panther-x2-n10/boot.cmd`
 
-The workflow is one manual entry point, one serial job, one selected kernel version, and one Etcher image. It downloads the existing N8-9 shared artifact only for the frozen SU08G base image and U-Boot input, then verifies the individual file SHA256 values. It does not reuse the N8-9 diagnostic rootfs.
+The workflow is one manual entry point, one serial job, parameterized by kernel version and exact source commit, and produces one Etcher image. The historical N10 workflow has been converted in place; no separate N11 workflow or packer exists. Artifact names and manifests are version-derived and no longer contain the N10 or 6.1.142 identity. It downloads the existing N8-9 shared artifact only for the frozen SU08G base image and U-Boot input, then verifies the individual file SHA256 values. It does not reuse the N8-9 diagnostic rootfs.
 
 The packer borrows only the previously validated loop-device image assembly pattern. It does not reuse the 6.18 packer's kernel release, GMAC, PHY, or TF-controller assertions. It verifies image partition labels, preserved U-Boot bytes, empty TF SPL region, filesystem consistency, and final checksums.
 
@@ -102,7 +104,7 @@ Hardware acceptance PASS:
 - The startup provenance/status summary is printed.
 - ttyS2 reaches root automatic login and a root shell prompt.
 
-The original N10 summary's Link field reported down / -1Mbps / unknown despite the kernel log recording 1Gbps/Full link-up and DHCP success. This historical evidence is preserved. The shared N10-derived runtime script has since been corrected: it refreshes link attributes after DHCP/PHY negotiation, uses carrier state where available, and converts invalid speed sentinels such as -1 to unknown. N11 will inherit the corrected script; N10 does not need to be rebuilt or retested.
+The original N10 summary's Link field reported down / -1Mbps / unknown despite the kernel log recording 1Gbps/Full link-up and DHCP success. This historical evidence is preserved. The shared runtime script has since been corrected: it refreshes link attributes after DHCP/PHY negotiation, uses carrier state where available, and converts invalid speed sentinels such as -1 to unknown. The generalized pipeline uses this corrected service for all subsequent version builds; N10 does not need to be rebuilt or retested.
 
 Build identity:
 - Actions run: [48225239489](https://github.com/njosd/panther-x2-armbian/actions/runs/48225239489)
@@ -121,6 +123,6 @@ Safety:
 - The root password is empty and ttyS2 automatic login is enabled for test convenience only; this is not a production security configuration.
 - No throughput, ping, EEE/PHY tuning, packet injection, or long-term stability claim is made.
 
-## Next stage
+## Generalized pipeline and next sample
 
-N11 is the next independent version-screening stage. Reuse the N10 packaging and acceptance workflow to test the final candidate in the already established known-good network version range. Do not mix N11 into N10, do not rebuild N10 without a concrete evidence gap, and do not start duplicate concurrent image builds. The exact N11 candidate remains subject to the existing version-range evidence and is not guessed in this closeout document.
+The N10 single-version implementation has been converted in place into a reusable kernel-screening pipeline. The next sample is Linux 6.1.160, requested with exact source commit `e329a16684894999cd305f06a7154b0a81f01a5d`. This is a new version sample through the same N10-derived workflow, not a separate N11 packer or build system. Its CI build and subsequent SU08G hardware acceptance remain pending.
