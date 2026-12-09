@@ -1,0 +1,171 @@
+name: Panther X2 N10 — single-version 6.1.142 Etcher image
+
+on:
+  workflow_dispatch:
+    inputs:
+      dts_choice:
+        description: "Used only if the target-version Panther DTS differs from A-version DTS"
+        required: true
+        default: current_default
+        type: choice
+        options:
+          - current_default
+          - a_version
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-n10-single-image
+  cancel-in-progress: false
+
+env:
+  SHARED_INPUTS_RUN_ID: "47978088692"
+  SHARED_INPUTS_ARTIFACT: "panther-x2-n8-9-shared-inputs"
+  EXPECTED_BASE_IMAGE_GZIP_SHA256: "5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb"
+  EXPECTED_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
+  DEBIAN_SNAPSHOT: "20261201T000000Z"
+
+jobs:
+  build:
+    name: Build one N10 kernel and one Etcher image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout N10 implementation
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Check script syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/panther-x2-n10/build-kernel.sh
+          bash -n scripts/panther-x2-n10/pack-image.sh
+          sh -n scripts/panther-x2-n10/initramfs/init
+          sh -n scripts/panther-x2-n10/rootfs/n10-network.sh
+          echo "N10 shell syntax: PASS"
+
+      - name: Restore incremental kernel build state
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n10-build
+            work/kernel
+          key: panther-x2-n10-6.1.142-${{ hashFiles('scripts/panther-x2-n10/**', '.github/workflows/build-panther-x2-n10.yml') }}-${{ github.run_attempt }}
+          restore-keys: |
+            panther-x2-n10-6.1.142-
+
+      - name: Install host kernel build and image packaging tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev libncurses-dev dwarves rsync \
+            python3 python3-dev git curl ca-certificates \
+            device-tree-compiler u-boot-tools gdisk e2fsprogs \
+            util-linux kmod cpio binutils parted
+
+      - name: Enable ARM64 rootfs container builds
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
+        with:
+          platforms: arm64
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Download frozen SU08G boot image and U-Boot input
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: ${{ env.SHARED_INPUTS_ARTIFACT }}
+          path: work/downloaded-shared
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SHARED_INPUTS_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify frozen image inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_IMAGE="$(find work/downloaded-shared -type f -name 'base.img.gz' -print -quit)"
+          BASE_UBOOT="$(find work/downloaded-shared -type f -name 'JP-TvBox-u-boot.itb' -print -quit)"
+          test -n "$BASE_IMAGE" && test -s "$BASE_IMAGE"
+          test -n "$BASE_UBOOT" && test -s "$BASE_UBOOT"
+          mkdir -p work/input
+          cp "$BASE_IMAGE" work/input/base.img.gz
+          cp "$BASE_UBOOT" work/input/JP-TvBox-u-boot.itb
+          test "$(sha256sum work/input/base.img.gz | awk '{print $1}')" = "$EXPECTED_BASE_IMAGE_GZIP_SHA256"
+          test "$(sha256sum work/input/JP-TvBox-u-boot.itb | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256"
+          gzip -t work/input/base.img.gz
+          echo "Frozen base image and U-Boot individual SHA256 checks: PASS"
+
+      - name: Build normal Debian Bookworm ARM64 userspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/rootfs
+          docker buildx build \
+            --platform linux/arm64 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --output type=local,dest=work/rootfs \
+            -f scripts/panther-x2-n10/rootfs/Dockerfile \
+            scripts/panther-x2-n10/rootfs
+          test -x work/rootfs/sbin/init
+          test -s work/rootfs/bin/busybox
+          test -x work/rootfs/usr/sbin/dhclient
+          test -x work/rootfs/usr/sbin/ip
+          echo "Debian ARM64 rootfs and DHCP tools: PASS"
+
+      - name: Build 6.1.142 kernel using the single fixed config
+        shell: bash
+        env:
+          WORK_ROOT: ${{ github.workspace }}/n10-build
+        run: |
+          set -euo pipefail
+          bash scripts/panther-x2-n10/build-kernel.sh \
+            work/kernel "$GITHUB_WORKSPACE" "${{ inputs.dts_choice }}"
+
+      - name: Assemble the single SU08G Etcher image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo bash scripts/panther-x2-n10/pack-image.sh \
+            work/kernel work/rootfs \
+            work/input/base.img.gz work/input/JP-TvBox-u-boot.itb \
+            work/output "$GITHUB_WORKSPACE"
+          IMAGE_COUNT="$(find work/output -maxdepth 1 -type f -name '*.img.gz' | wc -l)"
+          test "$IMAGE_COUNT" -eq 1
+          grep -Fxq 'hardware_boot=NOT_RUN' work/output/N10-IMAGE-MANIFEST.txt
+          sha256sum work/output/*.img.gz
+
+      - name: Normalize cached build-tree permissions
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod -R a+rX n10-build work/kernel 2>/dev/null || true
+
+      - name: Cache kernel build state
+        if: always()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            n10-build
+            work/kernel
+          key: panther-x2-n10-6.1.142-${{ hashFiles('scripts/panther-x2-n10/**', '.github/workflows/build-panther-x2-n10.yml') }}-${{ github.run_attempt }}
+
+      - name: Upload the single Etcher image and its manifests
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-n10-linux-6.1.142-SU08G-Etcher-PREPARE-ONLY
+          path: |
+            work/output/*.img.gz
+            work/output/N10-IMAGE-MANIFEST.txt
+            work/output/IMAGE-SHA256-MANIFEST.txt
+            work/output/IMAGE-SHA256SUMS
+            work/output/u-boot-proper-from-image.itb
+          if-no-files-found: error
+          retention-days: 30

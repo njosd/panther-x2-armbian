@@ -1,0 +1,49 @@
+#!/bin/busybox sh
+# N10 initramfs: locate the SU08G TF card, then switch to Debian on 3E_DATA.
+PATH=/bin:/sbin
+export PATH
+BB=/bin/busybox
+
+rescue() {
+    echo "N10 initramfs ERROR: $*"
+    echo "Dropping to RAM initramfs shell; no eMMC mount or write is attempted."
+    exec "$BB" sh
+}
+
+$BB mkdir -p /proc /sys /dev /newroot
+$BB mount -t proc proc /proc || rescue "procfs mount failed"
+$BB mount -t sysfs sysfs /sys || rescue "sysfs mount failed"
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null || rescue "devtmpfs unavailable"
+[ -c /dev/console ] || $BB mknod /dev/console c 5 1 2>/dev/null || true
+
+TF_BLOCK=""
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+    for sysdev in /sys/block/mmcblk*/device/name; do
+        [ -r "$sysdev" ] || continue
+        card_name="$($BB cat "$sysdev" 2>/dev/null)"
+        if [ "$card_name" = "SU08G" ]; then
+            TF_BLOCK=${sysdev#/sys/block/}
+            TF_BLOCK=${TF_BLOCK%/device/name}
+            break
+        fi
+    done
+    [ -n "$TF_BLOCK" ] && [ -b "/dev/${TF_BLOCK}p2" ] && break
+    TF_BLOCK=""
+    attempt=$((attempt + 1))
+    $BB sleep 1
+done
+
+[ -n "$TF_BLOCK" ] || rescue "SU08G TF card not detected"
+ROOT_PART="/dev/${TF_BLOCK}p2"
+[ -b "$ROOT_PART" ] || rescue "3E_DATA partition missing: $ROOT_PART"
+echo "N10: SU08G detected as $TF_BLOCK; mounting $ROOT_PART"
+$BB mount -t ext4 -o rw "$ROOT_PART" /newroot || rescue "cannot mount 3E_DATA as ext4"
+[ -x /newroot/sbin/init ] || rescue "Debian /sbin/init is missing"
+
+$BB mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run
+$BB mount -o move /dev /newroot/dev || rescue "cannot move /dev"
+$BB mount -o move /proc /newroot/proc || rescue "cannot move /proc"
+$BB mount -o move /sys /newroot/sys || rescue "cannot move /sys"
+echo "N10: switching root to Debian; Ethernet DHCP service will run after userspace starts"
+exec "$BB" switch_root /newroot /sbin/init

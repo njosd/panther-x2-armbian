@@ -1,0 +1,16 @@
+[Unit]
+Description=Panther X2 N10 Ethernet discovery and DHCP screening
+Wants=network-pre.target
+After=systemd-udev-trigger.service
+Before=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/n10-network.sh
+RemainAfterExit=yes
+TimeoutStartSec=60
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
