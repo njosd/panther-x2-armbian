@@ -13,6 +13,7 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 for f in "$BASE_IMAGE_GZ" "$BASE_UBOOT" "$KERNEL_OUT/boot/Image" "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$KERNEL_OUT/KERNEL-MANIFEST.txt" "$KERNEL_OUT/kernel.config" "$ROOTFS_DIR/bin/busybox" "$ROOTFS_DIR/usr/sbin/dhclient" "$ROOTFS_DIR/usr/sbin/ip" "$ROOTFS_DIR/usr/lib/systemd/systemd"; do
     [ -s "$f" ] || fail "required input missing: $f"
 done
+(cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS) || fail "kernel payload checksum verification failed"
 # /sbin/init may be an absolute symlink; do not dereference it from the
 # packaging host's root. The ARM64 Docker build validates it in-container.
 [ -L "$ROOTFS_DIR/sbin/init" ] || [ -x "$ROOTFS_DIR/sbin/init" ] || fail "Debian /sbin/init link or executable missing"
@@ -25,6 +26,9 @@ UBOOT_SHA="$(sha256sum "$BASE_UBOOT" | awk '{print $1}')"
 [ "$UBOOT_SHA" = "$EXPECTED_UBOOT_SHA" ] || fail "U-Boot proper SHA mismatch"
 KERNELRELEASE="$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
 [ -n "$KERNELRELEASE" ] || fail "kernel manifest has no release"
+REQUESTED_VERSION="$(sed -n 's/^requested_kernel_version=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+[ -n "$REQUESTED_VERSION" ] || fail "kernel manifest has no requested version"
+case "$KERNELRELEASE" in "$REQUESTED_VERSION"*) ;; *) fail "kernel release does not match requested version" ;; esac
 IMAGE="$OUTPUT_DIR/panther-x2-linux-$KERNELRELEASE-SU08G-Etcher-PREPARE-ONLY.img"
 IMAGE_GZ="$IMAGE.gz"
 MNT="$OUTPUT_DIR/mnt"
