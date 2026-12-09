@@ -2,7 +2,7 @@
 Description=Panther X2 N10 Ethernet discovery and DHCP screening
 Wants=network-pre.target
 After=systemd-udev-trigger.service
-Before=network.target
+Before=network.target serial-getty@ttyS2.service getty@tty1.service
 
 [Service]
 Type=oneshot
