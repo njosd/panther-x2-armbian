@@ -2,6 +2,11 @@
 
 本仓库用于 Panther X2（RK3566）的系统构建、启动架构与硬件能力研究。当前统一执行主线为**项目 A：最小系统与基础网络验证**；不自动部署、不操作设备。
 
+## 独立版本筛选线：N10 / N11
+
+- [N10 Linux 6.1.142 有线网络黄金基线与结项](docs/reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：2026-12-09 实机验收 PASS；Debian 12、RTL8211F 1Gbps/Full、DHCP、启动摘要和 ttyS2 root 自动登录均已验证。N10 CLOSED。
+- **N11 下一步**：复用 N10 的 Etcher 单镜像打包与验收流程，筛选已确定版本范围内最后一个网络正常的版本。N11 是独立筛选线，不改变项目 A 的执行路线。
+
 ## 当前唯一执行基线
 
 - [项目 A 总路线图](docs/reports/2026-11/PANTHER-X2-PROJECT-A-MASTER-ROADMAP-20261121.md)：唯一权威架构、决策原则、U-Boot 论证、组件边界和阶段总览。
