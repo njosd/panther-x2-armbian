@@ -28,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: panther-x2-n12b-screening-single-image
+  group: panther-x2-kernel-screening-single-image
   cancel-in-progress: false
 
 env:
