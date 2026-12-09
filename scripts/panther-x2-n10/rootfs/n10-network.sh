@@ -18,7 +18,7 @@ MANIFEST=/etc/n10-build-manifest
 if [ -r "$MANIFEST" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
-            kernel_release|source_repository|source_commit|source_branch|source_tag|build_timestamp_utc|config_repository|config_commit|config_path|config_git_blob_sha1|config_template_sha256|final_config_sha256|compiler_version|modules_enabled|dts_selection|dts_source_git_blob_sha1|dts_default_git_blob_sha1|dtb_sha256)
+            kernel_release|source_repository|source_commit|source_branch|source_tag|build_timestamp_utc|config_repository|config_commit|config_path|config_git_blob_sha1|config_template_sha256|final_config_sha256|compiler_version|kernel_profile|modules_enabled|modules_built|modules_installed|modules_packaged|dts_selection|dts_source_git_blob_sha1|dts_default_git_blob_sha1|dtb_sha256)
                 log "build_${key}=$value"
                 ;;
         esac
