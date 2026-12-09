@@ -72,7 +72,7 @@ ACTUAL_CONFIG_SHA="$(sha256sum "$CONFIG_TEMPLATE" | awk '{print $1}')"
 [ "$ACTUAL_CONFIG_BLOB" = "$CONFIG_BLOB_SHA1" ] || fail "fixed config Git blob SHA mismatch"
 [ "$ACTUAL_CONFIG_SHA" = "$CONFIG_SHA256" ] || fail "fixed config SHA256 mismatch"
 
-# Preserve the validated N10 constraint: use the same pinned external config
+# Preserve the validated fixed-configuration constraint: use the same pinned external config
 # template, unchanged, and let each target kernel resolve it with olddefconfig.
 cp "$CONFIG_TEMPLATE" "$SRC/.config"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
