@@ -6,6 +6,8 @@
 
 ### N10 independent kernel-version screening
 
+- [Panther X2 Linux 6.1.160 / 6.1.161 UART 启动证据归档（2026-12-09）](2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)：两份用户提供的完整启动会话完成隐私脱敏并归档；两个版本均实机启动 Debian 12、建立 1Gbps/Full 链路并成功 DHCP。含源码/配置/DTS 身份、脱敏日志和 SHA-256 清单。6.1.161 模块未构建/安装/打包，结论仅覆盖内建网卡路径。
+
 - [Panther X2 N10 — Linux 6.1.142 wired-network golden baseline and closeout (2026-12-09)](2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：N10 CLOSED；CI 构建和 SU08G TF 实机验收均 PASS。Linux 6.1.142+ 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路，DHCPv4 成功；启动来源摘要和 ttyS2 root 自动登录均实机验证。摘要 Link 字段与内核 link-up 事件不一致，作为显示缺陷单独记录。原 N10 单版本 Workflow 已原位通用化；后续版本输入版本号与准确 commit，复用同一套配置、DTS、根文件系统、网络服务和 Etcher 打包流程。下一样本为 6.1.160。
 
 
