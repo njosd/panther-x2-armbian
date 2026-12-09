@@ -4,6 +4,11 @@
 
 ## 2026-12
 
+### N10 independent kernel-version screening
+
+- [Panther X2 N10 — Linux 6.1.142 wired-network golden baseline and closeout (2026-12-09)](2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：N10 CLOSED；CI 构建和 SU08G TF 实机验收均 PASS。Linux 6.1.142+ 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路，DHCPv4 成功；启动来源摘要和 ttyS2 root 自动登录均实机验证。摘要 Link 字段与内核 link-up 事件不一致，作为显示缺陷单独记录。N11 后续复用 N10 单镜像打包/验收流程筛选既定候选范围内的最后一个网络正常版本。
+
+
 > 状态说明：N8-7 的最终状态以本索引首条结项报告及专项计划 §6.23 为准。其后列出的 N8-7A/§6.xx 条目是当时的阶段性历史记录，不能按其中“未构建/未执行”的旧状态覆盖最终结论。
 - [Project A N8-7 软件侧 TX 单帧诊断结项报告（2026-12-07）](2026-12/PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)：N87M 唯一 1514-byte one-shot；sendto、G1/G2 DMA/descriptor/Tail、G4 GMAC TPESTS/TFCSTS WAIT→XFER、G3 completion/reclaim 均有正向证据；trace 32/32 无丢失；iMac en0 未捕获目标帧。N8-7 CLOSED，外部交付边界仍未知，遗留软件差异移交 N8-8。
 - [Project A N8-8 MAC—PHY TX 路径软件差异审查（2026-12-07，CLOSED；software-only continuation）](2026-12/PANTHER-X2-PROJECT-A-N8-8-MAC-PHY-TX-SOFTWARE-DIFF-REVIEW-20261207.md)：黄金基线已证明板级硬件 Ethernet 正常，撤销物理测量建议；EEE OFF 未改善 TX；C 级差异为 PHYCR2 bit5 clear 后省略旧版 soft reset。G5-A1 patch 0003 初步 API 核对：`pm_runtime_get_sync()` 返回 `-EACCES` 时 usage counter 仍已递增，特殊放行逻辑符合 API；继续审查全生命周期引用配对，再核查 0002/0004/G5-A2 PM 路径。明确不安排硬件测试。
