@@ -15,12 +15,12 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
 COPY n10-network.sh /usr/local/sbin/n10-network.sh
 COPY n10-network.service /etc/systemd/system/n10-network.service
 
+# BuildKit bind-mounts /etc/hosts and /etc/hostname read-only during RUN.
+# Configure these files after exporting the rootfs in the host workflow instead.
 RUN chmod 0755 /usr/local/sbin/n10-network.sh && \
     mkdir -p /etc/systemd/system/multi-user.target.wants /var/log/journal /var/lib/dhcp && \
     ln -sf ../n10-network.service /etc/systemd/system/multi-user.target.wants/n10-network.service && \
     ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target && \
-    printf 'panther-x2-n10\n' > /etc/hostname && \
-    printf '127.0.0.1 localhost\n127.0.1.1 panther-x2-n10\n' > /etc/hosts && \
     touch /etc/machine-id && \
     busybox --list | grep -Fxq switch_root && \
     busybox --list | grep -Fxq mount && \
