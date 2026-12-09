@@ -1,0 +1,57 @@
+Panther X2 N10 hardware boot evidence (redacted excerpt)
+Capture date: 2026-12-09
+Board: Panther X2 / RK3566 / 4 GiB RAM
+Boot medium: SU08G TF; root filesystem partition label 3E_DATA
+UART: ttyS2, 1500000 baud, 8N1
+
+[U-Boot]
+Found U-Boot script /boot.scr
+Panther X2 N10 PREPARE-ONLY: kernel boot, TF, Ethernet enumeration and DHCP
+Scanning mmc 1:1...
+Loading Linux Image, initramfs and Panther X2 DTB from TF
+
+[Linux]
+Linux version 6.1.142+ (aarch64)
+Machine model: Panther X2
+mmcblk0: DF4032 29.1 GiB (eMMC)
+mmcblk1: SU08G 7.40 GiB (TF)
+mmcblk1: p1 p2
+rk_gmac-dwmac fe010000.ethernet: init for RGMII
+Run /init as init process
+N10: SU08G detected as mmcblk1; mounting /dev/mmcblk1p2
+EXT4-fs (mmcblk1p2): mounted filesystem
+N10: switching root to Debian; Ethernet DHCP service will run after userspace starts
+
+[Debian userspace]
+Welcome to Debian GNU/Linux 12 (bookworm)
+systemd 252.39-1~deb12u2 running in system mode
+Hostname set to panther-x2-n10
+
+[Ethernet and DHCP]
+rk_gmac-dwmac fe010000.ethernet end0: PHY [stmmac-0:00] driver [RTL8211F Gigabit Ethernet]
+rk_gmac-dwmac fe010000.ethernet end0: Link is Up - 1Gbps/Full - flow control rx/tx
+DHCPDISCOVER on end0 to 255.255.255.255 port 67
+DHCPOFFER of <LAN-IP-REDACTED> from <GATEWAY-IP-REDACTED>
+DHCPREQUEST for <LAN-IP-REDACTED> on end0
+DHCPACK of <LAN-IP-REDACTED> from <GATEWAY-IP-REDACTED>
+bound to <LAN-IP-REDACTED>
+dhcp_result=SUCCESS interface=end0
+ipv4_addresses=<LAN-IP-REDACTED>/24 interface=end0
+
+[Startup summary]
+========== PANTHER X2 N10 BOOT STATUS ==========
+System: Debian GNU/Linux 12 (Bookworm)
+Board: Panther X2
+Kernel: 6.1.142+
+Ethernet: end0
+MAC: <MAC-REDACTED>
+Link: down / -1Mbps / unknown
+DHCP: SUCCESS
+IPv4: <LAN-IP-REDACTED>/24
+Root filesystem: SU08G TF / 3E_DATA (ext4)
+eMMC access: not mounted by N10 initramfs
+
+[Serial console]
+Debian GNU/Linux 12 panther-x2-n10 ttyS2
+panther-x2-n10 login: root (automatic login)
+root@panther-x2-n10:~#
