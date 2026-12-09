@@ -22,6 +22,8 @@ BUILD_LOG="$OUT_DIR/logs"
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 mkdir -p "$WORK_ROOT" "$OUT_DIR/boot/dtb/rockchip" "$BUILD_LOG"
+# Remove any module tree restored from an older full-module N10 cache.
+rm -rf "$OUT_DIR/modules-root"
 echo "source=$SOURCE_REPO@$SOURCE_COMMIT"
 echo "config=$CONFIG_REPO@$CONFIG_COMMIT:$CONFIG_PATH"
 if [ ! -d "$SRC/.git" ]; then
