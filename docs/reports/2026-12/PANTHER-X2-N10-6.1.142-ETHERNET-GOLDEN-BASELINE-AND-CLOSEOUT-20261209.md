@@ -89,14 +89,14 @@ The original N10 UART log records the kernel link-up event at 1Gbps/Full before 
 
 while DHCP was SUCCESS and the IPv4 lease was present. This was caused by sampling sysfs link attributes immediately after bringing the interface up, before PHY negotiation had settled; Linux may report `operstate=down` and `speed=-1` during that interval.
 
-**Correction committed for subsequent N10-derived images (including N11):**
+**Correction committed in the shared Panther X2 kernel-screening runtime service:**
 - The initial link sample is retained only as a diagnostic record.
 - The final summary now refreshes link state after the DHCP attempt, allowing time for PHY negotiation.
 - `carrier=1` is treated as link up; `carrier=0` as link down.
 - Negative, zero, missing, or non-numeric speed values are rendered as `unknown`, never as a bogus Mbps value.
 - Speed/duplex are suppressed when carrier is down or the interface does not report an up state.
 
-The historical N10 UART evidence is intentionally unchanged. This correction does not require rebuilding or repeating N10 acceptance; it prevents the known presentation defect from being carried into N11.
+The historical N10 UART evidence is intentionally unchanged. This correction does not require rebuilding or repeating N10 acceptance; the generalized pipeline now uses the corrected service for subsequent kernel versions.
 
 ## 6. Safety and scope
 
@@ -110,4 +110,4 @@ The historical N10 UART evidence is intentionally unchanged. This correction doe
 
 N10 acceptance is complete. Retain Linux 6.1.142 and this image identity as a golden reference; do not rebuild or repeat the same N10 acceptance without a concrete evidence gap.
 
-Next: **N11** will reuse the N10 packaging and acceptance workflow to screen the final candidate version in the known-good network version range. N11 is a separate screening stage. Its candidate version has not been fixed in this closeout record; version selection must follow the already established candidate range and evidence, rather than being guessed here. Each N11 attempt should produce one Etcher image and one consolidated hardware result, with no duplicate concurrent image builds.
+Subsequent version screening uses the generalized, parameterized pipeline maintained in place of the original N10 single-version workflow. The next requested sample is Linux 6.1.160 at `unifreq/linux-6.1.y@e329a16684894999cd305f06a7154b0a81f01a5d`. It will produce one Etcher image and one consolidated hardware result; no separate N11 packer or workflow is created.
