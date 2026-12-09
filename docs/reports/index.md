@@ -6,12 +6,14 @@
 
 ### N10 independent kernel-version screening
 
+- [Panther X2 Linux 6.1.169 UART 实机验收（2026-12-09）](2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.169-UART-ACCEPTANCE-20261209.md)：6.1.169+ 从 SU08G TF 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路并完成 DHCPv4；固定配置、内核 commit、DTS blob 和运行时来源摘要一致。仅验证内建网卡路径；长期稳定性、吞吐、模块加载及 NPU/RKNN 未测试。下一候选为 6.1.170。
 - [Panther X2 Linux 6.1.160 / 6.1.161 UART 启动证据归档（2026-12-09）](2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)：两份用户提供的完整启动会话完成隐私脱敏并归档；两个版本均实机启动 Debian 12、建立 1Gbps/Full 链路并成功 DHCP。含源码/配置/DTS 身份、脱敏日志和 SHA-256 清单。6.1.161 模块未构建/安装/打包，结论仅覆盖内建网卡路径。
 
 - [Panther X2 N10 — Linux 6.1.142 wired-network golden baseline and closeout (2026-12-09)](2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：N10 CLOSED；CI 构建和 SU08G TF 实机验收均 PASS。Linux 6.1.142+ 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路，DHCPv4 成功；启动来源摘要和 ttyS2 root 自动登录均实机验证。摘要 Link 字段与内核 link-up 事件不一致，作为显示缺陷单独记录。原 N10 单版本 Workflow 已原位通用化；后续版本输入版本号与准确 commit，复用同一套配置、DTS、根文件系统、网络服务和 Etcher 打包流程。下一样本为 6.1.160。
 
 
 > 状态说明：N8-7 的最终状态以本索引首条结项报告及专项计划 §6.23 为准。其后列出的 N8-7A/§6.xx 条目是当时的阶段性历史记录，不能按其中“未构建/未执行”的旧状态覆盖最终结论。
+N8-7 的最终状态以本索引首条结项报告及专项计划 §6.23 为准。其后列出的 N8-7A/§6.xx 条目是当时的阶段性历史记录，不能按其中“未构建/未执行”的旧状态覆盖最终结论。
 - [Project A N8-7 软件侧 TX 单帧诊断结项报告（2026-12-07）](2026-12/PANTHER-X2-PROJECT-A-N8-7-CLOSEOUT-20261207.md)：N87M 唯一 1514-byte one-shot；sendto、G1/G2 DMA/descriptor/Tail、G4 GMAC TPESTS/TFCSTS WAIT→XFER、G3 completion/reclaim 均有正向证据；trace 32/32 无丢失；iMac en0 未捕获目标帧。N8-7 CLOSED，外部交付边界仍未知，遗留软件差异移交 N8-8。
 - [Project A N8-8 MAC—PHY TX 路径软件差异审查（2026-12-07，CLOSED；software-only continuation）](2026-12/PANTHER-X2-PROJECT-A-N8-8-MAC-PHY-TX-SOFTWARE-DIFF-REVIEW-20261207.md)：黄金基线已证明板级硬件 Ethernet 正常，撤销物理测量建议；EEE OFF 未改善 TX；C 级差异为 PHYCR2 bit5 clear 后省略旧版 soft reset。G5-A1 patch 0003 初步 API 核对：`pm_runtime_get_sync()` 返回 `-EACCES` 时 usage counter 仍已递增，特殊放行逻辑符合 API；继续审查全生命周期引用配对，再核查 0002/0004/G5-A2 PM 路径。明确不安排硬件测试。
 - [Project A N8-7 G1–G4 trace patch：冻结基线静态审查通过（2026-12-06）](2026-12/PANTHER-X2-PROJECT-A-N8-7-SOFTWARE-ONLY-DIAGNOSTIC-PLAN-20261205.md#622-n8-7-g1g4-trace-patch冻结基线静态审查通过-2026-12-06)：固定 Linux commit `aee4e352` 与 G5-A2/N8-5 patch stack；N8-7 补丁成功应用，`git diff --check` 及 G1–G4 静态源码契约通过。仅静态审查，不代表编译/运行时/实机通过；未构建、未打包、未写卡、未发帧。
