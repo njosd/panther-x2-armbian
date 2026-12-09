@@ -55,8 +55,19 @@ read_link_status() {
 
     case "$carrier" in
         1) state=up ;;
-        0) state=down ;;
-        *) : ;;
+        0)
+            state=down
+            speed=unknown
+            duplex=unknown
+            ;;
+        *)
+            # Without a carrier signal, do not report negotiated parameters
+            # unless the interface itself reports operstate=up.
+            if [ "$state" != "up" ]; then
+                speed=unknown
+                duplex=unknown
+            fi
+            ;;
     esac
     case "$speed" in
         ''|*[!0-9]*|0) speed=unknown ;;
