@@ -24,7 +24,9 @@ RUN chmod 0755 /usr/local/sbin/n10-network.sh && \
     touch /etc/machine-id && \
     busybox --list | grep -Fxq switch_root && \
     busybox --list | grep -Fxq mount && \
-    busybox --list | grep -Fxq sh
+    busybox --list | grep -Fxq chroot && \
+    busybox --list | grep -Fxq sh && \
+    test -x /sbin/init
 
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
