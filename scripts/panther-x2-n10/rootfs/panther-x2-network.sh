@@ -25,7 +25,7 @@ MANIFEST=/etc/panther-x2-build-manifest
 if [ -r "$MANIFEST" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
-            kernel_release|source_repository|source_commit|source_branch|source_tag|build_timestamp_utc|config_repository|config_commit|config_path|config_git_blob_sha1|config_template_sha256|final_config_sha256|compiler_version|kernel_profile|modules_enabled|modules_built|modules_installed|modules_packaged|dts_selection|dts_source_git_blob_sha1|dts_default_git_blob_sha1|dtb_sha256)
+            requested_kernel_version|kernel_release|source_repository|source_commit|source_branch|source_tag|build_timestamp_utc|config_repository|config_commit|config_path|config_git_blob_sha1|config_template_sha256|final_config_sha256|compiler_version|kernel_profile|modules_enabled|modules_built|modules_installed|modules_packaged|dts_selection|dts_source_git_blob_sha1|dts_default_git_blob_sha1|dtb_sha256)
                 log "build_${key}=$value"
                 ;;
         esac
@@ -122,10 +122,10 @@ done
 
 # A compact, human-readable summary is printed after DHCP and before ttyS2 login.
 log ""
-log "========== PANTHER X2 Panther X2 BOOT STATUS =========="
+log "========== PANTHER X2 KERNEL SCREENING BOOT STATUS =========="
 log "System          : Debian GNU/Linux 12 (Bookworm)"
 log "Board           : $MODEL"
-log "Kernel          : $KERNEL_RELEASE"
+log "Kernel          : $KERNEL_RELEASE (requested $(manifest_value requested_kernel_version))"
 log "Kernel source   : $(manifest_value source_repository) @ $(manifest_value source_commit)"
 log "Source branch   : $(manifest_value source_branch) (tag: $(manifest_value source_tag))"
 log "Build time UTC  : $(manifest_value build_timestamp_utc)"
