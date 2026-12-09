@@ -115,8 +115,8 @@ jobs:
           # Set target-system identity on the exported rootfs, outside BuildKit's
           # read-only /etc/hosts and /etc/hostname RUN mounts.
           mkdir -p work/rootfs/etc
-          printf 'panther-x2-n10\\n' > work/rootfs/etc/hostname
-          printf '127.0.0.1 localhost\\n127.0.1.1 panther-x2-n10\\n' > work/rootfs/etc/hosts
+          printf 'panther-x2-n10\n' > work/rootfs/etc/hostname
+          printf '127.0.0.1 localhost\n127.0.1.1 panther-x2-n10\n' > work/rootfs/etc/hosts
           test -x work/rootfs/sbin/init
           test -s work/rootfs/bin/busybox
           test -x work/rootfs/usr/sbin/dhclient
