@@ -10,9 +10,12 @@ EXPECTED_BASE_GZIP_SHA="5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f736
 EXPECTED_UBOOT_SHA="a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
 EXPECTED_RAW_BYTES="7948206080"
 fail() { echo "ERROR: $*" >&2; exit 1; }
-for f in "$BASE_IMAGE_GZ" "$BASE_UBOOT" "$KERNEL_OUT/boot/Image" "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$KERNEL_OUT/KERNEL-MANIFEST.txt" "$KERNEL_OUT/kernel.config" "$ROOTFS_DIR/sbin/init" "$ROOTFS_DIR/bin/busybox" "$ROOTFS_DIR/usr/sbin/dhclient" "$ROOTFS_DIR/usr/sbin/ip"; do
+for f in "$BASE_IMAGE_GZ" "$BASE_UBOOT" "$KERNEL_OUT/boot/Image" "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$KERNEL_OUT/KERNEL-MANIFEST.txt" "$KERNEL_OUT/kernel.config" "$ROOTFS_DIR/bin/busybox" "$ROOTFS_DIR/usr/sbin/dhclient" "$ROOTFS_DIR/usr/sbin/ip" "$ROOTFS_DIR/usr/lib/systemd/systemd"; do
     [ -s "$f" ] || fail "required input missing: $f"
 done
+# /sbin/init may be an absolute symlink; do not dereference it from the
+# packaging host's root. The ARM64 Docker build validates it in-container.
+[ -L "$ROOTFS_DIR/sbin/init" ] || [ -x "$ROOTFS_DIR/sbin/init" ] || fail "Debian /sbin/init link or executable missing"
 [ "$(id -u)" -eq 0 ] || fail "packaging requires root in isolated CI container"
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
