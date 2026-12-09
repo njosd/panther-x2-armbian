@@ -1,0 +1,1661 @@
+DDR Version V1.13 20220218
+
+ln
+
+ddrconfig:7
+
+LP4 MR14:0x4d
+
+LPDDR4, 324MHz
+
+BW=32 Col=10 Bk=8 CS0 Row=16 CS1 Row=16 CS=2 Die BW=16 Size=4096MB
+
+tdqss: cs0 dqs0: 434ps, dqs1: 361ps, dqs2: 385ps, dqs3: 265ps, 
+
+tdqss: cs1 dqs0: 434ps, dqs1: 361ps, dqs2: 385ps, dqs3: 289ps, 
+
+
+
+change to: 324MHz
+
+PHY drv:clk:38,ca:38,DQ:30,odt:0
+
+vrefinner:41%, vrefout:41%
+
+dram drv:40,odt:0
+
+clk skew:0x58
+
+
+
+change to: 528MHz
+
+PHY drv:clk:38,ca:38,DQ:30,odt:0
+
+vrefinner:41%, vrefout:41%
+
+dram drv:40,odt:0
+
+clk skew:0x70
+
+
+
+change to: 780MHz
+
+PHY drv:clk:38,ca:38,DQ:30,odt:0
+
+vrefinner:41%, vrefout:41%
+
+dram drv:40,odt:0
+
+clk skew:0x58
+
+
+
+change to: 1560MHz(final freq)
+
+PHY drv:clk:38,ca:38,DQ:30,odt:60
+
+vrefinner:16%, vrefout:29%
+
+dram drv:40,odt:80
+
+vref_ca:00000068
+
+clk skew:0x2
+
+cs 0:
+
+the read training result:
+
+DQS0:0x34, DQS1:0x32, DQS2:0x39, DQS3:0x32, 
+
+min  :0x10 0x12 0x13 0x11  0x2  0x5  0xc  0x5 , 0x9  0x9  0x7  0x1  0xd  0xd 0x13  0x9 ,
+
+      0x15 0x13 0x11  0xd  0x7  0x1  0x7  0x7 , 0xf  0x9  0xa  0x2 0x13 0x10 0x11 0x10 ,
+
+mid  :0x29 0x2b 0x2c 0x29 0x1b 0x1f 0x24 0x1e ,0x23 0x23 0x1f 0x1a 0x26 0x27 0x2b 0x23 ,
+
+      0x2f 0x2d 0x2a 0x26 0x20 0x1c 0x1f 0x21 ,0x29 0x25 0x24 0x1d 0x2d 0x2c 0x2a 0x2c ,
+
+max  :0x43 0x44 0x46 0x42 0x35 0x39 0x3d 0x37 ,0x3d 0x3e 0x37 0x33 0x3f 0x42 0x43 0x3e ,
+
+      0x49 0x48 0x44 0x3f 0x39 0x37 0x37 0x3c ,0x44 0x42 0x3f 0x38 0x48 0x48 0x44 0x48 ,
+
+range:0x33 0x32 0x33 0x31 0x33 0x34 0x31 0x32 ,0x34 0x35 0x30 0x32 0x32 0x35 0x30 0x35 ,
+
+      0x34 0x35 0x33 0x32 0x32 0x36 0x30 0x35 ,0x35 0x39 0x35 0x36 0x35 0x38 0x33 0x38 ,
+
+the write training result:
+
+DQS0:0x58, DQS1:0x4a, DQS2:0x4e, DQS3:0x36, 
+
+min  :0xab 0xaf 0xaf 0xad 0x9e 0xa0 0xa6 0xa5 0xa7 ,0x96 0x98 0x92 0x91 0x9b 0x9c 0x9c 0x9a 0x96 ,
+
+      0xa2 0x9f 0x9a 0x9a 0x92 0x90 0x92 0x97 0x99 ,0x8a 0x89 0x87 0x82 0x8f 0x90 0x8a 0x8f 0x87 ,
+
+mid  :0xc7 0xcb 0xcb 0xc8 0xb7 0xba 0xc0 0xbe 0xbf ,0xb1 0xb2 0xab 0xaa 0xb4 0xb4 0xb5 0xb4 0xaf ,
+
+      0xbd 0xbc 0xb5 0xb5 0xad 0xaa 0xac 0xb0 0xb3 ,0xa5 0xa1 0x9f 0x9a 0xa8 0xaa 0xa3 0xa9 0xa0 ,
+
+max  :0xe4 0xe7 0xe8 0xe3 0xd1 0xd5 0xdb 0xd7 0xd8 ,0xcc 0xcc 0xc5 0xc4 0xcd 0xcd 0xcf 0xce 0xc9 ,
+
+      0xd9 0xd9 0xd1 0xd1 0xc8 0xc4 0xc7 0xca 0xcd ,0xc1 0xba 0xb7 0xb3 0xc2 0xc5 0xbd 0xc4 0xba ,
+
+range:0x39 0x38 0x39 0x36 0x33 0x35 0x35 0x32 0x31 ,0x36 0x34 0x33 0x33 0x32 0x31 0x33 0x34 0x33 ,
+
+      0x37 0x3a 0x37 0x37 0x36 0x34 0x35 0x33 0x34 ,0x37 0x31 0x30 0x31 0x33 0x35 0x33 0x35 0x33 ,
+
+cs 1:
+
+the read training result:
+
+DQS0:0x36, DQS1:0x33, DQS2:0x39, DQS3:0x30, 
+
+min  :0x12 0x14 0x14 0x13  0x2  0x7  0xa  0x6 , 0x7  0x8  0x3  0x1  0xb  0xb  0xf  0x8 ,
+
+      0x14 0x12 0x10  0xd  0x6  0x1  0x6  0x7 , 0xf  0x9  0x9  0x2 0x11 0x10  0xf  0xf ,
+
+mid  :0x2b 0x2d 0x2e 0x2b 0x1d 0x21 0x26 0x1f ,0x22 0x23 0x1d 0x1a 0x26 0x26 0x29 0x23 ,
+
+      0x2e 0x2d 0x2a 0x26 0x1f 0x1c 0x1f 0x21 ,0x29 0x23 0x23 0x1b 0x2b 0x2a 0x28 0x2a ,
+
+max  :0x45 0x47 0x48 0x44 0x39 0x3c 0x42 0x39 ,0x3d 0x3e 0x38 0x34 0x42 0x42 0x43 0x3f ,
+
+      0x49 0x48 0x44 0x3f 0x39 0x37 0x38 0x3c ,0x44 0x3e 0x3d 0x35 0x45 0x45 0x42 0x46 ,
+
+range:0x33 0x33 0x34 0x31 0x37 0x35 0x38 0x33 ,0x36 0x36 0x35 0x33 0x37 0x37 0x34 0x37 ,
+
+      0x35 0x36 0x34 0x32 0x33 0x36 0x32 0x35 ,0x35 0x35 0x34 0x33 0x34 0x35 0x33 0x37 ,
+
+the write training result:
+
+DQS0:0x58, DQS1:0x4a, DQS2:0x4e, DQS3:0x36, 
+
+min  :0xa8 0xad 0xad 0xab 0x9c 0x9e 0xa3 0xa2 0xa4 ,0x92 0x94 0x8f 0x8d 0x97 0x98 0x98 0x96 0x93 ,
+
+      0xa0 0x9e 0x99 0x98 0x91 0x8f 0x8f 0x95 0x98 ,0x8b 0x8a 0x89 0x83 0x91 0x92 0x8d 0x91 0x89 ,
+
+mid  :0xc4 0xc8 0xc9 0xc5 0xb5 0xb8 0xbe 0xbb 0xbd ,0xad 0xaf 0xa8 0xa5 0xb1 0xb1 0xb2 0xaf 0xac ,
+
+      0xbb 0xbb 0xb5 0xb4 0xab 0xa9 0xaa 0xaf 0xb1 ,0xa7 0xa5 0xa0 0x9b 0xab 0xac 0xa7 0xab 0xa4 ,
+
+max  :0xe1 0xe4 0xe6 0xe0 0xce 0xd2 0xd9 0xd5 0xd6 ,0xc9 0xca 0xc1 0xbd 0xcc 0xca 0xcc 0xc9 0xc6 ,
+
+      0xd7 0xd8 0xd1 0xd1 0xc6 0xc4 0xc6 0xc9 0xca ,0xc4 0xc0 0xb8 0xb3 0xc6 0xc6 0xc2 0xc6 0xc0 ,
+
+range:0x39 0x37 0x39 0x35 0x32 0x34 0x36 0x33 0x32 ,0x37 0x36 0x32 0x30 0x35 0x32 0x34 0x33 0x33 ,
+
+      0x37 0x3a 0x38 0x39 0x35 0x35 0x37 0x34 0x32 ,0x39 0x36 0x2f 0x30 0x35 0x34 0x35 0x35 0x37 ,
+
+CA Training result:
+
+cs:0 min  :0x5e 0x55 0x4c 0x45 0x4d 0x47 0x51 ,0x54 0x4a 0x47 0x43 0x47 0x3e 0x4c ,
+
+cs:0 mid  :0x97 0x96 0x86 0x85 0x86 0x88 0x7b ,0x8d 0x8a 0x7f 0x82 0x81 0x7f 0x78 ,
+
+cs:0 max  :0xd1 0xd7 0xc1 0xc6 0xbf 0xc9 0xa6 ,0xc6 0xcb 0xb7 0xc1 0xbb 0xc0 0xa5 ,
+
+cs:0 range:0x73 0x82 0x75 0x81 0x72 0x82 0x55 ,0x72 0x81 0x70 0x7e 0x74 0x82 0x59 ,
+
+cs:1 min  :0x5a 0x58 0x4b 0x45 0x50 0x48 0x41 ,0x55 0x49 0x4b 0x46 0x49 0x3d 0x43 ,
+
+cs:1 mid  :0x95 0x97 0x85 0x85 0x8b 0x87 0x79 ,0x8f 0x8b 0x85 0x84 0x82 0x7e 0x7b ,
+
+cs:1 max  :0xd1 0xd7 0xbf 0xc6 0xc6 0xc7 0xb1 ,0xc9 0xcd 0xbf 0xc3 0xbb 0xc0 0xb3 ,
+
+cs:1 range:0x77 0x7f 0x74 0x81 0x76 0x7f 0x70 ,0x74 0x84 0x74 0x7d 0x72 0x83 0x70 ,
+
+out
+
+U-Boot SPL board init
+
+U-Boot SPL 2017.09-armbian (Apr 23 2023 - 13:08:07)
+
+unknown raw ID phN
+
+unrecognized JEDEC id bytes: 00, 00, 00
+
+Trying to boot from MMC2
+
+\## Verified-boot: 0
+
+\## Checking atf-1 0x00040000 ... sha256(5938a9cdfc...) + OK
+
+\## Checking uboot 0x00a00000 ... sha256(753e0cb3f4...) + OK
+
+\## Checking fdt 0x00b2e6f8 ... sha256(3ccee0dc53...) + OK
+
+\## Checking atf-2 0x00068000 ... sha256(0965dc8022...) + OK
+
+\## Checking atf-3 0xfdcd0000 ... sha256(be991af043...) + OK
+
+\## Checking atf-4 0xfdcc9000 ... sha256(695349eb36...) + OK
+
+\## Checking atf-5 0x00066000 ... sha256(315a4195a9...) + OK
+
+Jumping to U-Boot(0x00a00000) via ARM Trusted Firmware(0x00040000)
+
+Total: 362.755 ms
+
+
+
+INFO:    Preloader serial: 2
+
+NOTICE:  BL31: v2.3():v2.3-167-g81e0b993a-dirty:xsf
+
+NOTICE:  BL31: Built : 11:20:08, Sep  6 2021
+
+INFO:    GICv3 without legacy support detected.
+
+INFO:    ARM GICv3 driver initialized in EL3
+
+INFO:    pmu v1 is valid
+
+INFO:    dfs DDR fsp_param[0].freq_mhz= 1560MHz
+
+INFO:    dfs DDR fsp_param[1].freq_mhz= 324MHz
+
+INFO:    dfs DDR fsp_param[2].freq_mhz= 528MHz
+
+INFO:    dfs DDR fsp_param[3].freq_mhz= 780MHz
+
+INFO:    Using opteed sec cpu_context!
+
+INFO:    boot cpu mask: 0
+
+INFO:    BL31: Initializing runtime services
+
+WARNING: No OPTEE provided by BL2 boot loader, Booting device without OPTEE initialization. SMC\`s destined for OPTEE will return SMC_UNK
+
+ERROR:   Error initializing runtime service opteed_fast
+
+INFO:    BL31: Preparing for EL3 exit to normal world
+
+INFO:    Entry point address = 0xa00000
+
+INFO:    SPSR = 0x3c9
+
+
+
+
+
+U-Boot 2017.09-armbian (Nov 12 2023 - 15:05:14 +0000)
+
+
+
+Model: Radxa ROCK3 Model C
+
+PreSerial: 2, raw, 0xfe660000
+
+DRAM:  4 GiB
+
+Sysmem: init
+
+Relocation Offset: ed34a000
+
+Relocation fdt: eb9f63c0 - eb9fecc8
+
+CR: M/C/I
+
+Using default environment
+
+
+
+failed to find reset-gpios property
+
+no mmc device at slot 1
+
+dwmmc@fe2b0000: 1 (SD), dwmmc@fe2c0000: 2, sdhci@fe310000: 0
+
+Bootdev(atags): mmc 1
+
+MMC1: Legacy, 52Mhz
+
+PartType: EFI
+
+No misc partition
+
+boot mode: None
+
+FIT: No boot partition
+
+No resource partition
+
+No resource partition
+
+Failed to load DTB, ret=-19
+
+Failed to get kernel dtb, ret=-19
+
+I2c0 speed: 100000Hz
+
+vsel-gpios- not found! Error: -2
+
+vdd_cpu init 900000 uV
+
+PMIC:  RK8090 (on=0x40, off=0x00)
+
+vdd_logic init 900000 uV
+
+vdd_gpu init 900000 uV
+
+vdd_npu init 900000 uV
+
+io-domain: OK
+
+Model: Radxa ROCK3 Model C
+
+rockchip_set_serialno: could not find efuse/otp device
+
+CLK: (sync kernel. arm: enter 816000 KHz, init 816000 KHz, kernel 0N/A)
+
+  apll 816000 KHz
+
+  dpll 780000 KHz
+
+  gpll 1188000 KHz
+
+  cpll 1000000 KHz
+
+  npll 1200000 KHz
+
+  vpll 24000 KHz
+
+  hpll 24000 KHz
+
+  ppll 200000 KHz
+
+  armclk 816000 KHz
+
+  aclk_bus 150000 KHz
+
+  pclk_bus 100000 KHz
+
+  aclk_top_high 300000 KHz
+
+  aclk_top_low 200000 KHz
+
+  hclk_top 150000 KHz
+
+  pclk_top 100000 KHz
+
+  aclk_perimid 300000 KHz
+
+  hclk_perimid 150000 KHz
+
+  pclk_pmu 100000 KHz
+
+No misc partition
+
+Net:   eth1: ethernet@fe010000
+
+Hit key to stop autoboot('CTRL+C'):  0 
+
+failed to find reset-gpios property
+
+
+
+Device 0: unknown device
+
+switch to partitions #0, OK
+
+mmc1 is current device
+
+Scanning mmc 1:1...
+
+Found U-Boot script /boot.scr
+
+931 bytes read in 13 ms (69.3 KiB/s)
+
+\## Executing script at 00c00000
+
+Panther X2 PREPARE-ONLY: kernel boot, TF, Ethernet enumeration and DHCP
+
+switch to partitions #0, OK
+
+mmc1 is current device
+
+45195776 bytes read in 13918 ms (3.1 MiB/s)
+
+987560 bytes read in 91 ms (10.3 MiB/s)
+
+111111 bytes read in 27 ms (3.9 MiB/s)
+
+Fdt Ramdisk skip relocation
+
+No misc partition
+
+\## Loading init Ramdisk from Legacy Image at 0a200000 ...
+
+   Image Name:   Panther X2 Debian root switch
+
+   Image Type:   AArch64 Linux RAMDisk Image (gzip compressed)
+
+   Data Size:    987496 Bytes = 964.4 KiB
+
+   Load Address: 00000000
+
+   Entry Point:  00000000
+
+   Verifying Checksum ... OK
+
+\## Flattened Device Tree blob at 0x0a100000
+
+   Booting using the fdt blob at 0x0a100000
+
+  'reserved-memory' ramoops@110000: addr=110000 size=f0000
+
+   Using Device Tree in place at 000000000a100000, end 000000000a11e206
+
+can't found rockchip,drm-logo, use rockchip,fb-logo
+
+WARNING: could not set reg FDT_ERR_BADOFFSET.
+
+failed to reserve fb-loader-logo memory
+
+Adding bank: 0x00200000 - 0xf0000000 (size: 0xefe00000)
+
+Adding bank: 0x1f0000000 - 0x200000000 (size: 0x10000000)
+
+Total: 15398.819 ms
+
+
+
+Starting kernel ...
+
+
+
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x412fd050]
+
+[    0.000000] Linux version 6.1.161+ (panther-x2@github-actions) (aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #1 SMP 2026-12-09 05:38:06 UTC
+
+[    0.000000] Machine model: Panther X2
+
+[    0.000000] printk: debug: ignoring loglevel setting.
+
+[    0.000000] efi: UEFI not found.
+
+[    0.000000] earlycon: uart0 at MMIO32 0x00000000fe660000 (options '1500000n8')
+
+[    0.000000] printk: bootconsole [uart0] enabled
+
+[    0.000000] Zone ranges:
+
+[    0.000000]   DMA      [mem 0x0000000000200000-0x00000000ffffffff]
+
+[    0.000000]   DMA32    empty
+
+[    0.000000]   Normal   [mem 0x0000000100000000-0x00000001ffffffff]
+
+[    0.000000] Movable zone start for each node
+
+[    0.000000] Early memory node ranges
+
+[    0.000000]   node   0: [mem 0x0000000000200000-0x00000000efffffff]
+
+[    0.000000]   node   0: [mem 0x00000001f0000000-0x00000001ffffffff]
+
+[    0.000000] Initmem setup node 0 [mem 0x0000000000200000-0x00000001ffffffff]
+
+[    0.000000] On node 0, zone DMA: 512 pages in unavailable ranges
+
+[    0.000000] cma: Reserved 256 MiB at 0x00000000e0000000
+
+[    0.000000] psci: probing for conduit method from DT.
+
+[    0.000000] psci: PSCIv1.1 detected in firmware.
+
+[    0.000000] psci: Using standard PSCI v0.2 function IDs
+
+[    0.000000] psci: MIGRATE_INFO_TYPE not supported.
+
+[    0.000000] psci: SMC Calling Convention v1.2
+
+[    0.000000] percpu: Embedded 29 pages/cpu s78312 r8192 d32280 u118784
+
+[    0.000000] pcpu-alloc: s78312 r8192 d32280 u118784 alloc=29*4096
+
+[    0.000000] pcpu-alloc: [0] 0 [0] 1 [0] 2 [0] 3 
+
+[    0.000000] Detected VIPT I-cache on CPU0
+
+[    0.000000] CPU features: detected: GIC system register CPU interface
+
+[    0.000000] CPU features: detected: Virtualization Host Extensions
+
+[    0.000000] CPU features: detected: Qualcomm erratum 1009, or ARM erratum 1286807, 2441009
+
+[    0.000000] CPU features: detected: ARM errata 1165522, 1319367, or 1530923
+
+[    0.000000] alternatives: applying boot alternatives
+
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 1031688
+
+[    0.000000] Kernel command line: console=ttyS02,1500000 earlycon loglevel=8 ignore_loglevel printk.time=1 rdinit=/init
+
+[    0.000000] Dentry cache hash table entries: 524288 (order: 10, 4194304 bytes, linear)
+
+[    0.000000] Inode-cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+
+[    0.000000] mem auto-init: stack:off, heap alloc:off, heap free:off
+
+[    0.000000] software IO TLB: area num 4.
+
+[    0.000000] software IO TLB: mapped [mem 0x00000000dc000000-0x00000000e0000000] (64MB)
+
+[    0.000000] Memory: 3744824K/4192256K available (18432K kernel code, 3944K rwdata, 15600K rodata, 6016K init, 923K bss, 185288K reserved, 262144K cma-reserved)
+
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+
+[    0.000000] trace event string verifier disabled
+
+[    0.000000] rcu: Hierarchical RCU implementation.
+
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=8 to nr_cpu_ids=4.
+
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=4
+
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+
+[    0.000000] GICv3: GIC: Using split EOI/Deactivate mode
+
+[    0.000000] GICv3: 320 SPIs implemented
+
+[    0.000000] GICv3: 0 Extended SPIs implemented
+
+[    0.000000] Root IRQ handler: gic_handle_irq
+
+[    0.000000] GICv3: GICv3 features: 16 PPIs
+
+[    0.000000] GICv3: CPU0: found redistributor 0 region 0:0x00000000fd460000
+
+[    0.000000] ITS [mem 0xfd440000-0xfd45ffff]
+
+[    0.000000] GIC: enabling workaround for ITS: Rockchip erratum 114514
+
+[    0.000000] ITS@0x00000000fd440000: allocated 8192 Devices @3010000 (indirect, esz 8, psz 64K, shr 0)
+
+[    0.000000] ITS@0x00000000fd440000: allocated 32768 Interrupt Collections @3020000 (flat, esz 2, psz 64K, shr 0)
+
+[    0.000000] ITS: using cache flushing for cmd queue
+
+[    0.000000] ITS ALLOCATE PROP WORKAROUND
+
+[    0.000000] GICv3: using LPI property table @0x0000000003030000
+
+[    0.000000] GIC: using cache flushing for LPI property table
+
+[    0.000000] GICv3: CPU0: using allocated LPI pending table @0x0000000003040000
+
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+
+[    0.000000] arch_timer: cp15 timer(s) running at 24.00MHz (phys).
+
+[    0.000000] clocksource: arch_sys_counter: mask: 0xffffffffffffff max_cycles: 0x588fe9dc0, max_idle_ns: 440795202592 ns
+
+[    0.000001] sched_clock: 56 bits at 24MHz, resolution 41ns, wraps every 4398046511097ns
+
+[    0.002658] Console: colour dummy device 80x25
+
+[    0.003144] Calibrating delay loop (skipped), value calculated using timer frequency.. 48.00 BogoMIPS (lpj=96000)
+
+[    0.004117] pid_max: default: 32768 minimum: 301
+
+[    0.004899] LSM: Security Framework initializing
+
+[    0.005434] SELinux:  Initializing.
+
+[    0.006188] Mount-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+
+[    0.006935] Mountpoint-cache hash table entries: 8192 (order: 4, 65536 bytes, linear)
+
+[    0.010588] cblist_init_generic: Setting adjustable number of callback queues.
+
+[    0.011324] cblist_init_generic: Setting shift to 2 and lim to 1.
+
+[    0.012222] rcu: Hierarchical SRCU implementation.
+
+[    0.012679] rcu: 	Max phase no-delay instances is 1000.
+
+[    0.014834] Platform MSI: interrupt-controller@fd440000 domain created
+
+[    0.016009] PCI/MSI: /interrupt-controller@fd400000/interrupt-controller@fd440000 domain created
+
+[    0.017712] EFI services will not be available.
+
+[    0.018680] smp: Bringing up secondary CPUs ...
+
+[    0.020058] Detected VIPT I-cache on CPU1
+
+[    0.020137] GICv3: CPU1: found redistributor 100 region 0:0x00000000fd480000
+
+[    0.020159] GICv3: CPU1: using allocated LPI pending table @0x0000000003050000
+
+[    0.020213] CPU1: Booted secondary processor 0x0000000100 [0x412fd050]
+
+[    0.021179] Detected VIPT I-cache on CPU2
+
+[    0.021248] GICv3: CPU2: found redistributor 200 region 0:0x00000000fd4a0000
+
+[    0.021267] GICv3: CPU2: using allocated LPI pending table @0x0000000003060000
+
+[    0.021310] CPU2: Booted secondary processor 0x0000000200 [0x412fd050]
+
+[    0.022243] Detected VIPT I-cache on CPU3
+
+[    0.022309] GICv3: CPU3: found redistributor 300 region 0:0x00000000fd4c0000
+
+[    0.022329] GICv3: CPU3: using allocated LPI pending table @0x0000000003070000
+
+[    0.022370] CPU3: Booted secondary processor 0x0000000300 [0x412fd050]
+
+[    0.022488] smp: Brought up 1 node, 4 CPUs
+
+[    0.029874] SMP: Total of 4 processors activated.
+
+[    0.030324] CPU features: detected: 32-bit EL0 Support
+
+[    0.030807] CPU features: detected: 32-bit EL1 Support
+
+[    0.031294] CPU features: detected: Data cache clean to the PoU not required for I/D coherence
+
+[    0.032101] CPU features: detected: Common not Private translations
+
+[    0.032703] CPU features: detected: CRC32 instructions
+
+[    0.033193] CPU features: detected: RCpc load-acquire (LDAPR)
+
+[    0.033735] CPU features: detected: Privileged Access Never
+
+[    0.034259] CPU features: detected: RAS Extension Support
+
+[    0.034769] CPU features: detected: Speculative Store Bypassing Safe (SSBS)
+
+[    0.035514] CPU: All CPU(s) started at EL2
+
+[    0.035906] alternatives: applying system-wide alternatives
+
+[    0.039641] devtmpfs: initialized
+
+[    0.065644] Registered cp15_barrier emulation handler
+
+[    0.066148] Registered setend emulation handler
+
+[    0.066749] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+
+[    0.067685] futex hash table entries: 1024 (order: 4, 65536 bytes, linear)
+
+[    0.076178] prandom: seed boundary self test passed
+
+[    0.078797] prandom: 100 self tests passed
+
+[    0.079246] pinctrl core: initialized pinctrl subsystem
+
+[    0.080621] DMI not present or invalid.
+
+[    0.081689] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+
+[    0.083455] DMA: preallocated 2048 KiB GFP_KERNEL pool for atomic allocations
+
+[    0.084608] DMA: preallocated 2048 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+
+[    0.085802] DMA: preallocated 2048 KiB GFP_KERNEL|GFP_DMA32 pool for atomic allocations
+
+[    0.086641] audit: initializing netlink subsys (disabled)
+
+[    0.087451] audit: type=2000 audit(0.084:1): state=initialized audit_enabled=0 res=1
+
+[    0.088609] thermal_sys: Registered thermal governor 'step_wise'
+
+[    0.088704] cpuidle: using governor ladder
+
+[    0.089895] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
+
+[    0.090690] ASID allocator initialised with 65536 entries
+
+[    0.091335] Serial: AMBA PL011 UART driver
+
+[    0.126607] rockchip-gpio fdd60000.gpio: probed /pinctrl/gpio@fdd60000
+
+[    0.128049] rockchip-gpio fe740000.gpio: probed /pinctrl/gpio@fe740000
+
+[    0.129473] rockchip-gpio fe750000.gpio: probed /pinctrl/gpio@fe750000
+
+[    0.130920] rockchip-gpio fe760000.gpio: probed /pinctrl/gpio@fe760000
+
+[    0.132247] rockchip-gpio fe770000.gpio: probed /pinctrl/gpio@fe770000
+
+[    0.158395] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+
+[    0.159053] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
+
+[    0.159646] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
+
+[    0.160284] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
+
+[    0.160875] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+
+[    0.161532] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
+
+[    0.162127] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+
+[    0.162766] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+
+[    0.165199] cryptd: max_cpu_qlen set to 1000
+
+[    0.234467] raid6: neonx8   gen()  1476 MB/s
+
+[    0.302618] raid6: neonx4   gen()  1452 MB/s
+
+[    0.370764] raid6: neonx2   gen()  1372 MB/s
+
+[    0.438959] raid6: neonx1   gen()  1150 MB/s
+
+[    0.507060] raid6: int64x8  gen()   944 MB/s
+
+[    0.575169] raid6: int64x4  gen()  1019 MB/s
+
+[    0.643295] raid6: int64x2  gen()   948 MB/s
+
+[    0.711401] raid6: int64x1  gen()   697 MB/s
+
+[    0.711809] raid6: using algorithm neonx8 gen() 1476 MB/s
+
+[    0.779495] raid6: .... xor() 1151 MB/s, rmw enabled
+
+[    0.779970] raid6: using neon recovery algorithm
+
+[    0.780761] ACPI: Interpreter disabled.
+
+[    0.783889] iommu: Default domain type: Translated 
+
+[    0.784362] iommu: DMA domain TLB invalidation policy: strict mode 
+
+[    0.785649] SCSI subsystem initialized
+
+[    0.786319] libata version 3.00 loaded.
+
+[    0.787064] usbcore: registered new interface driver usbfs
+
+[    0.787641] usbcore: registered new interface driver hub
+
+[    0.788182] usbcore: registered new device driver usb
+
+[    0.789240] mc: Linux media interface: v0.10
+
+[    0.789729] videodev: Linux video capture interface: v2.00
+
+[    0.790626] EDAC MC: Ver: 3.0.0
+
+[    0.791806] arm-scmi firmware:scmi: Enabled polling mode TX channel - prot_id:16
+
+[    0.792686] arm-scmi firmware:scmi: SCMI Notifications - Core Enabled.
+
+[    0.793385] arm-scmi firmware:scmi: Malformed reply - real_sz:8  calc_sz:4  (loop_num_ret:3)
+
+[    0.794188] arm-scmi firmware:scmi: SCMI Protocol v2.0 'rockchip:' Firmware version 0x0
+
+[    0.795929] Advanced Linux Sound Architecture Driver Initialized.
+
+[    0.797649] vgaarb: loaded
+
+[    0.798432] clocksource: Switched to clocksource arch_sys_counter
+
+[    0.799742] VFS: Disk quotas dquot_6.6.0
+
+[    0.800205] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+
+[    0.801040] FS-Cache: Loaded
+
+[    0.801663] pnp: PnP ACPI: disabled
+
+[    0.815180] NET: Registered PF_INET protocol family
+
+[    0.816038] IP idents hash table entries: 65536 (order: 7, 524288 bytes, linear)
+
+[    0.821409] tcp_listen_portaddr_hash hash table entries: 2048 (order: 3, 32768 bytes, linear)
+
+[    0.822273] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+
+[    0.823046] TCP established hash table entries: 32768 (order: 6, 262144 bytes, linear)
+
+[    0.824058] TCP bind hash table entries: 32768 (order: 8, 1048576 bytes, linear)
+
+[    0.825827] TCP: Hash tables configured (established 32768 bind 32768)
+
+[    0.826908] MPTCP token hash table entries: 4096 (order: 5, 98304 bytes, linear)
+
+[    0.827791] UDP hash table entries: 2048 (order: 4, 65536 bytes, linear)
+
+[    0.828510] UDP-Lite hash table entries: 2048 (order: 4, 65536 bytes, linear)
+
+[    0.829561] NET: Registered PF_UNIX/PF_LOCAL protocol family
+
+[    0.830162] NET: Registered PF_XDP protocol family
+
+[    0.830664] PCI: CLS 0 bytes, default 64
+
+[    0.831929] Trying to unpack rootfs image as initramfs...
+
+[    0.836914] hw perfevents: enabled with armv8_cortex_a55 PMU driver, 7 counters available
+
+[    0.838578] kvm [1]: IPA Size Limit: 40 bits
+
+[    0.839042] kvm [1]: GICv3: no GICV resource entry
+
+[    0.839501] kvm [1]: disabling GICv2 emulation
+
+[    0.839954] kvm [1]: GIC system register CPU interface enabled
+
+[    0.841256] kvm [1]: vgic interrupt IRQ9
+
+[    0.842057] kvm [1]: VHE mode initialized successfully
+
+[    0.846193] Initialise system trusted keyrings
+
+[    0.847052] workingset: timestamp_bits=46 max_order=20 bucket_order=0
+
+[    0.856783] zbud: loaded
+
+[    0.859739] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+
+[    0.861078] fuse: init (API version 7.38)
+
+[    0.862317] SGI XFS with ACLs, security attributes, quota, no debug enabled
+
+[    0.879566] Freeing initrd memory: 960K
+
+[    0.921746] NET: Registered PF_ALG protocol family
+
+[    0.922278] xor: measuring software checksum speed
+
+[    0.924666]    8regs           :  1710 MB/sec
+
+[    0.927132]    32regs          :  1601 MB/sec
+
+[    0.929461]    arm64_neon      :  1715 MB/sec
+
+[    0.929874] xor: using function: arm64_neon (1715 MB/sec)
+
+[    0.930392] Key type asymmetric registered
+
+[    0.930796] Asymmetric key parser 'x509' registered
+
+[    0.931394] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 245)
+
+[    0.932379] io scheduler mq-deadline registered
+
+[    0.932816] io scheduler kyber registered
+
+[    0.933423] io scheduler bfq registered
+
+[    1.017259] dma-pl330 fe530000.dma-controller: Loaded driver for PL330 DMAC-241330
+
+[    1.017995] dma-pl330 fe530000.dma-controller: 	DBUFF-128x8bytes Num_Chans-8 Num_Peri-32 Num_Events-16
+
+[    1.021831] dma-pl330 fe550000.dma-controller: Loaded driver for PL330 DMAC-241330
+
+[    1.022575] dma-pl330 fe550000.dma-controller: 	DBUFF-128x8bytes Num_Chans-8 Num_Peri-32 Num_Events-16
+
+[    1.025931] arm-scmi firmware:scmi: Failed. SCMI protocol 23 not active.
+
+[    1.027511] arm-scmi firmware:scmi: Failed. SCMI protocol 22 not active.
+
+[    1.028862] Serial: 8250/16550 driver, 5 ports, IRQ sharing enabled
+
+[    1.032691] fe650000.serial: ttyS1 at MMIO 0xfe650000 (irq = 28, base_baud = 1500000) is a 16550A
+
+[    1.033719] serial serial0: tty port ttyS1 registered
+
+[    1.035294] fe660000.serial: ttyS2 at MMIO 0xfe660000 (irq = 29, base_baud = 1500000) is a 16550A
+
+[    1.036348] printk: console [ttyS2] enabled
+
+[    1.036348] printk: console [ttyS2] enabled
+
+[    1.037117] printk: bootconsole [uart0] disabled
+
+[    1.037117] printk: bootconsole [uart0] disabled
+
+[    1.039212] Serial: AMBA driver
+
+[    1.042497] rk3568-rng fe388000.rng: Registered Rockchip hwrng
+
+[    1.046153] random: crng init done
+
+[    1.047463] rockchip-drm display-subsystem: [drm:rockchip_drm_platform_probe] *ERROR* No available vop found for display-subsystem.
+
+[    1.055080] brd: module loaded
+
+[    1.136872] loop: module loaded
+
+[    1.149762] xhci-hcd xhci-hcd.0.auto: xHCI Host Controller
+
+[    1.150544] xhci-hcd xhci-hcd.0.auto: new USB bus registered, assigned bus number 1
+
+[    1.151374] xhci-hcd xhci-hcd.0.auto: USB3 root hub has no ports
+
+[    1.151913] xhci-hcd xhci-hcd.0.auto: hcc params 0x0220fe64 hci version 0x110 quirks 0x0000008002010010
+
+[    1.152812] xhci-hcd xhci-hcd.0.auto: irq 32, io mem 0xfcc00000
+
+[    1.153761] usb usb1: New USB device found, idVendor=1d6b, idProduct=0002, bcdDevice= 6.01
+
+[    1.154521] usb usb1: New USB device strings: Mfr=3, Product=2, SerialNumber=1
+
+[    1.155162] usb usb1: Product: xHCI Host Controller
+
+[    1.155597] usb usb1: Manufacturer: Linux 6.1.161+ xhci-hcd
+
+[    1.156091] usb usb1: SerialNumber: xhci-hcd.0.auto
+
+[    1.157084] hub 1-0:1.0: USB hub found
+
+[    1.157468] hub 1-0:1.0: 1 port detected
+
+[    1.158382] usbcore: registered new interface driver cdc_wdm
+
+[    1.159000] usbcore: registered new interface driver usb-storage
+
+[    1.159657] usbcore: registered new interface driver usbserial_generic
+
+[    1.160261] usbserial: USB Serial support registered for generic
+
+[    1.160840] usbcore: registered new interface driver ch341
+
+[    1.161350] usbserial: USB Serial support registered for ch341-uart
+
+[    1.161945] usbcore: registered new interface driver cp210x
+
+[    1.162484] usbserial: USB Serial support registered for cp210x
+
+[    1.163058] usbcore: registered new interface driver ftdi_sio
+
+[    1.163592] usbserial: USB Serial support registered for FTDI USB Serial Device
+
+[    1.164297] usbcore: registered new interface driver garmin_gps
+
+[    1.164852] usbserial: USB Serial support registered for Garmin GPS usb/tty
+
+[    1.165509] usbcore: registered new interface driver ipw
+
+[    1.166002] usbserial: USB Serial support registered for IPWireless converter
+
+[    1.166744] usbcore: registered new interface driver opticon
+
+[    1.167273] usbserial: USB Serial support registered for opticon
+
+[    1.167851] usbcore: registered new interface driver pl2303
+
+[    1.168371] usbserial: USB Serial support registered for pl2303
+
+[    1.168937] usbcore: registered new interface driver qcaux
+
+[    1.169446] usbserial: USB Serial support registered for qcaux
+
+[    1.170016] usbcore: registered new interface driver qcserial
+
+[    1.170581] usbserial: USB Serial support registered for Qualcomm USB modem
+
+[    1.171258] usbcore: registered new interface driver symbolserial
+
+[    1.171820] usbserial: USB Serial support registered for symbol
+
+[    1.173165] mousedev: PS/2 mouse device common for all mice
+
+[    1.174983] SPI driver rmi4_spi has no spi_device_id for syna,rmi4-spi
+
+[    1.176335] i2c_dev: i2c /dev entries driver
+
+[    1.179272] fan53555-regulator 0-001c: FAN53555 Option[12] Rev[15] Detected!
+
+[    1.184085] dw-apb-uart fe650000.serial: Failed to create device link (0x180) with 0-0020
+
+[    1.186360] rk808 0-0020: chip id: 0x8090
+
+[    1.229854] rk808-regulator rk808-regulator: there is no dvs0 gpio
+
+[    1.230466] rk808-regulator rk808-regulator: there is no dvs1 gpio
+
+[    1.294804] input: rk805 pwrkey as /devices/platform/fdd40000.i2c/i2c-0/0-0020/rk805-pwrkey/input/input0
+
+[    1.297028] dw-apb-uart fe650000.serial: Failed to create device link (0x180) with 0-0020
+
+[    1.302736] rockchip-thermal fe710000.tsadc: Missing tshut mode property, using default (gpio)
+
+[    1.303514] rockchip-thermal fe710000.tsadc: Missing tshut-polarity property, using default (low)
+
+[    1.309430] arm-scmi firmware:scmi: Failed. SCMI protocol 19 not active.
+
+[    1.311357] sdhci: Secure Digital Host Controller Interface driver
+
+[    1.311910] sdhci: Copyright(c) Pierre Ossman
+
+[    1.312294] Synopsys Designware Multimedia Card Interface Driver
+
+[    1.313824] sdhci-pltfm: SDHCI platform and OF driver helper
+
+[    1.314556] dwmmc_rockchip fe2c0000.mmc: IDMAC supports 32-bit address mode.
+
+[    1.314556] dwmmc_rockchip fe2b0000.mmc: IDMAC supports 32-bit address mode.
+
+[    1.314605] dwmmc_rockchip fe2c0000.mmc: Using internal DMA controller.
+
+[    1.315220] dwmmc_rockchip fe2b0000.mmc: Using internal DMA controller.
+
+[    1.315808] dwmmc_rockchip fe2c0000.mmc: Version ID is 270a
+
+[    1.315859] dwmmc_rockchip fe2c0000.mmc: DW MMC controller at irq 62,32 bit host data width,256 deep fifo
+
+[    1.316414] dwmmc_rockchip fe2b0000.mmc: Version ID is 270a
+
+[    1.317217] dwmmc_rockchip fe2c0000.mmc: allocated mmc-pwrseq
+
+[    1.317574] dwmmc_rockchip fe2b0000.mmc: DW MMC controller at irq 61,32 bit host data width,256 deep fifo
+
+[    1.318314] mmc_host mmc2: card is non-removable.
+
+[    1.320803] ledtrig-cpu: registered to indicate activity on CPUs
+
+[    1.321706] mmc_host mmc1: card is polling.
+
+[    1.322352] arm-scmi firmware:scmi: Failed. SCMI protocol 17 not active.
+
+[    1.323396] SMCCC: SOC_ID: ARCH_SOC_ID not implemented, skipping ....
+
+[    1.324727] hid: raw HID events driver (C) Jiri Kosina
+
+[    1.325332] usbcore: registered new interface driver usbhid
+
+[    1.325831] usbhid: USB HID core driver
+
+[    1.338574] mmc_host mmc1: Bus speed (slot 0) = 375000Hz (slot req 400000Hz, actual 375000HZ div = 0)
+
+[    1.354446] mmc0: SDHCI controller on fe310000.mmc [fe310000.mmc] using ADMA
+
+[    1.370629] Initializing XFRM netlink socket
+
+[    1.371377] NET: Registered PF_INET6 protocol family
+
+[    1.375485] Segment Routing with IPv6
+
+[    1.375821] RPL Segment Routing with IPv6
+
+[    1.376202] In-situ OAM (IOAM) with IPv6
+
+[    1.376658] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+
+[    1.377823] NET: Registered PF_PACKET protocol family
+
+[    1.378278] NET: Registered PF_KEY protocol family
+
+[    1.378818] 8021q: 802.1Q VLAN Support v1.8
+
+[    1.379525] registered taskstats version 1
+
+[    1.379902] Loading compiled-in X.509 certificates
+
+[    1.384850] zswap: loaded using pool zstd/zbud
+
+[    1.385591] Key type .fscrypt registered
+
+[    1.385940] Key type fscrypt-provisioning registered
+
+[    1.387152] Btrfs loaded, crc32c=crc32c-generic, zoned=no, fsverity=no
+
+[    1.429667] mmc0: new HS200 MMC card at address 0001
+
+[    1.430677] mmcblk0: mmc0:0001 DF4032 29.1 GiB 
+
+[    1.435471]  mmcblk0: p1 p2
+
+[    1.436070] mmc_host mmc1: Bus speed (slot 0) = 50000000Hz (slot req 50000000Hz, actual 50000000HZ div = 0)
+
+[    1.436328] mmcblk0boot0: mmc0:0001 DF4032 4.00 MiB 
+
+[    1.437087] mmc1: new high speed SDHC card at address e624
+
+[    1.438244] mmcblk0boot1: mmc0:0001 DF4032 4.00 MiB 
+
+[    1.438560] mmc_host mmc2: Bus speed (slot 0) = 375000Hz (slot req 400000Hz, actual 375000HZ div = 0)
+
+[    1.438572] mmcblk1: mmc1:e624 SU08G 7.40 GiB 
+
+[    1.439876] mmcblk0rpmb: mmc0:0001 DF4032 4.00 MiB, chardev (240:0)
+
+[    1.450810]  mmcblk1: p1 p2
+
+[    1.540848] alg: No test for 842 (842-scomp)
+
+[    1.541351] alg: No test for 842 (842-generic)
+
+[    1.603873] mmc_host mmc2: Bus speed (slot 0) = 50000000Hz (slot req 50000000Hz, actual 50000000HZ div = 0)
+
+[    1.606234] mmc2: new high speed SDIO card at address 0001
+
+[    2.138500] rk_gmac-dwmac fe010000.ethernet: IRQ eth_lpi not found
+
+[    2.139781] rk_gmac-dwmac fe010000.ethernet: clock input or output? (input).
+
+[    2.140434] rk_gmac-dwmac fe010000.ethernet: TX delay(0x30).
+
+[    2.140951] rk_gmac-dwmac fe010000.ethernet: RX delay(0x10).
+
+[    2.141483] rk_gmac-dwmac fe010000.ethernet: integrated PHY? (no).
+
+[    2.142126] rk_gmac-dwmac fe010000.ethernet: clock input from PHY
+
+[    2.147760] rk_gmac-dwmac fe010000.ethernet: init for RGMII
+
+[    2.148743] rk_gmac-dwmac fe010000.ethernet: User ID: 0x30, Synopsys ID: 0x51
+
+[    2.149379] rk_gmac-dwmac fe010000.ethernet: 	DWMAC4/5
+
+[    2.149834] rk_gmac-dwmac fe010000.ethernet: DMA HW capability register supported
+
+[    2.150502] rk_gmac-dwmac fe010000.ethernet: RX Checksum Offload Engine supported
+
+[    2.151157] rk_gmac-dwmac fe010000.ethernet: TX Checksum insertion supported
+
+[    2.151773] rk_gmac-dwmac fe010000.ethernet: Wake-Up On Lan supported
+
+[    2.152337] rk_gmac-dwmac fe010000.ethernet: TSO supported
+
+[    2.152818] rk_gmac-dwmac fe010000.ethernet: Enable RX Mitigation via HW Watchdog Timer
+
+[    2.153522] rk_gmac-dwmac fe010000.ethernet: Enabled RFS Flow TC (entries=10)
+
+[    2.154149] rk_gmac-dwmac fe010000.ethernet: TSO feature enabled
+
+[    2.154686] rk_gmac-dwmac fe010000.ethernet: Using 32/32 bits DMA host/device width
+
+[    2.296167] clk: Disabling unused clocks
+
+[    2.297088] ALSA device list:
+
+[    2.297357]   No soundcards found.
+
+[    2.297845] dw-apb-uart fe660000.serial: forbid DMA for kernel console
+
+[    2.300655] Freeing unused kernel memory: 6016K
+
+[    2.301168] Run /init as init process
+
+[    2.301494]   with arguments:
+
+[    2.301760]     /init
+
+[    2.301962]   with environment:
+
+[    2.302240]     HOME=/
+
+[    2.302499]     TERM=linux
+
+Panther X2: SU08G detected as mmcblk1; mounting /dev/mmcblk1p2
+
+[    2.335165] EXT4-fs (mmcblk1p2): mounted filesystem with ordered data mode. Quota mode: none.
+
+Panther X2: switching root to Debian; Ethernet DHCP service will run after userspace starts
+
+SELinux:  Could not open policy file <= /etc/selinux/targeted/policy/policy.33:  No such file or directory
+
+[    3.166804] systemd[1]: System time before build time, advancing clock.
+
+[    3.246696] systemd[1]: systemd 252.39-1~deb12u2 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +SMACK +SECCOMP +GCRYPT -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +IPTC +KMOD +LIBCRYPTSETUP +LIBFDISK +PCRE2 -PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified)
+
+[    3.249558] systemd[1]: Detected architecture arm64.
+
+
+
+Welcome to Debian GNU/Linux 12 (bookworm)!
+
+
+
+[    3.269010] systemd[1]: Hostname set to \<<HOSTNAME>>.
+
+[    4.007449] systemd[1]: Queued start job for default target multi-user.target.
+
+[    4.037033] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+
+[  OK  ] Created slice system-getty.slice - Slice /system/getty.
+
+[    4.053978] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+
+[  OK  ] Created slice system-modpr…lice - Slice /system/modprobe.
+
+[    4.073536] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+
+[  OK  ] Created slice system-seria… - Slice /system/serial-getty.
+
+[    4.089391] systemd[1]: Created slice user.slice - User and Session Slice.
+
+[  OK  ] Created slice user.slice - User and Session Slice.
+
+[    4.103762] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
+
+[  OK  ] Started systemd-ask-passwo…quests to Console Directory Watch.
+
+[    4.115172] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+
+[  OK  ] Started systemd-ask-passwo… Requests to Wall Directory Watch.
+
+[    4.128829] systemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+
+[  OK  ] Set up automount proc-sys-…rmats File System Automount Point.
+
+[    4.146949] systemd[1]: Expecting device dev-ttyS2.device - /dev/ttyS2...
+
+&#xA0;        Expecting device dev-ttyS2.device - /dev/ttyS2...
+
+[    4.158868] systemd[1]: Reached target cryptsetup.target - Local Encrypted Volumes.
+
+[  OK  ] Reached target cryptsetup.…get - Local Encrypted Volumes.
+
+[    4.170939] systemd[1]: Reached target integritysetup.target - Local Integrity Protected Volumes.
+
+[  OK  ] Reached target integrityse…Local Integrity Protected Volumes.
+
+[    4.183014] systemd[1]: Reached target network-pre.target - Preparation for Network.
+
+[  OK  ] Reached target network-pre…get - Preparation for Network.
+
+[    4.194828] systemd[1]: Reached target paths.target - Path Units.
+
+[  OK  ] Reached target paths.target - Path Units.
+
+[    4.206955] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+
+[  OK  ] Reached target remote-fs.target - Remote File Systems.
+
+[    4.218812] systemd[1]: Reached target slices.target - Slice Units.
+
+[  OK  ] Reached target slices.target - Slice Units.
+
+[    4.230946] systemd[1]: Reached target swap.target - Swaps.
+
+[  OK  ] Reached target swap.target - Swaps.
+
+[    4.232708] systemd[1]: Reached target veritysetup.target - Local Verity Protected Volumes.
+
+[  OK  ] Reached target veritysetup… - Local Verity Protected Volumes.
+
+[    4.243688] systemd[1]: Listening on systemd-initctl.socket - initctl Compatibility Named Pipe.
+
+[  OK  ] Listening on systemd-initc… initctl Compatibility Named Pipe.
+
+[    4.256825] systemd[1]: Listening on systemd-journald-audit.socket - Journal Audit Socket.
+
+[  OK  ] Listening on systemd-journ…socket - Journal Audit Socket.
+
+[    4.268858] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+
+[  OK  ] Listening on systemd-journ…t - Journal Socket (/dev/log).
+
+[    4.288789] systemd[1]: Listening on systemd-journald.socket - Journal Socket.
+
+[  OK  ] Listening on systemd-journald.socket - Journal Socket.
+
+[    4.301411] systemd[1]: Listening on systemd-udevd-control.socket - udev Control Socket.
+
+[  OK  ] Listening on systemd-udevd….socket - udev Control Socket.
+
+[    4.320490] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+
+[  OK  ] Listening on systemd-udevd…l.socket - udev Kernel Socket.
+
+[    4.358904] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
+
+         Mounting dev-hugepages.mount - Huge Pages File System...
+
+[    4.380304] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
+
+         Mounting dev-mqueue.mount…OSIX Message Queue File System...
+
+[    4.398629] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
+
+&#xA0;        Mounting sys-kernel-debug.… - Kernel Debug File System...
+
+[    4.421210] systemd[1]: Mounting sys-kernel-tracing.mount - Kernel Trace File System...
+
+         Mounting sys-kernel-tracin… - Kernel Trace File System...
+
+[    4.435421] systemd[1]: kmod-static-nodes.service - Create List of Static Device Nodes was skipped because of an unmet condition check (ConditionFileNotEmpty=/lib/modules/6.1.161+/modules.devname).
+
+[    4.463060] systemd[1]: Starting modprobe@configfs.service - Load Kernel Module configfs...
+
+         Starting modprobe@configfs…m - Load Kernel Module configfs...
+
+[    4.478843] systemd[1]: Starting modprobe@dm_mod.service - Load Kernel Module dm_mod...
+
+&#xA0;        Starting modprobe@dm_mod.s…[0m - Load Kernel Module dm_mod...
+
+[    4.501920] systemd[1]: Starting modprobe@drm.service - Load Kernel Module drm...
+
+&#xA0;        Starting modprobe@drm.service - Load Kernel Module drm...
+
+[    4.525772] systemd[1]: Starting modprobe@efi_pstore.service - Load Kernel Module efi_pstore...
+
+         Starting modprobe@efi_psto…- Load Kernel Module efi_pstore...
+
+[    4.542959] systemd[1]: Starting modprobe@fuse.service - Load Kernel Module fuse...
+
+&#xA0;        Starting modprobe@fuse.ser…e - Load Kernel Module fuse...
+
+[    4.566741] systemd[1]: Starting modprobe@loop.service - Load Kernel Module loop...
+
+         Starting modprobe@loop.ser…e - Load Kernel Module loop...
+
+[    4.598934] systemd[1]: Starting systemd-journald.service - Journal Service...
+
+         Starting systemd-journald.service - Journal Service...
+
+[    4.622296] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+
+         Starting systemd-modules-l…rvice - Load Kernel Modules...
+
+[    4.639127] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+
+         Starting systemd-remount-f…nt Root and Kernel File Systems...
+
+[    4.658631] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+
+&#xA0;        Starting systemd-udev-trig…[0m - Coldplug All udev Devices...
+
+[    4.683058] systemd[1]: Mounted dev-hugepages.mount - Huge Pages File System.
+
+[  OK  ] Mounted dev-hugepages.mount - Huge Pages File System.
+
+[    4.699246] systemd[1]: Mounted dev-mqueue.mount - POSIX Message Queue File System.
+
+[  OK  ] Mounted dev-mqueue.mount…OSIX Message Queue File System.
+
+[    4.711082] systemd[1]: Mounted sys-kernel-debug.mount - Kernel Debug File System.
+
+[  OK  ] Mounted sys-kernel-debug.m…nt - Kernel Debug File System.
+
+[    4.723102] systemd[1]: Mounted sys-kernel-tracing.mount - Kernel Trace File System.
+
+[  OK  ] Mounted sys-kernel-tracing…nt - Kernel Trace File System.
+
+[    4.735759] systemd[1]: modprobe@configfs.service: Deactivated successfully.
+
+[    4.737284] systemd[1]: Finished modprobe@configfs.service - Load Kernel Module configfs.
+
+[  OK  ] Finished modprobe@configfs…[0m - Load Kernel Module configfs.
+
+[    4.751286] systemd[1]: Started systemd-journald.service - Journal Service.
+
+[  OK  ] Started systemd-journald.service - Journal Service.
+
+[  OK  ] Finished modprobe@dm_mod.s…e - Load Kernel Module dm_mod.
+
+[  OK  ] Finished modprobe@drm.service - Load Kernel Module drm.
+
+[  OK  ] Finished modprobe@efi_psto…m - Load Kernel Module efi_pstore.
+
+[  OK  ] Finished modprobe@fuse.service - Load Kernel Module fuse.
+
+[  OK  ] Finished modprobe@loop.service - Load Kernel Module loop.
+
+[  OK  ] Finished systemd-modules-l…service - Load Kernel Modules.
+
+[  OK  ] Finished systemd-remount-f…ount Root and Kernel File Systems.
+
+&#xA0;        Mounting sys-fs-fuse-conne… - FUSE Control File System...
+
+         Mounting sys-kernel-config…ernel Configuration File System...
+
+&#xA0;        Starting systemd-journal-f…h Journal to Persistent Storage...
+
+[    4.940550] systemd-journald[291]: Received client request to flush runtime journal.
+
+&#xA0;        Starting systemd-random-se…ice - Load/Save Random Seed...
+
+         Starting systemd-sysctl.se…ce - Apply Kernel Variables...
+
+         Starting systemd-sysusers.…rvice - Create System Users...
+
+[  OK  ] Mounted sys-fs-fuse-connec…nt - FUSE Control File System.
+
+[  OK  ] Mounted sys-kernel-config.… Kernel Configuration File System.
+
+[  OK  ] Finished systemd-udev-trig…e - Coldplug All udev Devices.
+
+[  OK  ] Finished systemd-sysctl.service - Apply Kernel Variables.
+
+[  OK  ] Finished systemd-random-se…rvice - Load/Save Random Seed.
+
+[  OK  ] Finished systemd-journal-f…ush Journal to Persistent Storage.
+
+[  OK  ] Finished systemd-sysusers.service - Create System Users.
+
+         Starting systemd-tmpfiles-…ate Static Device Nodes in /dev...
+
+[  OK  ] Finished systemd-tmpfiles-…reate Static Device Nodes in /dev.
+
+[  OK  ] Reached target local-fs-pr…reparation for Local File Systems.
+
+[  OK  ] Reached target local-fs.target - Local File Systems.
+
+         Starting systemd-tmpfiles-…te System Files and Directories...
+
+&#xA0;        Starting systemd-udevd.ser…ger for Device Events and Files...
+
+[  OK  ] Finished systemd-tmpfiles-…eate System Files and Directories.
+
+&#xA0;        Starting systemd-update-ut…rd System Boot/Shutdown in UTMP...
+
+[  OK  ] Finished systemd-update-ut…cord System Boot/Shutdown in UTMP.
+
+[  OK  ] Started systemd-udevd.serv…nager for Device Events and Files.
+
+[  OK  ] Reached target sysinit.target - System Initialization.
+
+[  OK  ] Started apt-daily.timer - Daily apt download activities.
+
+[  OK  ] Started apt-daily-upgrade.… apt upgrade and clean activities.
+
+[  OK  ] Started dpkg-db-backup.tim… Daily dpkg database backup timer.
+
+[  OK  ] Started e2scrub_all.timer…tadata Check for All Filesystems.
+
+[  OK  ] Started fstrim.timer - Discard unused blocks once a week.
+
+[  OK  ] Started systemd-tmpfiles-c… Cleanup of Temporary Directories.
+
+[  OK  ] Reached target timers.target - Timer Units.
+
+[  OK  ] Listening on dbus.socket…-Bus System Message Bus Socket.
+
+[  OK  ] Reached target sockets.target - Socket Units.
+
+[  OK  ] Reached target basic.target - Basic System.
+
+         Starting dbus.service - D-Bus System Message Bus...
+
+[    7.446706] rk_gmac-dwmac fe010000.ethernet end0: renamed from eth0
+
+         Starting e2scrub_reap.serv…e ext4 Metadata Check Snapshots...
+
+&#xA0;        Starting panther-x2-networ…et discovery and DHCP screening...
+
+&#xA0;        Starting systemd-logind.se…ice - User Login Management...
+
+         Starting systemd-user-sess…vice - Permit User Sessions...
+
+[  OK  ] Finished systemd-user-sess…ervice - Permit User Sessions.
+
+[    7.609474] panther-x2-network.sh[346]: runtime_kernel_release=6.1.161+
+
+[    7.643660] panther-x2-network.sh[346]: runtime_device_model=Panther X2
+
+[    7.656617] panther-x2-network.sh[346]: runtime_dtb_file=dtb/rockchip/rk3566-panther-x2.dtb
+
+[    7.669538] panther-x2-network.sh[346]: runtime_fdt_sha256=898b32c190d91957014a3a3886d5025ff326db3041c617151789d1dcb3aa43ff
+
+[    7.676599] panther-x2-network.sh[346]: build_requested_kernel_version=6.1.161
+
+[  OK  ] Started dbus.service - D-Bus System Message Bus.
+
+[    7.689012] panther-x2-network.sh[346]: build_kernel_release=6.1.161+
+
+[    7.712495] panther-x2-network.sh[346]: build_source_repository=https://github.com/unifreq/linux-6.1.y.git
+
+[    7.757300] panther-x2-network.sh[346]: build_source_commit=362ddb1ab2ee7e66f24b95e5a85070a3447a6a05
+
+[  OK  ] Finished e2scrub_reap.serv…ine ext4 Metadata Check Snapshots.
+
+[    7.880850] panther-x2-network.sh[346]: build_source_branch=detached-commit
+
+[    7.893859] panther-x2-network.sh[346]: build_source_tag=none
+
+[    7.894865] panther-x2-network.sh[346]: build_build_timestamp_utc=2026-12-09T05:57:01Z
+
+[    7.896273] panther-x2-network.sh[346]: build_config_repository=ophub/kernel
+
+[    7.908465] panther-x2-network.sh[346]: build_config_commit=bb8963e789d1be07ac41ed25a8f04de96768dc18
+
+[    7.920421] panther-x2-network.sh[346]: build_config_path=kernel-config/release/general/config-6.1
+
+[    7.932417] panther-x2-network.sh[346]: build_config_git_blob_sha1=bfa1f06a8bfc2f680df59366b348ccdb43fcf356
+
+[    7.945454] panther-x2-network.sh[346]: build_config_template_sha256=159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27
+
+[    7.960426] panther-x2-network.sh[346]: build_final_config_sha256=558d9e02522904e83e01927e817f1da0b479be1c4436c8cd68ee11c5a898d022
+
+[    7.972339] panther-x2-network.sh[346]: build_compiler_version=aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+
+[    7.973749] panther-x2-network.sh[346]: build_modules_enabled=y
+
+[    7.974781] panther-x2-network.sh[346]: build_kernel_profile=ethernet-screening-no-modules
+
+[    7.984375] panther-x2-network.sh[346]: build_modules_built=no
+
+[  OK  ] Found device dev-ttyS2.device - /dev/ttyS2.
+
+[    7.984678] panther-x2-network.sh[346]: build_modules_installed=no
+
+[    8.012436] panther-x2-network.sh[346]: build_modules_packaged=no
+
+[    8.014001] panther-x2-network.sh[346]: build_dts_selection=current-version-default
+
+[    8.024404] panther-x2-network.sh[346]: build_dts_source_git_blob_sha1=5d0ce802558c20ee5d142197a4cb24313bd8277d
+
+[    8.036943] panther-x2-network.sh[346]: build_dts_default_git_blob_sha1=5d0ce802558c20ee5d142197a4cb24313bd8277d
+
+[    8.050967] rk_gmac-dwmac fe010000.ethernet end0: Register MEM_TYPE_PAGE_POOL RxQ-0
+
+[    8.048409] panther-x2-network.sh[346]: build_dtb_sha256=b689bd45d298961b0d49cabbdb32fdccb03b4ac6c9f3175ea0158a49b14011ec
+
+[    8.060422] panther-x2-network.sh[346]: interface_detected=end0 mac=<REDACTED-MAC>
+
+[  OK  ] Started systemd-logind.service - User Login Management.
+
+[    8.150499] rk_gmac-dwmac fe010000.ethernet end0: PHY [stmmac-0:00] driver [RTL8211F Gigabit Ethernet] (irq=POLL)
+
+[    9.674475] dwmac4: Master AXI performs any burst length
+
+[    9.675015] rk_gmac-dwmac fe010000.ethernet end0: No Safety Features support found
+
+[    9.675734] rk_gmac-dwmac fe010000.ethernet end0: IEEE 1588-2008 Advanced Timestamp supported
+
+[    9.677588] rk_gmac-dwmac fe010000.ethernet end0: configuring for phy/rgmii link mode
+
+[    9.885035] panther-x2-network.sh[346]: interface_state_initial=down speed_mbps=unknown duplex=unknown interface=end0
+
+[    9.986220] panther-x2-network.sh[401]: Internet Systems Consortium DHCP Client 4.4.3-P1
+
+[    9.996474] panther-x2-network.sh[401]: Copyright 2004-2022 Internet Systems Consortium.
+
+[   10.012484] panther-x2-network.sh[401]: All rights reserved.
+
+[   10.013534] panther-x2-network.sh[401]: For info, please visit https://www\.isc.org/software/dhcp/
+
+[   10.037489] panther-x2-network.sh[401]: Listening on LPF/end0/<REDACTED-MAC>
+
+[   10.052698] panther-x2-network.sh[401]: Sending on   LPF/end0/<REDACTED-MAC>
+
+[   10.064654] panther-x2-network.sh[401]: Sending on   Socket/fallback
+
+[   10.081561] panther-x2-network.sh[401]: DHCPDISCOVER on end0 to 255.255.255.255 port 67 interval 3
+
+[   12.774888] rk_gmac-dwmac fe010000.ethernet end0: Link is Up - 1Gbps/Full - flow control rx/tx
+
+[   12.775688] IPv6: ADDRCONF(NETDEV_CHANGE): end0: link becomes ready
+
+[   13.126968] panther-x2-network.sh[401]: DHCPDISCOVER on end0 to 255.255.255.255 port 67 interval 7
+
+[   13.635381] panther-x2-network.sh[401]: DHCPOFFER of <LAN-IP> from <LAN-IP>
+
+[   13.637145] panther-x2-network.sh[401]: DHCPREQUEST for <LAN-IP> on end0 to 255.255.255.255 port 67
+
+[   13.648744] panther-x2-network.sh[401]: DHCPACK of <LAN-IP> from <LAN-IP>
+
+[   14.647835] panther-x2-network.sh[401]: bound to <LAN-IP> -- renewal in 901 seconds.
+
+[   14.661164] panther-x2-network.sh[346]: dhcp_result=SUCCESS interface=end0
+
+[   14.688195] panther-x2-network.sh[346]: interface_link_status=up speed_mbps=1000 duplex=full carrier=1 interface=end0
+
+[   14.716412] panther-x2-network.sh[346]: ipv4_addresses=<LAN-IP>/24 interface=end0
+
+[   14.740000] panther-x2-network.sh[346]: ========== PANTHER X2 KERNEL SCREENING BOOT STATUS ==========
+
+[   14.753484] panther-x2-network.sh[346]: System          : Debian GNU/Linux 12 (Bookworm)
+
+[   14.764954] panther-x2-network.sh[346]: Board           : Panther X2
+
+[   14.782487] panther-x2-network.sh[346]: Kernel          : 6.1.161+ (requested 6.1.161)
+
+[   14.798871] panther-x2-network.sh[346]: Kernel source   : https://github.com/unifreq/linux-6.1.y.git @ 362ddb1ab2ee7e66f24b95e5a85070a3447a6a05
+
+[   14.815470] panther-x2-network.sh[346]: Source branch   : detached-commit (tag: none)
+
+[   14.828462] panther-x2-network.sh[346]: Build time UTC  : 2026-12-09T05:57:01Z
+
+[   14.844174] panther-x2-network.sh[346]: Kernel config   : ophub/kernel @ bb8963e789d1be07ac41ed25a8f04de96768dc18
+
+[   14.862482] panther-x2-network.sh[346]: Config path     : kernel-config/release/general/config-6.1
+
+[   14.874275] panther-x2-network.sh[346]: Config SHA256   : 558d9e02522904e83e01927e817f1da0b479be1c4436c8cd68ee11c5a898d022
+
+[   14.886850] panther-x2-network.sh[346]: Config template : 159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27
+
+[   14.898787] panther-x2-network.sh[346]: Compiler        : aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+
+[   14.911526] panther-x2-network.sh[346]: Kernel profile  : ethernet-screening-no-modules
+
+[   14.924491] panther-x2-network.sh[346]: DTS selection   : current-version-default
+
+[   14.936997] panther-x2-network.sh[346]: DTS source blob : 5d0ce802558c20ee5d142197a4cb24313bd8277d
+
+[   14.949009] panther-x2-network.sh[346]: DTB file        : dtb/rockchip/rk3566-panther-x2.dtb
+
+[   14.962744] panther-x2-network.sh[346]: DTB build SHA256: b689bd45d298961b0d49cabbdb32fdccb03b4ac6c9f3175ea0158a49b14011ec
+
+[   14.972511] panther-x2-network.sh[346]: DTB runtime SHA : 898b32c190d91957014a3a3886d5025ff326db3041c617151789d1dcb3aa43ff
+
+[   14.986214] panther-x2-network.sh[346]: Ethernet        : end0
+
+[   14.992072] panther-x2-network.sh[346]: MAC             : <REDACTED-MAC>
+
+[   15.005150] panther-x2-network.sh[346]: Link            : up / 1000Mbps / full
+
+[   15.016965] panther-x2-network.sh[346]: DHCP            : SUCCESS
+
+[   15.030407] panther-x2-network.sh[346]: IPv4            : <LAN-IP>/24
+
+[   15.040962] panther-x2-network.sh[346]: Root filesystem : SU08G TF / 3E_DATA (ext4)
+
+[   15.054446] panther-x2-network.sh[346]: eMMC access     : not mounted by Panther X2 initramfs
+
+[   15.064981] panther-x2-network.sh[346]: ===============================================
+
+[  OK  ] Finished panther-x2-networ…rnet discovery and DHCP screening.
+
+[  OK  ] Started getty@tty1.service - Getty on tty1.
+
+[  OK  ] Started serial-getty@ttyS2…rvice - Serial Getty on ttyS2.
+
+[  OK  ] Reached target getty.target - Login Prompts.
+
+[  OK  ] Reached target multi-user.target - Multi-User System.
+
+         Starting systemd-update-ut… Record Runlevel Change in UTMP...
+
+[  OK  ] Finished systemd-update-ut… - Record Runlevel Change in UTMP.
+
+[   15.326211] fbcon: Taking over console
+
+
+
+Debian GNU/Linux 12 <HOSTNAME> ttyS2
+
+
+
+<HOSTNAME> login: <USER> (automatic login)
+
+
+
+Linux <HOSTNAME> 6.1.161+ #1 SMP 2026-12-09 05:38:06 UTC aarch64
+
+
+
+The programs included with the Debian GNU/Linux system are free software;
+
+the exact distribution terms for each program are described in the
+
+individual files in /usr/share/doc/*/copyright.
+
+
+
+Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent
+
+permitted by applicable law.
+
+<USER>@<HOSTNAME>:~#&#xA0;
