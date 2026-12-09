@@ -62,10 +62,7 @@ test -x "$MNT/data/sbin/init" || fail "Debian init missing from generated rootfs
 test -x "$MNT/data/usr/local/sbin/n10-network.sh" || fail "N10 network service script missing"
 test -L "$MNT/data/etc/systemd/system/multi-user.target.wants/n10-network.service" || fail "N10 network service is not enabled"
 install -D -m 0644 "$KERNEL_OUT/KERNEL-MANIFEST.txt" "$MNT/data/etc/n10-build-manifest"
-if [ -d "$KERNEL_OUT/modules-root/lib/modules" ]; then
-    mkdir -p "$MNT/data/lib"
-    cp -a "$KERNEL_OUT/modules-root/lib/modules" "$MNT/data/lib/"
-fi
+# This screening image intentionally contains no optional kernel modules.
 
 readelf -h "$ROOTFS_DIR/bin/busybox" | grep -Fq AArch64 || fail "BusyBox is not ARM64"
 if readelf -l "$ROOTFS_DIR/bin/busybox" | grep -q INTERP; then fail "BusyBox must be static"; fi
@@ -120,6 +117,11 @@ INITRAMFS_SHA="$(sha256sum "$OUTPUT_DIR/initramfs.cpio.gz" | awk '{print $1}')"
  echo "boot_chain=existing-eMMC-SPL-prerequisite-to-TF-LBA16384-U-Boot-proper-to-TF-PANTHER_BOOT"
  echo "image_is_self_contained_bootloader=no"
  echo "config_template_sha256=$(grep '^config_template_sha256=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+ echo "kernel_profile=$(grep '^kernel_profile=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+ echo "modules_enabled=$(grep '^modules_enabled=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+ echo "modules_built=$(grep '^modules_built=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+ echo "modules_installed=$(grep '^modules_installed=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
+ echo "modules_packaged=$(grep '^modules_packaged=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
  echo "final_config_sha256=$(sha256sum "$KERNEL_OUT/kernel.config" | awk '{print $1}')"
  echo "dts_selection=$(grep '^dts_selection=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
  echo "dts_source_git_blob_sha1=$(grep '^dts_source_git_blob_sha1=' "$KERNEL_OUT/KERNEL-MANIFEST.txt" | cut -d= -f2-)"
