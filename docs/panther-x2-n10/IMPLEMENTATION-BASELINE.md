@@ -113,7 +113,7 @@ Build identity:
 - Kernel Image SHA-256: `0a8f1fc77dfd951ac390923eb7d3339e2ca911416b0841d00ecd7fd4c21bff45`
 - DTB SHA-256: `b689bd45d298961b0d49cabbdb32fdccb03b4ac6c9f3175ea0158a49b14011ec`
 
-The redacted UART excerpt and its manifest are archived under `evidence/uart/`. The original complete transcript remains private.
+The redacted UART excerpt is archived under `evidence/uart/`; its evidence manifest is under `evidence/manifests/`. The original complete transcript remains private.
 
 Safety:
 - The image booted from SU08G TF. N10 initramfs did not mount eMMC.
