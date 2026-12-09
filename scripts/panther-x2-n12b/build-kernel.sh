@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OUT_DIR="\${1:?usage: build-kernel.sh OUT_DIR REPO_ROOT KERNEL_VERSION SOURCE_COMMIT DTS_CHOICE}"
-REPO_ROOT="\${2:?missing checked-out project repository}"
-KERNEL_VERSION="\${3:?missing kernel version, e.g. 6.18.67}"
-SOURCE_COMMIT="\${4:?missing exact 40-character kernel source commit}"
-DTS_CHOICE="\${5:-auto}"
+OUT_DIR="${1:?usage: build-kernel.sh OUT_DIR REPO_ROOT KERNEL_VERSION SOURCE_COMMIT DTS_CHOICE}"
+REPO_ROOT="${2:?missing checked-out project repository}"
+KERNEL_VERSION="${3:?missing kernel version, e.g. 6.18.67}"
+SOURCE_COMMIT="${4:?missing exact 40-character kernel source commit}"
+DTS_CHOICE="${5:-auto}"
 
 [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: invalid kernel version: $KERNEL_VERSION" >&2; exit 1; }
 [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: source commit must be a full 40-character SHA" >&2; exit 1; }
@@ -24,7 +24,7 @@ A_DTS_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
 A_DTS_BLOB_EXPECTED="5d0ce802558c20ee5d142197a4cb24313bd8277d"
 DTS_PATH="arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
 DTB_TARGET="rockchip/rk3566-panther-x2.dtb"
-WORK_ROOT="\${WORK_ROOT:-$PWD/kernel-screening-work}"
+WORK_ROOT="${WORK_ROOT:-$PWD/kernel-screening-work}"
 SRC="$WORK_ROOT/linux-6.18.y"
 CONFIG_TEMPLATE="$WORK_ROOT/kernel-config-template"
 A_DTS_FILE="$WORK_ROOT/panther-x2-a-version.dts"
@@ -128,10 +128,10 @@ DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
 
 MODULES_SETTING=n
 if grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config"; then MODULES_SETTING=y; fi
-COMPILER_PATH="$(command -v "\${CROSS_COMPILE}gcc")"
-COMPILER_VERSION="$("\${CROSS_COMPILE}gcc" -dumpfullversion)"
-COMPILER_IDENT="$("\${CROSS_COMPILE}gcc" --version | sed -n '1p')"
-COMPILER_PACKAGE_VERSION="$(dpkg-query -W -f='\${Version}' gcc-aarch64-linux-gnu 2>/dev/null || echo unavailable)"
+COMPILER_PATH="$(command -v "${CROSS_COMPILE}gcc")"
+COMPILER_VERSION="$("${CROSS_COMPILE}gcc" -dumpfullversion)"
+COMPILER_IDENT="$("${CROSS_COMPILE}gcc" --version | sed -n '1p')"
+COMPILER_PACKAGE_VERSION="$(dpkg-query -W -f='${Version}' gcc-aarch64-linux-gnu 2>/dev/null || echo unavailable)"
 install -m 0644 "$IMAGE" "$OUT_DIR/boot/Image"
 install -m 0644 "$DTB" "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb"
 install -m 0644 "$SRC/.config" "$OUT_DIR/kernel.config"
