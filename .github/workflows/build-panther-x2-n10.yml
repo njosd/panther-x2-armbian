@@ -116,7 +116,10 @@ jobs:
           mkdir -p work/rootfs/etc
           printf 'panther-x2-n10\n' > work/rootfs/etc/hostname
           printf '127.0.0.1 localhost\n127.0.1.1 panther-x2-n10\n' > work/rootfs/etc/hosts
-          test -x work/rootfs/sbin/init
+          # /sbin/init can be an absolute symlink; validate its existence
+          # without resolving it against the x86_64 packaging host root.
+          test -L work/rootfs/sbin/init || test -x work/rootfs/sbin/init
+          test -x work/rootfs/usr/lib/systemd/systemd
           test -s work/rootfs/bin/busybox
           test -x work/rootfs/usr/sbin/dhclient
           test -x work/rootfs/usr/sbin/ip
