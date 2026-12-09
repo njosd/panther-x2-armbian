@@ -6,3 +6,11 @@
 
 - [脱敏 UART 证据摘录](2026-12-09-panther-x2-n10-6.1.142-uart-redacted-excerpt.log)：记录 SU08G 启动、Debian 12、RTL8211F 千兆链路、DHCP 成功、启动摘要和 ttyS2 root 自动登录。
 - [证据清单](../manifests/panther-x2-n10-6.1.142-uart-20261209.md)：来源、采集条件、脱敏范围和 SHA-256。
+
+## 2026-12-09 — Linux 6.1.160 / 6.1.161
+
+- [6.1.160 脱敏完整 UART 启动日志](2026-12-09-panther-x2-6.1.160-uart-redacted.log)：SU08G TF、Debian 12、RTL8211F 1Gbps/Full、DHCP 成功及 ttyS2 启动结果。
+- [6.1.160 证据清单](../manifests/panther-x2-6.1.160-uart-20261209.md)：源码、配置、DTS、脱敏范围和 SHA-256。
+- [6.1.161 脱敏完整 UART 启动日志](2026-12-09-panther-x2-6.1.161-uart-redacted.log)：SU08G TF、Debian 12、RTL8211F 1Gbps/Full、DHCP 成功及 ttyS2 启动结果。
+- [6.1.161 证据清单](../manifests/panther-x2-6.1.161-uart-20261209.md)：源码、配置、DTS、脱敏范围和 SHA-256。
+- [6.1.160 / 6.1.161 汇总报告](../../docs/reports/2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)。
