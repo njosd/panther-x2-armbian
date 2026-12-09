@@ -102,7 +102,7 @@ Hardware acceptance PASS:
 - The startup provenance/status summary is printed.
 - ttyS2 reaches root automatic login and a root shell prompt.
 
-The final summary's Link field reports down / -1Mbps / unknown even though the kernel log earlier records 1Gbps/Full link-up and DHCP succeeds. This is preserved as a summary-display inconsistency, not a failed network acceptance.
+The original N10 summary's Link field reported down / -1Mbps / unknown despite the kernel log recording 1Gbps/Full link-up and DHCP success. This historical evidence is preserved. The shared N10-derived runtime script has since been corrected: it refreshes link attributes after DHCP/PHY negotiation, uses carrier state where available, and converts invalid speed sentinels such as -1 to unknown. N11 will inherit the corrected script; N10 does not need to be rebuilt or retested.
 
 Build identity:
 - Actions run: [48225239489](https://github.com/njosd/panther-x2-armbian/actions/runs/48225239489)
