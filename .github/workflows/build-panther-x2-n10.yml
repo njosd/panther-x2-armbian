@@ -134,6 +134,7 @@ jobs:
           SOURCE_COMMIT="23d903e9acb6e411a65609b9d93493a6e72e3286"
           CONFIG_COMMIT="bb8963e789d1be07ac41ed25a8f04de96768dc18"
           CONFIG_SHA256="159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27"
+          A_DTS_BLOB_EXPECTED="5d0ce802558c20ee5d142197a4cb24313bd8277d"
           REUSE_KERNEL=no
 
           if [ -s "$KERNEL_OUT/boot/Image" ] &&
@@ -143,7 +144,9 @@ jobs:
              (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS >/dev/null) &&
              grep -Fxq "source_commit=$SOURCE_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
              grep -Fxq "config_commit=$CONFIG_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
-             grep -Fxq "config_template_sha256=$CONFIG_SHA256" "$KERNEL_OUT/KERNEL-MANIFEST.txt"; then
+             grep -Fxq "config_template_sha256=$CONFIG_SHA256" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "dts_a_version_git_blob_sha1=$A_DTS_BLOB_EXPECTED" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "kernel_release=6.1.142+" "$KERNEL_OUT/KERNEL-MANIFEST.txt"; then
             DTS_SELECTION="$(sed -n 's/^dts_selection=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
             DTS_BLOB="$(sed -n 's/^dts_source_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
             DTS_DEFAULT_BLOB="$(sed -n 's/^dts_default_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
