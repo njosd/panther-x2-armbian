@@ -81,13 +81,16 @@ DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
 [ -s "$DTB" ] || fail "compiled Panther X2 DTB missing"
 [ -s "$SRC/System.map" ] || fail "System.map missing"
 
+# Ethernet-screening profile: keep the fixed config untouched, but build only
+# the bootable kernel Image and Panther X2 DTB. All required Ethernet drivers
+# are built-in (=y); optional loadable modules are intentionally not produced.
 MODULES_SETTING=n
 if grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config"; then
     MODULES_SETTING=y
-    make -C "$SRC" -j"$(nproc)" modules 2>&1 | tee "$BUILD_LOG/modules-build.log"
-    make -C "$SRC" modules_install INSTALL_MOD_PATH="$OUT_DIR/modules-root" 2>&1 | tee "$BUILD_LOG/modules-install.log"
-    depmod -b "$OUT_DIR/modules-root" "$KERNELRELEASE"
 fi
+MODULES_BUILT=no
+MODULES_INSTALLED=no
+MODULES_PACKAGED=no
 install -m 0644 "$IMAGE" "$OUT_DIR/boot/Image"
 install -m 0644 "$DTB" "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb"
 install -m 0644 "$SRC/.config" "$OUT_DIR/kernel.config"
@@ -112,7 +115,7 @@ BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
  echo "final_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
  echo "toolchain_prefix=$CROSS_COMPILE"
  echo "compiler_version=$(aarch64-linux-gnu-gcc --version | head -n 1)"
- echo "modules_enabled=$MODULES_SETTING"
+ echo "modules_enabled=$MODULES_SETTING"\n echo "kernel_profile=ethernet-screening-no-modules"\n echo "modules_built=$MODULES_BUILT"\n echo "modules_installed=$MODULES_INSTALLED"\n echo "modules_packaged=$MODULES_PACKAGED"
  echo "dts_path=$DTS_PATH"
  echo "dts_selection=$SELECTED_DTS_SOURCE"
  echo "dts_source_git_blob_sha1=$SELECTED_DTS_BLOB"
