@@ -42,6 +42,34 @@ LINK_DUPLEX=unknown
 DHCP_RESULT=NOT_RUN
 IPV4=none
 found=0
+
+# Read PHY/link attributes after DHCP has had time to trigger negotiation.
+# sysfs speed commonly returns -1 while the link is down or unresolved;
+# never present that sentinel as a real Mbps value.
+read_link_status() {
+    sysnet="$1"
+    state="$(cat "$sysnet/operstate" 2>/dev/null || echo unknown)"
+    carrier="$(cat "$sysnet/carrier" 2>/dev/null || true)"
+    speed="$(cat "$sysnet/speed" 2>/dev/null || true)"
+    duplex="$(cat "$sysnet/duplex" 2>/dev/null || true)"
+
+    case "$carrier" in
+        1) state=up ;;
+        0) state=down ;;
+        *) : ;;
+    esac
+    case "$speed" in
+        ''|*[!0-9]*|0) speed=unknown ;;
+    esac
+    case "$duplex" in
+        full|half) : ;;
+        *) duplex=unknown ;;
+    esac
+
+    LINK_STATE="$state"
+    LINK_SPEED="$speed"
+    LINK_DUPLEX="$duplex"
+}
 for sysnet in /sys/class/net/*; do
     [ -e "$sysnet" ] || continue
     iface=${sysnet##*/}
@@ -60,10 +88,9 @@ for sysnet in /sys/class/net/*; do
         continue
     fi
 
-    LINK_STATE="$(cat "$sysnet/operstate" 2>/dev/null || echo unknown)"
-    [ ! -r "$sysnet/speed" ] || LINK_SPEED="$(cat "$sysnet/speed" 2>/dev/null || echo unknown)"
-    [ ! -r "$sysnet/duplex" ] || LINK_DUPLEX="$(cat "$sysnet/duplex" 2>/dev/null || echo unknown)"
-    log "interface_state=$LINK_STATE interface=$iface"
+    # Initial observation is diagnostic only. PHY negotiation may still be in progress.
+    read_link_status "$sysnet"
+    log "interface_state_initial=$LINK_STATE speed_mbps=$LINK_SPEED duplex=$LINK_DUPLEX interface=$iface"
     if timeout 45s dhclient -1 -v \
         -pf "/run/dhclient-$iface.pid" \
         -lf "/var/lib/dhcp/dhclient-$iface.leases" "$iface"; then
@@ -73,6 +100,9 @@ for sysnet in /sys/class/net/*; do
         DHCP_RESULT=FAILED
         log "dhcp_result=FAILED interface=$iface"
     fi
+    # Refresh after DHCP completes so the summary reflects negotiated link state.
+    read_link_status "$sysnet"
+    log "interface_link_status=$LINK_STATE speed_mbps=$LINK_SPEED duplex=$LINK_DUPLEX carrier=$(cat "$sysnet/carrier" 2>/dev/null || echo unknown) interface=$iface"
     IPV4="$(ip -4 -o addr show dev "$iface" scope global 2>/dev/null | awk '{print $4}' | paste -sd, -)"
     [ -n "$IPV4" ] || IPV4=none
     log "ipv4_addresses=$IPV4 interface=$iface"
