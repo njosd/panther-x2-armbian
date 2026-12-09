@@ -31,6 +31,8 @@ RUN chmod 0755 /usr/local/sbin/n10-network.sh && \
     ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target && \
     touch /etc/machine-id && \
     awk -F: '$1 == "root" && $2 == "" { ok=1 } END { exit !ok }' /etc/shadow && \
+    grep -Fxq ttyS2 /etc/securetty && \
+    grep -Fq -- '--autologin root' /etc/systemd/system/serial-getty@ttyS2.service.d/autologin.conf && \
     busybox --list | grep -Fxq switch_root && \
     busybox --list | grep -Fxq mount && \
     busybox --list | grep -Fxq chroot && \
