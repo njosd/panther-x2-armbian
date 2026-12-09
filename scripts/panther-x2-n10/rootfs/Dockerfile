@@ -20,7 +20,7 @@ COPY n10-network.service /etc/systemd/system/n10-network.service
 RUN passwd -d root && \
     printf 'ttyS2\n' > /etc/securetty && \
     mkdir -p /etc/systemd/system/serial-getty@ttyS2.service.d && \
-    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --keep-baud 1500000,115200,38400 %%I $TERM\n' \
+    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --keep-baud 1500000,115200,38400 %%I \\$TERM\n' \
       > /etc/systemd/system/serial-getty@ttyS2.service.d/autologin.conf
 
 # BuildKit bind-mounts /etc/hosts and /etc/hostname read-only during RUN.
