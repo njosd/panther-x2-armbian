@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
-OUT_DIR="${1:?usage: build-kernel.sh OUT_DIR REPO_ROOT DTS_CHOICE}"
+OUT_DIR="${1:?usage: build-kernel.sh OUT_DIR REPO_ROOT KERNEL_VERSION SOURCE_COMMIT DTS_CHOICE}"
 REPO_ROOT="${2:?missing checked-out project repository}"
-DTS_CHOICE="${3:-current_default}"
+KERNEL_VERSION="${3:?missing kernel version, e.g. 6.1.160}"
+SOURCE_COMMIT="${4:?missing exact 40-character kernel source commit}"
+DTS_CHOICE="${5:-current_default}"
+[[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: invalid kernel version: $KERNEL_VERSION" >&2; exit 1; }
+[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: source commit must be a full 40-character SHA" >&2; exit 1; }
+
 SOURCE_REPO="https://github.com/unifreq/linux-6.1.y.git"
-SOURCE_COMMIT="23d903e9acb6e411a65609b9d93493a6e72e3286"
-SOURCE_BRANCH="main"
 CONFIG_REPO="ophub/kernel"
 CONFIG_COMMIT="bb8963e789d1be07ac41ed25a8f04de96768dc18"
 CONFIG_PATH="kernel-config/release/general/config-6.1"
@@ -15,15 +18,15 @@ A_DTS_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
 A_DTS_BLOB_EXPECTED="5d0ce802558c20ee5d142197a4cb24313bd8277d"
 DTS_PATH="arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
 DTB_TARGET="rockchip/rk3566-panther-x2.dtb"
-WORK_ROOT="${WORK_ROOT:-$PWD/n10-build}"
+WORK_ROOT="${WORK_ROOT:-$PWD/kernel-screening-work}"
 SRC="$WORK_ROOT/linux"
 CONFIG_TEMPLATE="$WORK_ROOT/config-6.1"
 BUILD_LOG="$OUT_DIR/logs"
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
 mkdir -p "$WORK_ROOT" "$OUT_DIR/boot/dtb/rockchip" "$BUILD_LOG"
-# Remove any module tree restored from an older full-module N10 cache.
 rm -rf "$OUT_DIR/modules-root"
+echo "kernel_version=$KERNEL_VERSION"
 echo "source=$SOURCE_REPO@$SOURCE_COMMIT"
 echo "config=$CONFIG_REPO@$CONFIG_COMMIT:$CONFIG_PATH"
 if [ ! -d "$SRC/.git" ]; then
@@ -31,6 +34,7 @@ if [ ! -d "$SRC/.git" ]; then
     git -C "$SRC" init
     git -C "$SRC" remote add origin "$SOURCE_REPO"
 fi
+git -C "$SRC" remote set-url origin "$SOURCE_REPO"
 if ! git -C "$SRC" cat-file -e "$SOURCE_COMMIT^{commit}" 2>/dev/null; then
     git -C "$SRC" fetch --depth=1 origin "$SOURCE_COMMIT"
 fi
@@ -68,14 +72,15 @@ ACTUAL_CONFIG_SHA="$(sha256sum "$CONFIG_TEMPLATE" | awk '{print $1}')"
 [ "$ACTUAL_CONFIG_BLOB" = "$CONFIG_BLOB_SHA1" ] || fail "fixed config Git blob SHA mismatch"
 [ "$ACTUAL_CONFIG_SHA" = "$CONFIG_SHA256" ] || fail "fixed config SHA256 mismatch"
 
-# One unmodified template for every kernel version; no manual Kconfig overrides.
+# Preserve the validated N10 constraint: use the same pinned external config
+# template, unchanged, and let each target kernel resolve it with olddefconfig.
 cp "$CONFIG_TEMPLATE" "$SRC/.config"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-export KBUILD_BUILD_USER=panther-n10 KBUILD_BUILD_HOST=github-actions KBUILD_BUILD_VERSION=1
+export KBUILD_BUILD_USER=panther-x2 KBUILD_BUILD_HOST=github-actions KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTIMESTAMP=1
 make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$BUILD_LOG/olddefconfig.log"
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
-[ -n "$KERNELRELEASE" ] || fail "Kbuild returned an empty kernel release"
+case "$KERNELRELEASE" in "$KERNEL_VERSION"*) ;; *) fail "requested $KERNEL_VERSION but Kbuild reports $KERNELRELEASE" ;; esac
 make -C "$SRC" -j"$(nproc)" Image "$DTB_TARGET" 2>&1 | tee "$BUILD_LOG/kernel-build.log"
 IMAGE="$SRC/arch/arm64/boot/Image"
 DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
@@ -83,13 +88,8 @@ DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
 [ -s "$DTB" ] || fail "compiled Panther X2 DTB missing"
 [ -s "$SRC/System.map" ] || fail "System.map missing"
 
-# Ethernet-screening profile: keep the fixed config untouched, but build only
-# the bootable kernel Image and Panther X2 DTB. All required Ethernet drivers
-# are built-in (=y); optional loadable modules are intentionally not produced.
 MODULES_SETTING=n
-if grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config"; then
-    MODULES_SETTING=y
-fi
+if grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config"; then MODULES_SETTING=y; fi
 MODULES_BUILT=no
 MODULES_INSTALLED=no
 MODULES_PACKAGED=no
@@ -100,9 +100,12 @@ install -m 0644 "$CONFIG_TEMPLATE" "$OUT_DIR/config-template"
 install -m 0644 "$SRC/System.map" "$OUT_DIR/System.map"
 SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true)"
 [ -n "$SOURCE_TAG" ] || SOURCE_TAG=none
+SOURCE_BRANCH=detached-commit
+if git -C "$SRC" show-ref --verify --quiet refs/remotes/origin/main && git -C "$SRC" merge-base --is-ancestor "$SOURCE_COMMIT" refs/remotes/origin/main; then SOURCE_BRANCH=main; fi
 BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 {
- echo "project=Panther-X2-N10"
+ echo "project=Panther-X2-Kernel-Screening"
+ echo "requested_kernel_version=$KERNEL_VERSION"
  echo "kernel_release=$KERNELRELEASE"
  echo "source_repository=$SOURCE_REPO"
  echo "source_commit=$SOURCE_COMMIT"
@@ -133,4 +136,4 @@ BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
  echo "hardware_boot=NOT_RUN"
 } > "$OUT_DIR/KERNEL-MANIFEST.txt"
 (cd "$OUT_DIR" && sha256sum boot/Image boot/dtb/rockchip/rk3566-panther-x2.dtb kernel.config config-template System.map KERNEL-MANIFEST.txt > KERNEL-SHA256SUMS)
-echo "N10 kernel payload complete: $KERNELRELEASE"
+echo "Kernel screening payload complete: $KERNELRELEASE"
