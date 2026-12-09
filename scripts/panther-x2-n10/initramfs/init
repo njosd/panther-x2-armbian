@@ -39,7 +39,19 @@ ROOT_PART="/dev/${TF_BLOCK}p2"
 [ -b "$ROOT_PART" ] || rescue "3E_DATA partition missing: $ROOT_PART"
 echo "N10: SU08G detected as $TF_BLOCK; mounting $ROOT_PART"
 $BB mount -t ext4 -o rw "$ROOT_PART" /newroot || rescue "cannot mount 3E_DATA as ext4"
-[ -x /newroot/sbin/init ] || rescue "Debian /sbin/init is missing"
+# Check the init executable from Debian's own root.  Testing
+# /newroot/sbin/init directly is incorrect when /sbin/init is an absolute
+# symlink (common with Debian's merged-/usr layout): it resolves against the
+# still-active initramfs root rather than /newroot.
+if ! "$BB" chroot /newroot /bin/sh -c 'test -x /sbin/init'; then
+    echo "N10 initramfs diagnostic: /newroot/sbin/init link:"
+    $BB ls -l /newroot/sbin/init 2>&1 || true
+    echo "N10 initramfs diagnostic: systemd candidates:"
+    for candidate in /newroot/usr/lib/systemd/systemd /newroot/lib/systemd/systemd; do
+        [ -x "$candidate" ] && echo "executable: $candidate" || echo "not executable: $candidate"
+    done
+    rescue "Debian /sbin/init is not executable inside the mounted root"
+fi
 
 $BB mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run
 $BB mount -o move /dev /newroot/dev || rescue "cannot move /dev"
