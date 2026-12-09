@@ -112,11 +112,18 @@ jobs:
             --output type=local,dest=work/rootfs \
             -f scripts/panther-x2-n10/rootfs/Dockerfile \
             scripts/panther-x2-n10/rootfs
+          # Set target-system identity on the exported rootfs, outside BuildKit's
+          # read-only /etc/hosts and /etc/hostname RUN mounts.
+          mkdir -p work/rootfs/etc
+          printf 'panther-x2-n10\\n' > work/rootfs/etc/hostname
+          printf '127.0.0.1 localhost\\n127.0.1.1 panther-x2-n10\\n' > work/rootfs/etc/hosts
           test -x work/rootfs/sbin/init
           test -s work/rootfs/bin/busybox
           test -x work/rootfs/usr/sbin/dhclient
           test -x work/rootfs/usr/sbin/ip
-          echo "Debian ARM64 rootfs and DHCP tools: PASS"
+          grep -Fxq 'panther-x2-n10' work/rootfs/etc/hostname
+          grep -Fxq '127.0.1.1 panther-x2-n10' work/rootfs/etc/hosts
+          echo "Debian ARM64 rootfs, hostname, hosts and DHCP tools: PASS"
 
       - name: Build 6.1.142 kernel using the single fixed config
         shell: bash
