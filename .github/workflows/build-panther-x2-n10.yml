@@ -1,10 +1,21 @@
-name: Panther X2 N10 — single-version 6.1.142 Etcher image
+name: Panther X2 — parameterized kernel screening Etcher image
+run-name: Panther X2 ${{ inputs.kernel_version }} kernel screening
 
 on:
   workflow_dispatch:
     inputs:
+      kernel_version:
+        description: "Kernel version to build (for example 6.1.160)"
+        required: true
+        default: "6.1.160"
+        type: string
+      kernel_commit:
+        description: "Exact 40-character commit in unifreq/linux-6.1.y"
+        required: true
+        default: "e329a16684894999cd305f06a7154b0a81f01a5d"
+        type: string
       dts_choice:
-        description: "Used only if the target-version Panther DTS differs from A-version DTS"
+        description: "Used only when target-version Panther DTS differs from A-version DTS"
         required: true
         default: current_default
         type: choice
@@ -17,7 +28,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: panther-x2-n10-single-image
+  group: panther-x2-kernel-screening-single-image
   cancel-in-progress: false
 
 env:
@@ -29,31 +40,34 @@ env:
 
 jobs:
   build:
-    name: Build one N10 kernel and one Etcher image
+    name: Build ${{ inputs.kernel_version }} and one Etcher image
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - name: Checkout N10 implementation
+      - name: Checkout shared kernel-screening implementation
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
-      - name: Check script syntax
+      - name: Validate inputs and shell syntax
         shell: bash
+        env:
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit }}
         run: |
           set -euo pipefail
+          [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           bash -n scripts/panther-x2-n10/build-kernel.sh
           bash -n scripts/panther-x2-n10/pack-image.sh
           sh -n scripts/panther-x2-n10/initramfs/init
-          sh -n scripts/panther-x2-n10/rootfs/n10-network.sh
-          echo "N10 shell syntax: PASS"
+          sh -n scripts/panther-x2-n10/rootfs/panther-x2-network.sh
+          echo "Kernel screening inputs and shell syntax: PASS"
 
-      - name: Restore reusable kernel payload
+      - name: Restore exact-source kernel payload cache
         id: kernel-payload-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/kernel
-          # Exact key only: a different build-kernel.sh hash must not silently
-          # reuse an older payload. The restored payload is still verified below.
-          key: panther-x2-n10-kernel-payload-6.1.142-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
+          key: panther-x2-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
 
       - name: Install host kernel build and image packaging tools
         shell: bash
@@ -98,9 +112,9 @@ jobs:
           test "$(sha256sum work/input/base.img.gz | awk '{print $1}')" = "$EXPECTED_BASE_IMAGE_GZIP_SHA256"
           test "$(sha256sum work/input/JP-TvBox-u-boot.itb | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256"
           gzip -t work/input/base.img.gz
-          echo "Frozen base image and U-Boot individual SHA256 checks: PASS"
+          echo "Frozen SU08G image and U-Boot inputs: PASS"
 
-      - name: Build normal Debian Bookworm ARM64 userspace
+      - name: Build shared Debian Bookworm ARM64 root filesystem
         shell: bash
         run: |
           set -euo pipefail
@@ -111,30 +125,29 @@ jobs:
             --output type=local,dest=work/rootfs \
             -f scripts/panther-x2-n10/rootfs/Dockerfile \
             scripts/panther-x2-n10/rootfs
-          # Set target-system identity on the exported rootfs, outside BuildKit's
-          # read-only /etc/hosts and /etc/hostname RUN mounts.
           mkdir -p work/rootfs/etc
-          printf 'panther-x2-n10\n' > work/rootfs/etc/hostname
-          printf '127.0.0.1 localhost\n127.0.1.1 panther-x2-n10\n' > work/rootfs/etc/hosts
-          # /sbin/init can be an absolute symlink; validate its existence
-          # without resolving it against the x86_64 packaging host root.
+          printf 'panther-x2-screening\n' > work/rootfs/etc/hostname
+          printf '127.0.0.1 localhost\n127.0.1.1 panther-x2-screening\n' > work/rootfs/etc/hosts
           test -L work/rootfs/sbin/init || test -x work/rootfs/sbin/init
           test -x work/rootfs/usr/lib/systemd/systemd
           test -s work/rootfs/bin/busybox
           test -x work/rootfs/usr/sbin/dhclient
           test -x work/rootfs/usr/sbin/ip
-          grep -Fxq 'panther-x2-n10' work/rootfs/etc/hostname
-          grep -Fxq '127.0.1.1 panther-x2-n10' work/rootfs/etc/hosts
-          echo "Debian ARM64 rootfs, hostname, hosts and DHCP tools: PASS"
+          test -x work/rootfs/usr/local/sbin/panther-x2-network.sh
+          grep -Fxq 'panther-x2-screening' work/rootfs/etc/hostname
+          grep -Fxq '127.0.1.1 panther-x2-screening' work/rootfs/etc/hosts
+          echo "Generic Debian ARM64 rootfs and network service: PASS"
 
-      - name: Reuse verified kernel payload or build 6.1.142
+      - name: Reuse exact matching kernel payload or build requested commit
         shell: bash
         env:
-          WORK_ROOT: ${{ github.workspace }}/n10-build
+          WORK_ROOT: ${{ github.workspace }}/kernel-screening-work
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          KERNEL_COMMIT: ${{ inputs.kernel_commit }}
+          DTS_CHOICE: ${{ inputs.dts_choice }}
         run: |
           set -euo pipefail
           KERNEL_OUT="work/kernel"
-          SOURCE_COMMIT="23d903e9acb6e411a65609b9d93493a6e72e3286"
           CONFIG_COMMIT="bb8963e789d1be07ac41ed25a8f04de96768dc18"
           CONFIG_SHA256="159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27"
           A_DTS_BLOB_EXPECTED="5d0ce802558c20ee5d142197a4cb24313bd8277d"
@@ -145,41 +158,41 @@ jobs:
              [ -s "$KERNEL_OUT/KERNEL-MANIFEST.txt" ] &&
              [ -s "$KERNEL_OUT/KERNEL-SHA256SUMS" ] &&
              (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS >/dev/null) &&
-             grep -Fxq "source_commit=$SOURCE_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "requested_kernel_version=$KERNEL_VERSION" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "source_commit=$KERNEL_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
              grep -Fxq "config_commit=$CONFIG_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
              grep -Fxq "config_template_sha256=$CONFIG_SHA256" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
-             grep -Fxq "dts_a_version_git_blob_sha1=$A_DTS_BLOB_EXPECTED" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
-             grep -Fxq "kernel_release=6.1.142+" "$KERNEL_OUT/KERNEL-MANIFEST.txt"; then
+             grep -Fxq "dts_a_version_git_blob_sha1=$A_DTS_BLOB_EXPECTED" "$KERNEL_OUT/KERNEL-MANIFEST.txt"; then
             DTS_SELECTION="$(sed -n 's/^dts_selection=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
             DTS_BLOB="$(sed -n 's/^dts_source_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
             DTS_DEFAULT_BLOB="$(sed -n 's/^dts_default_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
-            if [ "${{ inputs.dts_choice }}" = "current_default" ]; then
+            if [ "$DTS_DEFAULT_BLOB" = "$A_DTS_BLOB_EXPECTED" ]; then
+              [ "$DTS_BLOB" = "$DTS_DEFAULT_BLOB" ] && REUSE_KERNEL=yes
+            elif [ "$DTS_CHOICE" = "current_default" ]; then
               [ "$DTS_SELECTION" = "current-version-default" ] && [ "$DTS_BLOB" = "$DTS_DEFAULT_BLOB" ] && REUSE_KERNEL=yes
             else
-              if [ "$DTS_BLOB" = "$DTS_DEFAULT_BLOB" ] || [ "$DTS_SELECTION" = "A-version" ]; then
-                REUSE_KERNEL=yes
-              fi
+              [ "$DTS_SELECTION" = "A-version" ] && [ "$DTS_BLOB" = "$A_DTS_BLOB_EXPECTED" ] && REUSE_KERNEL=yes
             fi
           fi
 
           if [ "$REUSE_KERNEL" = yes ]; then
-            echo "Verified cached kernel payload: reuse Image and Panther X2 DTB; skip kernel compilation."
-            grep -E '^(kernel_release|source_commit|config_commit|dts_selection|image_sha256|dtb_sha256)=' "$KERNEL_OUT/KERNEL-MANIFEST.txt"
+            echo "Verified exact version/commit/config/DTS kernel cache hit."
+            grep -E '^(requested_kernel_version|kernel_release|source_commit|config_commit|dts_selection|image_sha256|dtb_sha256)=' "$KERNEL_OUT/KERNEL-MANIFEST.txt"
           else
-            echo "No valid matching kernel payload cache; compile kernel once."
+            echo "No exact matching kernel cache; compile requested source commit once."
             rm -rf "$KERNEL_OUT"
             bash scripts/panther-x2-n10/build-kernel.sh \
-              "$KERNEL_OUT" "$GITHUB_WORKSPACE" "${{ inputs.dts_choice }}"
+              "$KERNEL_OUT" "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT" "$DTS_CHOICE"
           fi
 
-      - name: Save reusable kernel payload
+      - name: Save exact-source kernel payload cache
         if: success()
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/kernel
-          key: panther-x2-n10-kernel-payload-6.1.142-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
+          key: panther-x2-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-n10/build-kernel.sh') }}
 
-      - name: Assemble the single SU08G Etcher image
+      - name: Assemble and verify one SU08G Etcher image
         shell: bash
         run: |
           set -euo pipefail
@@ -189,17 +202,20 @@ jobs:
             work/output "$GITHUB_WORKSPACE"
           IMAGE_COUNT="$(find work/output -maxdepth 1 -type f -name '*.img.gz' | wc -l)"
           test "$IMAGE_COUNT" -eq 1
-          grep -Fxq 'hardware_boot=NOT_RUN' work/output/N10-IMAGE-MANIFEST.txt
+          test -s work/output/IMAGE-MANIFEST.txt
+          test -s work/output/IMAGE-SHA256-MANIFEST.txt
+          grep -Fxq 'hardware_boot=NOT_RUN' work/output/IMAGE-SHA256-MANIFEST.txt
+          gzip -t work/output/*.img.gz
           sha256sum work/output/*.img.gz
 
-      - name: Upload the single Etcher image and its manifests
+      - name: Upload the single Etcher image and dynamic manifests
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: panther-x2-n10-linux-6.1.142-SU08G-Etcher-PREPARE-ONLY
+          name: panther-x2-linux-${{ inputs.kernel_version }}-SU08G-Etcher-PREPARE-ONLY
           path: |
             work/output/*.img.gz
-            work/output/N10-IMAGE-MANIFEST.txt
+            work/output/IMAGE-MANIFEST.txt
             work/output/IMAGE-SHA256-MANIFEST.txt
             work/output/IMAGE-SHA256SUMS
             work/output/u-boot-proper-from-image.itb
