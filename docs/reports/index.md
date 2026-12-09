@@ -6,7 +6,7 @@
 
 ### N10 independent kernel-version screening
 
-- [Panther X2 N10 — Linux 6.1.142 wired-network golden baseline and closeout (2026-12-09)](2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：N10 CLOSED；CI 构建和 SU08G TF 实机验收均 PASS。Linux 6.1.142+ 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路，DHCPv4 成功；启动来源摘要和 ttyS2 root 自动登录均实机验证。摘要 Link 字段与内核 link-up 事件不一致，作为显示缺陷单独记录。N11 后续复用 N10 单镜像打包/验收流程筛选既定候选范围内的最后一个网络正常版本。
+- [Panther X2 N10 — Linux 6.1.142 wired-network golden baseline and closeout (2026-12-09)](2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：N10 CLOSED；CI 构建和 SU08G TF 实机验收均 PASS。Linux 6.1.142+ 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路，DHCPv4 成功；启动来源摘要和 ttyS2 root 自动登录均实机验证。摘要 Link 字段与内核 link-up 事件不一致，作为显示缺陷单独记录。原 N10 单版本 Workflow 已原位通用化；后续版本输入版本号与准确 commit，复用同一套配置、DTS、根文件系统、网络服务和 Etcher 打包流程。下一样本为 6.1.160。
 
 
 > 状态说明：N8-7 的最终状态以本索引首条结项报告及专项计划 §6.23 为准。其后列出的 N8-7A/§6.xx 条目是当时的阶段性历史记录，不能按其中“未构建/未执行”的旧状态覆盖最终结论。
