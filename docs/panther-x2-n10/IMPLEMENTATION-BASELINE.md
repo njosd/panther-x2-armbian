@@ -11,7 +11,7 @@ N10 is a single-version kernel screening image. The first run is Linux 6.1.142. 
 - onboard wired Ethernet device enumeration;
 - automatic DHCP attempt and resulting IPv4 address.
 
-No throughput tests, ping, EEE/PHY experiments, packet injection, or hardware modifications are in scope. The image is PREPARE-ONLY until the user separately authorizes flashing.
+No throughput tests, ping, EEE/PHY experiments, packet injection, or hardware modifications are in scope. The generated Etcher artifact was labeled PREPARE-ONLY; after the user independently wrote it to SU08G and booted the board, the hardware acceptance was completed and closed.
 
 ## Fixed kernel configuration
 
