@@ -5,7 +5,8 @@
 ## 独立内核版本筛选线：通用 Etcher 打包体系
 
 - [N10 Linux 6.1.142 有线网络黄金基线与结项（2026-12-09）](reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：CI 与实机验收 PASS；SU08G TF 启动 Debian 12、RTL8211F 1Gbps/Full、DHCP 成功、启动摘要和 ttyS2 root 自动登录均已验证。UART 脱敏摘录位于 `../evidence/uart/`。N10 已 CLOSED。
-- 原 N10 单版本 Workflow 已原位通用化，版本与完整源码 commit 参数化；配置/DTS 约束、根文件系统、网络服务、分区布局、镜像检查均共用，缓存按完整 commit 隔离。下一样本为 6.1.160（`e329a16684894999cd305f06a7154b0a81f01a5d`），不另建 N11 打包脚本。
+- 原 N10 单版本 Workflow 已原位通用化，版本与完整源码 commit 参数化；配置/DTS 约束、根文件系统、网络服务、分区布局、镜像检查均共用，缓存按完整 commit 隔离。不另建 N11 打包脚本。
+- [Linux 6.1.160 / 6.1.161 UART 启动证据归档（2026-12-09）](reports/2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)：两个版本实机启动及有线 DHCP 均 PASS；完整脱敏日志、来源清单和 SHA-256 已归档于 `../evidence/uart/`。
 
 ## 当前唯一执行主线：项目 A
 - [N8-5 P2/P3 单帧 TX 运行时证据与 MMC 统计复核（2026-12-05，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：单帧 descriptor completion/reclaim 已验证；MMC TX 聚合计数记录一帧/68 字节，good-only 值未保留；发送后既有 GMAC Reg0 解码为 GMAC_CONFIG、TE=1/RE=1；与 6.1.116 黄金基线对照后确认广播分类/长度桶零值无判别力。
