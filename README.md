@@ -6,7 +6,7 @@
 
 - [N10 Linux 6.1.142 有线网络黄金基线与结项](docs/reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：2026-12-09 实机验收 PASS；Debian 12、RTL8211F 1Gbps/Full、DHCP、启动摘要和 ttyS2 root 自动登录均已验证。6.1.142 保留为黄金基线。
 - 原 N10 单版本 Workflow 已原位改造为通用打包体系：输入内核版本和准确 commit，保留固定配置与 DTS 选择规则，复用根文件系统、网络服务、分区布局及镜像检查；缓存按完整 commit 隔离，产物与清单动态命名。
-- **下一样本：Linux 6.1.160**，commit `e329a16684894999cd305f06a7154b0a81f01a5d`。由同一 Workflow 构建，不另建 N11 打包脚本。
+- **追加实机样本：Linux 6.1.160 / 6.1.161**。两个版本均从 SU08G TF 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路并完成 DHCP；[脱敏 UART 日志与来源清单](docs/reports/2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)。6.1.161 是当前新增的网络正常基线。
 
 ## 当前唯一执行基线
 
