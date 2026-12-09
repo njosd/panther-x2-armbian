@@ -9,11 +9,19 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
     apt-get -o Acquire::Check-Valid-Until=false update && \
     apt-get install -y --no-install-recommends \
       systemd-sysv udev busybox-static dbus iproute2 isc-dhcp-client \
-      ca-certificates kmod && \
+      ca-certificates kmod passwd && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /usr/share/doc/* /usr/share/man/* /usr/share/locale/*
 
 COPY n10-network.sh /usr/local/sbin/n10-network.sh
 COPY n10-network.service /etc/systemd/system/n10-network.service
+
+# N10 is a controlled test image: permit passwordless root autologin only
+# on the serial test console (ttyS2). Do not enable passwordless login on tty1.
+RUN passwd -d root && \
+    printf 'ttyS2\n' > /etc/securetty && \
+    mkdir -p /etc/systemd/system/serial-getty@ttyS2.service.d && \
+    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --keep-baud 1500000,115200,38400 %%I $TERM\n' \
+      > /etc/systemd/system/serial-getty@ttyS2.service.d/autologin.conf
 
 # BuildKit bind-mounts /etc/hosts and /etc/hostname read-only during RUN.
 # Configure these files after exporting the rootfs in the host workflow instead.
@@ -22,6 +30,7 @@ RUN chmod 0755 /usr/local/sbin/n10-network.sh && \
     ln -sf ../n10-network.service /etc/systemd/system/multi-user.target.wants/n10-network.service && \
     ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target && \
     touch /etc/machine-id && \
+    awk -F: '$1 == "root" && $2 == "" { ok=1 } END { exit !ok }' /etc/shadow && \
     busybox --list | grep -Fxq switch_root && \
     busybox --list | grep -Fxq mount && \
     busybox --list | grep -Fxq chroot && \
