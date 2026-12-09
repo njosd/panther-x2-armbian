@@ -81,15 +81,22 @@ The DHCP lease and gateway addresses and Ethernet MAC are intentionally omitted 
 
 The image has an empty root password and serial automatic login. This is a test convenience only and is not a production security configuration.
 
-## 5. Known presentation inconsistency
+## 5. Historical summary discrepancy and subsequent correction
 
-The UART log records the kernel link-up event at 1Gbps/Full before DHCP succeeds. However, the final human-readable status summary reports:
+The original N10 UART log records the kernel link-up event at 1Gbps/Full before DHCP succeeds. However, the N10 summary printed:
 
 `Link : down / -1Mbps / unknown`
 
-while reporting DHCP SUCCESS and the assigned IPv4 address correctly.
+while DHCP was SUCCESS and the IPv4 lease was present. This was caused by sampling sysfs link attributes immediately after bringing the interface up, before PHY negotiation had settled; Linux may report `operstate=down` and `speed=-1` during that interval.
 
-This is an inconsistency in the summary's link-state/speed presentation (or its sampling timing). It does not invalidate the independently logged kernel link-up event or successful DHCP exchange. Preserve this as a known reporting defect; do not reinterpret the physical link as down and do not reopen the successful N10 network acceptance.
+**Correction committed for subsequent N10-derived images (including N11):**
+- The initial link sample is retained only as a diagnostic record.
+- The final summary now refreshes link state after the DHCP attempt, allowing time for PHY negotiation.
+- `carrier=1` is treated as link up; `carrier=0` as link down.
+- Negative, zero, missing, or non-numeric speed values are rendered as `unknown`, never as a bogus Mbps value.
+- Speed/duplex are suppressed when carrier is down or the interface does not report an up state.
+
+The historical N10 UART evidence is intentionally unchanged. This correction does not require rebuilding or repeating N10 acceptance; it prevents the known presentation defect from being carried into N11.
 
 ## 6. Safety and scope
 
