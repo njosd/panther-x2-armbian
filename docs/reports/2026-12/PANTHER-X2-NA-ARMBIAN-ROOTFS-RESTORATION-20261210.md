@@ -106,9 +106,9 @@
 - `4a64769`、`9dd45c3`：将扩展加入 shell 语法检查及 rootfs 缓存 key。
 - `557f21f`：导出时重建空运行时挂载点。
 - `2aecc25`：检查最终导出目录，并区分基础 rootfs cache 哈希与最终导出方式。
-- `38da8c1`：将输出目录清理/创建移到编译前，避免清除 hook 刚导出的根文件系统。\n- `80c9b2c`：禁用 Armbian 默认 Docker 重启路径，保证扩展中的工作区路径计算正确。\n- `915b0d3`：显式使用 `compile.sh build`，避免依赖 undecided 默认命令推断。
+- `38da8c1`：将输出目录清理/创建移到编译前，避免清除 hook 刚导出的根文件系统。\n- `80c9b2c`：禁用 Armbian 默认 Docker 重启路径，保证扩展中的工作区路径计算正确。\n- `915b0d3`：显式使用 `compile.sh build`，避免依赖 undecided 默认命令推断。\n- `2947c9c`：在 workflow 前置检查中验证导出扩展确实被 board config 启用。\n- `f8d1355`：修正导出根文件系统中 `/run/lock` 的标准 sticky 权限。
 
-以上是固定源码级审查和代码修正，尚未由 GitHub Actions 实际执行验证。没有启动 workflow，也没有操作 Panther X2 设备。
+导出扩展另通过本地模拟 SDCARD 目录做了功能测试：确认 Armbian release 文件和普通系统文件被复制，构建机伪文件系统内容被排除，QEMU 临时二进制不进入导出结果，且 `/tmp`、`/dev/shm` 权限为 1777。该测试不等同于 Armbian CI 实际执行。\n\n以上是固定源码级审查和代码修正，尚未由 GitHub Actions 实际执行验证。没有启动 workflow，也没有操作 Panther X2 设备。
 
 ## 验证状态
 
