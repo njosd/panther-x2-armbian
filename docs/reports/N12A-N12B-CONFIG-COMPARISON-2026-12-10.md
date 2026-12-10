@@ -72,7 +72,7 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 - RK809/RK8xx 在 I2C 0x20 的设备注册与驱动绑定状态。
 - N12A 失败是否由配置迁移导致，或与 DTS/驱动/依赖组合有关。当前不做根因判断。
 
-## N12B：构建已完成，等待实机对照
+## N12B：构建与实机首测已完成
 
 ### 配置来源
 
@@ -119,16 +119,16 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 
 | 检查项 | N12A（6.1 config） | N12B（6.18 config） |
 |---|---|---|
-| SPL/U-Boot 读取 TF 启动文件 | 通过 | 待测 |
-| Linux kernel 启动 | 通过，进入 initramfs | 待测 |
-| initramfs 识别 SU08G TF | 失败，无 mmc host/block | 待测 |
-| MMC host/block device | 未出现 | 待测 |
-| RK809/RK8xx PMIC 注册 | 未确认；未见成功注册证据 | 待测 |
-| Ethernet platform device | 存在 | 待测 |
-| GMAC driver bind/probe | 等待 PMIC supplier，未绑定 | 待测 |
-| eth0 / 网络接口 | 未出现 | 待测 |
-| DHCP | 未进入测试 | 待测 |
-| 系统是否进入 Debian rootfs | 否 | 待测 |
+| SPL/U-Boot 读取 TF 启动文件 | 通过 | 通过（最终从 mmc 1:1 读取启动文件） |
+| Linux kernel 启动 | 通过，进入 initramfs | 通过，进入 Debian rootfs |
+| initramfs 识别 SU08G TF | 失败，无 mmc host/block | 通过，识别为 mmcblk1 |
+| MMC host/block device | 未出现 | 通过：mmc0 eMMC、mmc1 TF、mmc2 SDIO |
+| RK809/RK8xx PMIC 注册 | 未确认；未见成功注册证据 | 通过：0-0020 出现 rk805-pwrkey，regulator 供应依赖不再阻塞 |
+| Ethernet platform device | 存在 | 通过，fe010000.ethernet |
+| GMAC driver bind/probe | 等待 PMIC supplier，未绑定 | 通过，rk_gmac-dwmac 绑定并完成初始化 |
+| eth0 / 网络接口 | 未出现 | 通过，接口重命名为 end0 |
+| DHCP | 未进入测试 | 失败：多次 DHCPDISCOVER，无 DHCPOFFER/IPv4 |
+| 系统是否进入 Debian rootfs | 否 | 是 |
 
 ## N12B 测试纪律与比较方法
 
@@ -175,3 +175,32 @@ N12B 已在修正提交后重新构建成功，见 Run `48454569391`。本轮修
 复核时另发现 workflow 的 kernel cache 命中条件仍引用旧的错误 SHA256 常量，可能导致已经成功保存的 N12B kernel payload 无法命中缓存、下次重复编译。已在提交 `6e33d88ba4e6d25b3983019a7bfe006b10e18885` 修正为按固定 `config_git_blob_sha1` 校验缓存身份，不再依赖错误 SHA256 常量。该修正只影响缓存复用判断，不改变已生成镜像内容或构建参数。
 
 N12B 实机结果仍为待测。
+
+## N12B 实机首测结果（2026-12-10，用户提供完整启动日志）
+
+### 已验证通过
+
+- SU08G TF 启动成功；SPL/U-Boot 最终从 `mmc 1:1` 读取 `boot.scr`、内核、uInitrd 和 DTB。启动早期的 `no mmc device at slot 1`、`Failed to load DTB` 属于 U-Boot 首轮自动探测/加载信息，后续显式切换 `mmc1` 后成功读取启动文件，不是本轮 Linux 启动失败点。
+- Linux `6.18.67+` 正常启动，进入 initramfs 并切换到 Debian 12 rootfs。
+- PMIC：出现 `input: rk805 pwrkey ... 0-0020`，说明 I2C 0x20 的 RK805/RK809 系列设备已被内核识别并完成至少相关子设备注册；本轮不再出现 N12A 中 MMC/Ethernet 等设备等待 PMIC regulator supplier 的阻塞现象。
+- MMC：`mmc0` 对应 `fe310000.mmc`，识别 eMMC `DF4032`（29.1 GiB）；`mmc1` 识别 SU08G TF（7.40 GiB，`mmcblk1`，分区 `p1 p2`）；`mmc2` 识别 SDIO card。initramfs 成功挂载 `/dev/mmcblk1p2` 并切换 rootfs。
+- Ethernet：`rk_gmac-dwmac fe010000.ethernet` 成功 probe；接口从 `eth0` 重命名为 `end0`；PHY 识别为 `RTL8211F Gigabit Ethernet`（MDIO 地址 `00`）；MAC 为 `66:4b:0f:18:de:8b`；链路建立为 `1Gbps/Full`，最终 `carrier=1`。
+- 系统进入 Debian `multi-user.target`，网络筛选服务完整执行并输出状态摘要。
+
+### 未通过：DHCP
+
+- DHCP 客户端为 ISC DHCP Client 4.4.3-P1。
+- `end0` 发出 DHCPDISCOVER，日志记录在约 10.48s、13.57s、22.61s、40.62s 的发送尝试。
+- 最终 `dhcp_result=FAILED`，`ipv4_addresses=none`；日志没有显示收到 DHCPOFFER、DHCPACK 或其他 DHCP 服务器响应。
+- 链路为 1Gbps Full Duplex，不能将“链路已建立”直接等同于数据帧双向收发正常。
+
+### 本轮结论边界
+
+- 已证明：N12B 配置组合解决了 N12A 中 PMIC regulator 依赖阻塞、MMC 不枚举、GMAC 不绑定的问题；驱动、PHY、千兆链路均已建立。
+- 已证明：DHCPDISCOVER 由客户端发起，且客户端没有收到可识别的 DHCP 响应。
+- 尚未证明：DHCPDISCOVER 是否到达 hEX/上游 DHCP 服务器；也尚未证明服务器是否发出 DHCPOFFER、回包是否到达 Panther X2。
+- 当前现象与历史“网络不通”表象相似，但不能仅凭这份启动日志断言是旧的 GMAC TX 故障。历史 Project B 的 TX 根因专项排查继续保持归档，不重启、不重复旧测试。
+
+### 下一步（单一判别）
+
+在 hEX 上针对本轮 MAC `66:4b:0f:18:de:8b` 观察 DHCP 流量：确认是否能看到该 MAC 发出的 DHCP Discover，以及是否有服务器发出的 Offer。这个观察可区分“Discover 未到达网关侧”和“Discover 已到达但响应未返回设备侧”，无需先改内核配置、DTS、驱动或网络服务。
