@@ -27,31 +27,51 @@ ROOTFS_EXPORT_EXTENSION_DST="$ARMBIAN_DIR/userpatches/extensions/panther-rootfs-
 mkdir -p "$(dirname "$ROOTFS_EXPORT_EXTENSION_DST")"
 install -m 0644 "$ROOTFS_EXPORT_EXTENSION_SRC" "$ROOTFS_EXPORT_EXTENSION_DST"
 
-# The Armbian checkout must build from the exact package list in the pinned commit.
-# Diagnose any checkout/index/filter discrepancy, then restore the canonical pinned
-# bytes into this disposable build checkout before invoking compile.sh.
+# Verify the pinned Armbian package-list entry without dereferencing Git symlinks
+# as if their link text were package names. Noble's CLI list is a symlink to
+# config/cli/common/main/packages in the pinned Armbian source.
 PACKAGE_RELATIVE="config/cli/noble/main/packages"
 PACKAGE_LIST="$ARMBIAN_DIR/$PACKAGE_RELATIVE"
 [ -s "$PACKAGE_LIST" ] || fail "pinned Armbian Noble CLI package list is missing"
-EXPECTED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse "$EXPECTED_COMMIT:$PACKAGE_RELATIVE")"
-INDEX_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse ":$PACKAGE_RELATIVE")"
-RAW_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
-FILTERED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object --path="$PACKAGE_RELATIVE" "$PACKAGE_LIST")"
-if [ "$RAW_PACKAGE_BLOB" != "$EXPECTED_PACKAGE_BLOB" ]; then
-  echo "NOTICE: Armbian checkout package bytes differ from the pinned commit; restoring canonical upstream file." >&2
-  echo "Expected commit blob: $EXPECTED_PACKAGE_BLOB" >&2
-  echo "Index blob: $INDEX_PACKAGE_BLOB" >&2
-  echo "Raw working-tree blob: $RAW_PACKAGE_BLOB" >&2
-  echo "Path-filtered working-tree blob: $FILTERED_PACKAGE_BLOB" >&2
-  echo "Git attributes:" >&2
-  git -C "$ARMBIAN_DIR" check-attr -a -- "$PACKAGE_RELATIVE" >&2 || true
-  echo "Git status:" >&2
-  git -C "$ARMBIAN_DIR" status --short -- "$PACKAGE_RELATIVE" >&2 || true
-  git -C "$ARMBIAN_DIR" show "$EXPECTED_COMMIT:$PACKAGE_RELATIVE" > "$PACKAGE_LIST"
-fi
-RESTORED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
-[ "$RESTORED_PACKAGE_BLOB" = "$EXPECTED_PACKAGE_BLOB" ] || fail "could not restore exact pinned Armbian CLI package list"
-PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
+PACKAGE_ENTRY="$(git -C "$ARMBIAN_DIR" ls-tree "$EXPECTED_COMMIT" -- "$PACKAGE_RELATIVE")"
+[ -n "$PACKAGE_ENTRY" ] || fail "pinned Armbian package-list entry is missing from Git tree"
+read -r PACKAGE_MODE PACKAGE_TYPE EXPECTED_PACKAGE_BLOB PACKAGE_ENTRY_PATH <<< "$PACKAGE_ENTRY"
+[ "$PACKAGE_ENTRY_PATH" = "$PACKAGE_RELATIVE" ] || fail "unexpected Armbian package-list tree entry"
+case "$PACKAGE_MODE" in
+  120000)
+    EXPECTED_LINK_TARGET="$(git -C "$ARMBIAN_DIR" show "$EXPECTED_COMMIT:$PACKAGE_RELATIVE")"
+    [ -L "$PACKAGE_LIST" ] || fail "pinned Armbian package list must remain a symbolic link"
+    ACTUAL_LINK_TARGET="$(readlink "$PACKAGE_LIST")"
+    [ "$ACTUAL_LINK_TARGET" = "$EXPECTED_LINK_TARGET" ] || fail "Armbian package-list symlink target differs from pinned source"
+    PACKAGE_CONTENT="$(realpath "$PACKAGE_LIST")"
+    case "$PACKAGE_CONTENT" in
+      "$ARMBIAN_DIR"/*) ;;
+      *) fail "Armbian package-list symlink resolves outside the pinned checkout" ;;
+    esac
+    PACKAGE_CONTENT_RELATIVE="${PACKAGE_CONTENT#"$ARMBIAN_DIR"/}"
+    EXPECTED_CONTENT_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse "$EXPECTED_COMMIT:$PACKAGE_CONTENT_RELATIVE")"
+    ACTUAL_CONTENT_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_CONTENT")"
+    [ "$ACTUAL_CONTENT_BLOB" = "$EXPECTED_CONTENT_BLOB" ] || fail "Armbian package-list symlink target content differs from pinned source"
+    echo "Verified Armbian package-list symlink: $PACKAGE_RELATIVE -> $ACTUAL_LINK_TARGET"
+    echo "Verified package-list content blob: $ACTUAL_CONTENT_BLOB"
+    ;;
+  100644|100755)
+    PACKAGE_CONTENT="$PACKAGE_LIST"
+    RAW_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_CONTENT")"
+    if [ "$RAW_PACKAGE_BLOB" != "$EXPECTED_PACKAGE_BLOB" ]; then
+      echo "NOTICE: Armbian regular package-list bytes differ from the pinned commit; restoring canonical upstream file." >&2
+      echo "Expected commit blob: $EXPECTED_PACKAGE_BLOB" >&2
+      echo "Raw working-tree blob: $RAW_PACKAGE_BLOB" >&2
+      git -C "$ARMBIAN_DIR" show "$EXPECTED_COMMIT:$PACKAGE_RELATIVE" > "$PACKAGE_LIST"
+    fi
+    RESTORED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_CONTENT")"
+    [ "$RESTORED_PACKAGE_BLOB" = "$EXPECTED_PACKAGE_BLOB" ] || fail "could not restore exact pinned Armbian CLI package list"
+    ;;
+  *)
+    fail "unsupported Armbian package-list Git mode: $PACKAGE_MODE"
+    ;;
+esac
+PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_CONTENT" | awk '{print $1}')"
 BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 
 # The Armbian post-tweaks extension writes the fully configured rootfs here.
