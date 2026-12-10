@@ -41,6 +41,7 @@ mkdir -p "$MNT/root/lib/modules"
 cp -a "$KERNEL_OUT/modules-root/lib/modules/." "$MNT/root/lib/modules/"
 depmod -b "$MNT/root" "$KERNELRELEASE"
 install -m 0644 "$KERNEL_OUT/boot/Image" "$MNT/boot/Image"
+mkdir -p "$MNT/boot/dtb/rockchip"
 install -m 0644 "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" "$MNT/boot/dtb/rockchip/rk3566-panther-x2.dtb"
 install -m 0644 "$REPO_ROOT/scripts/panther-x2-na/boot.cmd" "$MNT/boot/boot.cmd"
 mkimage -A arm -O linux -T script -C none -n "Panther X2 NA $KERNELRELEASE" -d "$MNT/boot/boot.cmd" "$MNT/boot/boot.scr" >/dev/null
