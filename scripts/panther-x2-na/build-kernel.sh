@@ -35,7 +35,12 @@ export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 export KBUILD_BUILD_USER=panther-x2 KBUILD_BUILD_HOST=github-actions KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTIMESTAMP=1
 make -C "$SRC" -j"$(nproc)" defconfig 2>&1 | tee "$LOG/defconfig.log"
+# The frozen SU08G root partition is ext4. Enable only the filesystem
+# required to mount this product root; retain every other native defconfig choice.
+"$SRC/scripts/config" --enable EXT4_FS
+make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$LOG/platform-rootfs-config.log"
 grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
+grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "ext4 root filesystem support is not built in"
 make -C "$SRC" -j"$(nproc)" Image modules dtbs 2>&1 | tee "$LOG/kernel-build.log"
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
 case "$KERNELRELEASE" in "$KERNEL_VERSION"*) ;; *) fail "requested $KERNEL_VERSION but kernelrelease is $KERNELRELEASE" ;; esac
@@ -59,7 +64,7 @@ SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true
  echo "source_commit=$SOURCE_COMMIT"
  echo "source_tag=$SOURCE_TAG"
  echo "build_timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
- echo "kernel_config_source=upstream_arm64_defconfig"
+ echo "kernel_config_source=upstream_arm64_defconfig_plus_required_ext4_rootfs"
  echo "kernel_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
  echo "modules_enabled=y"
  echo "modules_built=yes"
