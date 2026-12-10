@@ -85,11 +85,11 @@ mapfile -t ROOTFS_ARCHIVES < <(find "$ROOTFS_CACHE" -maxdepth 1 -type f -name 'r
 [ "${#ROOTFS_ARCHIVES[@]}" -eq 1 ] || fail "expected exactly one Armbian rootfs archive, found ${#ROOTFS_ARCHIVES[@]}"
 ROOTFS_ARCHIVE="${ROOTFS_ARCHIVES[0]}"
 tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "Armbian rootfs archive integrity check failed"
-ROOTFS_ARCHIVE_SHA256="$(sha256sum "$ROOTFS_ARCHIVE" | awk '{print $1}')"
+BASE_ROOTFS_CACHE_SHA256="$(sha256sum "$ROOTFS_ARCHIVE" | awk '{print $1}')"
 
 sudo rm -rf "$OUT_ROOTFS"
 sudo install -d -m 0755 "$OUT_ROOTFS"
-sudo tar --zstd --numeric-owner --xattrs --acls -xpf "$ROOTFS_ARCHIVE" -C "$OUT_ROOTFS"
+[ -s "$OUT_ROOTFS/etc/armbian-release" ] || fail "Armbian final rootfs export hook did not populate the output directory"
 
 # Verify upstream Armbian's first-boot and login lifecycle, not a local imitation.
 for f in \
@@ -145,7 +145,8 @@ first_login_console_behavior=wait-for-Enter-then-set-root-password-and-create-de
 root_password_policy=Armbian-upstream-default-1234-must-change-at-first-login
 upstream_cli_package_list_sha256=$PACKAGE_LIST_SHA256
 panther_x2_board_config_sha256=$BOARD_CONFIG_SHA256
-rootfs_archive_sha256=$ROOTFS_ARCHIVE_SHA256
+armbian_base_rootfs_cache_sha256=$BASE_ROOTFS_CACHE_SHA256
+rootfs_export_method=Armbian-post_post_debootstrap_tweaks-hook
 installed_package_inventory_sha256=$ROOTFS_PACKAGES_SHA256
 manual_package_installations=none
 manual_package_removals=none
