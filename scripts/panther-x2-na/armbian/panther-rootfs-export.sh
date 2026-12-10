@@ -33,8 +33,8 @@ function post_post_debootstrap_tweaks__panther_export_rootfs() {
 
   # Recreate empty runtime mountpoints after excluding their build-host contents.
   install -d -m 0755 "$export_dir/dev" "$export_dir/dev/pts" \
-    "$export_dir/proc" "$export_dir/sys" "$export_dir/run" "$export_dir/run/lock"
-  install -d -m 1777 "$export_dir/dev/shm" "$export_dir/tmp"
+    "$export_dir/proc" "$export_dir/sys" "$export_dir/run"
+  install -d -m 1777 "$export_dir/dev/shm" "$export_dir/run/lock" "$export_dir/tmp"
 
   # Armbian temporarily deploys the host's qemu-user binary into the chroot.
   # Mirror the later undeploy operation in the exported copy only.
