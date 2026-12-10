@@ -111,6 +111,7 @@ jobs:
           set -euo pipefail
           bash scripts/panther-x2-na/build-kernel.sh work/kernel "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT"
           test -s work/kernel/boot/Image
+          test -s work/kernel/NA-EXCLUSIONS.patch
           test -s work/kernel/modules-root/lib/modules/"$KERNEL_VERSION"/modules.dep
           grep -Fxq 'CONFIG_EXT4_FS=y' work/kernel/kernel.config
           grep -Fxq 'CONFIG_MODULES=y' work/kernel/kernel.config
@@ -136,6 +137,7 @@ jobs:
             work/output/IMAGE-MANIFEST.txt
             work/output/IMAGE-SHA256-MANIFEST.txt
             work/output/IMAGE-SHA256SUMS
+            work/output/NA-EXCLUSIONS.patch
             work/output/u-boot-proper-from-image.itb
           if-no-files-found: error
           retention-days: 30
