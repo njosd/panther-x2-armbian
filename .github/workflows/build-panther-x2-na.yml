@@ -73,6 +73,8 @@ jobs:
           grep -Fxq 'declare -g BOARDFAMILY="rk35xx"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOOT_SOC="rk3566"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g SERIALCON="ttyS2:1500000"' scripts/panther-x2-na/armbian/panther-x2.conf
+          grep -Fxq 'enable_extension "panther-rootfs-export"' scripts/panther-x2-na/armbian/panther-x2.conf
+          test -s scripts/panther-x2-na/armbian/panther-rootfs-export.sh
           if grep -Eq '^[[:space:]]*(declare -g )?(NETWORKING_STACK|EXTRAWIFI|CONSOLE_AUTOLOGIN|ROOTPWD)=' scripts/panther-x2-na/armbian/panther-x2.conf; then
             echo "ERROR: Panther board config overrides an Armbian userspace default." >&2
             exit 1
