@@ -69,6 +69,7 @@ echo "No package removals or package-list overrides are applied."
   # are applied. The Panther extension exports SDCARD after final tweaks.
   # Kernel and U-Boot are supplied separately by the NA build.
   ./compile.sh \
+    PREFER_DOCKER=no \
     RELEASE=noble \
     BOARD=panther-x2 \
     BRANCH=current \
