@@ -153,3 +153,7 @@ Correction committed:
 - [ ] Hardware boot and network validation remain untested.
 
 Run #8 did not produce an image. The new source patch has not yet been exercised by CI. Hardware support remains unpruned; no device write or hardware test is authorized by this correction.
+
+
+Follow-up consistency update: the single existing workflow's kernel payload cache key now hashes both
+`build-kernel.sh` and all NA patch files. This prevents a source-patch change from reusing a payload built with a different patch set.
