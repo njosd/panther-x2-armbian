@@ -126,7 +126,7 @@ jobs:
         id: armbian-rootfs-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
-          path: work/armbian-build/build/cache/rootfs
+          path: work/armbian-build/cache/rootfs
           key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
 
       - name: Build complete Armbian Noble ARM64 CLI root filesystem
@@ -146,7 +146,7 @@ jobs:
         if: success()
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
-          path: work/armbian-build/build/cache/rootfs
+          path: work/armbian-build/cache/rootfs
           key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
 
       - name: Record cross-toolchain identity
