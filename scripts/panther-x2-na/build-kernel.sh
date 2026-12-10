@@ -77,6 +77,8 @@ install -m 0644 "$SRC/.config" "$OUT_DIR/kernel.config"
 install -m 0644 "$SRC/System.map" "$OUT_DIR/System.map"
 SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true)"
 [ -n "$SOURCE_TAG" ] || SOURCE_TAG=none
+COMPILER_VERSION="$(aarch64-linux-gnu-gcc -dumpfullversion -dumpversion)"
+BINUTILS_VERSION="$(aarch64-linux-gnu-ld --version | head -n 1)"
 {
  echo "project=Panther-X2-NA-default-function"
  echo "requested_kernel_version=$KERNEL_VERSION"
@@ -84,6 +86,8 @@ SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true
  echo "source_repository=$SOURCE_REPO"
  echo "source_commit=$SOURCE_COMMIT"
  echo "source_tag=$SOURCE_TAG"
+ echo "compiler_version=$COMPILER_VERSION"
+ echo "binutils_version=$BINUTILS_VERSION"
  echo "build_timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
  echo "kernel_config_source=upstream_arm64_defconfig_plus_required_ext4_rootfs"
  echo "kernel_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
