@@ -33,7 +33,7 @@ LOOP="$(losetup --find --show --partscan "$IMAGE")"; partprobe "$LOOP"; udevadm 
 BOOT="${LOOP}p1"; ROOT="${LOOP}p2"
 [ -b "$BOOT" ] && [ -b "$ROOT" ] || fail "base image partitions missing"
 [ "$(blkid -s LABEL -o value "$BOOT")" = "PANTHER_BOOT" ] || fail "boot partition label mismatch"
-[ "$(blkid -s LABEL -o value "$ROOT")" = "3E_DATA" ] || fail "root partition label mismatch"
+[ "$(blkid -s LABEL -o value "$ROOT")" = "3E_DATA" ] || fail "frozen base root partition label mismatch"
 mount "$BOOT" "$MNT/boot"; mount "$ROOT" "$MNT/root"
 find "$MNT/root" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf -- {} +
 cp -a "$ROOTFS_DIR/." "$MNT/root/"
@@ -54,7 +54,7 @@ cp "$KERNEL_OUT/NA-EXCLUSIONS.patch" "$OUTPUT_DIR/NA-EXCLUSIONS.patch"
 {
  echo "image_profile=NA-default-function"
  echo "userspace=Debian-Bookworm-ARM64"
- echo "root_partition=LABEL=3E_DATA"
+ echo "root_partition=LABEL=PANTHER_ROOT"
  echo "root_filesystem=ext4"
  echo "kernel_modules=full modules_install tree"
  echo "network_configuration=standard systemd-networkd DHCP on wired interfaces"
@@ -66,11 +66,16 @@ cp "$KERNEL_OUT/NA-EXCLUSIONS.patch" "$OUTPUT_DIR/NA-EXCLUSIONS.patch"
  echo "bootloader=existing frozen JP-TvBox U-Boot proper"
 } >> "$OUTPUT_DIR/IMAGE-MANIFEST.txt"
 sync
-umount "$MNT/root"; umount "$MNT/boot"; losetup -d "$LOOP"; LOOP=""
+umount "$MNT/root"; umount "$MNT/boot"
+# The frozen input image uses the historical test label; rename the final Debian rootfs.
+e2label "$ROOT" PANTHER_ROOT
+[ "$(blkid -s LABEL -o value "$ROOT")" = "PANTHER_ROOT" ] || fail "final root partition label update failed"
+losetup -d "$LOOP"; LOOP=""
 sgdisk -v "$IMAGE"
 dd if="$IMAGE" bs=512 skip=16384 count=2861 status=none of="$OUTPUT_DIR/u-boot-proper-from-image.itb"
 cmp "$BASE_UBOOT" "$OUTPUT_DIR/u-boot-proper-from-image.itb" || fail "U-Boot proper changed"
 LOOP="$(losetup --find --show --partscan --read-only "$IMAGE")"; partprobe "$LOOP"; udevadm settle || true; ensure_nodes "$LOOP"
+[ "$(blkid -s LABEL -o value "${LOOP}p2")" = "PANTHER_ROOT" ] || fail "final image root label mismatch"
 e2fsck -fn "${LOOP}p1"; e2fsck -fn "${LOOP}p2"
 losetup -d "$LOOP"; LOOP=""
 for n in "${NODES[@]}"; do rm -f "$n"; done; NODES=()
