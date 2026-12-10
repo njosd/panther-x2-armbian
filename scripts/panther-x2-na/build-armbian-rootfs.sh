@@ -46,7 +46,6 @@ fi
 RESTORED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
 [ "$RESTORED_PACKAGE_BLOB" = "$EXPECTED_PACKAGE_BLOB" ] || fail "could not restore exact pinned Armbian CLI package list"
 PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
-PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
 BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 
 echo "Building upstream Armbian Noble ARM64 standard CLI userspace."
