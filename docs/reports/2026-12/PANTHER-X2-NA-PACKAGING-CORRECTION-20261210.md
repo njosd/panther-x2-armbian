@@ -55,7 +55,7 @@ If a driver causes a genuine source/build dependency failure (including the prev
 ## 5. Recovery and artifact behavior
 
 - The workflow still uses the existing shared single-image concurrency group.
-- Kernel payload cache identity includes requested version, exact source commit, DTS choice and the kernel builder script hash.
+- Kernel payload cache identity includes requested version, exact source commit, DTS choice, cross-compiler version and the kernel builder script hash.
 - A cache is reused only after manifest identity and payload checksums match.
 - A cache miss builds the requested kernel once; a packaging retry can reuse the exact kernel payload.
 - The workflow produces exactly one compressed Etcher image plus image/kernel manifests and the U-Boot readback copy.
@@ -71,7 +71,9 @@ The old shared artifact is still downloaded as the source container for the veri
 - [x] DTS selection added.
 - [x] Native defconfig and complete configured module build retained.
 - [x] Explicit PCIe MHI exclusion removed.
-- [x] Rootfs base image digest pinned; Debian security snapshot included.
+- [x] Rootfs base image digest pinned; Debian main and security snapshots included.
+- [x] Compiler and binutils versions recorded in the kernel manifest and compiler version included in the cache key.
+- [x] Kernel build manifest copied into the generated root filesystem at `/etc/panther-x2-build-manifest`.
 - [x] Packer no longer clones or mutates the frozen test raw image.
 - [x] New GPT and ext4 filesystems created from scratch in the packer.
 - [x] Existing boot-chain locations and U-Boot identity retained.
