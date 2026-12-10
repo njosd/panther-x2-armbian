@@ -54,26 +54,22 @@ echo "Root password, console autologin, first-login and first-run remain upstrea
 echo "No package removals or package-list overrides are applied."
 (
   cd "$ARMBIAN_DIR"
-  ./compile.sh \
+  # Build only Armbian's rootfs artifact. The "rootfs" CLI command
+  # prepares the selected board/family and creates cache/rootfs/*.tar.zst;
+  # the default "build" command would also build a complete Armbian image.
+  ./compile.sh rootfs \
     RELEASE=noble \
     BOARD=panther-x2 \
     BRANCH=current \
     BUILD_MINIMAL=no \
-    BUILD_ONLY=default \
-    HOST=armbian \
     BUILD_DESKTOP=no \
     EXPERT=yes \
-    KERNEL_CONFIGURE=no \
-    KERNELSOURCE=none \
-    BOOTCONFIG=none \
-    ROOTFS_TYPE=ext4 \
-    COMPRESS_OUTPUTIMAGE=sha \
     SHARE_LOG=yes
 )
 
-ROOTFS_CACHE="$ARMBIAN_DIR/build/cache/rootfs"
+ROOTFS_CACHE="$ARMBIAN_DIR/cache/rootfs"
 [ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache directory was not created"
-mapfile -t ROOTFS_ARCHIVES < <(find "$ROOTFS_CACHE" -maxdepth 1 -type f -name 'rootfs-*.tar.zst' -print | sort)
+mapfile -t ROOTFS_ARCHIVES < <(find "$ROOTFS_CACHE" -maxdepth 1 -type f -name 'rootfs-arm64-noble-cli_*.tar.zst' -print | sort)
 [ "${#ROOTFS_ARCHIVES[@]}" -eq 1 ] || fail "expected exactly one Armbian rootfs archive, found ${#ROOTFS_ARCHIVES[@]}"
 ROOTFS_ARCHIVE="${ROOTFS_ARCHIVES[0]}"
 tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "Armbian rootfs archive integrity check failed"
