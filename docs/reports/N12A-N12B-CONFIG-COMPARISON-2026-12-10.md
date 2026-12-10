@@ -72,7 +72,7 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 - RK809/RK8xx 在 I2C 0x20 的设备注册与驱动绑定状态。
 - N12A 失败是否由配置迁移导致，或与 DTS/驱动/依赖组合有关。当前不做根因判断。
 
-## N12B：下一轮对照
+## N12B：构建已完成，等待实机对照
 
 ### 配置来源
 
@@ -80,7 +80,8 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 - Config commit：`2af535ce9b9bccd4da311e220a68c1f6ac0458b5`
 - Config path：`kernel-config/release/stable/config-6.18`
 - Config blob：`4cd6cd3da416e751c42e129c4981cc94996b7d42`
-- Template SHA256：`ffc90e12f7d498fe5e60d18bc1bc143222cfb14d2f727ed4c1b9a2a632e9e4a1`
+- 配置文件通过固定 Git blob SHA-1 校验：`4cd6cd3da416e751c42e129c4981cc94996b7d42`。
+- 构建脚本现场计算配置文件 SHA256，并写入 `KERNEL-MANIFEST.txt`；不再把此前错误的固定 SHA256 常量作为内容校验依据。
 - 这是与 6.18 系列配套的配置模板。
 
 ### 对照运行参数
@@ -92,6 +93,27 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 - N12B workflow：`.github/workflows/build-panther-x2-n12b.yml`
 - N12B build script：`scripts/panther-x2-n12b/build-kernel.sh`
 - N12B pack script：`scripts/panther-x2-n12b/pack-image.sh`
+
+### 构建结果（已验证）
+
+- GitHub Actions run：48454569391
+- Job：148839127422
+- Workflow：成功完成（所有 14 个主要步骤均成功）。
+- Kernel release：`6.18.67+`
+- Build profile：N12B
+- Kernel source commit：`116c075440db2f06884aa105a3246ae2b7d6aa87`
+- Config commit：`2af535ce9b9bccd4da311e220a68c1f6ac0458b5`
+- Config Git blob SHA-1：`4cd6cd3da416e751c42e129c4981cc94996b7d42`
+- DTS comparison：`DIFFERENT`
+- Selected DTS：`current-version-default`，blob `a0a08476f45fb2d602fd7312def6f587f33fb91e`
+- Etcher image gzip SHA256：`7957be51e8d055b281139b79906c7df2f1d96f176855f3c4bc5a53e2bd32c420`
+- Artifact：`panther-x2-n12b-6.18.67-SU08G-Etcher-PREPARE-ONLY`
+- Artifact ID：`16359113588`
+- Artifact ZIP size：`135509532` bytes
+- Artifact ZIP SHA256：`3c3c1501160dc16c822cddbf00789d253976d3f5a4cf39ac4cdcd5b2f3981a1f`
+- Artifact：https://github.com/njosd/panther-x2-armbian/actions/runs/48454569391/artifacts/16359113588
+- Actions run：https://github.com/njosd/panther-x2-armbian/actions/runs/48454569391
+- 镜像打包、gzip、文件系统检查及 TF SPL 空白区检查通过；manifest 标记 `hardware_boot=NOT_RUN`。构建成功不等于实机启动成功。
 
 ### 实机对照记录表
 
@@ -121,7 +143,7 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 
 ## 当前阶段结论
 
-N12A 已证明 6.18.67 内核镜像可以经现有 U-Boot 启动并运行 initramfs，但当前配置组合未能完成 MMC host 初始化和 Ethernet probe。N12B 尚未构建/实机验证。下一步是执行 N12B 同版本、同 DTS、同打包输入的对照构建与实机测试；当前没有足够证据选定最终可用组合。
+N12A 已证明 6.18.67 内核镜像可以经现有 U-Boot 启动并运行 initramfs，但当前配置组合未能完成 MMC host 初始化和 Ethernet probe。N12B 已完成构建，但尚未实机验证。下一步是执行 N12B 同版本、同 DTS、同打包输入的对照构建与实机测试；当前没有足够证据选定最终可用组合。
 
 
 ## N12B 第一次 Actions 尝试（2026-12-10）
@@ -148,4 +170,8 @@ N12A 已证明 6.18.67 内核镜像可以经现有 U-Boot 启动并运行 initra
 
 ### 当前状态
 
-N12B 需要在修正提交之后重新触发 workflow。重跑成功生成镜像之前，不进行 SU08G 实机测试。N12B 实机结果仍为待测。
+N12B 已在修正提交后重新构建成功，见 Run `48454569391`。本轮修正移除了构建脚本中错误的固定 SHA256 比较，保留精确配置 Git blob SHA-1 校验，并在 manifest 中记录实际计算的配置 SHA256。
+
+复核时另发现 workflow 的 kernel cache 命中条件仍引用旧的错误 SHA256 常量，可能导致已经成功保存的 N12B kernel payload 无法命中缓存、下次重复编译。已在提交 `6e33d88ba4e6d25b3983019a7bfe006b10e18885` 修正为按固定 `config_git_blob_sha1` 校验缓存身份，不再依赖错误 SHA256 常量。该修正只影响缓存复用判断，不改变已生成镜像内容或构建参数。
+
+N12B 实机结果仍为待测。
