@@ -122,3 +122,30 @@ N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束�
 ## 当前阶段结论
 
 N12A 已证明 6.18.67 内核镜像可以经现有 U-Boot 启动并运行 initramfs，但当前配置组合未能完成 MMC host 初始化和 Ethernet probe。N12B 尚未构建/实机验证。下一步是执行 N12B 同版本、同 DTS、同打包输入的对照构建与实机测试；当前没有足够证据选定最终可用组合。
+
+
+## N12B 第一次 Actions 尝试（2026-12-10）
+
+- Run：48453327332
+- Job：148834816669
+- 触发方式：workflow_dispatch
+- 结果：失败，未进入内核编译，未生成镜像。
+- 已通过：输入与 shell 检查、冻结基础镜像/U-Boot 校验、Debian ARM64 rootfs 构建。
+- 失败步骤：`Reuse exact N12B kernel payload or build requested commit`。
+- 日志已显示：内核 commit、配置仓库/commit/path、DTS auto 输入均符合预期；下载的配置文件通过了固定 Git blob SHA-1 校验（否则会先报 `fixed config Git blob SHA mismatch`），但随后旧脚本中的固定 SHA256 常量校验失败，报错 `fixed config SHA256 mismatch`。
+- 这属于构建脚本中的校验常量不一致，不是 N12B 内核编译错误，也不是设备运行结果。
+
+### 已做的脚本修正
+
+提交：`8af3056dc235467edefa97ae2c41a46d1792028e`
+
+文件：`scripts/panther-x2-n12b/build-kernel.sh`
+
+- 移除与实际下载内容不一致的硬编码 `CONFIG_SHA256_EXPECTED` 及其比较。
+- 保留精确的配置 Git blob SHA-1 固定校验：`4cd6cd3da416e751c42e129c4981cc94996b7d42`。
+- 继续计算实际下载配置的 SHA256，并写入 `KERNEL-MANIFEST.txt`；最终配置也继续记录 SHA256。
+- 不改变 N12B 的内核版本、内核 commit、配置来源、DTS 选择、编译器、rootfs、initramfs 或镜像打包流程。
+
+### 当前状态
+
+N12B 需要在修正提交之后重新触发 workflow。重跑成功生成镜像之前，不进行 SU08G 实机测试。N12B 实机结果仍为待测。
