@@ -21,6 +21,12 @@ BOARD_CONFIG_DST="$ARMBIAN_DIR/config/boards/panther-x2.conf"
 [ ! -e "$BOARD_CONFIG_DST" ] || fail "unexpected upstream panther-x2.conf already exists"
 install -m 0644 "$BOARD_CONFIG_SRC" "$BOARD_CONFIG_DST"
 
+ROOTFS_EXPORT_EXTENSION_SRC="$REPO_ROOT/scripts/panther-x2-na/armbian/panther-rootfs-export.sh"
+ROOTFS_EXPORT_EXTENSION_DST="$ARMBIAN_DIR/userpatches/extensions/panther-rootfs-export.sh"
+[ -s "$ROOTFS_EXPORT_EXTENSION_SRC" ] || fail "Panther final rootfs export extension is missing"
+mkdir -p "$(dirname "$ROOTFS_EXPORT_EXTENSION_DST")"
+install -m 0644 "$ROOTFS_EXPORT_EXTENSION_SRC" "$ROOTFS_EXPORT_EXTENSION_DST"
+
 # The Armbian checkout must build from the exact package list in the pinned commit.
 # Diagnose any checkout/index/filter discrepancy, then restore the canonical pinned
 # bytes into this disposable build checkout before invoking compile.sh.
@@ -54,16 +60,22 @@ echo "Root password, console autologin, first-login and first-run remain upstrea
 echo "No package removals or package-list overrides are applied."
 (
   cd "$ARMBIAN_DIR"
-  # Build only Armbian's rootfs artifact. The "rootfs" CLI command
-  # prepares the selected board/family and creates cache/rootfs/*.tar.zst;
-  # the default "build" command would also build a complete Armbian image.
-  ./compile.sh rootfs \
+  # Use Armbian's normal image pipeline so distro-specific and
+  # distro-agnostic defaults, first-login, networking and first-run setup
+  # are applied. The Panther extension exports SDCARD after final tweaks.
+  # Kernel and U-Boot are supplied separately by the NA build.
+  ./compile.sh \
     RELEASE=noble \
     BOARD=panther-x2 \
     BRANCH=current \
     BUILD_MINIMAL=no \
     BUILD_DESKTOP=no \
     EXPERT=yes \
+    KERNEL_CONFIGURE=no \
+    KERNELSOURCE=none \
+    BOOTCONFIG=none \
+    ROOTFS_TYPE=ext4 \
+    COMPRESS_OUTPUTIMAGE=sha \
     SHARE_LOG=yes
 )
 
