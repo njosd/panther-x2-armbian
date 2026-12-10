@@ -1,0 +1,124 @@
+# N12A / N12B 首轮对照记录（2026-12-10）
+
+## 本阶段目标
+
+本阶段只做配置组合筛选，不开展 PMIC、MMC、Ethernet 或 PHY 的根因追查。
+
+对照目标：在相同 Panther X2、SU08G TF、内核源码版本、DTS 选择、U-Boot、基础镜像、Debian rootfs、initramfs、启动参数和打包流程下，仅改变内核配置来源，观察哪套组合能够完成启动、TF 识别、网口初始化及 DHCP。
+
+N12A 作为已完成实机测试的基线；下一轮运行 N12B。两轮结束后先比较现象，不预设结论。
+
+## 固定的共同输入
+
+- Kernel repository：`unifreq/linux-6.18.y`
+- Kernel version：`6.18.67`
+- Exact source commit：`116c075440db2f06884aa105a3246ae2b7d6aa87`
+- Compiler：GCC 13.3.0
+- DTS choice：`auto`
+- 6.18.67 默认 Panther X2 DTS blob：`a0a08476f45fb2d602fd7312def6f587f33fb91e`
+- DTS comparison against A-version：`DIFFERENT`；auto 实际选择 6.18.67 自带 DTS。
+- A-version DTS blob（仅作比较基准）：`5d0ce802558c20ee5d142197a4cb24313bd8277d`
+- Frozen SU08G base image gzip SHA256：`5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb`
+- U-Boot proper SHA256：`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`
+- Debian Bookworm ARM64 rootfs snapshot：`20261201T000000Z`
+- Shared N10 boot.cmd、initramfs init、静态 BusyBox、DHCP 网络服务及镜像布局沿用现有 N12 流程。
+- 当前 N12 packer 不构建、不安装、不打包可选内核模块；N12A 与 N12B 均遵循此规则。
+- 每次 workflow 只产出一个 Etcher 镜像；N12A/N12B 不并发运行。
+
+## N12A：已完成构建与实机首测
+
+### 配置来源
+
+- Config repository：`ophub/kernel`
+- Config commit：`bb8963e789d1be07ac41ed25a8f04de96768dc18`
+- Config path：`kernel-config/release/general/config-6.1`
+- Config blob：`bfa1f06a8bfc2f680df59366b348ccdb43fcf356`
+- Template SHA256：`159848cc38de025c374235f82625f1ac1c6bfa8395010ddb59c752a785289f27`
+- 该模板为 6.1 系列配置，经 6.18.67 的 `make olddefconfig` 转换。
+
+### 构建结果（已验证）
+
+- GitHub Actions run：48446264747
+- Job：148810595756
+- Kernel release：`6.18.67+`
+- Build profile：N12A
+- DTS comparison：DIFFERENT
+- Selected DTS：current-version-default
+- Etcher image gzip SHA256：`388ede8ec06fa123715e36e58840bf56eccaf6f90d6c2e6a7718b19a7aaa08f6`
+- Artifact：`panther-x2-n12a-6.18.67-SU08G-Etcher-PREPARE-ONLY`
+- Artifact ID：16355712197
+- Actions run：https://github.com/njosd/panther-x2-armbian/actions/runs/48446264747
+- Artifact：https://github.com/njosd/panther-x2-armbian/actions/runs/48446264747/artifacts/16355712197
+- 构建、镜像校验和打包检查通过；manifest 标记 `hardware_boot=NOT_RUN`，之后才进行实机测试。
+
+### 实机现象（已验证）
+
+- SU08G TF 上的 SPL/U-Boot 正常运行，能够读取 boot.scr、Image、uInitrd 和 Panther X2 DTB。
+- Linux 6.18.67+ 启动，识别 Panther X2、4 CPU、4GB RAM，并进入 initramfs 的 `/init`。
+- initramfs 报错：`SU08G TF card not detected`，进入 BusyBox shell。
+- `/sys/class/mmc_host/` 为空；没有 `/sys/block/mmc*` 或 `mmcblk*`。
+- 平台设备 `fe2b0000.mmc`、`fe2c0000.mmc`、`fe310000.mmc` 可见，但没有形成可用 MMC host/block device。
+- dmesg 有多个 MMC 控制器等待 PMIC regulator supplier 的 deferred-probe 信息。
+- I2C 日志发现 `fan53555-regulator 0-001c`，但目前没有确认 RK809/RK8xx PMIC 在 0x20 成功注册。
+- Ethernet 平台设备 `fe010000.ethernet` 存在；`rk_gmac-dwmac` 平台驱动已注册，但该设备没有 driver symlink，且存在 `waiting_for_supplier`。
+- Ethernet deferred probe 等待 `/i2c@fdd40000/pmic@20/regulators/SWITCH_REG1`。
+- 网络接口只有 `ip6tnl0`、`lo`、`sit0`，没有 eth0。
+- 因为网卡尚未完成 probe，本轮没有进入 PHY/链路/DHCP/TX 验证阶段。
+- 以上现象不能解释为 GMAC TX 故障；历史 GMAC TX 专项排查仍保持归档，不重启。
+
+### 尚未确认
+
+- N12A 最终 `.config` 中 RK8xx PMIC/MFD、regulator、I2C、MMC 相关选项的实际值。
+- RK809/RK8xx 在 I2C 0x20 的设备注册与驱动绑定状态。
+- N12A 失败是否由配置迁移导致，或与 DTS/驱动/依赖组合有关。当前不做根因判断。
+
+## N12B：下一轮对照
+
+### 配置来源
+
+- Config repository：`ophub/kernel`
+- Config commit：`2af535ce9b9bccd4da311e220a68c1f6ac0458b5`
+- Config path：`kernel-config/release/stable/config-6.18`
+- Config blob：`4cd6cd3da416e751c42e129c4981cc94996b7d42`
+- Template SHA256：`ffc90e12f7d498fe5e60d18bc1bc143222cfb14d2f727ed4c1b9a2a632e9e4a1`
+- 这是与 6.18 系列配套的配置模板。
+
+### 对照运行参数
+
+- Kernel version：`6.18.67`
+- Kernel commit：`116c075440db2f06884aa105a3246ae2b7d6aa87`
+- DTS choice：`auto`
+- 其余共同输入与 N12A 相同。
+- N12B workflow：`.github/workflows/build-panther-x2-n12b.yml`
+- N12B build script：`scripts/panther-x2-n12b/build-kernel.sh`
+- N12B pack script：`scripts/panther-x2-n12b/pack-image.sh`
+
+### 实机对照记录表
+
+| 检查项 | N12A（6.1 config） | N12B（6.18 config） |
+|---|---|---|
+| SPL/U-Boot 读取 TF 启动文件 | 通过 | 待测 |
+| Linux kernel 启动 | 通过，进入 initramfs | 待测 |
+| initramfs 识别 SU08G TF | 失败，无 mmc host/block | 待测 |
+| MMC host/block device | 未出现 | 待测 |
+| RK809/RK8xx PMIC 注册 | 未确认；未见成功注册证据 | 待测 |
+| Ethernet platform device | 存在 | 待测 |
+| GMAC driver bind/probe | 等待 PMIC supplier，未绑定 | 待测 |
+| eth0 / 网络接口 | 未出现 | 待测 |
+| DHCP | 未进入测试 | 待测 |
+| 系统是否进入 Debian rootfs | 否 | 待测 |
+
+## N12B 测试纪律与比较方法
+
+1. 先完成 N12B 构建并确认 manifest 中的内核 commit、配置 commit、配置 SHA、DTS 选择和基础镜像/U-Boot 输入。
+2. 确认 N12B artifact 成功生成后，再写入 SU08G TF 实机测试；不触碰 64G SN64G，也不操作 eMMC。
+3. 按表中相同项目记录现象。优先记录启动阶段、MMC、PMIC、Ethernet probe、接口、DHCP 结果。
+4. N12B 期间不做额外配置修改、不打补丁、不更换 DTS、不同时启动其他 N12 构建。
+5. 两轮完成后只做差异归纳：
+   - 若 N12B 通过 MMC/PMIC/GMAC/DHCP，而 N12A 不通过，说明 6.18 配套配置组合更适合当前 6.18.67 测试环境；不立即推断单一根因。
+   - 若两者表现相同，说明仅更换配置模板不足以改变当前现象；再决定是否需要第三种组合。
+   - 若 N12B 在更早阶段失败，按实际差异记录，不临时扩大排查范围。
+
+## 当前阶段结论
+
+N12A 已证明 6.18.67 内核镜像可以经现有 U-Boot 启动并运行 initramfs，但当前配置组合未能完成 MMC host 初始化和 Ethernet probe。N12B 尚未构建/实机验证。下一步是执行 N12B 同版本、同 DTS、同打包输入的对照构建与实机测试；当前没有足够证据选定最终可用组合。
