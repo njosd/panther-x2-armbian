@@ -1,6 +1,6 @@
 # Panther X2 NA packaging-flow correction — 2026-12-10
 
-Status: **SOURCE CHANGES COMMITTED / STATIC AND CI BUILD NOT YET RUN**
+Status: **SOURCE CHANGES COMMITTED / FIRST CI ATTEMPT FAILED AT TOOLCHAIN-VERSION OUTPUT / PARSER FIX COMMITTED**
 
 Scope: correct the existing NA default-function workflow in place. No additional workflow was created. No GitHub Actions build was dispatched. No physical TF, eMMC, SN64G or Panther X2 device was accessed or modified.
 
@@ -83,11 +83,35 @@ The old shared artifact is still downloaded as the source container for the veri
 
 ### Not yet validated
 
-- [ ] Shell syntax gate against the committed HEAD.
-- [ ] Docker ARM64 rootfs build using the pinned base and Debian snapshots.
+- [x] Shell syntax gate passed in workflow run #7 at commit `d6f3699f23239b275cb5f9120ba304359b96f887`.
+- [x] Docker ARM64 rootfs build using the pinned base and Debian snapshots passed in workflow run #7.
 - [ ] Kernel compile, DTB compile, full modules build and modules_install.
 - [ ] Privileged loop-device partition/format/mount packaging on GitHub-hosted runner.
 - [ ] Complete Etcher image generation, gzip integrity and image checksums.
 - [ ] Hardware boot, TF detection, root mount, Ethernet link and DHCP.
 
 **No build result or hardware success is claimed.** The next safe step is a source/static validation pass, followed by one controlled NA workflow run. The generated artifact must remain PREPARE-ONLY until its contents are reviewed and the user explicitly authorizes a device test.
+
+## 7. CI run #7 result and correction — 2026-12-10
+
+Workflow run #7 (`48541915612`) was executed against commit
+`d6f3699f23239b275cb5f9120ba304359b96f887`.
+
+Verified results:
+- Input validation and shell syntax passed.
+- Build tools installation passed.
+- ARM64 rootfs build passed, including checks for systemd, systemd-networkd, wired network configuration and init symlink.
+- U-Boot proper download and SHA-256/size verification passed.
+- The job then failed at **Record cross-toolchain identity**, before kernel payload cache restore or kernel compilation.
+
+Root cause:
+- The workflow parsed `aarch64-linux-gnu-ld --version` with `awk '{print $NF}'` across every output line.
+- The final line's last field was `Inc.`, which is not a valid single-line GitHub Actions output value; GitHub rejected it with `Invalid format 'Inc.'`.
+- This is a workflow output-parsing defect, not a compiler, kernel-source, DTS, or hardware failure.
+
+Correction committed in:
+`604a722a7aea03245ee62c3e6150ca345d70a1ee`
+
+The workflow now extracts only the first version line, validates the result as a dotted numeric version, and then writes the single-line output. No kernel configuration, DTS selection, driver set, rootfs, image layout, or packaging behavior was changed.
+
+Remaining gates: rerun the corrected workflow, then verify kernel compile, full module build/install, image assembly, gzip integrity and checksums. Hardware boot and network behavior remain untested. The corrected workflow has not yet been run.
