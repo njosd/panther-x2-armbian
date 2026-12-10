@@ -21,23 +21,31 @@ BOARD_CONFIG_DST="$ARMBIAN_DIR/config/boards/panther-x2.conf"
 [ ! -e "$BOARD_CONFIG_DST" ] || fail "unexpected upstream panther-x2.conf already exists"
 install -m 0644 "$BOARD_CONFIG_SRC" "$BOARD_CONFIG_DST"
 
-# Verify the checked-out package list against the pinned Git blob.
-# Use Git's path-aware clean filters so harmless checkout line-ending conversion
-# does not produce a false byte-for-byte mismatch. A real content change still fails.
+# The Armbian checkout must build from the exact package list in the pinned commit.
+# Diagnose any checkout/index/filter discrepancy, then restore the canonical pinned
+# bytes into this disposable build checkout before invoking compile.sh.
 PACKAGE_RELATIVE="config/cli/noble/main/packages"
 PACKAGE_LIST="$ARMBIAN_DIR/$PACKAGE_RELATIVE"
 [ -s "$PACKAGE_LIST" ] || fail "pinned Armbian Noble CLI package list is missing"
 EXPECTED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse "$EXPECTED_COMMIT:$PACKAGE_RELATIVE")"
-ACTUAL_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object --path="$PACKAGE_RELATIVE" "$PACKAGE_LIST")"
-if [ "$ACTUAL_PACKAGE_BLOB" != "$EXPECTED_PACKAGE_BLOB" ]; then
-  echo "ERROR: Armbian default CLI package list differs from the pinned source." >&2
-  echo "Expected Git blob: $EXPECTED_PACKAGE_BLOB" >&2
-  echo "Actual filtered blob: $ACTUAL_PACKAGE_BLOB" >&2
-  echo "Working-tree SHA256: $(sha256sum "$PACKAGE_LIST" | awk '{print $1}')" >&2
-  echo "Git diff against pinned source:" >&2
-  git -C "$ARMBIAN_DIR" --no-pager diff --no-ext-diff --no-renames "$EXPECTED_COMMIT" -- "$PACKAGE_RELATIVE" >&2 || true
-  exit 1
+INDEX_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse ":$PACKAGE_RELATIVE")"
+RAW_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
+FILTERED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object --path="$PACKAGE_RELATIVE" "$PACKAGE_LIST")"
+if [ "$RAW_PACKAGE_BLOB" != "$EXPECTED_PACKAGE_BLOB" ]; then
+  echo "NOTICE: Armbian checkout package bytes differ from the pinned commit; restoring canonical upstream file." >&2
+  echo "Expected commit blob: $EXPECTED_PACKAGE_BLOB" >&2
+  echo "Index blob: $INDEX_PACKAGE_BLOB" >&2
+  echo "Raw working-tree blob: $RAW_PACKAGE_BLOB" >&2
+  echo "Path-filtered working-tree blob: $FILTERED_PACKAGE_BLOB" >&2
+  echo "Git attributes:" >&2
+  git -C "$ARMBIAN_DIR" check-attr -a -- "$PACKAGE_RELATIVE" >&2 || true
+  echo "Git status:" >&2
+  git -C "$ARMBIAN_DIR" status --short -- "$PACKAGE_RELATIVE" >&2 || true
+  git -C "$ARMBIAN_DIR" show "$EXPECTED_COMMIT:$PACKAGE_RELATIVE" > "$PACKAGE_LIST"
 fi
+RESTORED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
+[ "$RESTORED_PACKAGE_BLOB" = "$EXPECTED_PACKAGE_BLOB" ] || fail "could not restore exact pinned Armbian CLI package list"
+PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
 PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
 BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 
