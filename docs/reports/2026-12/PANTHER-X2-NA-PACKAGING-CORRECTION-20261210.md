@@ -1,0 +1,88 @@
+# Panther X2 NA packaging-flow correction — 2026-12-10
+
+Status: **SOURCE CHANGES COMMITTED / STATIC AND CI BUILD NOT YET RUN**
+
+Scope: correct the existing NA default-function workflow in place. No additional workflow was created. No GitHub Actions build was dispatched. No physical TF, eMMC, SN64G or Panther X2 device was accessed or modified.
+
+## 1. Decisions carried into the implementation
+
+- Preserve the existing single NA workflow and one-image output model.
+- Keep the target kernel version and exact source commit as workflow inputs.
+- Keep the version-default ARM64 defconfig. The only explicit Kconfig adjustment is built-in ext4 support required by the generated root filesystem.
+- Build and package the full configured module set. No hardware driver exclusion or hardware-pruning patch is applied.
+- If the target-version Panther X2 DTS differs from the known A-version DTS, select either target-version default or A-version DTS through a workflow input. If identical, use the target-version DTS automatically.
+- Build a clean Debian ARM64 root filesystem; do not copy or inherit the old test root filesystem.
+- Create the GPT, filesystems and raw image from scratch using the already-audited SU08G geometry and boot-chain locations.
+- Preserve the known existing boot-chain prerequisite: existing eMMC SPL, TF U-Boot proper at LBA 16384, then TF PANTHER_BOOT partition. The resulting TF image is not a standalone bootloader image.
+
+## 2. Files changed
+
+| File | Change |
+|---|---|
+| `.github/workflows/build-panther-x2-na.yml` | Parameterized kernel version/commit and DTS choice; exact kernel payload cache restore/save; downloads and verifies only the U-Boot input needed by packaging; no longer uses the frozen test raw image as the image base; one Etcher artifact remains. |
+| `scripts/panther-x2-na/build-kernel.sh` | Native ARM64 defconfig retained; ext4 enabled for root mount; full modules and DTBs built and installed; removed the PCIe MHI exclusion patch; DTS comparison/selection and source/config provenance recorded. |
+| `scripts/panther-x2-na/pack-image.sh` | Replaced clone-and-overwrite packaging with independent raw image/GPT/filesystem creation; formats new PANTHER_BOOT and PANTHER_ROOT ext4 partitions; installs clean rootfs, kernel, DTB, modules and boot script; verifies U-Boot placement, GPT, labels and filesystems. |
+| `scripts/panther-x2-na/rootfs/Dockerfile` | Pins the Debian Bookworm slim OCI image-index digest and uses matching dated Debian main and security snapshots. |
+
+`scripts/panther-x2-na/boot.cmd` remains unchanged. Its existing root label and TF boot-device selection match the newly generated image layout.
+
+## 3. Independently generated image layout
+
+The packer uses the previously audited SU08G target geometry; it does not copy the previous image:
+
+- Raw image size: 7,948,206,080 bytes.
+- LBA 64–16383: left empty for the existing eMMC-SPL boot arrangement.
+- LBA 16384: verified JP-TvBox U-Boot proper, 2,861 sectors / 1,464,832 bytes.
+- PANTHER_BOOT: LBA 32768–1081343, 512 MiB ext4.
+- PANTHER_ROOT: starts at LBA 1081344 and extends to the final usable GPT sector, ext4.
+- Root boot argument: `root=LABEL=PANTHER_ROOT`.
+
+U-Boot proper SHA-256 remains pinned to:
+`a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`.
+
+The eMMC SPL is an existing device prerequisite and is not included in, checked by, or written by this TF image build. The historical SPL hash in older audit records is not represented as a current-device verification.
+
+The partition geometry and boot-chain placement are grounded in the N8-9 static audit report dated 2026-12-07. This implementation reproduces those locations while generating the GPT and both filesystems anew.
+
+## 4. Hardware-support policy
+
+The former NA kernel builder edited `drivers/pci/Makefile` to exclude `drivers/pci/pcie_mhi` and described that as proof the board lacked the corresponding hardware. That exclusion has been removed.
+
+The corrected build does not deliberately remove Wi-Fi, Bluetooth, USB, PCIe, Ethernet, PHY, MMC, or other hardware support. The source tree's native ARM64 defconfig is retained, with ext4 enabled for the root filesystem. The complete configured module set is built, installed and packaged.
+
+If a driver causes a genuine source/build dependency failure (including the previously observed MHI/NSS dependency), the build is expected to stop and expose that failure. It must be investigated as a build/source dependency; it must not be hidden by reclassifying the driver as absent hardware.
+
+## 5. Recovery and artifact behavior
+
+- The workflow still uses the existing shared single-image concurrency group.
+- Kernel payload cache identity includes requested version, exact source commit, DTS choice and the kernel builder script hash.
+- A cache is reused only after manifest identity and payload checksums match.
+- A cache miss builds the requested kernel once; a packaging retry can reuse the exact kernel payload.
+- The workflow produces exactly one compressed Etcher image plus image/kernel manifests and the U-Boot readback copy.
+
+The old shared artifact is still downloaded as the source container for the verified U-Boot file. Its `base.img.gz` is deliberately ignored and is not used to create the new raw image.
+
+## 6. Validation status and remaining gates
+
+### Source changes committed
+
+- [x] Existing NA workflow updated in place; no parallel workflow added.
+- [x] Kernel version and exact source commit parameterized.
+- [x] DTS selection added.
+- [x] Native defconfig and complete configured module build retained.
+- [x] Explicit PCIe MHI exclusion removed.
+- [x] Rootfs base image digest pinned; Debian security snapshot included.
+- [x] Packer no longer clones or mutates the frozen test raw image.
+- [x] New GPT and ext4 filesystems created from scratch in the packer.
+- [x] Existing boot-chain locations and U-Boot identity retained.
+
+### Not yet validated
+
+- [ ] Shell syntax gate against the committed HEAD.
+- [ ] Docker ARM64 rootfs build using the pinned base and Debian snapshots.
+- [ ] Kernel compile, DTB compile, full modules build and modules_install.
+- [ ] Privileged loop-device partition/format/mount packaging on GitHub-hosted runner.
+- [ ] Complete Etcher image generation, gzip integrity and image checksums.
+- [ ] Hardware boot, TF detection, root mount, Ethernet link and DHCP.
+
+**No build result or hardware success is claimed.** The next safe step is a source/static validation pass, followed by one controlled NA workflow run. The generated artifact must remain PREPARE-ONLY until its contents are reviewed and the user explicitly authorizes a device test.
