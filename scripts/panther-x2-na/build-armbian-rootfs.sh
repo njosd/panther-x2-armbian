@@ -21,11 +21,23 @@ BOARD_CONFIG_DST="$ARMBIAN_DIR/config/boards/panther-x2.conf"
 [ ! -e "$BOARD_CONFIG_DST" ] || fail "unexpected upstream panther-x2.conf already exists"
 install -m 0644 "$BOARD_CONFIG_SRC" "$BOARD_CONFIG_DST"
 
-# The pinned Armbian Noble CLI package list must remain byte-for-byte unchanged.
-PACKAGE_LIST="$ARMBIAN_DIR/config/cli/noble/main/packages"
+# Verify the checked-out package list against the pinned Git blob.
+# Use Git's path-aware clean filters so harmless checkout line-ending conversion
+# does not produce a false byte-for-byte mismatch. A real content change still fails.
+PACKAGE_RELATIVE="config/cli/noble/main/packages"
+PACKAGE_LIST="$ARMBIAN_DIR/$PACKAGE_RELATIVE"
 [ -s "$PACKAGE_LIST" ] || fail "pinned Armbian Noble CLI package list is missing"
-git -C "$ARMBIAN_DIR" show "$EXPECTED_COMMIT:config/cli/noble/main/packages" > "$OUT_ROOTFS.upstream-packages"
-cmp "$PACKAGE_LIST" "$OUT_ROOTFS.upstream-packages" || fail "Armbian default CLI package list was modified"
+EXPECTED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" rev-parse "$EXPECTED_COMMIT:$PACKAGE_RELATIVE")"
+ACTUAL_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object --path="$PACKAGE_RELATIVE" "$PACKAGE_LIST")"
+if [ "$ACTUAL_PACKAGE_BLOB" != "$EXPECTED_PACKAGE_BLOB" ]; then
+  echo "ERROR: Armbian default CLI package list differs from the pinned source." >&2
+  echo "Expected Git blob: $EXPECTED_PACKAGE_BLOB" >&2
+  echo "Actual filtered blob: $ACTUAL_PACKAGE_BLOB" >&2
+  echo "Working-tree SHA256: $(sha256sum "$PACKAGE_LIST" | awk '{print $1}')" >&2
+  echo "Git diff against pinned source:" >&2
+  git -C "$ARMBIAN_DIR" --no-pager diff --no-ext-diff --no-renames "$EXPECTED_COMMIT" -- "$PACKAGE_RELATIVE" >&2 || true
+  exit 1
+fi
 PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
 BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 
