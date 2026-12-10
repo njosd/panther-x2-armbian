@@ -125,13 +125,14 @@ jobs:
         run: |
           set -euo pipefail
           echo "compiler_version=$(aarch64-linux-gnu-gcc -dumpfullversion -dumpversion)" >> "$GITHUB_OUTPUT"
+          echo "binutils_version=$(aarch64-linux-gnu-ld --version | head -n 1 | tr \" /:\" \"___\")" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact-source kernel payload cache
         id: kernel-payload-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/kernel
-          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
+          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ steps.toolchain.outputs.binutils_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
 
       - name: Reuse exact kernel payload or build requested commit
         shell: bash
