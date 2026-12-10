@@ -84,7 +84,7 @@
 - `rootfs` artifact 命令生成的是基础 rootfs 缓存。它完成 mmdebstrap、CLI 软件包安装和基础初始化，但不执行完整镜像阶段的 `install_distribution_specific`、`install_distribution_agnostic`、最终服务启用、首次登录和 root 密码配置。因此不能直接拿它作为 NA 最终根文件系统。
 - 完整默认 `./compile.sh` 镜像流程会先使用/生成基础缓存，再执行发行版专用与通用配置。最终根文件系统在镜像组装前已经完成 Armbian 默认初始化。
 
-最终方案因此保留 Armbian 正常默认镜像流程（但通过 `KERNELSOURCE=none`、`BOOTCONFIG=none` 不构建内核和 U-Boot），并增加一个仅用于导出的 Panther 扩展：
+最终方案因此显式调用 `./compile.sh build`，保留 Armbian 正常默认镜像流程（通过 `KERNELSOURCE=none`、`BOOTCONFIG=none` 不构建内核和 U-Boot），并设置 `PREFER_DOCKER=no`，让 Armbian 使用 Runner 原路径通过 sudo 运行，确保导出扩展能够定位同一工作区。另增加一个仅用于导出的 Panther 扩展：
 - board config 启用 `panther-rootfs-export`。
 - 扩展实现固定源码提供的 `post_post_debootstrap_tweaks` hook。该 hook 位于 `post_debootstrap_tweaks()` 末尾，Armbian 源码注释明确说明这是 rootfs 被复制到最终介质前最后一次修改的机会。
 - hook 从 `$SDCARD` 导出已完成 Armbian distro-specific、distro-agnostic、customization、APT 清理及 post-tweaks 的根文件系统到仓库的 `work/rootfs`。
@@ -106,7 +106,7 @@
 - `4a64769`、`9dd45c3`：将扩展加入 shell 语法检查及 rootfs 缓存 key。
 - `557f21f`：导出时重建空运行时挂载点。
 - `2aecc25`：检查最终导出目录，并区分基础 rootfs cache 哈希与最终导出方式。
-- `38da8c1`：将输出目录清理/创建移到编译前，避免清除 hook 刚导出的根文件系统。
+- `38da8c1`：将输出目录清理/创建移到编译前，避免清除 hook 刚导出的根文件系统。\n- `80c9b2c`：禁用 Armbian 默认 Docker 重启路径，保证扩展中的工作区路径计算正确。\n- `915b0d3`：显式使用 `compile.sh build`，避免依赖 undecided 默认命令推断。
 
 以上是固定源码级审查和代码修正，尚未由 GitHub Actions 实际执行验证。没有启动 workflow，也没有操作 Panther X2 设备。
 
