@@ -45,7 +45,7 @@ python3 - "$PCI_MAKEFILE" <<'PY'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
 s = p.read_text()
-pattern = re.compile(r"^obj-\\$\\(CONFIG_PCI\\)\\s+\\+= pcie_mhi/\\s*$", re.M)
+pattern = re.compile(r"^obj-\$\(CONFIG_PCI\)\s+\+= pcie_mhi/\s*$", re.M)
 s2, count = pattern.subn("# NA exclusion: Panther X2 has no PCIe MHI/Quectel modem hardware", s)
 if count != 1:
     raise SystemExit(f"expected exactly one PCIe MHI build entry, found {count}")
