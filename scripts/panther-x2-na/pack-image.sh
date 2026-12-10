@@ -29,7 +29,7 @@ done
 KERNELRELEASE="$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
 REQUESTED_VERSION="$(sed -n 's/^requested_kernel_version=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
 [ -n "$KERNELRELEASE" ] && [ -n "$REQUESTED_VERSION" ] || fail "kernel manifest identity missing"
-case "$KERNELRELEASE" in "$REQUESTED_VERSION"*) ;; *) fail "kernel release does not match requested version" ;; esac
+case "$KERNELRELEASE" in "$REQUESTED_VERSION"|"$REQUESTED_VERSION"+*|"$REQUESTED_VERSION"-*) ;; *) fail "kernel release does not match requested version" ;; esac
 IMAGE="$OUTPUT_DIR/panther-x2-linux-$KERNELRELEASE-NA-default-function-Etcher.img"
 IMAGE_GZ="$IMAGE.gz"
 MNT="$OUTPUT_DIR/mnt"
