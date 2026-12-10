@@ -1,0 +1,24 @@
+diff --git a/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c b/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
+index 0000000..0000000 100644
+--- a/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
++++ b/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
+@@ -62,15 +62,15 @@ struct rmnet_nss_cb {
+ };
+ static struct rmnet_nss_cb __read_mostly *nss_cb = NULL;
+-#if defined(CONFIG_PINCTRL_IPQ807x) || defined(CONFIG_PINCTRL_IPQ5018) || defined(CONFIG_PINCTRL_IPQ8074)
+-//#ifdef CONFIG_RMNET_DATA //spf12.x have no macro defined, just for spf11.x
+-#define CONFIG_QCA_NSS_DRV
++/*
++ * The NSS callback is provided by an out-of-tree QSDK rmnet-nss component.
++ * SoC pinctrl selection does not imply that this provider is present.
++ * QSDK builds may opt in explicitly with CONFIG_QCA_NSS_DRV.
++ */
++#ifdef CONFIG_QCA_NSS_DRV
+ #define CONFIG_USE_RMNET_DATA_FOR_SKIP_MEMCPY
+-/* define at qca/src/linux-4.4/drivers/net/ethernet/qualcomm/rmnet/rmnet_config.c */ //for spf11.x
+-/* define at qsdk/qca/src/datarmnet/core/rmnet_config.c */ //for spf12.x
+-/* set at qsdk/qca/src/data-kernel/drivers/rmnet-nss/rmnet_nss.c */
+-/* need add DEPENDS:= kmod-rmnet-core in feeds/makefile */
+ extern struct rmnet_nss_cb *rmnet_nss_callbacks __rcu __read_mostly;
+-//#endif
+ #endif
