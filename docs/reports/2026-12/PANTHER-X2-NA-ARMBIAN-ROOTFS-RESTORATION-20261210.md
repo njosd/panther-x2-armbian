@@ -79,24 +79,36 @@
 
 ## Armbian rootfs 构建路径复核（2026-12-11）
 
-复核固定 Armbian commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 CLI 源码后，发现原调用方式还存在两个问题，已在仓库修正：
+复核固定 Armbian commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 后，确认需要区分两种产物：
 
-1. 原脚本调用 `./compile.sh` 默认命令，会进入 `cli_standard_build_run`，执行完整 Armbian image build，而本项目只需要 rootfs tarball。
-2. Armbian rootfs artifact 的实际输出目录由 `artifact_rootfs_prepare_version()` 明确设为 `${SRC}/cache/rootfs`，不是 `${SRC}/build/cache/rootfs`。归档命名为 `rootfs-${ARCH}-${RELEASE}-${cache_type}_${version}.tar.zst`；本项目的标准 CLI 目标为 `rootfs-arm64-noble-cli_*.tar.zst`。
+- `rootfs` artifact 命令生成的是基础 rootfs 缓存。它完成 mmdebstrap、CLI 软件包安装和基础初始化，但不执行完整镜像阶段的 `install_distribution_specific`、`install_distribution_agnostic`、最终服务启用、首次登录和 root 密码配置。因此不能直接拿它作为 NA 最终根文件系统。
+- 完整默认 `./compile.sh` 镜像流程会先使用/生成基础缓存，再执行发行版专用与通用配置。最终根文件系统在镜像组装前已经完成 Armbian 默认初始化。
 
-因此改为调用 Armbian 原生 `./compile.sh rootfs RELEASE=noble BOARD=panther-x2 BRANCH=current BUILD_MINIMAL=no BUILD_DESKTOP=no EXPERT=yes SHARE_LOG=yes`，只构建 rootfs artifact，不构建第二份完整 Armbian 镜像；缓存恢复/保存路径统一为 `work/armbian-build/cache/rootfs`，并只接受符合 ARM64 Noble CLI 命名的归档。
+最终方案因此保留 Armbian 正常默认镜像流程（但通过 `KERNELSOURCE=none`、`BOOTCONFIG=none` 不构建内核和 U-Boot），并增加一个仅用于导出的 Panther 扩展：
+- board config 启用 `panther-rootfs-export`。
+- 扩展实现固定源码提供的 `post_post_debootstrap_tweaks` hook。该 hook 位于 `post_debootstrap_tweaks()` 末尾，Armbian 源码注释明确说明这是 rootfs 被复制到最终介质前最后一次修改的机会。
+- hook 从 `$SDCARD` 导出已完成 Armbian distro-specific、distro-agnostic、customization、APT 清理及 post-tweaks 的根文件系统到仓库的 `work/rootfs`。
+- 导出时排除构建机挂载的 `/dev`、`/proc`、`/sys`、`/run`、`/tmp` 内容，重建空的运行时挂载点，并从导出副本中移除 Armbian 临时部署的 QEMU 用户态二进制。
+- 根文件系统缓存实际路径是 `$SRC/cache/rootfs`，归档命名为 `rootfs-arm64-noble-cli_*.tar.zst`。workflow 的缓存恢复/保存路径已统一到 `work/armbian-build/cache/rootfs`；这只缓存基础层，最终 rootfs 仍由完整镜像流程配置后导出。
 
 依据固定源码：
-- `lib/functions/cli/commands.sh`：`rootfs` 命令映射到 artifact handler，`WHAT='rootfs'`。
-- `lib/functions/artifacts/artifact-rootfs.sh`：rootfs artifact 需要 RELEASE/ARCH；BOARD 存在时会加载 board 与 family 配置；输出目录为 `cache/rootfs`。
-- `lib/functions/main/build-packages.sh`：默认完整镜像构建会准备 U-Boot、kernel（若启用）及 firmware/BSP 等 artifact；本项目不需要走完整镜像命令。
-- `lib/functions/artifacts/artifact-rootfs.sh` 的 rootfs build 实现直接调用 `create_new_rootfs_cache` 并生成 tarball。
+- `lib/functions/cli/commands.sh`：`rootfs` 是独立 artifact 命令。
+- `lib/functions/artifacts/artifact-rootfs.sh`：rootfs artifact 输出目录为 `cache/rootfs`。
+- `lib/functions/rootfs/rootfs-create.sh`：基础 rootfs cache 只进行 mmdebstrap、CLI 包安装和基础处理。
+- `lib/functions/main/rootfs-image.sh`：完整镜像阶段在基础缓存之后执行 `install_distribution_specific`、`install_distribution_agnostic`、customize hooks、APT 清理和 post-tweaks。
+- `lib/functions/rootfs/post-tweaks.sh`：`post_post_debootstrap_tweaks` 是最终介质复制前的最后扩展 hook。
 
-本次提交：
-- `55ec04c`：改用 Armbian rootfs artifact 命令，并修正归档查找目录和文件名。
-- `8e3070b`：修正 workflow 的 rootfs 缓存恢复/保存目录。
+本轮代码提交：
+- `55ec04c`、`8e3070b`：曾尝试 rootfs artifact-only 路径及其缓存目录；源码复核后确认 artifact-only 不满足完整初始化要求，现已由下述方案取代。
+- `909ae14`：在 Panther board config 启用最终 rootfs 导出扩展。
+- `e5b4aa3`：增加导出扩展实现。
+- `2c2767d`：恢复完整 Armbian 默认镜像配置流程，并在脚本中安装导出扩展。
+- `4a64769`、`9dd45c3`：将扩展加入 shell 语法检查及 rootfs 缓存 key。
+- `557f21f`：导出时重建空运行时挂载点。
+- `2aecc25`：检查最终导出目录，并区分基础 rootfs cache 哈希与最终导出方式。
+- `38da8c1`：将输出目录清理/创建移到编译前，避免清除 hook 刚导出的根文件系统。
 
-以上是源码级审查和代码修正，尚未由 GitHub Actions 实际执行验证。没有启动 workflow，也没有操作 Panther X2 设备。
+以上是固定源码级审查和代码修正，尚未由 GitHub Actions 实际执行验证。没有启动 workflow，也没有操作 Panther X2 设备。
 
 ## 验证状态
 
@@ -104,7 +116,7 @@
 |---|---|
 | 6.1.193 内核与旧精简根文件系统启动 | 已由用户实机验证 |
 | 旧精简系统网络协商 | 已观察到千兆链路；DHCP 地址尚未在本次上下文确认 |
-| Armbian 根文件系统构建脚本 | 包清单恢复逻辑已更新；已改为 rootfs artifact 命令并修正缓存路径，待 CI 验证 |
+| Armbian 根文件系统构建脚本 | 已恢复完整 Armbian 默认镜像初始化流程，并在最终 post-tweaks hook 导出 rootfs；待 CI 验证 |
 | Armbian 默认首次登录流程 | 源码行为已核查，待新镜像实机验证 |
 | 完整 Armbian + 6.1.193 组合启动 | 未验证 |
 | 新镜像 DHCP 获取地址 | 未验证 |
