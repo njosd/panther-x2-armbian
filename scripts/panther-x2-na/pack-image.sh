@@ -110,6 +110,8 @@ cat "$KERNEL_OUT/KERNEL-MANIFEST.txt" > "$MNT/boot/BUILD-MANIFEST/IMAGE-MANIFEST
   echo "image_profile=NA-default-function"
   echo "userspace=Debian-Bookworm-ARM64"
   echo "rootfs_source=clean-Debian-rootfs-built-by-this-workflow"
+  echo "debian_base=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+  echo "debian_snapshot=${DEBIAN_SNAPSHOT:-20261201T000000Z}"
   echo "test_rootfs_inherited=no"
   echo "test_image_inherited=no"
   echo "partition_table_source=created-by-pack-image.sh"
