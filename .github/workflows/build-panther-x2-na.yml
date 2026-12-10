@@ -57,7 +57,9 @@ jobs:
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           bash -n scripts/panther-x2-na/build-kernel.sh
           bash -n scripts/panther-x2-na/pack-image.sh
-          echo "NA input and shell syntax checks: PASS"
+          grep -Fxq 'ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e' scripts/panther-x2-na/rootfs/Dockerfile
+          grep -Fq 'archive/debian-security/' scripts/panther-x2-na/rootfs/Dockerfile
+          echo "NA input, immutable rootfs base, and shell syntax checks: PASS"
 
       - name: Install kernel build and image packaging tools
         shell: bash
