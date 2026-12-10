@@ -66,13 +66,11 @@ export KBUILD_BUILD_USER=panther-x2 KBUILD_BUILD_HOST=github-actions KBUILD_BUIL
 export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTIMESTAMP=1
 make -C "$SRC" -j"$(nproc)" defconfig 2>&1 | tee "$LOG/defconfig.log"
 
-# Preserve the complete native ARM64 defconfig. Only assert the filesystem
-# needed to mount the generated ext4 root partition; do not prune hardware.
+# Keep the target version's native ARM64 defconfig unchanged.
+# The NA root partition uses ext3 because this exact defconfig has EXT3_FS=y
+# built in, while EXT4_FS is not enabled by default.
 grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
-"$SRC/scripts/config" --enable EXT4_FS
-make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$LOG/platform-rootfs-config.log"
-grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "kernel modules unexpectedly disabled after olddefconfig"
-grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "ext4 root filesystem support is not built in"
+grep -Fxq 'CONFIG_EXT3_FS=y' "$SRC/.config" || fail "native arm64 defconfig does not provide built-in ext3 root filesystem support"
 
 # Record the platform-wide Qualcomm selections that previously triggered the
 # vendor driver's accidental NSS dependency. The optional provider is not part
@@ -110,8 +108,9 @@ BINUTILS_VERSION="$(aarch64-linux-gnu-ld --version | head -n 1)"
  echo "compiler_version=$COMPILER_VERSION"
  echo "binutils_version=$BINUTILS_VERSION"
  echo "build_timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
- echo "kernel_config_source=upstream_arm64_defconfig_plus_required_ext4_rootfs"
+ echo "kernel_config_source=upstream_arm64_defconfig"
  echo "kernel_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
+ echo "root_filesystem_support=CONFIG_EXT3_FS=y-from-native-defconfig"
  echo "modules_enabled=y"
  echo "modules_built=yes"
  echo "modules_installed=yes"
