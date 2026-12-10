@@ -112,7 +112,14 @@ jobs:
           bash scripts/panther-x2-na/build-kernel.sh work/kernel "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT"
           test -s work/kernel/boot/Image
           test -s work/kernel/NA-EXCLUSIONS.patch
-          test -s work/kernel/modules-root/lib/modules/"$KERNEL_VERSION"/modules.dep
+          test -s work/kernel/KERNEL-MANIFEST.txt
+          KERNEL_RELEASE="$(sed -n 's/^kernel_release=//p' work/kernel/KERNEL-MANIFEST.txt)"
+          test -n "$KERNEL_RELEASE"
+          case "$KERNEL_RELEASE" in
+            "$KERNEL_VERSION"*) ;;
+            *) echo "Unexpected kernel release in manifest: $KERNEL_RELEASE" >&2; exit 1 ;;
+          esac
+          test -s "work/kernel/modules-root/lib/modules/$KERNEL_RELEASE/modules.dep"
           grep -Fxq 'CONFIG_EXT4_FS=y' work/kernel/kernel.config
           grep -Fxq 'CONFIG_MODULES=y' work/kernel/kernel.config
 
