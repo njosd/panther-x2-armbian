@@ -115,3 +115,41 @@ Correction committed in:
 The workflow now extracts only the first version line, validates the result as a dotted numeric version, and then writes the single-line output. No kernel configuration, DTS selection, driver set, rootfs, image layout, or packaging behavior was changed.
 
 Remaining gates: rerun the corrected workflow, then verify kernel compile, full module build/install, image assembly, gzip integrity and checksums. Hardware boot and network behavior remain untested. The corrected workflow has not yet been run.
+
+
+## 8. CI run #8 result and MHI/NSS dependency correction — 2026-12-10
+
+Workflow run #8 ([48543282591](https://github.com/njosd/panther-x2-armbian/actions/runs/48543282591)) used the corrected toolchain parser at commit
+`3adb824910fd30ab01f2e7d4d0dad6b31a63ac03`.
+
+Verified results:
+- Toolchain identity parsing passed.
+- The exact-source kernel payload cache had no reusable payload; the requested kernel build started.
+- Native ARM64 defconfig completed.
+- The build compiled the vendor `pcie_mhi` module, including `devices/mhi_netdev_quectel.o`.
+- MODPOST failed because `pcie_mhi.ko` referenced undefined `rmnet_nss_callbacks`.
+- Image assembly and artifact upload were skipped; no Etcher image was produced.
+
+Root cause confirmed from source:
+- The exact 6.1.193 source commit's ARM64 defconfig enables `CONFIG_ARCH_QCOM=y` and `CONFIG_PINCTRL_IPQ8074=y`.
+- `mhi_netdev_quectel.c` treated Qualcomm IPQ pinctrl selections as proof that the external QSDK `rmnet-nss` provider existed, and consequently defined `CONFIG_QCA_NSS_DRV` itself.
+- The callback is declared as an external symbol and the kernel source contains no provider implementation. The vendor source comments identify the provider as an out-of-tree QSDK component.
+- This is an invalid coupling between SoC pinctrl configuration and optional vendor NSS integration. It is not evidence that Panther X2 lacks PCIe/MHI hardware.
+
+Correction committed:
+- Added `scripts/panther-x2-na/patches/0001-pcie-mhi-make-qca-nss-integration-explicit.patch`.
+- The patch retains the MHI driver and its normal network-device path, but makes QCA NSS integration opt-in through an externally supplied `CONFIG_QCA_NSS_DRV`; it no longer infers NSS availability from IPQ pinctrl symbols.
+- Updated `build-kernel.sh` to apply and verify the patch against the exact kernel source, record its SHA-256 in the kernel manifest, and save relevant Qualcomm platform config selections to the build log.
+- This does not remove the MHI driver or prune a hardware driver. It disables only an optional integration whose provider is absent from this source build.
+
+### Current validation gates
+- [x] Toolchain identity parser passed in run #8.
+- [x] Exact kernel source checkout and native ARM64 defconfig completed in run #8.
+- [x] Root cause identified from the exact source and defconfig.
+- [x] Explicit NSS opt-in patch and reproducible application step committed.
+- [ ] Verify patch application and compile/MODPOST with the corrected source build.
+- [ ] Full modules_install and image assembly.
+- [ ] Etcher image integrity and manifest review.
+- [ ] Hardware boot and network validation remain untested.
+
+Run #8 did not produce an image. The new source patch has not yet been exercised by CI. Hardware support remains unpruned; no device write or hardware test is authorized by this correction.
