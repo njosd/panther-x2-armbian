@@ -55,13 +55,24 @@
 - root 账户有可用的初始密码；
 - 完整安装包清单被保存为 `ROOTFS-PACKAGES.txt`，根文件系统来源和哈希写入 `ROOTFS-MANIFEST.txt`。
 
+
+## CI 第 11 次运行记录与修正
+
+- 运行：NA workflow run #11，提交 `7e9e022e639a032041dcf4b1e6818a761a921ea2`。
+- 失败步骤：`Build complete Armbian Noble ARM64 CLI root filesystem`。
+- 失败位置：调用 `./compile.sh` 之前，包清单 `cmp` 校验报告从第 1 字节开始不一致。
+- 结论边界：本次没有进入 Armbian rootfs 编译，也没有开始内核构建或镜像组装；日志没有保留 Runner 上两个文件的具体字节，因此不能据此认定上游包清单被修改，也不能确定差异的具体来源。
+- 修正提交：`2b4492c67cd947573f26f3ebfc563fb015506601`。
+- 修正内容：改用 Git 的路径感知 clean-filter 计算工作区文件的 blob ID，并与固定 commit 的 tree blob ID 比较；若仍不一致，输出两个 blob ID、工作区 SHA256 和 Git diff。这样避免单纯原始字节比较造成误报，同时仍会阻止真实内容变更。
+- 尚未验证：修正后的校验是否通过，以及后续 Armbian rootfs、内核和镜像构建。没有触发新 workflow。
+
 ## 验证状态
 
 | 项目 | 状态 |
 |---|---|
 | 6.1.193 内核与旧精简根文件系统启动 | 已由用户实机验证 |
 | 旧精简系统网络协商 | 已观察到千兆链路；DHCP 地址尚未在本次上下文确认 |
-| Armbian 根文件系统构建脚本 | 已编写，待 CI 执行 |
+| Armbian 根文件系统构建脚本 | 首次 CI 在包清单前置校验处失败；校验逻辑已修正，待 CI 验证 |
 | Armbian 默认首次登录流程 | 源码行为已核查，待新镜像实机验证 |
 | 完整 Armbian + 6.1.193 组合启动 | 未验证 |
 | 新镜像 DHCP 获取地址 | 未验证 |
