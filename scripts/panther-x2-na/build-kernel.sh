@@ -62,6 +62,7 @@ make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$LOG/platform-rootfs-config
 grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
 grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "ext4 root filesystem support is not built in"
 make -C "$SRC" -j"$(nproc)" Image modules dtbs 2>&1 | tee "$LOG/kernel-build.log"
+if find "$SRC" -type f -name pcie_mhi.ko -print -quit | grep -q .; then fail "excluded PCIe MHI module was unexpectedly built"; fi
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
 case "$KERNELRELEASE" in "$KERNEL_VERSION"*) ;; *) fail "requested $KERNEL_VERSION but kernelrelease is $KERNELRELEASE" ;; esac
 
