@@ -73,7 +73,7 @@ The old shared artifact is still downloaded as the source container for the veri
 - [x] DTS selection added.
 - [x] Native defconfig and complete configured module build retained.
 - [x] Explicit PCIe MHI exclusion removed.
-- [x] Rootfs base image digest pinned; Debian main and security snapshots included.
+- [x] Rootfs base image digest pinned; Debian main, updates and security snapshots included.
 - [x] Compiler and binutils versions recorded in the kernel manifest and both versions included in the cache key.
 - [x] Reused source workspace cleaned between exact-source builds; kernel release identity boundary tightened.
 - [x] Kernel build manifest copied into the generated root filesystem at `/etc/panther-x2-build-manifest`.
