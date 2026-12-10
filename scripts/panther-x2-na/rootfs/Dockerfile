@@ -10,7 +10,6 @@ RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
 RUN mkdir -p /etc/systemd/network /etc/systemd/system/multi-user.target.wants && \
     printf '[Match]\nName=en* eth*\n\n[Network]\nDHCP=yes\n' > /etc/systemd/network/20-wired.network && \
     printf 'panther-x2\n' > /etc/hostname && \
-    printf '127.0.0.1 localhost\n127.0.1.1 panther-x2\n' > /etc/hosts && \
     ln -sf /lib/systemd/system/multi-user.target /etc/systemd/system/default.target && \
     ln -sf /lib/systemd/system/systemd-networkd.service /etc/systemd/system/multi-user.target.wants/systemd-networkd.service && \
     touch /etc/machine-id && \
