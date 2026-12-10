@@ -79,7 +79,7 @@ BOOT="${LOOP}p1"
 ROOT="${LOOP}p2"
 [ -b "$BOOT" ] && [ -b "$ROOT" ] || fail "new GPT partition devices were not created"
 mkfs.ext4 -F -L PANTHER_BOOT "$BOOT" >/dev/null
-mkfs.ext4 -F -L PANTHER_ROOT "$ROOT" >/dev/null
+mkfs.ext3 -F -L PANTHER_ROOT "$ROOT" >/dev/null
 mount "$BOOT" "$MNT/boot"
 mount "$ROOT" "$MNT/root"
 
@@ -101,7 +101,8 @@ install -m 0644 "$KERNEL_OUT/KERNEL-SHA256SUMS" "$MNT/boot/BUILD-MANIFEST/KERNEL
 
 DTB_MODEL="$(fdtget -t s "$MNT/boot/dtb/rockchip/rk3566-panther-x2.dtb" / model 2>/dev/null || true)"
 [ "$DTB_MODEL" = "Panther X2" ] || fail "packaged DTB model is not Panther X2"
-strings "$MNT/boot/boot.scr" | grep -Fq 'root=LABEL=PANTHER_ROOT' || fail "boot.scr root label mismatch"
+strings "$MNT/boot/boot.scr" | grep -Fq 'root=PARTLABEL=PANTHER_ROOT' || fail "boot.scr root partition label mismatch"
+strings "$MNT/boot/boot.scr" | grep -Fq 'rootfstype=ext3' || fail "boot.scr root filesystem type mismatch"
 strings "$MNT/boot/boot.scr" | grep -Fq 'load mmc 1:1' || fail "boot.scr does not load from the expected TF device"
 
 # Record provenance inside the image and alongside the Etcher artifact.
@@ -117,11 +118,11 @@ cat "$KERNEL_OUT/KERNEL-MANIFEST.txt" > "$MNT/boot/BUILD-MANIFEST/IMAGE-MANIFEST
   echo "partition_table_source=created-by-pack-image.sh"
   echo "raw_image_bytes=$RAW_IMAGE_BYTES"
   echo "partition_1=PANTHER_BOOT:$BOOT_START_LBA-$BOOT_END_LBA:ext4"
-  echo "partition_2=PANTHER_ROOT:$ROOT_START_LBA:ext4"
+  echo "partition_2=PANTHER_ROOT:$ROOT_START_LBA:ext3"
   echo "kernel_modules=complete-modules_install-tree"
   echo "network_configuration=systemd-networkd-DHCP-on-en*"
   echo "hardware_driver_pruning=none"
-  echo "kernel_config=upstream-arm64-defconfig-plus-required-ext4-rootfs"
+  echo "kernel_config=upstream-arm64-defconfig"
   echo "u_boot_proper_sha256=$EXPECTED_UBOOT_SHA256"
   echo "u_boot_proper_location=TF-LBA-$UBOOT_START_LBA"
   echo "spl_location=existing-eMMC-SPL-prerequisite-not-included-in-TF-image"
@@ -155,6 +156,7 @@ udevadm settle || true
 ensure_nodes "$LOOP"
 [ "$(blkid -s LABEL -o value "${LOOP}p1")" = "PANTHER_BOOT" ] || fail "boot filesystem label mismatch"
 [ "$(blkid -s LABEL -o value "${LOOP}p2")" = "PANTHER_ROOT" ] || fail "root filesystem label mismatch"
+[ "$(blkid -s TYPE -o value "${LOOP}p2")" = "ext3" ] || fail "root filesystem type is not ext3"
 e2fsck -fn "${LOOP}p1"
 e2fsck -fn "${LOOP}p2"
 losetup -d "$LOOP"
