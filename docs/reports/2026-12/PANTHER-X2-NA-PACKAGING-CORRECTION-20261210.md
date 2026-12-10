@@ -55,7 +55,9 @@ If a driver causes a genuine source/build dependency failure (including the prev
 ## 5. Recovery and artifact behavior
 
 - The workflow still uses the existing shared single-image concurrency group.
-- Kernel payload cache identity includes requested version, exact source commit, DTS choice, cross-compiler version and the kernel builder script hash.
+- Kernel payload cache identity includes requested version, exact source commit, DTS choice, cross-compiler version, binutils version and the kernel builder script hash.
+- The reused kernel source workspace is cleaned with `git clean -fdx` after checking out the exact commit, so generated and untracked state from a prior build cannot leak into a different build.
+- Kernel release checks require an exact version boundary (exact version or a version suffix), preventing prefix collisions such as 6.1.19 matching 6.1.193.
 - A cache is reused only after manifest identity and payload checksums match.
 - A cache miss builds the requested kernel once; a packaging retry can reuse the exact kernel payload.
 - The workflow produces exactly one compressed Etcher image plus image/kernel manifests and the U-Boot readback copy.
@@ -72,7 +74,8 @@ The old shared artifact is still downloaded as the source container for the veri
 - [x] Native defconfig and complete configured module build retained.
 - [x] Explicit PCIe MHI exclusion removed.
 - [x] Rootfs base image digest pinned; Debian main and security snapshots included.
-- [x] Compiler and binutils versions recorded in the kernel manifest and compiler version included in the cache key.
+- [x] Compiler and binutils versions recorded in the kernel manifest and both versions included in the cache key.
+- [x] Reused source workspace cleaned between exact-source builds; kernel release identity boundary tightened.
 - [x] Kernel build manifest copied into the generated root filesystem at `/etc/panther-x2-build-manifest`.
 - [x] Packer no longer clones or mutates the frozen test raw image.
 - [x] New GPT and ext4 filesystems created from scratch in the packer.
