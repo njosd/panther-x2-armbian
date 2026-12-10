@@ -1,9 +1,10 @@
-ARG DEBIAN_BASE=debian:bookworm-slim
+ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 FROM --platform=$TARGETPLATFORM ${DEBIAN_BASE}
 ARG DEBIAN_SNAPSHOT=20261201T000000Z
 ENV DEBIAN_FRONTEND=noninteractive
 RUN rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list && \
     printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/%s bookworm main\n' "$DEBIAN_SNAPSHOT" > /etc/apt/sources.list && \
+    printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/%s bookworm-security main\n' "$DEBIAN_SNAPSHOT" >> /etc/apt/sources.list && \
     apt-get -o Acquire::Check-Valid-Until=false update && \
     apt-get install -y --no-install-recommends systemd systemd-sysv udev dbus iproute2 ca-certificates kmod sudo vim-tiny less && \
     apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
