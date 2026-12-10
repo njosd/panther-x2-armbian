@@ -37,6 +37,8 @@ BOOT="${LOOP}p1"; ROOT="${LOOP}p2"
 mount "$BOOT" "$MNT/boot"; mount "$ROOT" "$MNT/root"
 find "$MNT/root" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf -- {} +
 cp -a "$ROOTFS_DIR/." "$MNT/root/"
+mkdir -p "$MNT/root/etc"
+printf '127.0.0.1 localhost\n127.0.1.1 panther-x2\n' > "$MNT/root/etc/hosts"
 mkdir -p "$MNT/root/lib/modules"
 cp -a "$KERNEL_OUT/modules-root/lib/modules/." "$MNT/root/lib/modules/"
 depmod -b "$MNT/root" "$KERNELRELEASE"
