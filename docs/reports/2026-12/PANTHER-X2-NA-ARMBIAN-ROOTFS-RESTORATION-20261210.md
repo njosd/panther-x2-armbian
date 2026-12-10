@@ -66,6 +66,16 @@
 - 修正内容：改用 Git 的路径感知 clean-filter 计算工作区文件的 blob ID，并与固定 commit 的 tree blob ID 比较；若仍不一致，输出两个 blob ID、工作区 SHA256 和 Git diff。这样避免单纯原始字节比较造成误报，同时仍会阻止真实内容变更。
 - 尚未验证：修正后的校验是否通过，以及后续 Armbian rootfs、内核和镜像构建。没有触发新 workflow。
 
+
+### 第二次 CI 校验结果与处理
+
+- 第二次运行仍在 `./compile.sh` 前失败；固定包清单 blob 为 `c4f91f419db6cbbcd9827e67d8c876a0a17d72df`，工作区路径过滤 blob 为 `f8cfbad5a1ae34a7dfd4af7273f338274f35ff31`。
+- 同一日志中的 Git diff 为空，说明单凭该输出还不能确定差异来自工作区内容、index 或属性过滤；不把原因武断归结为 CRLF。
+- 修正提交：`0f1cc65db89b095fdf1eec3964f93949001aa5c1`。
+- 新逻辑在 disposable Armbian build checkout 中记录 commit/index/raw/filtered blob、Git attributes 和 status；若工作区原始字节与固定 commit 不同，则从固定 commit 直接恢复该文件，再用 raw Git blob ID 验证必须与上游 blob 完全一致。只有验证通过才会进入 `./compile.sh`。
+- 这不会修改仓库中的默认包清单，也不会删减或添加软件包；它确保实际参与 Armbian 构建的清单就是固定上游版本。
+- 尚未由 GitHub Actions Runner 验证新逻辑；未触发构建。
+
 ## 验证状态
 
 | 项目 | 状态 |
