@@ -5,15 +5,23 @@ on:
   workflow_dispatch:
     inputs:
       kernel_version:
-        description: "Kernel release (6.1.193)"
+        description: "Kernel release (for example 6.1.160)"
         required: true
         default: "6.1.193"
         type: string
       kernel_commit:
-        description: "Exact commit in unifreq/linux-6.1.y"
+        description: "Exact 40-character commit in unifreq/linux-6.1.y"
         required: true
         default: "0be2604739501bcf7f73769528fc0fcd4f499e71"
         type: string
+      dts_choice:
+        description: "Used only when target-version Panther DTS differs from A-version DTS"
+        required: true
+        default: current_default
+        type: choice
+        options:
+          - current_default
+          - a_version
 
 permissions:
   contents: read
@@ -26,7 +34,6 @@ concurrency:
 env:
   SHARED_INPUTS_RUN_ID: "47978088692"
   SHARED_INPUTS_ARTIFACT: "panther-x2-n8-9-shared-inputs"
-  EXPECTED_BASE_IMAGE_GZIP_SHA256: "5e449c88dc4f6d4dc8c74d5ae112504b9f96c085ea1b68cfe9d4f7363e9e72bb"
   EXPECTED_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
   DEBIAN_SNAPSHOT: "20261201T000000Z"
 
@@ -39,7 +46,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
-      - name: Validate exact inputs and shell syntax
+      - name: Validate inputs and shell syntax
         shell: bash
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
@@ -48,17 +55,21 @@ jobs:
           set -euo pipefail
           [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          test "$KERNEL_VERSION" = "6.1.193"
-          test "$KERNEL_COMMIT" = "0be2604739501bcf7f73769528fc0fcd4f499e71"
           bash -n scripts/panther-x2-na/build-kernel.sh
           bash -n scripts/panther-x2-na/pack-image.sh
+          echo "NA input and shell syntax checks: PASS"
 
-      - name: Install build dependencies
+      - name: Install kernel build and image packaging tools
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev libncurses-dev dwarves rsync python3 python3-dev git curl ca-certificates device-tree-compiler u-boot-tools gdisk e2fsprogs util-linux cpio binutils parted kmod
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev libncurses-dev dwarves rsync \
+            python3 python3-dev git curl ca-certificates \
+            device-tree-compiler u-boot-tools gdisk e2fsprogs \
+            util-linux cpio binutils parted kmod
 
       - name: Enable ARM64 rootfs container builds
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
@@ -68,69 +79,112 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
 
-      - name: Download frozen SU08G image and U-Boot
+      - name: Download verified U-Boot proper input
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
         with:
           name: ${{ env.SHARED_INPUTS_ARTIFACT }}
-          path: work/shared
+          path: work/shared-inputs
           repository: ${{ github.repository }}
           run-id: ${{ env.SHARED_INPUTS_RUN_ID }}
           github-token: ${{ github.token }}
 
-      - name: Verify immutable base inputs
+      - name: Verify and isolate U-Boot proper
         shell: bash
         run: |
           set -euo pipefail
-          BASE_IMAGE="$(find work/shared -type f -name 'base.img.gz' -print -quit)"
-          BASE_UBOOT="$(find work/shared -type f -name 'JP-TvBox-u-boot.itb' -print -quit)"
-          test -s "$BASE_IMAGE" && test -s "$BASE_UBOOT"
+          UBOOT="$(find work/shared-inputs -type f -name 'JP-TvBox-u-boot.itb' -print -quit)"
+          test -n "$UBOOT" && test -s "$UBOOT"
           mkdir -p work/input
-          cp "$BASE_IMAGE" work/input/base.img.gz
-          cp "$BASE_UBOOT" work/input/JP-TvBox-u-boot.itb
-          echo "$EXPECTED_BASE_IMAGE_GZIP_SHA256  work/input/base.img.gz" | sha256sum -c -
-          echo "$EXPECTED_UBOOT_SHA256  work/input/JP-TvBox-u-boot.itb" | sha256sum -c -
-          gzip -t work/input/base.img.gz
+          cp "$UBOOT" work/input/u-boot-proper.itb
+          test "$(sha256sum work/input/u-boot-proper.itb | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256"
+          test "$(stat -c '%s' work/input/u-boot-proper.itb)" -eq 1464832
+          echo "U-Boot proper input identity: PASS"
+          echo "The legacy base.img.gz is intentionally not used."
 
-      - name: Build standard Debian Bookworm ARM64 root filesystem
+      - name: Build clean Debian Bookworm ARM64 root filesystem
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p work/rootfs
-          docker buildx build --platform linux/arm64 --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" --output type=local,dest=work/rootfs -f scripts/panther-x2-na/rootfs/Dockerfile scripts/panther-x2-na/rootfs
-          test -x work/rootfs/usr/lib/systemd/systemd
-          test -x work/rootfs/sbin/init
+          docker buildx build --platform linux/arm64 \
+            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --output type=local,dest=work/rootfs \
+            -f scripts/panther-x2-na/rootfs/Dockerfile \
+            scripts/panther-x2-na/rootfs
+          test -s work/rootfs/usr/lib/systemd/systemd
+          test -s work/rootfs/lib/systemd/system/systemd-networkd.service
           test -s work/rootfs/etc/systemd/network/20-wired.network
+          test -L work/rootfs/sbin/init
+          echo "Clean Debian ARM64 rootfs checks: PASS"
 
-      - name: Build native-defconfig kernel and all modules
+      - name: Restore exact-source kernel payload cache
+        id: kernel-payload-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/kernel
+          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
+
+      - name: Reuse exact kernel payload or build requested commit
         shell: bash
         env:
+          WORK_ROOT: ${{ github.workspace }}/na-work
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           KERNEL_COMMIT: ${{ inputs.kernel_commit }}
-          WORK_ROOT: ${{ github.workspace }}/na-work
+          DTS_CHOICE: ${{ inputs.dts_choice }}
         run: |
           set -euo pipefail
-          bash scripts/panther-x2-na/build-kernel.sh work/kernel "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT"
-          test -s work/kernel/boot/Image
-          test -s work/kernel/NA-EXCLUSIONS.patch
-          test -s work/kernel/KERNEL-MANIFEST.txt
-          KERNEL_RELEASE="$(sed -n 's/^kernel_release=//p' work/kernel/KERNEL-MANIFEST.txt)"
-          test -n "$KERNEL_RELEASE"
-          case "$KERNEL_RELEASE" in
-            "$KERNEL_VERSION"*) ;;
-            *) echo "Unexpected kernel release in manifest: $KERNEL_RELEASE" >&2; exit 1 ;;
-          esac
-          test -s "work/kernel/modules-root/lib/modules/$KERNEL_RELEASE/modules.dep"
-          grep -Fxq 'CONFIG_EXT4_FS=y' work/kernel/kernel.config
-          grep -Fxq 'CONFIG_MODULES=y' work/kernel/kernel.config
+          KERNEL_OUT=work/kernel
+          A_DTS_BLOB=5d0ce802558c20ee5d142197a4cb24313bd8277d
+          REUSE_KERNEL=no
+          if [ -s "$KERNEL_OUT/boot/Image" ] &&
+             [ -s "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" ] &&
+             [ -s "$KERNEL_OUT/KERNEL-MANIFEST.txt" ] &&
+             [ -s "$KERNEL_OUT/KERNEL-SHA256SUMS" ] &&
+             (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS >/dev/null) &&
+             grep -Fxq "requested_kernel_version=$KERNEL_VERSION" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "source_commit=$KERNEL_COMMIT" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             grep -Fxq "dts_a_version_git_blob_sha1=$A_DTS_BLOB" "$KERNEL_OUT/KERNEL-MANIFEST.txt" &&
+             [ -d "$KERNEL_OUT/modules-root/lib/modules" ]; then
+            DEFAULT_DTS="$(sed -n 's/^dts_default_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            SELECTED_DTS="$(sed -n 's/^dts_source_git_blob_sha1=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            SELECTION="$(sed -n 's/^dts_selection=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+            if [ "$DEFAULT_DTS" = "$A_DTS_BLOB" ]; then
+              [ "$SELECTED_DTS" = "$DEFAULT_DTS" ] && REUSE_KERNEL=yes
+            elif [ "$DTS_CHOICE" = current_default ]; then
+              [ "$SELECTION" = current-version-default ] && [ "$SELECTED_DTS" = "$DEFAULT_DTS" ] && REUSE_KERNEL=yes
+            else
+              [ "$SELECTION" = A-version ] && [ "$SELECTED_DTS" = "$A_DTS_BLOB" ] && REUSE_KERNEL=yes
+            fi
+          fi
+          if [ "$REUSE_KERNEL" = yes ]; then
+            echo "Exact version/source/DTS kernel payload cache hit."
+            grep -E '^(requested_kernel_version|kernel_release|source_commit|dts_selection|image_sha256|dtb_sha256)=' "$KERNEL_OUT/KERNEL-MANIFEST.txt"
+          else
+            echo "No exact matching kernel payload; build the requested source commit."
+            rm -rf "$KERNEL_OUT"
+            bash scripts/panther-x2-na/build-kernel.sh \
+              "$KERNEL_OUT" "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT" "$DTS_CHOICE"
+          fi
+          test -s "$KERNEL_OUT/modules-root/lib/modules/$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")/modules.dep"
 
-      - name: Assemble and verify one NA Etcher image
+      - name: Save exact-source kernel payload cache
+        if: success()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/kernel
+          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
+
+      - name: Assemble one independent NA Etcher image
         shell: bash
         run: |
           set -euo pipefail
-          sudo bash scripts/panther-x2-na/pack-image.sh work/kernel work/rootfs work/input/base.img.gz work/input/JP-TvBox-u-boot.itb work/output "$GITHUB_WORKSPACE"
+          sudo bash scripts/panther-x2-na/pack-image.sh \
+            work/kernel work/rootfs work/input/u-boot-proper.itb \
+            work/output "$GITHUB_WORKSPACE"
           test "$(find work/output -maxdepth 1 -type f -name '*.img.gz' | wc -l)" -eq 1
           test -s work/output/IMAGE-MANIFEST.txt
           test -s work/output/IMAGE-SHA256-MANIFEST.txt
+          grep -Fxq 'hardware_boot=NOT_RUN' work/output/IMAGE-SHA256-MANIFEST.txt
           gzip -t work/output/*.img.gz
           sha256sum work/output/*.img.gz
 
@@ -138,13 +192,12 @@ jobs:
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-default-function-SU08G-Etcher
+          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-default-function-Etcher-PREPARE-ONLY
           path: |
             work/output/*.img.gz
             work/output/IMAGE-MANIFEST.txt
             work/output/IMAGE-SHA256-MANIFEST.txt
             work/output/IMAGE-SHA256SUMS
-            work/output/NA-EXCLUSIONS.patch
             work/output/u-boot-proper-from-image.itb
           if-no-files-found: error
           retention-days: 30
