@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-OUT_DIR="${1:?usage: build-kernel-na.sh OUT_DIR REPO_ROOT KERNEL_VERSION SOURCE_COMMIT}"
+OUT_DIR="${1:?usage: build-kernel.sh OUT_DIR REPO_ROOT KERNEL_VERSION SOURCE_COMMIT DTS_CHOICE}"
 REPO_ROOT="${2:?missing repository root}"
 KERNEL_VERSION="${3:?missing kernel version}"
 SOURCE_COMMIT="${4:?missing exact source commit}"
-[[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+DTS_CHOICE="${5:-current_default}"
+[[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: invalid kernel version: $KERNEL_VERSION" >&2; exit 1; }
+[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: source commit must be a full 40-character SHA" >&2; exit 1; }
+case "$DTS_CHOICE" in current_default|a_version) ;; *) echo "ERROR: DTS choice must be current_default or a_version" >&2; exit 1 ;; esac
 
-# modules_install runs under make -C "$SRC"; use one absolute destination for
-# both Kbuild and the subsequent depmod invocation.
 OUT_DIR="$(realpath -m "$OUT_DIR")"
-
 SOURCE_REPO="https://github.com/unifreq/linux-6.1.y.git"
 DTS_PATH="arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
 A_DTS_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
@@ -26,50 +25,47 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$WORK_ROOT" clone --filter=blob:none "$SOURCE_REPO" linux
 fi
 git -C "$SRC" remote set-url origin "$SOURCE_REPO"
-git -C "$SRC" fetch --depth=1 origin "$SOURCE_COMMIT"
+if ! git -C "$SRC" cat-file -e "$SOURCE_COMMIT^{commit}" 2>/dev/null; then
+  git -C "$SRC" fetch --depth=1 origin "$SOURCE_COMMIT"
+fi
 git -C "$SRC" checkout --detach --force "$SOURCE_COMMIT"
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$SOURCE_COMMIT" ] || fail "source commit mismatch"
-git -C "$SRC" fetch --depth=1 origin "$A_DTS_COMMIT"
-DEFAULT_DTS_BLOB="$(git -C "$SRC" rev-parse "$SOURCE_COMMIT:$DTS_PATH")" || fail "Panther X2 DTS missing"
+if ! git -C "$SRC" cat-file -e "$A_DTS_COMMIT^{commit}" 2>/dev/null; then
+  git -C "$SRC" fetch --depth=1 origin "$A_DTS_COMMIT"
+fi
+DEFAULT_DTS_BLOB="$(git -C "$SRC" rev-parse "$SOURCE_COMMIT:$DTS_PATH")" || fail "Panther X2 DTS missing in requested source"
 A_DTS_ACTUAL="$(git -C "$SRC" rev-parse "$A_DTS_COMMIT:$DTS_PATH")" || fail "A-version DTS missing"
 [ "$A_DTS_ACTUAL" = "$A_DTS_BLOB" ] || fail "A-version DTS reference changed"
-[ "$DEFAULT_DTS_BLOB" = "$A_DTS_BLOB" ] || fail "6.1.193 default Panther DTS differs from A-version DTS; stop for review"
+if [ "$DEFAULT_DTS_BLOB" = "$A_DTS_ACTUAL" ]; then
+  SELECTED_DTS_SOURCE="current-version-default"
+  SELECTED_DTS_BLOB="$DEFAULT_DTS_BLOB"
+  echo "Target-version DTS matches A-version DTS; using target-version default."
+elif [ "$DTS_CHOICE" = "a_version" ]; then
+  git -C "$SRC" show "$A_DTS_COMMIT:$DTS_PATH" > "$SRC/$DTS_PATH"
+  SELECTED_DTS_SOURCE="A-version"
+  SELECTED_DTS_BLOB="$A_DTS_ACTUAL"
+else
+  SELECTED_DTS_SOURCE="current-version-default"
+  SELECTED_DTS_BLOB="$DEFAULT_DTS_BLOB"
+fi
+[ -s "$SRC/$DTS_PATH" ] || fail "selected Panther X2 DTS is empty"
 
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 export KBUILD_BUILD_USER=panther-x2 KBUILD_BUILD_HOST=github-actions KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTIMESTAMP=1
 make -C "$SRC" -j"$(nproc)" defconfig 2>&1 | tee "$LOG/defconfig.log"
 
-# Panther X2 has no PCIe MHI/Quectel modem hardware. The vendor tree wires
-# this out-of-scope driver unconditionally under PCI, and its NSS callback
-# dependency is unavailable in this generic ARM64 build. Exclude only this
-# driver directory; do not alter .config or any Panther Ethernet driver.
-PCI_MAKEFILE="$SRC/drivers/pci/Makefile"
-python3 - "$PCI_MAKEFILE" <<'PY'
-import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-s = p.read_text()
-pattern = re.compile(r"^obj-\$\(CONFIG_PCI\)\s+\+= pcie_mhi/\s*$", re.M)
-s2, count = pattern.subn("# NA exclusion: Panther X2 has no PCIe MHI/Quectel modem hardware", s)
-if count != 1:
-    raise SystemExit(f"expected exactly one PCIe MHI build entry, found {count}")
-p.write_text(s2)
-PY
-grep -Fq "NA exclusion: Panther X2 has no PCIe MHI/Quectel modem hardware" "$PCI_MAKEFILE" || fail "PCIe MHI exclusion was not applied"
-git -C "$SRC" diff --check
-git -C "$SRC" diff -- "$PCI_MAKEFILE" > "$OUT_DIR/NA-EXCLUSIONS.patch"
-[ -s "$OUT_DIR/NA-EXCLUSIONS.patch" ] || fail "PCIe MHI exclusion patch missing"
-# The frozen SU08G root partition is ext4. Enable only the filesystem
-# required to mount this product root; retain every other native defconfig choice.
+# Preserve the complete native ARM64 defconfig. Only assert the filesystem
+# needed to mount the generated ext4 root partition; do not prune hardware.
+grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
 "$SRC/scripts/config" --enable EXT4_FS
 make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$LOG/platform-rootfs-config.log"
-grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
+grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "kernel modules unexpectedly disabled after olddefconfig"
 grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "ext4 root filesystem support is not built in"
+
 make -C "$SRC" -j"$(nproc)" Image modules dtbs 2>&1 | tee "$LOG/kernel-build.log"
-if find "$SRC" -type f -name pcie_mhi.ko -print -quit | grep -q .; then fail "excluded PCIe MHI module was unexpectedly built"; fi
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
 case "$KERNELRELEASE" in "$KERNEL_VERSION"*) ;; *) fail "requested $KERNEL_VERSION but kernelrelease is $KERNELRELEASE" ;; esac
-
 IMAGE="$SRC/arch/arm64/boot/Image"
 DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
 [ -s "$IMAGE" ] && [ -s "$DTB" ] && [ -s "$SRC/System.map" ] || fail "kernel outputs missing"
@@ -95,11 +91,13 @@ SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true
  echo "modules_built=yes"
  echo "modules_installed=yes"
  echo "modules_packaged=yes"
- echo "dts_selection=current-version-default"
- echo "dts_source_git_blob_sha1=$DEFAULT_DTS_BLOB"
+ echo "hardware_driver_pruning=none"
+ echo "dts_selection=$SELECTED_DTS_SOURCE"
+ echo "dts_default_git_blob_sha1=$DEFAULT_DTS_BLOB"
+ echo "dts_source_git_blob_sha1=$SELECTED_DTS_BLOB"
  echo "dts_a_version_git_blob_sha1=$A_DTS_ACTUAL"
  echo "image_sha256=$(sha256sum "$OUT_DIR/boot/Image" | awk '{print $1}')"
  echo "dtb_sha256=$(sha256sum "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
 } > "$OUT_DIR/KERNEL-MANIFEST.txt"
-(cd "$OUT_DIR" && find boot kernel.config System.map KERNEL-MANIFEST.txt NA-EXCLUSIONS.patch modules-root -type f -print0 | sort -z | xargs -0 sha256sum > KERNEL-SHA256SUMS)
+(cd "$OUT_DIR" && find boot kernel.config System.map KERNEL-MANIFEST.txt modules-root -type f -print0 | sort -z | xargs -0 sha256sum > KERNEL-SHA256SUMS)
 echo "NA kernel payload ready: $KERNELRELEASE"
