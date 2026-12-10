@@ -148,7 +148,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh') }}
 
       - name: Record cross-toolchain identity
         id: toolchain
