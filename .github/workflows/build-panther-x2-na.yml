@@ -99,7 +99,7 @@ jobs:
           docker buildx build --platform linux/arm64 --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" --output type=local,dest=work/rootfs -f scripts/panther-x2-na/rootfs/Dockerfile scripts/panther-x2-na/rootfs
           test -x work/rootfs/usr/lib/systemd/systemd
           test -x work/rootfs/sbin/init
-          test -s work/rootfs/etc/network/interfaces
+          test -s work/rootfs/etc/systemd/network/20-wired.network
 
       - name: Build native-defconfig kernel and all modules
         shell: bash
