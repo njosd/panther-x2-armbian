@@ -30,6 +30,8 @@ if ! git -C "$SRC" cat-file -e "$SOURCE_COMMIT^{commit}" 2>/dev/null; then
 fi
 git -C "$SRC" checkout --detach --force "$SOURCE_COMMIT"
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$SOURCE_COMMIT" ] || fail "source commit mismatch"
+# Remove generated and untracked state from any prior kernel build in this reused workspace.
+git -C "$SRC" clean -fdx
 if ! git -C "$SRC" cat-file -e "$A_DTS_COMMIT^{commit}" 2>/dev/null; then
   git -C "$SRC" fetch --depth=1 origin "$A_DTS_COMMIT"
 fi
@@ -65,7 +67,7 @@ grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "ext4 root filesystem suppor
 
 make -C "$SRC" -j"$(nproc)" Image modules dtbs 2>&1 | tee "$LOG/kernel-build.log"
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
-case "$KERNELRELEASE" in "$KERNEL_VERSION"*) ;; *) fail "requested $KERNEL_VERSION but kernelrelease is $KERNELRELEASE" ;; esac
+case "$KERNELRELEASE" in "$KERNEL_VERSION"|"$KERNEL_VERSION"+*|"$KERNEL_VERSION"-*) ;; *) fail "requested $KERNEL_VERSION but kernelrelease is $KERNELRELEASE" ;; esac
 IMAGE="$SRC/arch/arm64/boot/Image"
 DTB="$SRC/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
 [ -s "$IMAGE" ] && [ -s "$DTB" ] && [ -s "$SRC/System.map" ] || fail "kernel outputs missing"
