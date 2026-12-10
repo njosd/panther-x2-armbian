@@ -35,7 +35,6 @@ env:
   SHARED_INPUTS_RUN_ID: "47978088692"
   SHARED_INPUTS_ARTIFACT: "panther-x2-n8-9-shared-inputs"
   EXPECTED_UBOOT_SHA256: "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce"
-  DEBIAN_SNAPSHOT: "20261201T000000Z"
 
 jobs:
   build:
@@ -45,6 +44,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Load pinned Armbian rootfs source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source config/versions.env
+          [[ "$ARMBIAN_BUILD_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          {
+            echo "ARMBIAN_BUILD_REPO=$ARMBIAN_BUILD_REPO"
+            echo "ARMBIAN_BUILD_COMMIT=$ARMBIAN_BUILD_COMMIT"
+          } >> "$GITHUB_ENV"
 
       - name: Validate inputs and shell syntax
         shell: bash
@@ -56,31 +66,31 @@ jobs:
           [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           bash -n scripts/panther-x2-na/build-kernel.sh
+          bash -n scripts/panther-x2-na/build-armbian-rootfs.sh
           bash -n scripts/panther-x2-na/pack-image.sh
-          grep -Fxq 'ARG DEBIAN_BASE=debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e' scripts/panther-x2-na/rootfs/Dockerfile
-          grep -Fq 'archive/debian-security/' scripts/panther-x2-na/rootfs/Dockerfile
-          grep -Fq 'bookworm-updates main' scripts/panther-x2-na/rootfs/Dockerfile
-          echo "NA input, immutable rootfs base, and shell syntax checks: PASS"
+          test -s scripts/panther-x2-na/armbian/panther-x2.conf
+          grep -Fxq 'declare -g BOARDFAMILY="rk35xx"' scripts/panther-x2-na/armbian/panther-x2.conf
+          grep -Fxq 'declare -g BOOT_SOC="rk3566"' scripts/panther-x2-na/armbian/panther-x2.conf
+          grep -Fxq 'declare -g SERIALCON="ttyS2:1500000"' scripts/panther-x2-na/armbian/panther-x2.conf
+          if grep -Eq '^[[:space:]]*(declare -g )?(NETWORKING_STACK|EXTRAWIFI|CONSOLE_AUTOLOGIN|ROOTPWD)=' scripts/panther-x2-na/armbian/panther-x2.conf; then
+            echo "ERROR: Panther board config overrides an Armbian userspace default." >&2
+            exit 1
+          fi
+          echo "NA inputs, Armbian board identity, untouched userspace defaults, and shell syntax: PASS"
 
-      - name: Install kernel build and image packaging tools
+      - name: Install kernel, Armbian rootfs and image packaging tools
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential gcc-aarch64-linux-gnu bc bison flex \
-            libssl-dev libelf-dev libncurses-dev dwarves rsync \
-            python3 python3-dev git curl ca-certificates \
-            device-tree-compiler u-boot-tools gdisk e2fsprogs \
-            util-linux cpio binutils parted kmod
-
-      - name: Enable ARM64 rootfs container builds
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130
-        with:
-          platforms: arm64
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+            acl aria2 bc binfmt-support bison build-essential ca-certificates \
+            ccache cpio curl device-tree-compiler dosfstools dwarves e2fsprogs \
+            fdisk flex gawk gcc-aarch64-linux-gnu gdisk git gnupg gpg-agent \
+            kmod libelf-dev libncurses-dev libssl-dev lz4 lzop make mmdebstrap \
+            parted pigz python3 python3-dev python3-pip qemu-user-static \
+            rsync systemd-container tar u-boot-tools unzip uuid-dev wget xfsprogs \
+            zstd util-linux binutils
 
       - name: Download verified U-Boot proper input
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
@@ -104,21 +114,40 @@ jobs:
           echo "U-Boot proper input identity: PASS"
           echo "The legacy base.img.gz is intentionally not used."
 
-      - name: Build clean Debian Bookworm ARM64 root filesystem
+      - name: Clone pinned Armbian build framework
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p work/rootfs
-          docker buildx build --platform linux/arm64 \
-            --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
-            --output type=local,dest=work/rootfs \
-            -f scripts/panther-x2-na/rootfs/Dockerfile \
-            scripts/panther-x2-na/rootfs
-          test -s work/rootfs/usr/lib/systemd/systemd
-          test -s work/rootfs/lib/systemd/system/systemd-networkd.service
-          test -s work/rootfs/etc/systemd/network/20-wired.network
-          test -L work/rootfs/sbin/init
-          echo "Clean Debian ARM64 rootfs checks: PASS"
+          git clone --filter=blob:none "$ARMBIAN_BUILD_REPO" work/armbian-build
+          git -C work/armbian-build checkout --detach "$ARMBIAN_BUILD_COMMIT"
+          test "$(git -C work/armbian-build rev-parse HEAD)" = "$ARMBIAN_BUILD_COMMIT"
+
+      - name: Restore pinned Armbian rootfs cache
+        id: armbian-rootfs-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/armbian-build/build/cache/rootfs
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
+
+      - name: Build complete Armbian Noble ARM64 CLI root filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/panther-x2-na/build-armbian-rootfs.sh \
+            work/armbian-build work/rootfs "$ARMBIAN_BUILD_COMMIT" "$GITHUB_WORKSPACE"
+          test -s work/rootfs/ROOTFS-MANIFEST.txt
+          test -s work/rootfs/ROOTFS-PACKAGES.txt
+          grep -Fxq 'rootfs_distribution=Armbian' work/rootfs/ROOTFS-MANIFEST.txt
+          grep -Fxq 'build_minimal=no' work/rootfs/ROOTFS-MANIFEST.txt
+          grep -Fxq 'networking_stack=NetworkManager' work/rootfs/ROOTFS-MANIFEST.txt
+          echo "Complete upstream Armbian rootfs and first-login validation: PASS"
+
+      - name: Save pinned Armbian rootfs cache
+        if: success()
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: work/armbian-build/build/cache/rootfs
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
 
       - name: Record cross-toolchain identity
         id: toolchain
@@ -205,10 +234,12 @@ jobs:
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-default-function-Etcher-PREPARE-ONLY
+          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-Armbian-default-Etcher-PREPARE-ONLY
           path: |
             work/output/*.img.gz
             work/output/IMAGE-MANIFEST.txt
+            work/output/ROOTFS-MANIFEST.txt
+            work/output/ROOTFS-PACKAGES.txt
             work/output/IMAGE-SHA256-MANIFEST.txt
             work/output/IMAGE-SHA256SUMS
             work/output/u-boot-proper-from-image.itb

@@ -1,0 +1,70 @@
+# Panther X2 NA：恢复原版 Armbian 根文件系统
+
+日期：2026-12-10  
+状态：构建流程代码已修正；尚未运行新构建，尚未进行新镜像硬件验证。
+
+## 结论
+
+此前 NA 流程使用 `debian:bookworm-slim` 自行拼装用户空间。这与项目要求不符：它遗漏了 Armbian 的原生账户、首次登录、首次启动服务、默认网络管理、默认软件包和维护工具。
+
+新的 NA 根文件系统阶段改为直接使用固定版本的 Armbian Build Framework，生成 Panther X2 专用 board identity 下的完整 Noble ARM64 标准 CLI 用户空间。没有自行重写 Armbian 首次登录，也没有用 Debian slim 替代。
+
+## 固定来源
+
+- Armbian Build Framework：`https://github.com/armbian/build`
+- 固定 commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`
+- 默认 CLI 软件包清单：该 commit 的 `config/cli/noble/main/packages`，构建脚本会校验其内容未被修改。
+- Panther X2 board config：`scripts/panther-x2-na/armbian/panther-x2.conf`
+- 构建入口：`scripts/panther-x2-na/build-armbian-rootfs.sh`
+
+## 保留的 Armbian 默认行为
+
+以下设置不在 Panther X2 board config 中覆盖：
+
+- `ROOTPWD`：沿用 Armbian 默认初始 root 密码策略（默认值 1234，首次登录必须修改）。
+- `CONSOLE_AUTOLOGIN=yes`：沿用 Armbian 默认串口 root 自动登录。
+- `BUILD_MINIMAL=no`：使用 Armbian 标准 CLI，而非 minimal。
+- 网络栈：Armbian 在 `BUILD_MINIMAL=no` 时默认选择 NetworkManager + Netplan；默认配置让 NetworkManager 管理所有设备并在有 carrier 时使用 DHCP。
+- Armbian 的 first-login marker、登录 hook、`armbian-firstlogin`、`armbian-firstrun.service` 和首次启动密钥生成流程。
+- 默认账户、用户创建向导、服务启用状态、软件包及系统维护工具。
+
+首次串口登录时，Armbian 默认脚本会提示按 Enter 开始初始化，随后要求设置 root 密码，并按原版流程引导创建普通用户。root 账户仍保留。这里不跳过用户创建向导，因为那会偏离原版默认行为。
+
+## Panther X2 必需适配
+
+- `BOARD=panther-x2`，`BOARDFAMILY=rk35xx`，SoC 为 RK3566。
+- 串口控制台为 `ttyS2:1500000`。
+- Armbian 阶段设置 `KERNELSOURCE=none`、`BOOTCONFIG=none`，只是不重复构建内核和 U-Boot；NA 仍使用单独构建并已在设备上启动的内核、现有 U-Boot proper。
+- 最终 root 分区为 ext3，因为当前 6.1.193 原生 ARM64 defconfig 提供 `CONFIG_EXT3_FS=y`，没有默认启用 ext4。Armbian 用户空间本身不因此裁减。
+- 最终镜像只改写 `/etc/fstab` 中的 root、boot 分区来源，并移除 Armbian rootfs cache 为 initramfs 构建准备的虚拟 `/usr` 挂载项；其余 fstab 项保留。
+- 保留 Armbian 默认 `/etc/hosts` 内容，只更新 Panther X2 主机名映射。
+
+## 软件裁减规则
+
+本次不从 Armbian 默认 CLI 软件包清单中删除任何软件，也不设置 `EXTRAWIFI=no`、不更改网络栈、不关闭默认服务。
+
+当前设备日志曾枚举出 SDIO host/card（Linux mmc2），尚不足以证明无线硬件不存在。因此不能仅凭“当前不使用 Wi-Fi”删除无线相关软件或固件。后续只有在硬件证据确认某项软件对应的硬件不存在时，才建立有来源、有理由的裁减项。
+
+## 构建前检查
+
+构建脚本会在打包前检查：
+
+- Armbian source commit 和默认 CLI package list 未偏离固定来源；
+- first-login marker、profile hook、Armbian first-login 程序及 first-run service 存在；
+- 串口 root autologin、securetty、NetworkManager、Netplan 和 systemd-resolved 保持预期状态；
+- root 账户有可用的初始密码；
+- 完整安装包清单被保存为 `ROOTFS-PACKAGES.txt`，根文件系统来源和哈希写入 `ROOTFS-MANIFEST.txt`。
+
+## 验证状态
+
+| 项目 | 状态 |
+|---|---|
+| 6.1.193 内核与旧精简根文件系统启动 | 已由用户实机验证 |
+| 旧精简系统网络协商 | 已观察到千兆链路；DHCP 地址尚未在本次上下文确认 |
+| Armbian 根文件系统构建脚本 | 已编写，待 CI 执行 |
+| Armbian 默认首次登录流程 | 源码行为已核查，待新镜像实机验证 |
+| 完整 Armbian + 6.1.193 组合启动 | 未验证 |
+| 新镜像 DHCP 获取地址 | 未验证 |
+| 新镜像写入或部署 | 未执行 |
+
+本次修改只更新现有 NA workflow，不新建并行 workflow，不触发 GitHub Actions，也不操作 Panther X2 设备。
