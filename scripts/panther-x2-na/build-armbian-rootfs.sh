@@ -54,6 +54,10 @@ RESTORED_PACKAGE_BLOB="$(git -C "$ARMBIAN_DIR" hash-object "$PACKAGE_LIST")"
 PACKAGE_LIST_SHA256="$(sha256sum "$PACKAGE_LIST" | awk '{print $1}')"
 BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 
+# The Armbian post-tweaks extension writes the fully configured rootfs here.
+sudo rm -rf "$OUT_ROOTFS"
+sudo install -d -m 0755 "$OUT_ROOTFS"
+
 echo "Building upstream Armbian Noble ARM64 standard CLI userspace."
 echo "BUILD_MINIMAL=no selects Armbian's default NetworkManager + Netplan stack."
 echo "Root password, console autologin, first-login and first-run remain upstream defaults."
@@ -87,8 +91,6 @@ ROOTFS_ARCHIVE="${ROOTFS_ARCHIVES[0]}"
 tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "Armbian rootfs archive integrity check failed"
 BASE_ROOTFS_CACHE_SHA256="$(sha256sum "$ROOTFS_ARCHIVE" | awk '{print $1}')"
 
-sudo rm -rf "$OUT_ROOTFS"
-sudo install -d -m 0755 "$OUT_ROOTFS"
 [ -s "$OUT_ROOTFS/etc/armbian-release" ] || fail "Armbian final rootfs export hook did not populate the output directory"
 
 # Verify upstream Armbian's first-boot and login lifecycle, not a local imitation.
