@@ -82,13 +82,24 @@ echo "Building upstream Armbian Noble ARM64 standard CLI userspace."
 echo "BUILD_MINIMAL=no selects Armbian's default NetworkManager + Netplan stack."
 echo "Root password, console autologin, first-login and first-run remain upstream defaults."
 echo "No package removals or package-list overrides are applied."
+echo "APT cache isolation: disable Armbian host-side .deb/list cache for this diagnostic build."
+echo "This prevents host-side apt lists from being copied into the target rootfs."
+echo "Runner memory before Armbian build:"
+grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+echo "Runner filesystem capacity before Armbian build:"
+df -h "$ARMBIAN_DIR" | tail -n 1
 (
   cd "$ARMBIAN_DIR"
   # Use Armbian's normal image pipeline so distro-specific and
   # distro-agnostic defaults, first-login, networking and first-run setup
   # are applied. The Panther extension exports SDCARD after final tweaks.
   # Kernel and U-Boot are supplied separately by the NA build.
-  ./compile.sh build \
+  # Disable only the optional host-side APT cache for this diagnostic run:
+  # Armbian otherwise copies host-side package indexes into the chroot and
+  # refreshes them there. The previous run failed reading one copied
+  # Noble Backports InRelease file with getline/ENOMEM. Package selection,
+  # upstream defaults, and the resulting installed userspace are unchanged.
+  USE_LOCAL_APT_DEB_CACHE=no ./compile.sh build \
     PREFER_DOCKER=no \
     RELEASE=noble \
     BOARD=panther-x2 \
