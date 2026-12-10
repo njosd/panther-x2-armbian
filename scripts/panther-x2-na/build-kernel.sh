@@ -35,6 +35,26 @@ export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 export KBUILD_BUILD_USER=panther-x2 KBUILD_BUILD_HOST=github-actions KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTIMESTAMP=1
 make -C "$SRC" -j"$(nproc)" defconfig 2>&1 | tee "$LOG/defconfig.log"
+
+# Panther X2 has no PCIe MHI/Quectel modem hardware. The vendor tree wires
+# this out-of-scope driver unconditionally under PCI, and its NSS callback
+# dependency is unavailable in this generic ARM64 build. Exclude only this
+# driver directory; do not alter .config or any Panther Ethernet driver.
+PCI_MAKEFILE="$SRC/drivers/pci/Makefile"
+python3 - "$PCI_MAKEFILE" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+pattern = re.compile(r"^obj-\\$\\(CONFIG_PCI\\)\\s+\\+= pcie_mhi/\\s*$", re.M)
+s2, count = pattern.subn("# NA exclusion: Panther X2 has no PCIe MHI/Quectel modem hardware", s)
+if count != 1:
+    raise SystemExit(f"expected exactly one PCIe MHI build entry, found {count}")
+p.write_text(s2)
+PY
+grep -Fq "NA exclusion: Panther X2 has no PCIe MHI/Quectel modem hardware" "$PCI_MAKEFILE" || fail "PCIe MHI exclusion was not applied"
+git -C "$SRC" diff --check
+git -C "$SRC" diff -- "$PCI_MAKEFILE" > "$OUT_DIR/NA-EXCLUSIONS.patch"
+[ -s "$OUT_DIR/NA-EXCLUSIONS.patch" ] || fail "PCIe MHI exclusion patch missing"
 # The frozen SU08G root partition is ext4. Enable only the filesystem
 # required to mount this product root; retain every other native defconfig choice.
 "$SRC/scripts/config" --enable EXT4_FS
@@ -76,5 +96,5 @@ SOURCE_TAG="$(git -C "$SRC" tag --points-at "$SOURCE_COMMIT" | head -n 1 || true
  echo "image_sha256=$(sha256sum "$OUT_DIR/boot/Image" | awk '{print $1}')"
  echo "dtb_sha256=$(sha256sum "$OUT_DIR/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
 } > "$OUT_DIR/KERNEL-MANIFEST.txt"
-(cd "$OUT_DIR" && find boot kernel.config System.map KERNEL-MANIFEST.txt modules-root -type f -print0 | sort -z | xargs -0 sha256sum > KERNEL-SHA256SUMS)
+(cd "$OUT_DIR" && find boot kernel.config System.map KERNEL-MANIFEST.txt NA-EXCLUSIONS.patch modules-root -type f -print0 | sort -z | xargs -0 sha256sum > KERNEL-SHA256SUMS)
 echo "NA kernel payload ready: $KERNELRELEASE"
