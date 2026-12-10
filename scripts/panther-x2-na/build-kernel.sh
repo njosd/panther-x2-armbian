@@ -7,6 +7,10 @@ SOURCE_COMMIT="${4:?missing exact source commit}"
 [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
 
+# modules_install runs under make -C "$SRC"; use one absolute destination for
+# both Kbuild and the subsequent depmod invocation.
+OUT_DIR="$(realpath -m "$OUT_DIR")"
+
 SOURCE_REPO="https://github.com/unifreq/linux-6.1.y.git"
 DTS_PATH="arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
 A_DTS_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
