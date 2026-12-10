@@ -1,5 +1,5 @@
 # Panther X2 NA default-function boot script; kernel and DTB are loaded from TF.
-setenv bootargs 'console=ttyS2,1500000n8 root=LABEL=PANTHER_ROOT rootfstype=ext4 rootwait rw'
+setenv bootargs 'console=ttyS2,1500000n8 root=PARTLABEL=PANTHER_ROOT rootfstype=ext3 rootwait rw'
 echo "Panther X2 NA: booting installed Linux system"
 if mmc dev 1; then
   if load mmc 1:1 0x00280000 /Image; then
