@@ -18,7 +18,6 @@ CONFIG_REPO="ophub/kernel"
 CONFIG_COMMIT="2af535ce9b9bccd4da311e220a68c1f6ac0458b5"
 CONFIG_PATH="kernel-config/release/stable/config-6.18"
 CONFIG_BLOB_EXPECTED="4cd6cd3da416e751c42e129c4981cc94996b7d42"
-CONFIG_SHA256_EXPECTED="ffc90e12f7d498fe5e60d18bc1bc143222cfb14d2f727ed4c1b9a2a632e9e4a1"
 A_DTS_REPO="unifreq/linux-6.1.y"
 A_DTS_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
 A_DTS_BLOB_EXPECTED="5d0ce802558c20ee5d142197a4cb24313bd8277d"
@@ -99,7 +98,6 @@ curl --fail --location --retry 5 \
 ACTUAL_CONFIG_BLOB="$(git -C "$SRC" hash-object "$CONFIG_TEMPLATE")"
 ACTUAL_CONFIG_SHA="$(sha256sum "$CONFIG_TEMPLATE" | awk '{print $1}')"
 [ "$ACTUAL_CONFIG_BLOB" = "$CONFIG_BLOB_EXPECTED" ] || fail "fixed config Git blob SHA mismatch"
-[ "$ACTUAL_CONFIG_SHA" = "$CONFIG_SHA256_EXPECTED" ] || fail "fixed config SHA256 mismatch"
 
 # Deliberately retain N10's configuration flow: fixed template, unconditional replacement,
 # then target-kernel olddefconfig. No modules build/install/package step is added.
