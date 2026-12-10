@@ -59,7 +59,7 @@ jobs:
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$DTS_CHOICE" == auto || "$DTS_CHOICE" == a_version ]]
           bash -n scripts/panther-x2-n12a-rk8xx-i2c/build-kernel.sh
-          bash -n scripts/panther-x2-n12a-rk8xx-i2c/pack-image.sh
+          bash -n scripts/panther-x2-n12a/pack-image.sh
           sh -n scripts/panther-x2-n10/initramfs/init
           sh -n scripts/panther-x2-n10/rootfs/panther-x2-network.sh
           echo "Kernel screening inputs and shell syntax: PASS"
@@ -198,7 +198,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo bash scripts/panther-x2-n12a-rk8xx-i2c/pack-image.sh \
+          sudo bash scripts/panther-x2-n12a/pack-image.sh \
             work/kernel-n12a-p1 work/rootfs \
             work/input/base.img.gz work/input/JP-TvBox-u-boot.itb \
             work/output "$GITHUB_WORKSPACE"
