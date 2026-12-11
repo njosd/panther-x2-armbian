@@ -1,5 +1,5 @@
-name: Panther X2 — NA default-function Etcher image
-run-name: Panther X2 NA ${{ inputs.kernel_version }} default-function image
+name: Panther X2 — NA upstream Armbian image
+run-name: Panther X2 NA ${{ inputs.kernel_version }} upstream Armbian image
 
 on:
   workflow_dispatch:
@@ -38,14 +38,14 @@ env:
 
 jobs:
   build:
-    name: Build ${{ inputs.kernel_version }} NA default-function image
+    name: Build ${{ inputs.kernel_version }} upstream Armbian image
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
-      - name: Load pinned Armbian rootfs source
+      - name: Load pinned Armbian source
         shell: bash
         run: |
           set -euo pipefail
@@ -56,7 +56,7 @@ jobs:
             echo "ARMBIAN_BUILD_COMMIT=$ARMBIAN_BUILD_COMMIT"
           } >> "$GITHUB_ENV"
 
-      - name: Validate inputs and shell syntax
+      - name: Validate inputs and scripts
         shell: bash
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
@@ -66,34 +66,27 @@ jobs:
           [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           bash -n scripts/panther-x2-na/build-kernel.sh
-          bash -n scripts/panther-x2-na/build-armbian-rootfs.sh
-          bash -n scripts/panther-x2-na/armbian/panther-rootfs-export.sh
           bash -n scripts/panther-x2-na/pack-image.sh
           test -s scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOARDFAMILY="rk35xx"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOOT_SOC="rk3566"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g SERIALCON="ttyS2:1500000"' scripts/panther-x2-na/armbian/panther-x2.conf
-          grep -Fxq 'enable_extension "panther-rootfs-export"' scripts/panther-x2-na/armbian/panther-x2.conf
-          test -s scripts/panther-x2-na/armbian/panther-rootfs-export.sh
           if grep -Eq '^[[:space:]]*(declare -g )?(NETWORKING_STACK|EXTRAWIFI|CONSOLE_AUTOLOGIN|ROOTPWD)=' scripts/panther-x2-na/armbian/panther-x2.conf; then
-            echo "ERROR: Panther board config overrides an Armbian userspace default." >&2
+            echo "ERROR: Panther board config must not override Armbian userspace defaults." >&2
             exit 1
           fi
-          echo "NA inputs, Armbian board identity, untouched userspace defaults, and shell syntax: PASS"
+          echo "Panther hardware identity and build-script syntax: PASS"
 
-      - name: Install kernel, Armbian rootfs and image packaging tools
+      - name: Install build tools
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            acl aria2 bc binfmt-support bison build-essential ca-certificates \
-            ccache cpio curl device-tree-compiler dosfstools dwarves e2fsprogs \
-            fdisk flex gawk gcc-aarch64-linux-gnu gdisk git gnupg gpg-agent \
-            kmod libelf-dev libncurses-dev libssl-dev lz4 lzop make mmdebstrap \
-            parted pigz python3 python3-dev python3-pip qemu-user-static \
-            rsync systemd-container tar u-boot-tools unzip uuid-dev wget xfsprogs \
-            zstd util-linux binutils
+            bc bison build-essential ca-certificates cpio device-tree-compiler \
+            dosfstools dwarves fdisk flex gcc-aarch64-linux-gnu gdisk git \
+            kmod libelf-dev libncurses-dev libssl-dev lz4 make parted \
+            python3 rsync u-boot-tools util-linux
 
       - name: Download verified U-Boot proper input
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
@@ -104,7 +97,7 @@ jobs:
           run-id: ${{ env.SHARED_INPUTS_RUN_ID }}
           github-token: ${{ github.token }}
 
-      - name: Verify and isolate U-Boot proper
+      - name: Verify U-Boot proper input
         shell: bash
         run: |
           set -euo pipefail
@@ -114,8 +107,6 @@ jobs:
           cp "$UBOOT" work/input/u-boot-proper.itb
           test "$(sha256sum work/input/u-boot-proper.itb | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256"
           test "$(stat -c '%s' work/input/u-boot-proper.itb)" -eq 1464832
-          echo "U-Boot proper input identity: PASS"
-          echo "The legacy base.img.gz is intentionally not used."
 
       - name: Clone pinned Armbian build framework
         shell: bash
@@ -124,33 +115,46 @@ jobs:
           git clone --filter=blob:none "$ARMBIAN_BUILD_REPO" work/armbian-build
           git -C work/armbian-build checkout --detach "$ARMBIAN_BUILD_COMMIT"
           test "$(git -C work/armbian-build rev-parse HEAD)" = "$ARMBIAN_BUILD_COMMIT"
+          install -m 0644 scripts/panther-x2-na/armbian/panther-x2.conf work/armbian-build/config/boards/panther-x2.conf
 
-      - name: Restore pinned Armbian rootfs cache
+      - name: Restore Armbian rootfs cache
         id: armbian-rootfs-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf') }}
 
-      - name: Build complete Armbian Noble ARM64 CLI root filesystem
+      - name: Build original Armbian image
         shell: bash
         run: |
           set -euo pipefail
-          bash scripts/panther-x2-na/build-armbian-rootfs.sh \
-            work/armbian-build work/rootfs "$ARMBIAN_BUILD_COMMIT" "$GITHUB_WORKSPACE"
-          test -s work/rootfs/ROOTFS-MANIFEST.txt
-          test -s work/rootfs/ROOTFS-PACKAGES.txt
-          grep -Fxq 'rootfs_distribution=Armbian' work/rootfs/ROOTFS-MANIFEST.txt
-          grep -Fxq 'build_minimal=no' work/rootfs/ROOTFS-MANIFEST.txt
-          grep -Fxq 'networking_stack=NetworkManager' work/rootfs/ROOTFS-MANIFEST.txt
-          echo "Complete upstream Armbian rootfs and first-login validation: PASS"
+          cd work/armbian-build
+          ./compile.sh build \
+            PREFER_DOCKER=no \
+            RELEASE=noble \
+            BOARD=panther-x2 \
+            BRANCH=current \
+            BUILD_MINIMAL=no \
+            BUILD_DESKTOP=no \
+            EXPERT=yes \
+            KERNEL_CONFIGURE=no \
+            KERNELSOURCE=none \
+            BOOTCONFIG=none \
+            ROOTFS_TYPE=ext4 \
+            COMPRESS_OUTPUTIMAGE=sha \
+            SHARE_LOG=yes
+          mapfile -t IMAGES < <(find output/images -maxdepth 1 -type f -name '*.img' -size +1G -print | sort)
+          [ "${#IMAGES[@]}" -eq 1 ] || { echo "Expected one Armbian image, found ${#IMAGES[@]}" >&2; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/work/armbian-output"
+          cp "${IMAGES[0]}" "$GITHUB_WORKSPACE/work/armbian-output/armbian-upstream.img"
+          test -s "$GITHUB_WORKSPACE/work/armbian-output/armbian-upstream.img"
 
-      - name: Save pinned Armbian rootfs cache
+      - name: Save Armbian rootfs cache
         if: success()
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/build-armbian-rootfs.sh', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf') }}
 
       - name: Record cross-toolchain identity
         id: toolchain
@@ -159,7 +163,7 @@ jobs:
           set -euo pipefail
           echo "compiler_version=$(aarch64-linux-gnu-gcc -dumpfullversion -dumpversion)" >> "$GITHUB_OUTPUT"
           BINUTILS_VERSION="$(aarch64-linux-gnu-ld --version | sed -n '1{s/.* //p;}')"
-          [[ "$BINUTILS_VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]] || { echo "ERROR: could not parse binutils version: $BINUTILS_VERSION" >&2; exit 1; }
+          [[ "$BINUTILS_VERSION" =~ ^[0-9]+([.][0-9]+)+$ ]]
           echo "binutils_version=$BINUTILS_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact-source kernel payload cache
@@ -167,7 +171,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/kernel
-          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ steps.toolchain.outputs.binutils_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh', 'scripts/panther-x2-na/patches/*.patch') }}
+          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ steps.toolchain.outputs.binutils_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
 
       - name: Reuse exact kernel payload or build requested commit
         shell: bash
@@ -203,48 +207,43 @@ jobs:
           fi
           if [ "$REUSE_KERNEL" = yes ]; then
             echo "Exact version/source/DTS kernel payload cache hit."
-            grep -E '^(requested_kernel_version|kernel_release|source_commit|dts_selection|image_sha256|dtb_sha256)=' "$KERNEL_OUT/KERNEL-MANIFEST.txt"
           else
-            echo "No exact matching kernel payload; build the requested source commit."
+            echo "No exact matching kernel payload; build requested source commit."
             rm -rf "$KERNEL_OUT"
             bash scripts/panther-x2-na/build-kernel.sh \
               "$KERNEL_OUT" "$GITHUB_WORKSPACE" "$KERNEL_VERSION" "$KERNEL_COMMIT" "$DTS_CHOICE"
           fi
-          test -s "$KERNEL_OUT/modules-root/lib/modules/$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")/modules.dep"
+          KERNEL_RELEASE="$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+          test -s "$KERNEL_OUT/modules-root/lib/modules/$KERNEL_RELEASE/modules.dep"
 
       - name: Save exact-source kernel payload cache
         if: success()
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/kernel
-          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ steps.toolchain.outputs.binutils_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh', 'scripts/panther-x2-na/patches/*.patch') }}
+          key: panther-x2-na-kernel-${{ inputs.kernel_version }}-${{ inputs.kernel_commit }}-${{ inputs.dts_choice }}-${{ steps.toolchain.outputs.compiler_version }}-${{ steps.toolchain.outputs.binutils_version }}-${{ hashFiles('scripts/panther-x2-na/build-kernel.sh') }}
 
-      - name: Assemble one independent NA Etcher image
+      - name: Adapt Armbian image for Panther X2
         shell: bash
         run: |
           set -euo pipefail
           sudo bash scripts/panther-x2-na/pack-image.sh \
-            work/kernel work/rootfs work/input/u-boot-proper.itb \
+            work/armbian-output/armbian-upstream.img \
+            work/kernel work/input/u-boot-proper.itb \
             work/output "$GITHUB_WORKSPACE"
-          test "$(find work/output -maxdepth 1 -type f -name '*.img.gz' | wc -l)" -eq 1
+          test "$(find work/output -maxdepth 1 -type f -name '*.img' | wc -l)" -eq 1
           test -s work/output/IMAGE-MANIFEST.txt
-          test -s work/output/IMAGE-SHA256-MANIFEST.txt
-          grep -Fxq 'hardware_boot=NOT_RUN' work/output/IMAGE-SHA256-MANIFEST.txt
-          gzip -t work/output/*.img.gz
-          sha256sum work/output/*.img.gz
+          sha256sum work/output/*.img
 
-      - name: Upload single NA Etcher image and manifests
+      - name: Upload one Etcher image and external provenance
         if: success()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-Armbian-default-Etcher-PREPARE-ONLY
+          name: panther-x2-linux-${{ inputs.kernel_version }}-NA-upstream-Armbian-Etcher
           path: |
-            work/output/*.img.gz
+            work/output/*.img
             work/output/IMAGE-MANIFEST.txt
-            work/output/ROOTFS-MANIFEST.txt
-            work/output/ROOTFS-PACKAGES.txt
-            work/output/IMAGE-SHA256-MANIFEST.txt
-            work/output/IMAGE-SHA256SUMS
-            work/output/u-boot-proper-from-image.itb
+            work/kernel/KERNEL-MANIFEST.txt
+            work/kernel/kernel.config
           if-no-files-found: error
           retention-days: 30
