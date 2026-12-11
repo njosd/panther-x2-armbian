@@ -109,7 +109,7 @@ rm -rf "$ROOT/lib/modules/$KERNEL_RELEASE"
 cp -a "$KERNEL_OUT/modules-root/lib/modules/$KERNEL_RELEASE" "$ROOT/lib/modules/"
 depmod -b "$ROOT" "$KERNEL_RELEASE"
 
-# Preserve Armbian's native boot flow, environment, initramfs and overlays.
+# Preserve Armbian's native boot flow, environment and overlay handling.
 # The board configuration supplies BOOT_FDT_FILE and SERIALCON; the original
 # Armbian boot.scr consumes armbianEnv.txt and loads Image/uInitrd/DTB.
 for required in \
@@ -181,14 +181,15 @@ UBOOT_SHA="$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')"
   echo "kernel_source_commit=$(sed -n 's/^source_commit=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
   echo "kernel_release=$KERNEL_RELEASE"
   echo "kernel_config=upstream-arm64-defconfig-plus-builtin-root-storage-and-ext4"
-  echo "armbian_boot_flow=original-boot.scr-and-boot.cmd-preserved"
+  echo "armbian_boot_flow=original-Armbian-with-no-initramfs-adaptation"
   echo "armbian_initramfs=not-loaded-built-in-root-storage-support"
   echo "armbian_env=original-armbianEnv.txt-preserved"
   echo "dtb_sha256=$(sha256sum "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
   echo "u_boot_proper_sha256=$UBOOT_SHA"
   echo "u_boot_proper_lba=$UBOOT_START_LBA"
   echo "spl_source=existing-eMMC-SPL"
-  echo "root_partition_start_lba=$ROOT_START_LBA"\n  echo "root_partition_partuuid=$ROOT_PARTUUID"
+  echo "root_partition_start_lba=$ROOT_START_LBA"
+  echo "root_partition_partuuid=$ROOT_PARTUUID"
   echo "root_filesystem=ext4"
   echo "image_sha256=$IMAGE_SHA"
 } > "$OUTPUT_DIR/IMAGE-MANIFEST.txt"
