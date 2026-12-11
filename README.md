@@ -12,6 +12,7 @@
 ## 项目 C 当前基线
 
 - [6.1.193 构建基线与实机硬件核查报告](docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)
+- [Panther X2 硬件与启动设备基准（含 Linux/U-Boot MMC 编号、eMMC/TF 分区及 U-Boot ext4 读取实测）](docs/hardware/PANTHER-X2-HARDWARE-INVENTORY.md)
 - 构建工作流：`.github/workflows/build-panther-x2-na.yml`
 - 构建脚本：`scripts/panther-x2-na/`
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
