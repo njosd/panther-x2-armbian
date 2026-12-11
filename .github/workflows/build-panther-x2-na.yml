@@ -66,7 +66,7 @@ jobs:
           [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           bash -n scripts/panther-x2-na/build-kernel.sh
-          bash -n scripts/panther-x2-na/pack-image.sh
+          bash -n scripts/panther-x2-na/adapt-armbian-image.sh
           test -s scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOARDFAMILY="rk35xx"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOOT_SOC="rk3566"' scripts/panther-x2-na/armbian/panther-x2.conf
@@ -229,7 +229,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo bash scripts/panther-x2-na/pack-image.sh \
+          sudo bash scripts/panther-x2-na/adapt-armbian-image.sh \
             work/armbian-output/armbian-upstream.img \
             work/kernel work/input/u-boot-proper.itb \
             work/output "$ARMBIAN_BUILD_COMMIT"
