@@ -72,12 +72,25 @@ export KBUILD_BUILD_TIMESTAMP="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" KCONFIG_NOTI
 
 make -C "$SRC" -j"$(nproc)" defconfig 2>&1 | tee "$LOG/defconfig.log"
 
-# Armbian's unmodified image uses ext4 for its root partition. Enable only
-# the built-in filesystem support required by that upstream image format.
-"$SRC/scripts/config" --file "$SRC/.config" --enable EXT4_FS
+# The original Armbian image is GPT + ext4 and boots directly from TF/eMMC.
+# These storage-path drivers must be built in: no initramfs/module loading can
+# occur before the root filesystem is mounted.
+for option in \
+  MMC MMC_BLOCK \
+  MMC_SDHCI MMC_SDHCI_PLTFM MMC_SDHCI_OF_DWCMSHC \
+  MMC_DW MMC_DW_PLTFM MMC_DW_ROCKCHIP \
+  EFI_PARTITION EXT4_FS; do
+  "$SRC/scripts/config" --file "$SRC/.config" --enable "$option"
+done
 make -C "$SRC" -j"$(nproc)" olddefconfig 2>&1 | tee "$LOG/olddefconfig.log"
 grep -Fxq 'CONFIG_MODULES=y' "$SRC/.config" || fail "native arm64 defconfig unexpectedly disables modules"
-grep -Fxq 'CONFIG_EXT4_FS=y' "$SRC/.config" || fail "could not enable built-in ext4 root filesystem support"
+for option in \
+  CONFIG_MMC CONFIG_MMC_BLOCK \
+  CONFIG_MMC_SDHCI CONFIG_MMC_SDHCI_PLTFM CONFIG_MMC_SDHCI_OF_DWCMSHC \
+  CONFIG_MMC_DW CONFIG_MMC_DW_PLTFM CONFIG_MMC_DW_ROCKCHIP \
+  CONFIG_EFI_PARTITION CONFIG_EXT4_FS; do
+  grep -Fxq "${option}=y" "$SRC/.config" || fail "root boot dependency is not built in: $option"
+done
 
 make -C "$SRC" -j"$(nproc)" Image modules dtbs 2>&1 | tee "$LOG/kernel-build.log"
 KERNELRELEASE="$(make -s -C "$SRC" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)"
@@ -108,7 +121,7 @@ BINUTILS_VERSION="$(aarch64-linux-gnu-ld --version | head -n 1)"
   echo "build_timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   echo "kernel_config_source=upstream_arm64_defconfig_plus_builtin_ext4"
   echo "kernel_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
-  echo "root_filesystem_support=CONFIG_EXT4_FS=y"
+  echo "root_boot_support=MMC,MMC_BLOCK,MMC_SDHCI,MMC_SDHCI_OF_DWCMSHC,MMC_DW_ROCKCHIP,EFI_PARTITION,EXT4_FS built-in"
   echo "modules_enabled=y"
   echo "modules_built=yes"
   echo "modules_installed=yes"
