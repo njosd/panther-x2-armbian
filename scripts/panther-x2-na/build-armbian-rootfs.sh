@@ -88,6 +88,64 @@ echo "Runner memory before Armbian build:"
 grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
 echo "Runner filesystem capacity before Armbian build:"
 df -h "$ARMBIAN_DIR" | tail -n 1
+
+# Add temporary, read-only lifecycle probes to the pinned Armbian cleanup path.
+# Exact-anchor checks make this fail closed if upstream source has changed.
+python3 - "$ARMBIAN_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+image = root / "lib/functions/main/rootfs-image.sh"
+trap = root / "lib/functions/rootfs/trap-rootfs.sh"
+
+def replace_once(path, old, new, label):
+    data = path.read_text()
+    count = data.count(old)
+    if count != 1:
+        raise SystemExit(f"ERROR: expected one {label} anchor in {path}, found {count}")
+    path.write_text(data.replace(old, new, 1))
+
+replace_once(
+    image,
+    '\t# Completely and recursively unmount the directory. --> This will remove the tmpfs mount too <--\n\tumount_chroot_recursive "${SDCARD}" "SDCARD rootfs finished"',
+    '\t# Panther read-only probe immediately before Armbian removes SDCARD.\n\tpanther_rootfs_export_diag "before-sdcard-removal" "" "${SRC}/../../work/rootfs"\n'
+    '\t# Completely and recursively unmount the directory. --> This will remove the tmpfs mount too <--\n\tumount_chroot_recursive "${SDCARD}" "SDCARD rootfs finished"',
+    "before SDCARD removal"
+)
+replace_once(
+    image,
+    '\t[[ -d "${SDCARD}" ]] && rm -rf --one-file-system "${SDCARD}"\n\n\t# Run the cleanup handler.',
+    '\t[[ -d "${SDCARD}" ]] && rm -rf --one-file-system "${SDCARD}"\n'
+    '\tpanther_rootfs_export_diag "after-sdcard-removal-before-handler" "" "${SRC}/../../work/rootfs"\n\n'
+    '\t# Run the cleanup handler.',
+    "after SDCARD removal"
+)
+replace_once(
+    image,
+    '\texecute_and_remove_cleanup_handler trap_handler_cleanup_rootfs_and_image\n\n\treturn 0',
+    '\texecute_and_remove_cleanup_handler trap_handler_cleanup_rootfs_and_image\n'
+    '\tpanther_rootfs_export_diag "after-cleanup-handler" "" "${SRC}/../../work/rootfs"\n\n'
+    '\treturn 0',
+    "after cleanup handler"
+)
+replace_once(
+    trap,
+    '\tdisplay_alert "Cleanup for rootfs and image" "trap_handler_cleanup_rootfs_and_image" "cleanup"\n',
+    '\tdisplay_alert "Cleanup for rootfs and image" "trap_handler_cleanup_rootfs_and_image" "cleanup"\n'
+    '\tpanther_rootfs_export_diag "cleanup-handler-enter" "" "${SRC}/../../work/rootfs"\n',
+    "cleanup handler entry"
+)
+replace_once(
+    trap,
+    '\t[[ -f "${SDCARD}".raw ]] && rm -f "${SDCARD}".raw\n\n\treturn 0',
+    '\t[[ -f "${SDCARD}".raw ]] && rm -f "${SDCARD}".raw\n'
+    '\tpanther_rootfs_export_diag "cleanup-handler-exit" "" "${SRC}/../../work/rootfs"\n\n'
+    '\treturn 0',
+    "cleanup handler exit"
+)
+PY
+
 (
   cd "$ARMBIAN_DIR"
   # Use Armbian's normal image pipeline so distro-specific and
@@ -114,6 +172,9 @@ df -h "$ARMBIAN_DIR" | tail -n 1
     COMPRESS_OUTPUTIMAGE=sha \
     SHARE_LOG=yes
 )
+
+# Capture the state immediately after compile.sh returns, before any outer validation.
+panther_rootfs_export_diag "compile-returned" "" "$OUT_ROOTFS"
 
 ROOTFS_CACHE="$ARMBIAN_DIR/cache/rootfs"
 [ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache directory was not created"
