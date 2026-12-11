@@ -2,6 +2,33 @@
 # Export the final Armbian-configured root filesystem before image assembly.
 # Called by Armbian's post_post_debootstrap_tweaks extension hook.
 
+
+# Read-only lifecycle diagnostics. This function records identity and mount state;
+# it never creates, removes, renames, or changes rootfs files.
+function panther_rootfs_export_diag() {
+  local stage="${1:?diagnostic stage required}"
+  local source_root="${2:-}"
+  local export_root="${3:-}"
+  local path
+  echo "PANTHER_ROOTFS_DIAG_BEGIN stage=$stage timestamp=$(date --iso-8601=ns)"
+  for path in "$source_root" "$source_root/root" "$source_root/root/.not_logged_in_yet" "$export_root" "$export_root/root" "$export_root/root/.not_logged_in_yet"; do
+    [[ -n "$path" ]] || continue
+    echo "PANTHER_ROOTFS_DIAG_PATH path=$path"
+    if [[ -e "$path" || -L "$path" ]]; then
+      stat -c 'PANTHER_ROOTFS_DIAG_STAT type=%F mode=%a uid=%u gid=%g inode=%i size=%s mtime=%y ctime=%z path=%n' "$path" || true
+    else
+      echo "PANTHER_ROOTFS_DIAG_MISSING path=$path"
+    fi
+    findmnt -T "$path" -o TARGET,SOURCE,FSTYPE,OPTIONS 2>&1 || true
+  done
+  if [[ -r /proc/self/mountinfo ]]; then
+    echo "PANTHER_ROOTFS_DIAG_MOUNTINFO_BEGIN"
+    grep -E 'work/rootfs|rootfs|armbian-build' /proc/self/mountinfo || true
+    echo "PANTHER_ROOTFS_DIAG_MOUNTINFO_END"
+  fi
+  echo "PANTHER_ROOTFS_DIAG_END stage=$stage"
+}
+
 function post_post_debootstrap_tweaks__panther_export_rootfs() {
   local repo_root export_dir qemu_bin qemu_plain binary
 
@@ -77,4 +104,5 @@ function post_post_debootstrap_tweaks__panther_export_rootfs() {
   echo "Panther export: first-login marker source/export status:"
   ls -ld "$first_login_marker" "$export_dir/root/.not_logged_in_yet" 2>&1 || true
   echo "Panther X2: exported fully configured Armbian rootfs to $export_dir"
+  panther_rootfs_export_diag "export-hook-complete" "$SDCARD" "$export_dir"
 }
