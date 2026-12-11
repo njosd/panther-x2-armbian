@@ -93,8 +93,8 @@ ensure_nodes "$LOOP"
 ROOT_PART="${LOOP}p1"
 [ -b "$ROOT_PART" ] || fail "Armbian root partition device missing"
 [ "$(blkid -s TYPE -o value "$ROOT_PART")" = "ext4" ] || fail "Armbian root partition is not ext4"
-ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
-[ -n "$ROOT_UUID" ] || fail "Armbian root filesystem UUID missing"
+ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$ROOT_PART")"
+[ -n "$ROOT_PARTUUID" ] || fail "Armbian root partition PARTUUID missing"
 mount "$ROOT_PART" "$MNT/root"
 ROOT="$MNT/root"
 [ -d "$ROOT/boot" ] || fail "Armbian /boot directory missing"
@@ -120,6 +120,16 @@ for required in \
 done
 grep -Eq 'fdtfile=.*rk3566-panther-x2[.]dtb' "$ROOT/boot/armbianEnv.txt" || \
   fail "Armbian armbianEnv.txt does not select the Panther X2 DTB"
+# Without an initramfs, the kernel can resolve PARTUUID directly but cannot
+# resolve filesystem UUID= (that normally needs initramfs userspace).
+ROOTDEV_LINES="$(grep -Ec '^rootdev=' "$ROOT/boot/armbianEnv.txt" || true)"
+case "$ROOTDEV_LINES" in
+  0) printf '\nrootdev=PARTUUID=%s\n' "$ROOT_PARTUUID" >> "$ROOT/boot/armbianEnv.txt" ;;
+  1) sed -i "s|^rootdev=.*$|rootdev=PARTUUID=$ROOT_PARTUUID|" "$ROOT/boot/armbianEnv.txt" ;;
+  *) fail "Armbian armbianEnv.txt contains multiple rootdev entries" ;;
+esac
+grep -Fxq "rootdev=PARTUUID=$ROOT_PARTUUID" "$ROOT/boot/armbianEnv.txt" || \
+  fail "could not set kernel-resolvable root PARTUUID"
 grep -Fq 'armbianEnv.txt' "$ROOT/boot/boot.cmd" || \
   fail "original Armbian boot.cmd does not import armbianEnv.txt"
 grep -Fq 'fdt apply' "$ROOT/boot/boot.cmd" || \
@@ -178,7 +188,7 @@ UBOOT_SHA="$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')"
   echo "u_boot_proper_sha256=$UBOOT_SHA"
   echo "u_boot_proper_lba=$UBOOT_START_LBA"
   echo "spl_source=existing-eMMC-SPL"
-  echo "root_partition_start_lba=$ROOT_START_LBA"
+  echo "root_partition_start_lba=$ROOT_START_LBA"\n  echo "root_partition_partuuid=$ROOT_PARTUUID"
   echo "root_filesystem=ext4"
   echo "image_sha256=$IMAGE_SHA"
 } > "$OUTPUT_DIR/IMAGE-MANIFEST.txt"
