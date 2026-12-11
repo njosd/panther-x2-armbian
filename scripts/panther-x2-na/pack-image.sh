@@ -19,10 +19,10 @@ for f in \
   "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
   "$KERNEL_OUT/kernel.config" \
   "$KERNEL_OUT/KERNEL-MANIFEST.txt" \
-  "$KERNEL_OUT/KERNEL-SHA256SUMS" \
-  "$KERNEL_OUT/modules-root/lib/modules"; do
+  "$KERNEL_OUT/KERNEL-SHA256SUMS"; do
   [ -s "$f" ] || fail "required input missing: $f"
 done
+[ -d "$KERNEL_OUT/modules-root/lib/modules" ] || fail "kernel modules tree missing"
 [ "$(id -u)" -eq 0 ] || fail "image adaptation requires root"
 (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS) || fail "kernel payload checksum mismatch"
 grep -Fxq 'CONFIG_EXT4_FS=y' "$KERNEL_OUT/kernel.config" || fail "kernel lacks built-in ext4 support"
@@ -36,7 +36,7 @@ REQUESTED_VERSION="$(sed -n 's/^requested_kernel_version=//p' "$KERNEL_OUT/KERNE
 mkdir -p "$OUTPUT_DIR"
 OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 IMAGE="$OUTPUT_DIR/panther-x2-linux-$KERNEL_RELEASE-NA-Armbian.img"
-cp --reflink=auto "$ARMBIAN_IMAGE" "$IMAGE"
+cp --reflink=auto --sparse=always "$ARMBIAN_IMAGE" "$IMAGE"
 test -s "$IMAGE"
 
 # The pinned Armbian image has one GPT root partition beginning at LBA 32768.
