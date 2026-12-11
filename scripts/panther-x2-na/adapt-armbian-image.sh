@@ -115,18 +115,29 @@ depmod -b "$ROOT" "$KERNEL_RELEASE"
 for required in \
   "$ROOT/boot/boot.scr" \
   "$ROOT/boot/boot.cmd" \
-  "$ROOT/boot/armbianEnv.txt" \
-  "$ROOT/boot/uInitrd"; do
+  "$ROOT/boot/armbianEnv.txt"; do
   [ -s "$required" ] || fail "required original Armbian boot component missing: $required"
 done
 grep -Eq 'fdtfile=.*rk3566-panther-x2[.]dtb' "$ROOT/boot/armbianEnv.txt" || \
   fail "Armbian armbianEnv.txt does not select the Panther X2 DTB"
 grep -Fq 'armbianEnv.txt' "$ROOT/boot/boot.cmd" || \
   fail "original Armbian boot.cmd does not import armbianEnv.txt"
-grep -Fq 'uInitrd' "$ROOT/boot/boot.cmd" || \
-  fail "original Armbian boot.cmd does not load its initramfs"
 grep -Fq 'fdt apply' "$ROOT/boot/boot.cmd" || \
   fail "original Armbian boot.cmd does not preserve DT overlay handling"
+
+# The replacement kernel has built-in MMC/GPT/ext4 root support. Do not load
+# an initramfs generated for Armbian's unrelated kernel release. Adapt only
+# the initramfs load and booti argument; keep all other Armbian boot logic.
+INITRD_LOAD='load ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} ${prefix}uInitrd'
+BOOTI_WITH_INITRD='booti ${kernel_addr_r} ${ramdisk_addr_r} ${fdt_addr_r}'
+[ "$(grep -Fxc "$INITRD_LOAD" "$ROOT/boot/boot.cmd")" -eq 1 ] || \
+  fail "unexpected Armbian initramfs load command"
+[ "$(grep -Fxc "$BOOTI_WITH_INITRD" "$ROOT/boot/boot.cmd")" -eq 1 ] || \
+  fail "unexpected Armbian booti command"
+sed -i 's|^load ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} ${prefix}uInitrd$|# Panther X2: root storage drivers are built in; no initramfs needed|' "$ROOT/boot/boot.cmd"
+sed -i 's|^booti ${kernel_addr_r} ${ramdisk_addr_r} ${fdt_addr_r}$|booti ${kernel_addr_r} - ${fdt_addr_r}|' "$ROOT/boot/boot.cmd"
+mkimage -A arm -O linux -T script -C none -n "Armbian Panther X2" \
+  -d "$ROOT/boot/boot.cmd" "$ROOT/boot/boot.scr" >/dev/null
 
 # Remove modules for the unrelated kernel shipped by the generic image.
 # Keep only the exact release built above.
@@ -161,7 +172,7 @@ UBOOT_SHA="$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')"
   echo "kernel_release=$KERNEL_RELEASE"
   echo "kernel_config=upstream-arm64-defconfig-plus-builtin-root-storage-and-ext4"
   echo "armbian_boot_flow=original-boot.scr-and-boot.cmd-preserved"
-  echo "armbian_initramfs=original-uInitrd-preserved"
+  echo "armbian_initramfs=not-loaded-built-in-root-storage-support"
   echo "armbian_env=original-armbianEnv.txt-preserved"
   echo "dtb_sha256=$(sha256sum "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
   echo "u_boot_proper_sha256=$UBOOT_SHA"
