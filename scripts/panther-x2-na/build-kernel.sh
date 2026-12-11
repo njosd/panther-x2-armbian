@@ -79,6 +79,7 @@ for option in \
   MMC MMC_BLOCK \
   MMC_SDHCI MMC_SDHCI_PLTFM MMC_SDHCI_OF_DWCMSHC \
   MMC_DW MMC_DW_PLTFM MMC_DW_ROCKCHIP \
+  I2C_RK3X MFD_RK808 REGULATOR_RK808 GPIO_ROCKCHIP \
   EFI_PARTITION EXT4_FS; do
   "$SRC/scripts/config" --file "$SRC/.config" --enable "$option"
 done
@@ -88,6 +89,7 @@ for option in \
   CONFIG_MMC CONFIG_MMC_BLOCK \
   CONFIG_MMC_SDHCI CONFIG_MMC_SDHCI_PLTFM CONFIG_MMC_SDHCI_OF_DWCMSHC \
   CONFIG_MMC_DW CONFIG_MMC_DW_PLTFM CONFIG_MMC_DW_ROCKCHIP \
+  CONFIG_I2C_RK3X CONFIG_MFD_RK808 CONFIG_REGULATOR_RK808 CONFIG_GPIO_ROCKCHIP \
   CONFIG_EFI_PARTITION CONFIG_EXT4_FS; do
   grep -Fxq "${option}=y" "$SRC/.config" || fail "root boot dependency is not built in: $option"
 done
@@ -121,7 +123,7 @@ BINUTILS_VERSION="$(aarch64-linux-gnu-ld --version | head -n 1)"
   echo "build_timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   echo "kernel_config_source=upstream_arm64_defconfig_plus_builtin_root_storage_and_ext4"
   echo "kernel_config_sha256=$(sha256sum "$OUT_DIR/kernel.config" | awk '{print $1}')"
-  echo "root_boot_support=MMC,MMC_BLOCK,MMC_SDHCI,MMC_SDHCI_OF_DWCMSHC,MMC_DW_ROCKCHIP,EFI_PARTITION,EXT4_FS built-in"
+  echo "root_boot_support=MMC/SDHCI/DW-MMC,Rockchip-I2C/RK809-regulator/GPIO,GPT,ext4 built-in"
   echo "modules_enabled=y"
   echo "modules_built=yes"
   echo "modules_installed=yes"
