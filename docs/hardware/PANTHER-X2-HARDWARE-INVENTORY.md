@@ -110,7 +110,27 @@ ext4ls mmc 0:1 /boot
 
 这证明当前 U-Boot proper 能初始化 eMMC 并直接读取 eMMC p1 的 ext4 文件系统；不证明内核、DTB、initrd 已部署在 eMMC，也不证明 eMMC 独立启动已经完成。
 
-## 6. 2026-12-11 6.1.193 当前启动现场（动态状态，非永久硬件属性）
+## 6. U-Boot 对 TF 启动分区的读取能力（2026-12-11 实机）
+
+本次在 U-Boot `=>` 提示符执行：
+
+```text
+mmc dev 1
+ext4ls mmc 1:1 /
+ext4ls mmc 1:1 /dtb/rockchip
+fatls mmc 1:1 /
+```
+
+实测结果：
+- `mmc dev 1` 成功，当前设备为 TF。
+- `ext4ls mmc 1:1 /` 成功列出 TF 启动分区内容。
+- 根目录存在 `armbianEnv.txt`（260 bytes）、`boot.cmd`（603 bytes）、`boot.scr`（675 bytes）、`Image`（38,185,472 bytes）、`dtb/`、`BUILD-MANIFEST/` 等文件。
+- `ext4ls mmc 1:1 /dtb/rockchip` 成功列出 `rk3566-panther-x2.dtb`（111,998 bytes）。
+- `fatls mmc 1:1 /` 返回 `Unrecognized filesystem type`。这是预期结果：该分区已由 Linux/U-Boot 识别为 ext4，不是 FAT；应使用 `ext4ls`，不能把该提示误判为分区损坏。
+
+这证明当前 U-Boot proper 能直接读取 TF 启动分区中的 6.1.193 内核与 Panther X2 DTB 文件。它与上一节 eMMC ext4 可读结果共同证明 U-Boot 能访问两种介质上的 ext4 分区；但不代表 eMMC 已部署启动文件或已实现独立启动。
+
+## 7. 2026-12-11 6.1.193 当前启动现场（动态状态，非永久硬件属性）
 
 当前 6.1.193 测试系统从 SU08G TF 启动：
 
@@ -125,7 +145,7 @@ ext4ls mmc 0:1 /boot
 
 因此截至本次记录：eMMC 根文件系统存在且 U-Boot 可读取，但 6.1.193 启动文件/配置仍依赖 TF，**eMMC 独立启动尚未完成**。这属于当前安装/启动配置状态，不是 eMMC 控制器或 ext4 读取能力故障。
 
-## 7. U-Boot 启动环境历史基线
+## 8. U-Boot 启动环境历史基线
 
 以下环境值来自 2026-11-22 已归档 U-Boot 会话，不是 2026-12-11 本次重新采集；只有 U-Boot 环境发生变化时才需重新核验：
 
@@ -139,7 +159,7 @@ ext4ls mmc 0:1 /boot
 
 历史 U-Boot 版本记录：`U-Boot 2017.09-armbian (Nov 12 2023 - 15:05:14 +0000)`。
 
-## 8. 后续引用规则
+## 9. 后续引用规则
 
 1. 查询 Linux 设备时使用 Linux 映射；编写 U-Boot 命令/脚本时使用 U-Boot 映射。
 2. 当前实测 eMMC U-Boot 设备为 `mmc 0`，TF 为 `mmc 1`。无需每次重复执行 `mmc list`，除非更换 SPL/U-Boot、DTB、启动固件或设备连接状态发生变化。
