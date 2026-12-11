@@ -124,7 +124,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', '.github/workflows/build-panther-x2-na.yml') }}
           restore-keys: |
             panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-
 
@@ -158,7 +158,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf', '.github/workflows/build-panther-x2-na.yml') }}
 
       - name: Record cross-toolchain identity
         id: toolchain
