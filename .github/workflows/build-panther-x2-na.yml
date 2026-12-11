@@ -65,8 +65,10 @@ jobs:
           set -euo pipefail
           [[ "$KERNEL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          bash -n scripts/panther-x2-na/build-kernel.sh
-          bash -n scripts/panther-x2-na/adapt-armbian-image.sh
+          ruby -e 'require "yaml"; YAML.parse_file(ARGV.fetch(0))' .github/workflows/build-panther-x2-na.yml
+          find scripts/panther-x2-na -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
+          test -s scripts/panther-x2-na/build-kernel.sh
+          test -s scripts/panther-x2-na/adapt-armbian-image.sh
           test -s scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOARDFAMILY="rk35xx"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'declare -g BOOT_SOC="rk3566"' scripts/panther-x2-na/armbian/panther-x2.conf
