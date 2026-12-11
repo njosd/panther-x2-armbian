@@ -78,7 +78,18 @@ BOARD_CONFIG_SHA256="$(sha256sum "$BOARD_CONFIG_SRC" | awk '{print $1}')"
 sudo rm -rf "$OUT_ROOTFS"
 sudo install -d -m 0755 "$OUT_ROOTFS"
 
-echo "Building upstream Armbian Noble ARM64 standard CLI userspace."
+# Require the previously built upstream rootfs archive. This packaging-only
+# change must never silently fall back to reinstalling the complete userspace.
+ROOTFS_CACHE="$ARMBIAN_DIR/cache/rootfs"
+[ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache is missing; refusing a full userspace rebuild"
+mapfile -t CACHED_ROOTFS_ARCHIVES < <(find "$ROOTFS_CACHE" -maxdepth 1 -type f -name 'rootfs-arm64-noble-cli_*.tar.zst' -print | sort)
+[ "${#CACHED_ROOTFS_ARCHIVES[@]}" -eq 1 ] || fail "expected exactly one prebuilt Noble CLI rootfs cache archive; refusing a full userspace rebuild"
+ROOTFS_ARCHIVE="${CACHED_ROOTFS_ARCHIVES[0]}"
+tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "prebuilt Armbian rootfs cache archive failed integrity check"
+ROOTFS_CACHE_SHA256_BEFORE="$(sha256sum "$ROOTFS_ARCHIVE" | awk '{print $1}')"
+echo "Reusing verified Armbian Noble ARM64 CLI rootfs cache: ${ROOTFS_ARCHIVE##*/}"
+echo "Cached rootfs SHA-256: $ROOTFS_CACHE_SHA256_BEFORE"
+echo "Only Armbian final tweaks/export, Panther validation, and image assembly will run."
 echo "BUILD_MINIMAL=no selects Armbian's default NetworkManager + Netplan stack."
 echo "Root password, console autologin, first-login and first-run remain upstream defaults."
 echo "No package removals or package-list overrides are applied."
@@ -176,13 +187,13 @@ PY
 # The Armbian extension already records final export and cleanup state.
 # Its shell function is not visible here because compile.sh runs in a subshell.
 
-ROOTFS_CACHE="$ARMBIAN_DIR/cache/rootfs"
-[ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache directory was not created"
+[ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache directory disappeared during export"
 mapfile -t ROOTFS_ARCHIVES < <(find "$ROOTFS_CACHE" -maxdepth 1 -type f -name 'rootfs-arm64-noble-cli_*.tar.zst' -print | sort)
-[ "${#ROOTFS_ARCHIVES[@]}" -eq 1 ] || fail "expected exactly one Armbian rootfs archive, found ${#ROOTFS_ARCHIVES[@]}"
-ROOTFS_ARCHIVE="${ROOTFS_ARCHIVES[0]}"
-tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "Armbian rootfs archive integrity check failed"
+[ "${#ROOTFS_ARCHIVES[@]}" -eq 1 ] || fail "expected exactly one Armbian rootfs cache archive after export"
+[ "${ROOTFS_ARCHIVES[0]}" = "$ROOTFS_ARCHIVE" ] || fail "Armbian rootfs cache archive identity changed during export"
+tar --zstd -tf "$ROOTFS_ARCHIVE" >/dev/null || fail "Armbian rootfs cache archive integrity check failed after export"
 BASE_ROOTFS_CACHE_SHA256="$(sha256sum "$ROOTFS_ARCHIVE" | awk '{print $1}')"
+[ "$BASE_ROOTFS_CACHE_SHA256" = "$ROOTFS_CACHE_SHA256_BEFORE" ] || fail "Armbian rebuilt or modified the cached userspace archive; refusing to treat this as an incremental export"
 
 [ -s "$OUT_ROOTFS/etc/armbian-release" ] || fail "Armbian final rootfs export hook did not populate the output directory"
 
@@ -248,6 +259,7 @@ root_password_policy=Armbian-upstream-default-1234-must-change-at-first-login
 upstream_cli_package_list_sha256=$PACKAGE_LIST_SHA256
 panther_x2_board_config_sha256=$BOARD_CONFIG_SHA256
 armbian_base_rootfs_cache_sha256=$BASE_ROOTFS_CACHE_SHA256
+rootfs_cache_reuse=verified-existing-Armbian-Noble-CLI-cache-no-package-rebuild
 rootfs_export_method=Armbian-post_post_debootstrap_tweaks-hook
 installed_package_inventory_sha256=$ROOTFS_PACKAGES_SHA256
 manual_package_installations=none
