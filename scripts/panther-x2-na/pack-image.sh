@@ -30,6 +30,7 @@ for f in \
   "$ROOTFS_DIR/root/.not_logged_in_yet" \
   "$ROOTFS_DIR/usr/lib/armbian/armbian-firstlogin" \
   "$ROOTFS_DIR/lib/systemd/system/armbian-firstrun.service" \
+  "$ROOTFS_DIR/etc/systemd/network/10-panther-x2-eth0.link" \
   "$ROOTFS_DIR/ROOTFS-MANIFEST.txt" \
   "$ROOTFS_DIR/ROOTFS-PACKAGES.txt"; do
   if [ "$f" = "$ROOTFS_DIR/root/.not_logged_in_yet" ]; then
@@ -206,6 +207,9 @@ strings "$MNT/boot/boot.scr" | grep -Fq 'rootfstype=ext3' || fail "boot.scr root
 strings "$MNT/boot/boot.scr" | grep -Fq 'load mmc 1:1' || fail "boot.scr does not load from the expected TF device"
 awk '$1 == "PARTLABEL=PANTHER_ROOT" && $2 == "/" && $3 == "ext3" { root=1 } $1 == "PARTLABEL=PANTHER_BOOT" && $2 == "/boot" && $3 == "ext4" { boot=1 } END { exit !(root && boot) }' "$MNT/root/etc/fstab" || fail "Armbian fstab partition entries are not correct"
 grep -Fq 'renderer: NetworkManager' "$MNT/root/etc/netplan/00-default-use-network-manager.yaml" || fail "Armbian NetworkManager default was not preserved"
+grep -Fxq 'Path=platform-fe010000.ethernet' "$MNT/root/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 link path mismatch"
+grep -Fxq 'Type=ether' "$MNT/root/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 link type mismatch"
+grep -Fxq 'Name=eth0' "$MNT/root/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 link name mismatch"
 test -e "$MNT/root/root/.not_logged_in_yet" || fail "Armbian first-login marker missing from final rootfs"
 systemctl --root="$MNT/root" is-enabled armbian-firstrun.service >/dev/null || fail "Armbian first-run service is not enabled in final rootfs"
 test -e "$MNT/root/etc/systemd/system/serial-getty@.service.d/override.conf" || fail "Armbian serial autologin override missing from final rootfs"
@@ -221,6 +225,9 @@ cat "$ROOTFS_DIR/ROOTFS-MANIFEST.txt" >> "$MNT/boot/BUILD-MANIFEST/IMAGE-MANIFES
   echo "rootfs_build_commit=$(sed -n 's/^rootfs_source_commit=//p' "$ROOTFS_DIR/ROOTFS-MANIFEST.txt")"
   echo "rootfs_profile=BUILD_MINIMAL-no,BUILD_DESKTOP-no"
   echo "rootfs_networking=Armbian-default-NetworkManager-Netplan-DHCP"
+  echo "rootfs_network_interface_name=eth0"
+  echo "rootfs_network_interface_name_rule=systemd-link-Path-platform-fe010000.ethernet"
+  echo "rootfs_network_interface_configuration=Armbian-default-NetworkManager-Netplan-DHCP-unchanged"
   echo "rootfs_first_login=upstream-Armbian"
   echo "rootfs_console_login=upstream-Armbian-root-autologin-first-login"
   echo "manual_package_installations=none"
