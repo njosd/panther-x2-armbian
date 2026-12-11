@@ -41,7 +41,7 @@
 
 ## 项目 C 当前任务顺序
 
-1. **NA 镜像网络命名修订（脚本已修改，待构建/实机验证）：** 实机已确认 `ID_PATH=platform-fe010000.ethernet`。现有 NA 打包程序已加入仅匹配该路径的 systemd `.link` 规则，固定名称为 `eth0`；保留原版 NetworkManager、Netplan、DHCP 和 DTS，不重编内核、不新增 workflow。下一步运行唯一 NA workflow 生成新的 6.1.193 镜像，在 SU08G TF 验证 `eth0` 与 DHCP。详情见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-ETH0-NETWORK-NAME-20261211.md`。
+1. **NA 镜像网络命名修订（脚本已修改，待构建/实机验证）：** 实机已确认 `ID_PATH=platform-fe010000.ethernet`。现有 NA 打包程序已加入仅匹配该路径的 systemd `.link` 规则，固定名称为 `eth0`；保留原版 NetworkManager、Netplan、DHCP 和 DTS，不重编内核、不新增 workflow。为避免仅因 `.link`/导出脚本变化而重新安装整套 Armbian 用户空间，NA workflow 已改为按 Armbian 源码版本复用 Noble CLI rootfs 缓存，并兼容恢复此前带旧缓存键的缓存；rootfs 导出脚本会在缓存缺失、损坏或缓存内容被重建时失败停止，不再静默执行完整用户空间重建。下一步运行唯一 NA workflow，复用 6.1.193 内核缓存并重新导出 rootfs、组装镜像，在 SU08G TF 验证 `eth0` 与 DHCP。详情见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-ETH0-NETWORK-NAME-20261211.md`。
 2. **eMMC 116 系统只读盘点：** 识别现有 Armbian 6.1.116、Docker Engine/Compose、容器、镜像、卷、bind mounts、数据库和照片数据位置；不启动旧服务、不安装软件、不写 eMMC。
 3. **制定迁移与回滚方案：** 明确系统分区替换边界、Docker 数据独立备份、备份校验、恢复顺序、启动链和失败回滚。不得假定 Docker 数据全部位于某一个目录。
 4. **经单独授权后迁移：** 在备份和恢复演练方案通过、设备与分区再次核对、用户明确授权后，才将 193 安装到 eMMC。优先保护旧 Docker 程序配置和数据；未确认可恢复前不得覆盖旧系统。
