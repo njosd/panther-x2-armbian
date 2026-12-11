@@ -203,14 +203,14 @@ for f in \
   sudo test -e "$OUT_ROOTFS/$f" || fail "required Armbian default file is missing: $f"
 done
 [ -x "$OUT_ROOTFS/usr/lib/armbian/armbian-firstlogin" ] || fail "Armbian first-login program is not executable"
-grep -Fq 'armbian-firstlogin' "$OUT_ROOTFS/etc/profile.d/armbian-check-first-login.sh" || fail "root login hook does not invoke Armbian first-login"
-grep -Fq 'renderer: NetworkManager' "$OUT_ROOTFS/etc/netplan/00-default-use-network-manager.yaml" || fail "Armbian default NetworkManager renderer is missing"
-grep -Fq -- '--autologin root' "$OUT_ROOTFS/etc/systemd/system/serial-getty@.service.d/override.conf" || fail "Armbian default serial root autologin is missing"
-grep -Fxq 'ttyS2' "$OUT_ROOTFS/etc/securetty" || fail "Panther X2 serial console is not in securetty"
-systemctl --root="$OUT_ROOTFS" is-enabled armbian-firstrun.service >/dev/null || fail "Armbian first-run service is not enabled"
-systemctl --root="$OUT_ROOTFS" is-enabled NetworkManager.service >/dev/null || fail "Armbian default NetworkManager service is not enabled"
-systemctl --root="$OUT_ROOTFS" is-enabled systemd-resolved.service >/dev/null || fail "Armbian default systemd-resolved service is not enabled"
-awk -F: '$1 == "root" && length($2) > 0 && substr($2,1,1) != "!" && substr($2,1,1) != "*" { ok=1 } END { exit !ok }' "$OUT_ROOTFS/etc/shadow" || fail "Armbian default root password is absent or locked"
+sudo grep -Fq 'armbian-firstlogin' "$OUT_ROOTFS/etc/profile.d/armbian-check-first-login.sh" || fail "root login hook does not invoke Armbian first-login"
+sudo grep -Fq 'renderer: NetworkManager' "$OUT_ROOTFS/etc/netplan/00-default-use-network-manager.yaml" || fail "Armbian default NetworkManager renderer is missing"
+sudo grep -Fq -- '--autologin root' "$OUT_ROOTFS/etc/systemd/system/serial-getty@.service.d/override.conf" || fail "Armbian default serial root autologin is missing"
+sudo grep -Fxq 'ttyS2' "$OUT_ROOTFS/etc/securetty" || fail "Panther X2 serial console is not in securetty"
+sudo systemctl --root="$OUT_ROOTFS" is-enabled armbian-firstrun.service >/dev/null || fail "Armbian first-run service is not enabled"
+sudo systemctl --root="$OUT_ROOTFS" is-enabled NetworkManager.service >/dev/null || fail "Armbian default NetworkManager service is not enabled"
+sudo systemctl --root="$OUT_ROOTFS" is-enabled systemd-resolved.service >/dev/null || fail "Armbian default systemd-resolved service is not enabled"
+sudo awk -F: '$1 == "root" && length($2) > 0 && substr($2,1,1) != "!" && substr($2,1,1) != "*" { ok=1 } END { exit !ok }' "$OUT_ROOTFS/etc/shadow" || fail "Armbian default root password is absent or locked"
 
 # Save a reviewable inventory of the complete installed package set.
 sudo dpkg-query --admindir="$OUT_ROOTFS/var/lib/dpkg" \
