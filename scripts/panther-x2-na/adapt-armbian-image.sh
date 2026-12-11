@@ -116,6 +116,8 @@ echo "ERROR: Panther X2 kernel boot failed"
 BOOTCMD
 mkimage -A arm -O linux -T script -C none -n "Panther X2 $KERNEL_RELEASE" \
   -d "$ROOT/boot/boot.cmd" "$ROOT/boot/boot.scr" >/dev/null
+# Keep a root-level copy for U-Boot environments that scan only the partition root.
+install -m 0644 "$ROOT/boot/boot.scr" "$ROOT/boot.scr"
 
 DTB_MODEL="$(fdtget -t s "$ROOT/boot/dtb/rockchip/rk3566-panther-x2.dtb" / model 2>/dev/null || true)"
 [ "$DTB_MODEL" = "Panther X2" ] || fail "selected DTB model is not Panther X2"
