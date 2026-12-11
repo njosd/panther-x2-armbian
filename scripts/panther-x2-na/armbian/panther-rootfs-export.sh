@@ -22,6 +22,23 @@ function post_post_debootstrap_tweaks__panther_export_rootfs() {
     return 1
   }
 
+  # The first-login marker is created by Armbian's install_distribution_agnostic().
+  # Check it on the source side before export so we can distinguish an upstream
+  # lifecycle change/removal from an export-copy problem.
+  local first_login_marker="$SDCARD/root/.not_logged_in_yet"
+  local first_login_hook="$SDCARD/etc/profile.d/armbian-check-first-login.sh"
+  if [[ -e "$first_login_hook" && ! -e "$first_login_marker" ]]; then
+    echo "ERROR: Armbian first-login hook exists but its marker is absent before Panther export." >&2
+    echo "Root directory contents at export time:" >&2
+    ls -la "$SDCARD/root" >&2
+    return 1
+  fi
+  if [[ -e "$first_login_marker" ]]; then
+    echo "Panther export: upstream first-login marker present in source rootfs."
+  else
+    echo "Panther export: first-login hook is also absent; no marker expected."
+  fi
+
   install -d -m 0755 "$export_dir"
   rsync -aHAX --numeric-ids --delete \
     --exclude='/dev/***' \
@@ -53,5 +70,11 @@ function post_post_debootstrap_tweaks__panther_export_rootfs() {
     echo "ERROR: exported Armbian rootfs is incomplete." >&2
     return 1
   }
+  if [[ -e "$first_login_marker" && ! -e "$export_dir/root/.not_logged_in_yet" ]]; then
+    echo "ERROR: first-login marker exists in Armbian source rootfs but was not copied to export." >&2
+    return 1
+  fi
+  echo "Panther export: first-login marker source/export status:"
+  ls -ld "$first_login_marker" "$export_dir/root/.not_logged_in_yet" 2>&1 || true
   echo "Panther X2: exported fully configured Armbian rootfs to $export_dir"
 }
