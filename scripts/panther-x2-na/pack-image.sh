@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ARMBIAN_IMAGE="${1:?usage: pack-image.sh ARMBIAN_IMAGE KERNEL_OUT UBOOT_PROPER OUTPUT_DIR REPO_ROOT ARMBIAN_COMMIT}"
+ARMBIAN_IMAGE="${1:?usage: pack-image.sh ARMBIAN_IMAGE KERNEL_OUT UBOOT_PROPER OUTPUT_DIR ARMBIAN_COMMIT}"
 KERNEL_OUT="${2:?missing kernel payload directory}"
 UBOOT_PROPER="${3:?missing verified U-Boot proper}"
 OUTPUT_DIR="${4:?missing output directory}"
-REPO_ROOT="${5:?missing repository root}"
-ARMBIAN_COMMIT="${6:?missing pinned Armbian commit}"
+ARMBIAN_COMMIT="${5:?missing pinned Armbian commit}"
 
 UBOOT_START_LBA=16384
 UBOOT_SECTORS=2861
@@ -93,7 +92,7 @@ ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
 mount "$ROOT_PART" "$MNT/root"
 ROOT="$MNT/root"
 [ -d "$ROOT/boot" ] || fail "Armbian /boot directory missing"
-[ -d "$ROOT/lib/modules" ] || fail "Armbian kernel modules directory missing"
+mkdir -p "$ROOT/lib/modules"
 
 install -m 0644 "$KERNEL_OUT/boot/Image" "$ROOT/boot/Image"
 install -D -m 0644 "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
