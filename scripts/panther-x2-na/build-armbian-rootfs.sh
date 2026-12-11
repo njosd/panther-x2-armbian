@@ -173,8 +173,8 @@ PY
     SHARE_LOG=yes
 )
 
-# Capture the state immediately after compile.sh returns, before any outer validation.
-panther_rootfs_export_diag "compile-returned" "" "$OUT_ROOTFS"
+# The Armbian extension already records final export and cleanup state.
+# Its shell function is not visible here because compile.sh runs in a subshell.
 
 ROOTFS_CACHE="$ARMBIAN_DIR/cache/rootfs"
 [ -d "$ROOTFS_CACHE" ] || fail "Armbian rootfs cache directory was not created"
