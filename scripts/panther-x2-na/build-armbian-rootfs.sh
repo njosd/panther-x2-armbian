@@ -196,6 +196,7 @@ for f in \
   lib/systemd/system/armbian-firstrun.service \
   etc/systemd/system/serial-getty@.service.d/override.conf \
   etc/netplan/00-default-use-network-manager.yaml \
+  etc/systemd/network/10-panther-x2-eth0.link \
   lib/systemd/system/NetworkManager.service \
   etc/fstab \
   etc/securetty \
@@ -205,6 +206,9 @@ done
 [ -x "$OUT_ROOTFS/usr/lib/armbian/armbian-firstlogin" ] || fail "Armbian first-login program is not executable"
 sudo grep -Fq 'armbian-firstlogin' "$OUT_ROOTFS/etc/profile.d/armbian-check-first-login.sh" || fail "root login hook does not invoke Armbian first-login"
 sudo grep -Fq 'renderer: NetworkManager' "$OUT_ROOTFS/etc/netplan/00-default-use-network-manager.yaml" || fail "Armbian default NetworkManager renderer is missing"
+sudo grep -Fxq 'Path=platform-fe010000.ethernet' "$OUT_ROOTFS/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 rule does not match the verified onboard Ethernet path"
+sudo grep -Fxq 'Type=ether' "$OUT_ROOTFS/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 rule does not restrict matching to Ethernet"
+sudo grep -Fxq 'Name=eth0' "$OUT_ROOTFS/etc/systemd/network/10-panther-x2-eth0.link" || fail "Panther X2 eth0 rule does not assign eth0"
 sudo grep -Fq -- '--autologin root' "$OUT_ROOTFS/etc/systemd/system/serial-getty@.service.d/override.conf" || fail "Armbian default serial root autologin is missing"
 sudo grep -Fxq 'ttyS2' "$OUT_ROOTFS/etc/securetty" || fail "Panther X2 serial console is not in securetty"
 sudo systemctl --root="$OUT_ROOTFS" is-enabled armbian-firstrun.service >/dev/null || fail "Armbian first-run service is not enabled"
@@ -234,6 +238,9 @@ kernel_source=none-provided-separately-by-NA
 uboot_build=none-provided-separately-by-NA
 networking_stack=NetworkManager
 networking_stack_selection=Armbian-default-for-BUILD_MINIMAL-no
+network_interface_name=eth0
+network_interface_name_rule=systemd-link-Path-platform-fe010000.ethernet
+network_interface_configuration=Armbian-default-NetworkManager-Netplan-DHCP-unchanged
 console_autologin=Armbian-default-CONSOLE_AUTOLOGIN-yes
 first_login=upstream-Armbian-first-login-and-first-run
 first_login_console_behavior=wait-for-Enter-then-set-root-password-and-create-default-user
