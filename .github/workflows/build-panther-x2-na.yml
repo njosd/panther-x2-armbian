@@ -75,6 +75,9 @@ jobs:
           grep -Fxq 'declare -g SERIALCON="ttyS2:1500000"' scripts/panther-x2-na/armbian/panther-x2.conf
           grep -Fxq 'enable_extension "panther-rootfs-export"' scripts/panther-x2-na/armbian/panther-x2.conf
           test -s scripts/panther-x2-na/armbian/panther-rootfs-export.sh
+          test -s scripts/panther-x2-na/armbian/10-panther-x2-eth0.link
+          grep -Fxq 'Path=platform-fe010000.ethernet' scripts/panther-x2-na/armbian/10-panther-x2-eth0.link
+          grep -Fxq 'Name=eth0' scripts/panther-x2-na/armbian/10-panther-x2-eth0.link
           if grep -Eq '^[[:space:]]*(declare -g )?(NETWORKING_STACK|EXTRAWIFI|CONSOLE_AUTOLOGIN|ROOTPWD)=' scripts/panther-x2-na/armbian/panther-x2.conf; then
             echo "ERROR: Panther board config overrides an Armbian userspace default." >&2
             exit 1
@@ -130,7 +133,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh', 'scripts/panther-x2-na/armbian/10-panther-x2-eth0.link', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
 
       - name: Build complete Armbian Noble ARM64 CLI root filesystem
         shell: bash
@@ -143,6 +146,8 @@ jobs:
           grep -Fxq 'rootfs_distribution=Armbian' work/rootfs/ROOTFS-MANIFEST.txt
           grep -Fxq 'build_minimal=no' work/rootfs/ROOTFS-MANIFEST.txt
           grep -Fxq 'networking_stack=NetworkManager' work/rootfs/ROOTFS-MANIFEST.txt
+          grep -Fxq 'network_interface_name=eth0' work/rootfs/ROOTFS-MANIFEST.txt
+          grep -Fxq 'network_interface_name_rule=systemd-link-Path-platform-fe010000.ethernet' work/rootfs/ROOTFS-MANIFEST.txt
           echo "Complete upstream Armbian rootfs and first-login validation: PASS"
 
       - name: Save pinned Armbian rootfs cache
@@ -150,7 +155,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh', 'scripts/panther-x2-na/armbian/10-panther-x2-eth0.link', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
 
       - name: Record cross-toolchain identity
         id: toolchain
