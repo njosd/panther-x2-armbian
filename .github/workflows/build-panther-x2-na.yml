@@ -128,14 +128,19 @@ jobs:
           git -C work/armbian-build checkout --detach "$ARMBIAN_BUILD_COMMIT"
           test "$(git -C work/armbian-build rev-parse HEAD)" = "$ARMBIAN_BUILD_COMMIT"
 
-      - name: Restore pinned Armbian rootfs cache
+      # The upstream package/rootfs archive is independent of Panther's
+      # post-build export hook and .link naming rule. Reuse it across those
+      # packaging-only changes; the script below fails closed on a cache miss.
+      - name: Restore reusable Armbian Noble CLI rootfs cache
         id: armbian-rootfs-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh', 'scripts/panther-x2-na/armbian/10-panther-x2-eth0.link', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-noble-cli-v1
+          restore-keys: |
+            panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-
 
-      - name: Build complete Armbian Noble ARM64 CLI root filesystem
+      - name: Export Panther rootfs from cached Armbian Noble CLI base
         shell: bash
         run: |
           set -euo pipefail
@@ -148,14 +153,15 @@ jobs:
           grep -Fxq 'networking_stack=NetworkManager' work/rootfs/ROOTFS-MANIFEST.txt
           grep -Fxq 'network_interface_name=eth0' work/rootfs/ROOTFS-MANIFEST.txt
           grep -Fxq 'network_interface_name_rule=systemd-link-Path-platform-fe010000.ethernet' work/rootfs/ROOTFS-MANIFEST.txt
-          echo "Complete upstream Armbian rootfs and first-login validation: PASS"
+          grep -Fxq 'rootfs_cache_reuse=verified-existing-Armbian-Noble-CLI-cache-no-package-rebuild' work/rootfs/ROOTFS-MANIFEST.txt
+          echo "Cached upstream Armbian rootfs export and first-login validation: PASS"
 
-      - name: Save pinned Armbian rootfs cache
-        if: always() && hashFiles('work/armbian-build/cache/rootfs/rootfs-arm64-noble-cli_*.tar.zst') != ''
+      - name: Save reusable Armbian Noble CLI rootfs cache
+        if: success() && steps.armbian-rootfs-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: work/armbian-build/cache/rootfs
-          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('scripts/panther-x2-na/armbian/panther-x2.conf', 'scripts/panther-x2-na/armbian/panther-rootfs-export.sh', 'scripts/panther-x2-na/armbian/10-panther-x2-eth0.link', 'scripts/panther-x2-na/build-armbian-rootfs.sh') }}
+          key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-noble-cli-v1
 
       - name: Record cross-toolchain identity
         id: toolchain
