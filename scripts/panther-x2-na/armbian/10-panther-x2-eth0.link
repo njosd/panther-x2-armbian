@@ -1,0 +1,8 @@
+# Stable name for the Panther X2 onboard Ethernet controller.
+# Match the verified udev ID_PATH, not the kernel's transient interface name.
+[Match]
+Path=platform-fe010000.ethernet
+Type=ether
+
+[Link]
+Name=eth0
