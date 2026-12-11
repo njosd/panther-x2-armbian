@@ -207,7 +207,7 @@ strings "$MNT/boot/boot.scr" | grep -Fq 'load mmc 1:1' || fail "boot.scr does no
 awk '$1 == "PARTLABEL=PANTHER_ROOT" && $2 == "/" && $3 == "ext3" { root=1 } $1 == "PARTLABEL=PANTHER_BOOT" && $2 == "/boot" && $3 == "ext4" { boot=1 } END { exit !(root && boot) }' "$MNT/root/etc/fstab" || fail "Armbian fstab partition entries are not correct"
 grep -Fq 'renderer: NetworkManager' "$MNT/root/etc/netplan/00-default-use-network-manager.yaml" || fail "Armbian NetworkManager default was not preserved"
 test -e "$MNT/root/root/.not_logged_in_yet" || fail "Armbian first-login marker missing from final rootfs"
-test -e "$MNT/root/etc/systemd/system/multi-user.target.wants/armbian-firstrun.service" || fail "Armbian first-run service is not enabled in final rootfs"
+systemctl --root="$MNT/root" is-enabled armbian-firstrun.service >/dev/null || fail "Armbian first-run service is not enabled in final rootfs"
 test -e "$MNT/root/etc/systemd/system/serial-getty@.service.d/override.conf" || fail "Armbian serial autologin override missing from final rootfs"
 
 # Record provenance inside the image and alongside the Etcher artifact.
