@@ -200,7 +200,7 @@ for f in \
   etc/fstab \
   etc/securetty \
   var/lib/dpkg/status; do
-  [ -e "$OUT_ROOTFS/$f" ] || fail "required Armbian default file is missing: $f"
+  sudo test -e "$OUT_ROOTFS/$f" || fail "required Armbian default file is missing: $f"
 done
 [ -x "$OUT_ROOTFS/usr/lib/armbian/armbian-firstlogin" ] || fail "Armbian first-login program is not executable"
 grep -Fq 'armbian-firstlogin' "$OUT_ROOTFS/etc/profile.d/armbian-check-first-login.sh" || fail "root login hook does not invoke Armbian first-login"
