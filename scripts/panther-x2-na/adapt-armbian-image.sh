@@ -25,7 +25,13 @@ done
 [ -d "$KERNEL_OUT/modules-root/lib/modules" ] || fail "kernel modules tree missing"
 [ "$(id -u)" -eq 0 ] || fail "image adaptation requires root"
 (cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS) || fail "kernel payload checksum mismatch"
-grep -Fxq 'CONFIG_EXT4_FS=y' "$KERNEL_OUT/kernel.config" || fail "kernel lacks built-in ext4 support"
+for option in \
+  CONFIG_MMC=y CONFIG_MMC_BLOCK=y \
+  CONFIG_MMC_SDHCI=y CONFIG_MMC_SDHCI_PLTFM=y CONFIG_MMC_SDHCI_OF_DWCMSHC=y \
+  CONFIG_MMC_DW=y CONFIG_MMC_DW_PLTFM=y CONFIG_MMC_DW_ROCKCHIP=y \
+  CONFIG_EFI_PARTITION=y CONFIG_EXT4_FS=y; do
+  grep -Fxq "$option" "$KERNEL_OUT/kernel.config" || fail "kernel lacks built-in root boot dependency: $option"
+done
 [ "$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256" ] || fail "U-Boot proper SHA-256 mismatch"
 [ "$(stat -c '%s' "$UBOOT_PROPER")" -eq $((UBOOT_SECTORS * 512)) ] || fail "unexpected U-Boot proper size"
 
