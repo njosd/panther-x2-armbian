@@ -86,7 +86,7 @@ MHI/NSS 补丁原本是为了处理上游 vendor driver 对外部 QSDK NSS callb
 - `.github/workflows/build-panther-x2-na.yml`：改为完整调用 Armbian 原版镜像构建，然后进行必要的内核/启动组件适配。
 - `scripts/panther-x2-na/armbian/panther-x2.conf`：移除 rootfs export extension，仅保留板级身份和启动相关硬件信息。
 - `scripts/panther-x2-na/build-kernel.sh`：移除 MHI/NSS 补丁；保留 ARM64 defconfig，并启用内建 ext4。
-- `scripts/panther-x2-na/pack-image.sh`：改为适配 Armbian 原始镜像副本，不再新建分区或复制 rootfs。
+- `scripts/panther-x2-na/adapt-armbian-image.sh`：改为适配 Armbian 原始镜像副本，不再新建分区或复制 rootfs。
 - 删除 `build-armbian-rootfs.sh`、`panther-rootfs-export.sh`、旧 `boot.cmd` 和 MHI/NSS patch。
 
 ## 尚未验证
