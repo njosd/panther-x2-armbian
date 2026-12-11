@@ -32,7 +32,12 @@ for f in \
   "$ROOTFS_DIR/lib/systemd/system/armbian-firstrun.service" \
   "$ROOTFS_DIR/ROOTFS-MANIFEST.txt" \
   "$ROOTFS_DIR/ROOTFS-PACKAGES.txt"; do
-  [ -s "$f" ] || fail "required input missing: $f"
+  if [ "$f" = "$ROOTFS_DIR/root/.not_logged_in_yet" ]; then
+    # Armbian creates this first-login marker as an intentionally empty file.
+    [ -e "$f" ] || fail "required input missing: $f"
+  else
+    [ -s "$f" ] || fail "required input missing or empty: $f"
+  fi
 done
 [ -L "$ROOTFS_DIR/sbin/init" ] || [ -x "$ROOTFS_DIR/sbin/init" ] || fail "Armbian /sbin/init link or executable missing"
 [ "$(id -u)" -eq 0 ] || fail "image assembly requires root"
