@@ -39,7 +39,7 @@ NA workflow run `48678900594` 的日志证明，Armbian 的 `./compile.sh build`
 1. 从固定 commit 检出 Armbian build。
 2. 仅安装 Panther X2 board config，不启用自定义 rootfs extension。
 3. 调用 Armbian 原版 `./compile.sh build`，由 Armbian 自己完成 rootfs 初始化、软件包安装、首次登录配置、网络默认设置、分区和镜像生成。
-4. 内核独立构建，沿用目标内核版本的 ARM64 defconfig，只增加原版 Armbian ext4 根分区所必需的内建 ext4 支持。
+4. 内核独立构建，沿用目标内核版本的 ARM64 defconfig，只增加原版 Armbian ext4 根分区所必需的内建 ext4 支持；仅排除 vendor tree 中无对应板载硬件的 Quectel Qualcomm PCIe-MHI 蜂窝调制解调器驱动，保留通用 PCI/PCIe 支持。
 5. 在 Armbian 原始镜像副本上写入已经固定校验的 U-Boot proper，并替换 Panther X2 必需的 Image、DTB 和 boot.scr。
 6. 将内核模块安装到对应的 `/lib/modules/<release>`。
 7. 构建来源、内核配置和校验信息作为镜像外部 artifact 上传，不写入最终系统。
@@ -62,13 +62,13 @@ NA workflow run `48678900594` 的日志证明，Armbian 的 `./compile.sh build`
 - 将 rootfs/kernel manifest 写入最终系统。
 - 手工修改 hostname、hosts 和 fstab。
 - 为构建诊断而强制关闭 Armbian APT cache 的环境变量。
-- 与 Panther X2 无关的 PCIe MHI / QCA NSS 源码补丁。
+- 与 Panther X2 无关的 PCIe MHI / QCA NSS 源码补丁；改为仅从 PCI 构建列表排除 Quectel PCIe-MHI 蜂窝调制解调器驱动，不影响通用 PCI/PCIe。
 
 MHI/NSS 补丁原本是为了处理上游 vendor driver 对外部 QSDK NSS callback 的错误依赖；它不是 Panther X2 硬件适配。新流程不再改写该驱动源码。如果原生 defconfig 的完整模块构建再次遇到此依赖，应把它作为上游源码/配置兼容问题单独分析，而不是在镜像中夹带项目补丁。
 
 ## 软件裁剪原则
 
-当前不额外裁剪 Armbian 软件包，不关闭 Wi-Fi、Bluetooth、USB、PCIe 或其他硬件驱动。只有在确认某项硬件/驱动不适用于 Panther X2，且有明确证据证明裁剪必要时，才提出有针对性的裁剪。不能仅因为当前暂时不用某功能就删除其支持。
+当前不额外裁剪 Armbian 软件包，不关闭 Wi-Fi、Bluetooth、USB、通用 PCI/PCIe 或其他硬件支持。内核 vendor tree 中有一个 Quectel Qualcomm PCIe-MHI 蜂窝调制解调器驱动，它不是 PCIe 控制器或通用 PCIe 支持；当前 Panther X2 板载硬件清单没有对应的 Quectel MHI 调制解调器，因此只从构建列表排除这一专用驱动。若后续确认存在对应设备，再恢复。其他裁剪必须有明确硬件证据。不能仅因为当前暂时不用某功能就删除其支持。
 
 ## 缓存和 workflow
 
@@ -85,7 +85,7 @@ MHI/NSS 补丁原本是为了处理上游 vendor driver 对外部 QSDK NSS callb
 
 - `.github/workflows/build-panther-x2-na.yml`：改为完整调用 Armbian 原版镜像构建，然后进行必要的内核/启动组件适配。
 - `scripts/panther-x2-na/armbian/panther-x2.conf`：移除 rootfs export extension，仅保留板级身份和启动相关硬件信息。
-- `scripts/panther-x2-na/build-kernel.sh`：移除 MHI/NSS 补丁；保留 ARM64 defconfig，并启用内建 ext4。
+- `scripts/panther-x2-na/build-kernel.sh`：移除 MHI/NSS 补丁；保留 ARM64 defconfig，启用内建 ext4，并仅排除 Quectel PCIe-MHI 蜂窝调制解调器驱动。
 - `scripts/panther-x2-na/adapt-armbian-image.sh`：改为适配 Armbian 原始镜像副本，不再新建分区或复制 rootfs。
 - 删除 `build-armbian-rootfs.sh`、`panther-rootfs-export.sh`、旧 `boot.cmd` 和 MHI/NSS patch。
 
