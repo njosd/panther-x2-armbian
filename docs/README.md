@@ -1,5 +1,7 @@
 # 文档总索引
 
+> **当前项目状态（2026-12-11）：项目 C 是唯一活动项目。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
+
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
 ## 独立内核版本筛选线：通用 Etcher 打包体系
@@ -52,7 +54,7 @@
 - [2026-11 报告索引](reports/2026-11/README.md)：项目 A 文件及独立历史专题索引。
 - [G4-P-R Provider / Regulator 只读运行时观察（2026-11-27）](reports/2026-11/PANTHER-X2-G4-PR-REGULATOR-READONLY-RUNTIME-OBSERVATION-20261127.md)：RK809 provider 与九路 IO-domain supply 的只读运行时映射及状态记录；不构成 IO-domain consumer 放行。
 
-新对话、新任务和仓库更新必须先回读项目 A 总路线图及实施计划。历史路线文件如与其冲突，以项目 A 文档为准。
+项目 A 与项目 B 已于 2026-12-11 关闭归档。新对话、新任务和仓库更新必须先回读 [项目状态索引](../projects/README.md) 与 [项目 C 路线](../projects/project-c/README.md)。项目 A/B 文档仅作为历史证据和参考；与项目 C 冲突时，以项目 C 文档为准。
 
 
 ## 补充设计复核（不改变当前执行主线）
