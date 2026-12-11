@@ -134,6 +134,11 @@ grep -Fq 'armbianEnv.txt' "$ROOT/boot/boot.cmd" || \
   fail "original Armbian boot.cmd does not import armbianEnv.txt"
 grep -Fq 'fdt apply' "$ROOT/boot/boot.cmd" || \
   fail "original Armbian boot.cmd does not preserve DT overlay handling"
+# BOARDFAMILY=rk35xx must produce the pinned rk35xx family boot script.
+grep -Fxq 'setenv serialcon "ttyS2"' "$ROOT/boot/boot.cmd" || \
+  fail "Armbian image does not contain the expected rk35xx boot script"
+grep -Fxq 'setenv rootdev ""' "$ROOT/boot/boot.cmd" || \
+  fail "unexpected Armbian rk35xx root-device boot logic"
 
 # The replacement kernel has built-in MMC/GPT/ext4 root support. Do not load
 # an initramfs generated for Armbian's unrelated kernel release. Adapt only
