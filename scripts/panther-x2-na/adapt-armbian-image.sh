@@ -103,21 +103,30 @@ rm -rf "$ROOT/lib/modules/$KERNEL_RELEASE"
 cp -a "$KERNEL_OUT/modules-root/lib/modules/$KERNEL_RELEASE" "$ROOT/lib/modules/"
 depmod -b "$ROOT" "$KERNEL_RELEASE"
 
-cat > "$ROOT/boot/boot.cmd" <<BOOTCMD
-setenv bootargs 'console=ttyS2,1500000n8 root=UUID=$ROOT_UUID rootfstype=ext4 rootwait rw'
-if mmc dev 1; then
-  if load mmc 1:1 0x00280000 /boot/Image; then
-    if load mmc 1:1 0x0a100000 /boot/dtb/rockchip/rk3566-panther-x2.dtb; then
-      booti 0x00280000 - 0x0a100000
-    fi
-  fi
-fi
-echo "ERROR: Panther X2 kernel boot failed"
-BOOTCMD
-mkimage -A arm -O linux -T script -C none -n "Panther X2 $KERNEL_RELEASE" \
-  -d "$ROOT/boot/boot.cmd" "$ROOT/boot/boot.scr" >/dev/null
-# Keep a root-level copy for U-Boot environments that scan only the partition root.
-install -m 0644 "$ROOT/boot/boot.scr" "$ROOT/boot.scr"
+# Preserve Armbian's native boot flow, environment, initramfs and overlays.
+# The board configuration supplies BOOT_FDT_FILE and SERIALCON; the original
+# Armbian boot.scr consumes armbianEnv.txt and loads Image/uInitrd/DTB.
+for required in \
+  "$ROOT/boot/boot.scr" \
+  "$ROOT/boot/boot.cmd" \
+  "$ROOT/boot/armbianEnv.txt" \
+  "$ROOT/boot/uInitrd"; do
+  [ -s "$required" ] || fail "required original Armbian boot component missing: $required"
+done
+grep -Eq 'fdtfile=.*rk3566-panther-x2[.]dtb' "$ROOT/boot/armbianEnv.txt" || \
+  fail "Armbian armbianEnv.txt does not select the Panther X2 DTB"
+grep -Fq 'armbianEnv.txt' "$ROOT/boot/boot.cmd" || \
+  fail "original Armbian boot.cmd does not import armbianEnv.txt"
+grep -Fq 'uInitrd' "$ROOT/boot/boot.cmd" || \
+  fail "original Armbian boot.cmd does not load its initramfs"
+grep -Fq 'fdt apply' "$ROOT/boot/boot.cmd" || \
+  fail "original Armbian boot.cmd does not preserve DT overlay handling"
+
+# Remove modules for the unrelated kernel shipped by the generic image.
+# Keep only the exact release built above.
+while IFS= read -r old_modules; do
+  [ "$old_modules" = "$ROOT/lib/modules/$KERNEL_RELEASE" ] || rm -rf "$old_modules"
+done < <(find "$ROOT/lib/modules" -mindepth 1 -maxdepth 1 -type d -print)
 
 DTB_MODEL="$(fdtget -t s "$ROOT/boot/dtb/rockchip/rk3566-panther-x2.dtb" / model 2>/dev/null || true)"
 [ "$DTB_MODEL" = "Panther X2" ] || fail "selected DTB model is not Panther X2"
@@ -144,7 +153,7 @@ UBOOT_SHA="$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')"
   echo "kernel_source_repository=$(sed -n 's/^source_repository=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
   echo "kernel_source_commit=$(sed -n 's/^source_commit=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
   echo "kernel_release=$KERNEL_RELEASE"
-  echo "kernel_config=upstream-arm64-defconfig-plus-builtin-ext4"
+  echo "kernel_config=upstream-arm64-defconfig-plus-builtin-root-storage-and-ext4"\n  echo "armbian_boot_flow=original-boot.scr-and-boot.cmd-preserved"\n  echo "armbian_initramfs=original-uInitrd-preserved"\n  echo "armbian_env=original-armbianEnv.txt-preserved"
   echo "dtb_sha256=$(sha256sum "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
   echo "u_boot_proper_sha256=$UBOOT_SHA"
   echo "u_boot_proper_lba=$UBOOT_START_LBA"
