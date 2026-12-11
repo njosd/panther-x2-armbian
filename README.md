@@ -1,62 +1,40 @@
-# Panther X2 Armbian / 项目 A
+# Panther X2 Armbian / 项目 C
 
-本仓库用于 Panther X2（RK3566）的系统构建、启动架构与硬件能力研究。当前统一执行主线为**项目 A：最小系统与基础网络验证**；不自动部署、不操作设备。
+本仓库当前唯一活动主线为**项目 C：Armbian 6.1.193 常驻系统与家庭照片中心平台**。项目 A、项目 B 已关闭归档，历史资料完整保留。
 
-## 独立内核版本筛选线：通用 Etcher 打包体系
+## 项目状态
 
-- [N10 Linux 6.1.142 有线网络黄金基线与结项](docs/reports/2026-12/PANTHER-X2-N10-6.1.142-ETHERNET-GOLDEN-BASELINE-AND-CLOSEOUT-20261209.md)：2026-12-09 实机验收 PASS；Debian 12、RTL8211F 1Gbps/Full、DHCP、启动摘要和 ttyS2 root 自动登录均已验证。6.1.142 保留为黄金基线。
-- 原 N10 单版本 Workflow 已原位改造为通用打包体系：输入内核版本和准确 commit，保留固定配置与 DTS 选择规则，复用根文件系统、网络服务、分区布局及镜像检查；缓存按完整 commit 隔离，产物与清单动态命名。
-- **追加实机样本：Linux 6.1.160 / 6.1.161**。两个版本均从 SU08G TF 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路并完成 DHCP；[脱敏 UART 日志与来源清单](docs/reports/2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)。6.1.161 是当前新增的网络正常基线。
+- [项目总索引](projects/README.md)
+- [项目 C：当前唯一活动项目](projects/project-c/README.md)
+- [项目 A：已关闭归档](projects/project-a/README.md)
+- [项目 B：已关闭归档](projects/project-b/README.md)
 
-## 当前唯一执行基线
+## 项目 C 当前基线
 
-- [项目 A 总路线图](docs/reports/2026-11/PANTHER-X2-PROJECT-A-MASTER-ROADMAP-20261121.md)：唯一权威架构、决策原则、U-Boot 论证、组件边界和阶段总览。
-- [项目 A 分阶段实施计划](docs/reports/2026-11/PANTHER-X2-PROJECT-A-IMPLEMENTATION-PLAN-20261121.md)：B0—B7 及 B0.1、B1.1 等可执行步骤、验收和停止条件。
-- [B1 纯 RAM 干净基线构建实施记录](docs/reports/2026-11/PANTHER-X2-PROJECT-A-B1-CLEAN-RAM-BUILD-IMPLEMENTATION-20261122.md)：B1 构建输入、隔离边界、workflow 和未验证事项。
-- [文档总索引](docs/README.md)：主题文档、证据与历史路线映射。
+- [6.1.193 构建基线与实机硬件核查报告](docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)
+- 构建工作流：`.github/workflows/build-panther-x2-na.yml`
+- 构建脚本：`scripts/panther-x2-na/`
+- Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
+- Kernel：`unifreq/linux-6.1.y@0be2604739501bcf7f73769528fc0fcd4f499e71`
+- 实际 kernel release：`6.1.193-g0be260473950-dirty`
+- 已成功构建 Actions run：`48721071146`
+- 现有 Etcher 镜像 SHA-256：`de95bafa1b2b31f0caa7b4530809bfbec7f66d17e59ec200557164654e21dd8b`
+- 当前实机验证介质：SU08G TF；eMMC 6.1.116 与 Docker 程序/数据尚未改动。
 
-## 项目 A 当前方向
+## 当前任务顺序
 
-固定已实机验证的 JP-TvBox U-Boot proper 作为 B1—B3 测试入口。项目 A 的网络目标仅为 Panther X2 板载有线千兆以太网口。B1 先建立不含网络功能变量的干净 RAM Linux 基线，隔离板载 Ethernet 的 GMAC/STMMAC/DWMAC、MDIO/PHY 及网络协议和用户空间工具；基线通过后，再按单变量顺序逐项引入板载有线 Ethernet 所需组件，最后验证静态 IP/ARP/ICMP 和 TCP/UDP。Wi-Fi/无线网络、蓝牙及其控制器、驱动、固件、协议和用户空间组件永久排除在项目 A 的研究、构建、测试、验收和后续引入范围之外；USB/PCIe 外接网卡亦排除。B1—B3 不替换 U-Boot proper，不引入完整发行版服务。eMMC pre-Linux 写入安全门未通过前，不写实验卡、不启动实验固件。
+1. 在现有 NA rootfs 构建阶段加入 systemd `.link` 规则，将板载网卡命名为 `eth0`；不改内核/DTS，不改变 NetworkManager、Netplan 和 DHCP 默认行为。仍使用唯一 NA workflow，重新生成 6.1.193 Etcher 镜像并在 SU08G TF 验证。
+2. 对 eMMC 现有 6.1.116 与 Docker 环境做只读盘点，明确 Compose、容器、镜像、named volumes、bind mounts、数据库、媒体文件及外部挂载位置。
+3. 制定独立备份、校验、恢复演练和回滚方案。未确认完整可恢复前，不覆盖 eMMC。
+4. 只有在迁移方案通过并获得用户对具体写入操作的单独明确授权后，才迁移 6.1.193 到 eMMC。
+5. 再验证 Docker、Immich、存储、备份恢复及后续 RKNN/NPU 适配。
 
-项目 A 不开展项目 B 的网卡故障根因调查或 GMAC/MDIO/PHY 专项根因排障；相关历史报告保留为独立专题证据。但项目 A 必须将这些历史线索作为风险输入，在 B1 隔离所有可能干扰网络验证的组件，并在干净基线通过后逐项受控引入。组件隔离和单变量验证属于项目 A 的实验设计，不等于恢复项目 B。
+## 强制约束
 
-## 项目 B 历史成果继承
-
-项目 B（此前历史故障排除与技术研究）目前封存，但其全部相关历史报告、源码分析、实验记录和结论均可供项目 A 继承使用。项目 A 必须先查阅相关既有成果；项目 B 已完成且证据充分的实验直接采用，不得重复。引用时保留原结论的证据等级和适用条件。只有旧证据不足、环境实质变化或存在明确缺口时，才提出有针对性的最小补充验证。使用项目 B 成果不代表恢复项目 B。
-
-## 研究与安全原则
-
-- 目标硬件：Panther X2 / RK3566；实机内存 4GB。
-- Kernel、DTB、initramfs 和工具版本必须锁定并记录来源与 SHA-256。
-- 新系统从头构建，上游优先；6.1.116 只作历史正常行为参照，不复刻其用户空间。
-- 不写 eMMC、不修改当前运行系统；未经明确授权不安装软件或修改系统配置。
-- 写卡、固件写入和其他破坏性操作前，必须重新确认设备身份、影响范围和授权。
-- 所有结论区分已验证、静态审计确认、待验证和推测/候选。
-
-## 本机工作区与归档管理（强制规定）
-
-本项目在用户 Mac 上的工作文件必须集中管理，禁止将项目文件、脚本、下载件或临时文件随意散落到用户主目录、Downloads、其他 Desktop 目录、/tmp 或其他未指定位置。
-
-- **统一归档根目录：** ~/Desktop/Panther-X2/。现有分类归档目录（内核包、Bootloader/Firmware、恢复镜像、硬件审计、配置参考、eMMC 备份、清单和 TF 卡归档等）保持原位，不随意移动、重命名或覆盖。
-- **唯一 Git 工作副本：** ~/Desktop/Panther-X2/10-Git-Workspace/panther-x2-armbian/。Git clone、分支切换、提交、源码和仓库脚本操作均在此工作副本内进行；不得擅自另建第二份工作副本。
-- **项目临时文件：** 放在上述 Git 工作副本内明确命名的临时目录，或归档根目录下对应的分类目录；任务完成后检查并清理临时文件。不得使用用户主目录或系统临时目录作为默认落点。
-- **下载与生成物：** 下载前先确定文件性质和归档类别，直接保存到 Git 工作副本内的对应位置或归档根目录下对应分类目录。镜像、备份等大文件不得混入源码工作副本；不得为图方便另存到任意目录。
-- **复用优先：** 优先使用仓库中已有脚本、工具和本机已存在的文件；不得无必要重复下载、复制或生成副本。
-- **执行前核对：** 任何本机文件操作前，先核对当前工作目录和目标绝对路径；路径不明确时先询问，不得猜测、递归扫描用户目录或要求扩大 macOS 磁盘访问权限。
-- **目录创建授权：** 可以在归档根目录下按本规则建立缺少的工作区目录；创建前检查目标是否已存在，绝不覆盖或清理现有归档资料。该规则本身不代表已经在用户 Mac 上创建目录或执行 clone。
-
-该规定适用于本项目后续所有对话、脚本执行、构建、审计、下载和归档操作；与临时便利或工具默认路径冲突时，以本规定为准。
-
-## 其他长期方向
-
-正式用户空间、存储、NPU/RKNN、Immich 与家庭照片中心属于后续独立阶段，不是项目 A 最小验证系统的组成部分。
-
-## 证据与构建
-
-- [阶段性报告索引](docs/reports/index.md)
-- [2026-11 报告索引](docs/reports/2026-11/README.md)
-- [原始证据归档规范](evidence/README.md)
-- config/versions.env：版本与构建基线。
-- manifests/build-manifest.template：构建记录模板。
-- 构建和审计 workflow 位于 .github/workflows/；按阶段计划决定是否触发，不自动执行。
+- 复用现有 NA 打包程序，不复制出第二套打包器，不创建并行 workflow。
+- 一个镜像只运行一个 Actions 构建流程；保留分步构建、缓存复用和单一 Etcher artifact。
+- 当前阶段是研究和验证；未经明确授权，不安装软件、不启停服务、不修改系统配置、不写 TF/eMMC。
+- SN64G 64GB TF 参考卡保持原样；SU08G 是当前测试卡。
+- eMMC 旧系统、Docker 配置和数据必须优先保护；不能假定 Docker 数据全部位于 `/var/lib/docker`。
+- 保留项目 A/B 的历史文档、证据和分支；归档不等于删除。
+- 结论明确区分已验证、静态审计确认、待验证和推测。
