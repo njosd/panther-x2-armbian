@@ -77,6 +77,25 @@ function post_post_debootstrap_tweaks__panther_export_rootfs() {
     --exclude='/tmp/***' \
     "$SDCARD/" "$export_dir/"
 
+  # Give the verified Panther X2 onboard Ethernet controller a stable eth0 name.
+  # Match the udev ID_PATH captured on the running 6.1.193 reference system.
+  local eth0_link_src="$repo_root/scripts/panther-x2-na/armbian/10-panther-x2-eth0.link"
+  local eth0_link_dst="$export_dir/etc/systemd/network/10-panther-x2-eth0.link"
+  [[ -s "$eth0_link_src" ]] || {
+    echo "ERROR: Panther X2 eth0 systemd link rule is missing." >&2
+    return 1
+  }
+  install -d -m 0755 "$export_dir/etc/systemd/network"
+  install -m 0644 "$eth0_link_src" "$eth0_link_dst"
+  grep -Fxq 'Path=platform-fe010000.ethernet' "$eth0_link_dst" || {
+    echo "ERROR: Panther X2 eth0 rule does not match the verified onboard Ethernet path." >&2
+    return 1
+  }
+  grep -Fxq 'Name=eth0' "$eth0_link_dst" || {
+    echo "ERROR: Panther X2 eth0 rule does not assign eth0." >&2
+    return 1
+  }
+
   # Recreate empty runtime mountpoints after excluding their build-host contents.
   install -d -m 0755 "$export_dir/dev" "$export_dir/dev/pts" \
     "$export_dir/proc" "$export_dir/sys" "$export_dir/run"
