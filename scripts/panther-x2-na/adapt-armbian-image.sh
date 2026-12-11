@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ARMBIAN_IMAGE="${1:?usage: pack-image.sh ARMBIAN_IMAGE KERNEL_OUT UBOOT_PROPER OUTPUT_DIR ARMBIAN_COMMIT}"
+ARMBIAN_IMAGE="${1:?usage: adapt-armbian-image.sh ARMBIAN_IMAGE KERNEL_OUT UBOOT_PROPER OUTPUT_DIR ARMBIAN_COMMIT}"
 KERNEL_OUT="${2:?missing kernel payload directory}"
 UBOOT_PROPER="${3:?missing verified U-Boot proper}"
 OUTPUT_DIR="${4:?missing output directory}"
