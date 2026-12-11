@@ -123,6 +123,8 @@ jobs:
         with:
           path: work/armbian-build/cache/rootfs
           key: panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-${{ hashFiles('config/versions.env', 'scripts/panther-x2-na/armbian/panther-x2.conf') }}
+          restore-keys: |
+            panther-x2-na-armbian-rootfs-${{ env.ARMBIAN_BUILD_COMMIT }}-
 
       - name: Build original Armbian image
         shell: bash
@@ -230,7 +232,7 @@ jobs:
           sudo bash scripts/panther-x2-na/pack-image.sh \
             work/armbian-output/armbian-upstream.img \
             work/kernel work/input/u-boot-proper.itb \
-            work/output "$GITHUB_WORKSPACE" "$ARMBIAN_BUILD_COMMIT"
+            work/output "$ARMBIAN_BUILD_COMMIT"
           test "$(find work/output -maxdepth 1 -type f -name '*.img' | wc -l)" -eq 1
           test -s work/output/IMAGE-MANIFEST.txt
           sha256sum work/output/*.img
