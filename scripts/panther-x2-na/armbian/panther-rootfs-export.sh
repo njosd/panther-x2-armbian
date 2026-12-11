@@ -10,9 +10,11 @@ function panther_rootfs_export_diag() {
   local source_root="${2:-}"
   local export_root="${3:-}"
   local path
+  local -a paths=()
+  [[ -n "$source_root" ]] && paths+=("$source_root" "$source_root/root" "$source_root/root/.not_logged_in_yet")
+  [[ -n "$export_root" ]] && paths+=("$export_root" "$export_root/root" "$export_root/root/.not_logged_in_yet")
   echo "PANTHER_ROOTFS_DIAG_BEGIN stage=$stage timestamp=$(date --iso-8601=ns)"
-  for path in "$source_root" "$source_root/root" "$source_root/root/.not_logged_in_yet" "$export_root" "$export_root/root" "$export_root/root/.not_logged_in_yet"; do
-    [[ -n "$path" ]] || continue
+  for path in "${paths[@]}"; do
     echo "PANTHER_ROOTFS_DIAG_PATH path=$path"
     if [[ -e "$path" || -L "$path" ]]; then
       stat -c 'PANTHER_ROOTFS_DIAG_STAT type=%F mode=%a uid=%u gid=%g inode=%i size=%s mtime=%y ctime=%z path=%n' "$path" || true
