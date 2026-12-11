@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ARMBIAN_IMAGE="${1:?usage: pack-image.sh ARMBIAN_IMAGE KERNEL_OUT UBOOT_PROPER OUTPUT_DIR ARMBIAN_COMMIT}"
+KERNEL_OUT="${2:?missing kernel payload directory}"
+UBOOT_PROPER="${3:?missing verified U-Boot proper}"
+OUTPUT_DIR="${4:?missing output directory}"
+ARMBIAN_COMMIT="${5:?missing pinned Armbian commit}"
+
+UBOOT_START_LBA=16384
+UBOOT_SECTORS=2861
+EXPECTED_UBOOT_SHA256=a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce
+ROOT_START_LBA=32768
+fail(){ echo "ERROR: $*" >&2; exit 1; }
+
+for f in \
+  "$ARMBIAN_IMAGE" "$UBOOT_PROPER" \
+  "$KERNEL_OUT/boot/Image" \
+  "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
+  "$KERNEL_OUT/kernel.config" \
+  "$KERNEL_OUT/KERNEL-MANIFEST.txt" \
+  "$KERNEL_OUT/KERNEL-SHA256SUMS"; do
+  [ -s "$f" ] || fail "required input missing: $f"
+done
+[ -d "$KERNEL_OUT/modules-root/lib/modules" ] || fail "kernel modules tree missing"
+[ "$(id -u)" -eq 0 ] || fail "image adaptation requires root"
+(cd "$KERNEL_OUT" && sha256sum -c KERNEL-SHA256SUMS) || fail "kernel payload checksum mismatch"
+grep -Fxq 'CONFIG_EXT4_FS=y' "$KERNEL_OUT/kernel.config" || fail "kernel lacks built-in ext4 support"
+[ "$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')" = "$EXPECTED_UBOOT_SHA256" ] || fail "U-Boot proper SHA-256 mismatch"
+[ "$(stat -c '%s' "$UBOOT_PROPER")" -eq $((UBOOT_SECTORS * 512)) ] || fail "unexpected U-Boot proper size"
+
+KERNEL_RELEASE="$(sed -n 's/^kernel_release=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+REQUESTED_VERSION="$(sed -n 's/^requested_kernel_version=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+[ -n "$KERNEL_RELEASE" ] && [ -n "$REQUESTED_VERSION" ] || fail "kernel identity missing"
+
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
+IMAGE="$OUTPUT_DIR/panther-x2-linux-$KERNEL_RELEASE-NA-Armbian.img"
+cp --reflink=auto --sparse=always "$ARMBIAN_IMAGE" "$IMAGE"
+test -s "$IMAGE"
+
+# The pinned Armbian image has one GPT root partition beginning at LBA 32768.
+# Keep its partition table, ext4 filesystem, UUID, fstab and first-boot setup.
+sgdisk -v "$IMAGE" >/dev/null || fail "Armbian image GPT is invalid"
+PART_START="$(sgdisk -i 1 "$IMAGE" | sed -n 's/^First sector: *\([0-9]*\).*/\1/p')"
+[ "$PART_START" = "$ROOT_START_LBA" ] || fail "unexpected Armbian root partition start: $PART_START"
+PART_COUNT="$(sgdisk -p "$IMAGE" | awk '/^[[:space:]]*[0-9]+[[:space:]]/ {n++} END {print n+0}')"
+[ "$PART_COUNT" -eq 1 ] || fail "expected the original single-partition Armbian image"
+
+# Existing eMMC SPL is the boot prerequisite. Place only U-Boot proper in
+# the reserved pre-partition area of the TF image.
+RESERVED="$(dd if="$IMAGE" bs=512 skip="$UBOOT_START_LBA" count="$UBOOT_SECTORS" status=none | sha256sum | awk '{print $1}')"
+ZERO_SHA="$(head -c $((UBOOT_SECTORS * 512)) /dev/zero | sha256sum | awk '{print $1}')"
+[ "$RESERVED" = "$ZERO_SHA" ] || fail "U-Boot proper target area is not empty"
+dd if="$UBOOT_PROPER" of="$IMAGE" bs=512 seek="$UBOOT_START_LBA" conv=notrunc,fsync status=none
+
+MNT="$(mktemp -d)"
+LOOP=""
+NODES=()
+cleanup(){
+  set +e
+  mountpoint -q "$MNT/root" && umount "$MNT/root"
+  [ -z "$LOOP" ] || losetup -d "$LOOP"
+  for n in "${NODES[@]}"; do rm -f "$n"; done
+  rmdir "$MNT" 2>/dev/null
+}
+ensure_nodes(){
+  local name="${1##*/}" p base major minor
+  for p in /sys/block/"$name"/"$name"p*; do
+    [ -r "$p/dev" ] || continue
+    base="${p##*/}"
+    IFS=: read -r major minor < "$p/dev"
+    if [ ! -b "/dev/$base" ]; then
+      mknod "/dev/$base" b "$major" "$minor"
+      chmod 0600 "/dev/$base"
+      NODES+=("/dev/$base")
+    fi
+  done
+}
+trap cleanup EXIT
+
+mkdir -p "$MNT/root"
+LOOP="$(losetup --find --show --partscan "$IMAGE")"
+partprobe "$LOOP"
+udevadm settle || true
+ensure_nodes "$LOOP"
+ROOT_PART="${LOOP}p1"
+[ -b "$ROOT_PART" ] || fail "Armbian root partition device missing"
+[ "$(blkid -s TYPE -o value "$ROOT_PART")" = "ext4" ] || fail "Armbian root partition is not ext4"
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+[ -n "$ROOT_UUID" ] || fail "Armbian root filesystem UUID missing"
+mount "$ROOT_PART" "$MNT/root"
+ROOT="$MNT/root"
+[ -d "$ROOT/boot" ] || fail "Armbian /boot directory missing"
+mkdir -p "$ROOT/lib/modules"
+
+install -m 0644 "$KERNEL_OUT/boot/Image" "$ROOT/boot/Image"
+install -D -m 0644 "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" \
+  "$ROOT/boot/dtb/rockchip/rk3566-panther-x2.dtb"
+
+# Install only the modules belonging to this requested kernel release.
+rm -rf "$ROOT/lib/modules/$KERNEL_RELEASE"
+cp -a "$KERNEL_OUT/modules-root/lib/modules/$KERNEL_RELEASE" "$ROOT/lib/modules/"
+depmod -b "$ROOT" "$KERNEL_RELEASE"
+
+cat > "$ROOT/boot/boot.cmd" <<BOOTCMD
+setenv bootargs 'console=ttyS2,1500000n8 root=UUID=$ROOT_UUID rootfstype=ext4 rootwait rw'
+if mmc dev 1; then
+  if load mmc 1:1 0x00280000 /boot/Image; then
+    if load mmc 1:1 0x0a100000 /boot/dtb/rockchip/rk3566-panther-x2.dtb; then
+      booti 0x00280000 - 0x0a100000
+    fi
+  fi
+fi
+echo "ERROR: Panther X2 kernel boot failed"
+BOOTCMD
+mkimage -A arm -O linux -T script -C none -n "Panther X2 $KERNEL_RELEASE" \
+  -d "$ROOT/boot/boot.cmd" "$ROOT/boot/boot.scr" >/dev/null
+
+DTB_MODEL="$(fdtget -t s "$ROOT/boot/dtb/rockchip/rk3566-panther-x2.dtb" / model 2>/dev/null || true)"
+[ "$DTB_MODEL" = "Panther X2" ] || fail "selected DTB model is not Panther X2"
+sync
+umount "$ROOT"
+losetup -d "$LOOP"
+LOOP=""
+for n in "${NODES[@]}"; do rm -f "$n"; done
+NODES=()
+rmdir "$MNT"
+trap - EXIT
+
+sgdisk -v "$IMAGE" >/dev/null || fail "adapted Armbian image GPT is invalid"
+IMAGE_SHA="$(sha256sum "$IMAGE" | awk '{print $1}')"
+UBOOT_SHA="$(sha256sum "$UBOOT_PROPER" | awk '{print $1}')"
+{
+  echo "image_profile=Panther-X2-Armbian-upstream-userspace"
+  echo "armbian_build_repository=https://github.com/armbian/build"
+  echo "armbian_build_commit=$ARMBIAN_COMMIT"
+  echo "armbian_board=panther-x2"
+  echo "armbian_release=noble"
+  echo "armbian_rootfs=original-Armbian-ext4-image"
+  echo "armbian_userspace_customization=none"
+  echo "kernel_source_repository=$(sed -n 's/^source_repository=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+  echo "kernel_source_commit=$(sed -n 's/^source_commit=//p' "$KERNEL_OUT/KERNEL-MANIFEST.txt")"
+  echo "kernel_release=$KERNEL_RELEASE"
+  echo "kernel_config=upstream-arm64-defconfig-plus-builtin-ext4"
+  echo "dtb_sha256=$(sha256sum "$KERNEL_OUT/boot/dtb/rockchip/rk3566-panther-x2.dtb" | awk '{print $1}')"
+  echo "u_boot_proper_sha256=$UBOOT_SHA"
+  echo "u_boot_proper_lba=$UBOOT_START_LBA"
+  echo "spl_source=existing-eMMC-SPL"
+  echo "root_partition_start_lba=$ROOT_START_LBA"
+  echo "root_filesystem=ext4"
+  echo "image_sha256=$IMAGE_SHA"
+} > "$OUTPUT_DIR/IMAGE-MANIFEST.txt"
+
+echo "Panther X2 Armbian image adapted: $IMAGE"
