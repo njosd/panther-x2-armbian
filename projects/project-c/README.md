@@ -41,7 +41,7 @@
 
 ## 项目 C 当前任务顺序
 
-1. **NA 镜像网络命名修订：** 在现有唯一 NA 构建中加入 systemd `.link` 规则，使板载有线网卡正式命名为 `eth0`。保留原版 NetworkManager、Netplan、DHCP 和 DTS；不重编内核，不改 DTS，不新增 workflow。重新打包 6.1.193 并在 SU08G TF 验证 `eth0` 与 DHCP。
+1. **NA 镜像网络命名修订（脚本已修改，待构建/实机验证）：** 实机已确认 `ID_PATH=platform-fe010000.ethernet`。现有 NA 打包程序已加入仅匹配该路径的 systemd `.link` 规则，固定名称为 `eth0`；保留原版 NetworkManager、Netplan、DHCP 和 DTS，不重编内核、不新增 workflow。下一步运行唯一 NA workflow 生成新的 6.1.193 镜像，在 SU08G TF 验证 `eth0` 与 DHCP。详情见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-ETH0-NETWORK-NAME-20261211.md`。
 2. **eMMC 116 系统只读盘点：** 识别现有 Armbian 6.1.116、Docker Engine/Compose、容器、镜像、卷、bind mounts、数据库和照片数据位置；不启动旧服务、不安装软件、不写 eMMC。
 3. **制定迁移与回滚方案：** 明确系统分区替换边界、Docker 数据独立备份、备份校验、恢复顺序、启动链和失败回滚。不得假定 Docker 数据全部位于某一个目录。
 4. **经单独授权后迁移：** 在备份和恢复演练方案通过、设备与分区再次核对、用户明确授权后，才将 193 安装到 eMMC。优先保护旧 Docker 程序配置和数据；未确认可恢复前不得覆盖旧系统。
