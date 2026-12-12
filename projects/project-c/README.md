@@ -1,6 +1,6 @@
 # Panther X2 项目 C：Armbian 常驻系统与家庭照片中心平台
 
-**状态：ACTIVE（2026-12-11 起）**
+**状态：ACTIVE（2026-12-11 起；2026-12-12 更新）**
 
 项目 C 是 Panther X2 后续唯一活跃项目。项目 A（最小系统/网络验证）与项目 B（历史 GMAC TX 专项调查）均已关闭并归档；其历史文档、构建产物和证据保留，不再作为执行路线。
 
@@ -10,18 +10,17 @@
 
 - 仓库：`njosd/panther-x2-armbian`
 - 当前主线：`main`
-- 唯一 NA workflow：`.github/workflows/build-panther-x2-na.yml`
-- 构建入口：`scripts/panther-x2-na/`
+- 当前 workflow：`.github/workflows/build-panther-x2-nb.yml`
+- 当前构建入口：`scripts/panther-x2-nb/`
+- 最近成功 NB Actions run：`48975274782`
+- NB 主 Etcher Artifact：`16620510725`
+- Kernel：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- 实际 kernel release：`6.1.194-legacy-rockchip64`
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
-- Kernel：`unifreq/linux-6.1.y@0be2604739501bcf7f73769528fc0fcd4f499e71`
-- 实际 kernel release：`6.1.193-g0be260473950-dirty`
-- 成功 Actions run：`48721071146`
-- Etcher artifact：`16490188893`（`panther-x2-linux-6.1.193-NA-Armbian-default-Etcher-PREPARE-ONLY`）
-- 镜像 SHA-256：`de95bafa1b2b31f0caa7b4530809bfbec7f66d17e59ec200557164654e21dd8b`
-- Artifact ZIP digest：`sha256:fbafa2026af057eba337fab867645cc5eba1c2e8ae82f0347c1d9fe9f399c939`
-- Artifact 到期时间：2027-01-10（应在到期前另行归档/续存所需构建产物）
+- 历史 NA workflow：`.github/workflows/build-panther-x2-na.yml`（独立历史构建线，不与 NB 混用）
+- 历史 NA 构建入口：`scripts/panther-x2-na/`
 
-构建采用 Armbian Noble 标准 CLI 用户空间，保留原版默认 NetworkManager + Netplan、首次登录/首次运行流程和默认软件包行为；内核使用版本默认 ARM64 defconfig，仅保留为根文件系统挂载所需的 ext 文件系统配置，以及已审查的 NA 构建依赖修正。详细规则以 NA workflow、脚本及对应构建报告为准。
+NB #42 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间及版本默认 ARM64 内核配置；具体输入、产物和验收边界见 NB #42 实机报告。
 
 ## 最新实机基线：NB #42 / Linux 6.1.194（2026-12-12）
 
@@ -69,7 +68,7 @@
 - SU08G 是测试 TF；当前实机系统已位于 eMMC。
 - 不删除项目 A/B 历史文件，不重复已完成测试；只补充有明确目的的验证。
 - 所有结论标记为已验证、静态审计、待验证或推测。
-- 每个镜像只运行一个构建流程；保留单一 NA workflow 的分步构建、缓存恢复和单一 Etcher artifact 设计。
+- NB 使用单一 Armbian-native workflow；NA 是独立历史构建线，不复制或混用脚本、缓存和产物。每个镜像只运行一个构建流程。
 
 ## 相关既有资料
 
