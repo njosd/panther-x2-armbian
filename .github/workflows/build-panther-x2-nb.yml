@@ -45,6 +45,7 @@ on:
     branches:
       - main
     paths:
+      - ".github/workflows/build-panther-x2-nb.yml"
       - "config/armbian/**"
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "scripts/panther-x2-nb/**"
