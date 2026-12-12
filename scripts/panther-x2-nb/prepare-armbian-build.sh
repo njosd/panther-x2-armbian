@@ -34,6 +34,23 @@ grep -q '__PANTHER_UBOOT_VARIANT__' "$board_config"
 sed -i "s/__PANTHER_KERNEL_COMMIT__/$kernel_source_commit/g" "$board_config"
 sed -i "s/__PANTHER_UBOOT_VARIANT__/$UBOOT_VARIANT/g" "$board_config"
 
+# Install the Panther-specific systemd .link rule as an Armbian native
+# extension. The hook runs during final rootfs tweaks inside Armbian's build
+# container, so the rule is present in the actual image, not just on the host.
+eth0_extension_src="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-eth0.sh"
+eth0_extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-eth0.sh"
+[[ -s "$eth0_extension_src" ]] || { echo "Panther X2 eth0 Armbian extension is missing" >&2; exit 1; }
+grep -Fq 'enable_extension "panther-x2-eth0"' "$board_config" || {
+  echo "Panther X2 board config does not enable its eth0 extension" >&2
+  exit 1
+}
+bash -n "$eth0_extension_src"
+mkdir -p "$(dirname "$eth0_extension_dst")"
+install -m 0644 "$eth0_extension_src" "$eth0_extension_dst"
+grep -Fq 'Path=platform-fe010000.ethernet' "$eth0_extension_src"
+grep -Fq 'Name=eth0' "$eth0_extension_src"
+
+
 kernel_source_dir="$kernel_source_dir"
 git -C "$kernel_source_dir" checkout --detach "$kernel_source_commit"
 git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" || {
@@ -179,6 +196,8 @@ Kernel source commit date: ${kernel_source_commit_date}
 Kernel configuration: generic ARM64 defconfig from selected source commit
 Kernel compatibility patches: none
 Kernel driver policy: ath11k WLAN, MHI/WWAN and vendor pcie_mhi disabled; standard PCI/PCIe and unrelated in-tree networking retained
+Network interface naming: systemd .link rule maps verified platform-fe010000.ethernet onboard Ethernet to eth0; USB NICs unaffected
+Network configuration: Armbian default NetworkManager, Netplan and DHCP unchanged
 DTS choice: ${DTS_CHOICE}
 DTS path: ${DTS_PATH}
 DTS source blob SHA1: ${selected_dts_blob}
