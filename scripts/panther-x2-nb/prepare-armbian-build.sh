@@ -50,14 +50,24 @@ mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
 cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
 
 # Isolate this kernel line from unrelated RK35xx/Vendor patch collections.
-mkdir -p "$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
-cat > "$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1/README.md" <<'EOF'
+# Keep the in-tree PCIe MHI driver, but make its optional out-of-tree QSDK NSS
+# provider an explicit opt-in instead of inferring it from Qualcomm pinctrl.
+kernel_patch_dir="$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
+mkdir -p "$kernel_patch_dir"
+cat > "$kernel_patch_dir/README.md" <<'EOF'
 # Panther X2 generic Linux 6.1.y patch set
 
-This directory is intentionally empty for the default DTS choice.
-Only the workflow-generated, project-pinned DTS A patch may be placed here.
+Only narrowly scoped, source-verified compatibility patches belong here.
 Do not inherit RK35xx Vendor BSP or unrelated Armbian 6.1 patch series.
 EOF
+driver_patch="$ROOT/scripts/panther-x2-nb/patches/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
+[[ -s "$driver_patch" ]] || { echo "Required MHI/NSS compatibility patch is missing" >&2; exit 1; }
+git -C "$kernel_source_dir" apply --check "$driver_patch" || {
+  echo "MHI/NSS compatibility patch does not apply to the exact selected kernel commit" >&2
+  exit 1
+}
+cp "$driver_patch" "$kernel_patch_dir/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
+MHI_NSS_PATCH_SHA256="$(sha256sum "$driver_patch" | awk '{print $1}')"
 
 default_dts_file="$(mktemp)"
 dts_a_file="$(mktemp)"
@@ -121,6 +131,9 @@ Kernel source commit: ${kernel_source_commit}
 Kernel source commit subject: ${kernel_source_commit_subject}
 Kernel source commit date: ${kernel_source_commit_date}
 Kernel configuration: generic ARM64 defconfig from selected source commit
+Kernel compatibility patch: 0001-pcie-mhi-make-qca-nss-integration-explicit.patch
+Kernel compatibility patch SHA256: ${MHI_NSS_PATCH_SHA256}
+Kernel driver policy: retain in-tree drivers; optional QSDK NSS integration explicitly opt-in
 DTS choice: ${DTS_CHOICE}
 DTS path: ${DTS_PATH}
 DTS source blob SHA1: ${selected_dts_blob}
