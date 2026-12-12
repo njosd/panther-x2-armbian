@@ -12,7 +12,7 @@
 |---|---|
 | Repository | `njosd/panther-x2-armbian` |
 | Workflow | NB 独立 Armbian-native workflow |
-| Actions run | `48975274782` |
+| Actions run | [`48975274782`](https://github.com/njosd/panther-x2-armbian/actions/runs/48975274782) |
 | Run head commit | `b2ff34a5b064f920813abe758a6f0c546296e65e` |
 | Kernel source | `https://github.com/unifreq/linux-6.1.y` |
 | Kernel source commit | `617de09a01778f2dd32faab2a3dc2630bded7eeb` |
@@ -22,7 +22,7 @@
 | DTS selection | `kernel_default` |
 | U-Boot selection | `jp_tvbox` |
 | Main image artifact ID | `16620510725` |
-| Main artifact name | `panther-x2-nb-6.1.194-kernel_default-jp_tvbox` |
+| Main artifact name | [`panther-x2-nb-6.1.194-kernel_default-jp_tvbox`](https://github.com/njosd/panther-x2-armbian/actions/runs/48975274782/artifacts/16620510725) |
 | Main artifact size | approximately 600.5 MiB |
 | Image file | `Armbian-unofficial_26.11.0-trunk_Panther-x2_noble_legacy_6.1.194.img.xz` |
 | Debian packages artifact ID | `16620455883` |
