@@ -1,8 +1,13 @@
 # 文档总索引
 
-> **当前项目状态（2026-12-11）：项目 C 是唯一活动项目。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
+> **当前项目状态（2026-12-12）：项目 C 是唯一活动项目，当前实机基线为 NB #42 / Linux 6.1.194（eMMC 启动成功）。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
+
+## 当前实机基线
+
+- [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收（2026-12-12）](reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)：Armbian-native NB 构建、Etcher 写入、eMMC 启动、板型识别、根分区、内存及 DHCPv4 结果。
+- [NA / Linux 6.1.193 构建与 TF 实机核查（2026-12-11，历史）](reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)：保留此前 NA 流程的构建与硬件记录，不代表当前 eMMC 状态。
 
 ## 独立内核版本筛选线：通用 Etcher 打包体系
 
@@ -10,7 +15,7 @@
 - 原 N10 单版本 Workflow 已原位通用化，版本与完整源码 commit 参数化；配置/DTS 约束、根文件系统、网络服务、分区布局、镜像检查均共用，缓存按完整 commit 隔离。不另建 N11 打包脚本。
 - [Linux 6.1.160 / 6.1.161 UART 启动证据归档（2026-12-09）](reports/2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.160-161-UART-RECORDS-20261209.md)：两个版本实机启动及有线 DHCP 均 PASS；完整脱敏日志、来源清单和 SHA-256 已归档于 `../evidence/uart/`。
 
-## 当前唯一执行主线：项目 A
+## 项目 A 历史归档（非当前执行主线）
 - [N8-5 P2/P3 单帧 TX 运行时证据与 MMC 统计复核（2026-12-05，12-06 更新）](reports/2026-12/PANTHER-X2-PROJECT-A-N8-5-P2-BASELINE-AND-EXPANDED-P2-20261205.md)：单帧 descriptor completion/reclaim 已验证；MMC TX 聚合计数记录一帧/68 字节，good-only 值未保留；发送后既有 GMAC Reg0 解码为 GMAC_CONFIG、TE=1/RE=1；与 6.1.116 黄金基线对照后确认广播分类/长度桶零值无判别力。
 - [6.18.63 启动日志与黄金基线逐次对照（2026-12-06）](reports/2026-12/PANTHER-X2-PROJECT-A-BOOT-LOG-GOLDEN-COMPARISON-20261206.md)：6.1.116 完整日志与 6.18.63 三份独立启动记录逐项对照；未见 RXP 启用 marker。6.1.65 目前只有报告摘要，完整原始日志未找到，相关 marker 状态保持 unknown。
 - [6.18.63 G5-A2 / 3E UART 启动日志（2026-12-05，脱敏）](../evidence/boot/2026-12-05-panther-x2-6.18.63-g5-a2-3e-uart-redacted.log)：完整用户提供启动会话的脱敏归档，含 SPL/U-Boot、Linux kernel startup 和 BL-02 read-only shell；用于与 6.1.116 黄金日志逐项对照。
