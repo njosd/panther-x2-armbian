@@ -58,9 +58,15 @@ git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" ||
   exit 1
 }
 
+# Bootstrap host build dependencies from resilient, isolated Ubuntu mirrors.
+# Third-party runner sources cannot block this step; failed Ubuntu mirrors are
+# tried in sequence, and dependency installation is mandatory.
+apt_result="$RUNNER_TEMP/panther-apt-mirror.env"
+PANTHER_APT_RESULT_FILE="$apt_result" bash "$ROOT/scripts/panther-x2-nb/install-build-dependencies.sh"
+# shellcheck disable=SC1090
+source "$apt_result"
+
 # Generate the exact ARM64 defconfig from the selected kernel source version.
-sudo apt-get update
-sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-pip rsync
 make -C "$kernel_source_dir" ARCH=arm64 defconfig
 
 # Panther X2 has no onboard Wi-Fi or PCIe modem requirement. In this kernel
@@ -187,6 +193,8 @@ Project: Panther X2 NB
 Armbian repository: ${ARMBIAN_REPO}
 Armbian commit: ${ARMBIAN_COMMIT}
 Armbian OS release: noble (Ubuntu 24.04 LTS)
+Host build dependency APT mirror: ${apt_mirror}
+Host build dependency sources: isolated Ubuntu Noble mirrors; third-party runner sources excluded
 Kernel source repository: ${kernel_source_repository}
 Kernel source branch: ${kernel_source_branch}
 Kernel version: ${kernel_version}
