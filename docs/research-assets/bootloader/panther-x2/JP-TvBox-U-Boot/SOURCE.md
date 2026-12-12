@@ -24,6 +24,6 @@
 ## 来源与证据边界
 
 - 该套文件在本项目中称为“JP-TvBox 候选版本”，不是 Panther X2 原厂基线。
-- 当前目录上传对象已固定归档；本次尚未取得足以独立确认其上游构建 commit、发布页或原始下载 URL 的来源链。后续找到来源后再补充，不以文件名推断来源。
-- Git blob SHA1 用于确认仓库对象身份；SHA256 尚待在可取得完整二进制字节的环境中计算。
+- 已确认精确上游资产来源：`ophub/u-boot`，commit `6e70f41585f15c43f45fcae609adec1865e83eb5`，路径 `u-boot/rockchip/jp-tvbox/`。该 commit 中两个文件的 Git blob SHA1 与本目录归档对象完全一致。
+- Git blob SHA1 用于确认仓库对象身份；SHA256 尚待在 CI 可取得完整二进制字节的环境中计算。既有实机日志已确认 JP-TvBox 主 U-Boot 能运行并启动 Linux，但日志中的 SPL/DDR 字符串与归档 idbloader 不一致，因此不能宣称 SPL 来源已闭环。
 - 文件归档不代表已批准刷写或实机使用。所有测试继续遵守：绝不向 eMMC 写入；只允许在明确确认的专用 TF 卡上进行受控实验。
