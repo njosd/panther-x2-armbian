@@ -26,6 +26,14 @@ bash "$RESOLVER" "$VERSION_MODE" "$VERSION_NUMBER" "$RUNNER_TEMP/panther-kernel-
 # shellcheck disable=SC1090
 source "$resolver_output"
 
+# The Armbian build is relaunched inside Docker. Embed the resolved identifiers
+# into its board config instead of depending on custom host environment variables.
+board_config="$ARMBIAN_DIR/config/boards/panther-x2.conf"
+grep -q '__PANTHER_KERNEL_COMMIT__' "$board_config"
+grep -q '__PANTHER_UBOOT_VARIANT__' "$board_config"
+sed -i "s/__PANTHER_KERNEL_COMMIT__/$kernel_source_commit/g" "$board_config"
+sed -i "s/__PANTHER_UBOOT_VARIANT__/$UBOOT_VARIANT/g" "$board_config"
+
 kernel_source_dir="$kernel_source_dir"
 git -C "$kernel_source_dir" checkout --detach "$kernel_source_commit"
 git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" || {
