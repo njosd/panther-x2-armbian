@@ -40,7 +40,7 @@ export APT_TEST_LOG="$TMP/calls.log"
 # First mirror fails; the next mirror succeeds and is used for installation.
 export APT_TEST_FAIL_MIRRORS="https://azure.archive.ubuntu.com/ubuntu"
 bash "$INSTALLER" >"$TMP/fallback.out" 2>&1
-grep -Fq "WARNING: Ubuntu APT mirror failed" "$TMP/fallback.out"
+grep -Fq "WARNING: Ubuntu APT index refresh failed" "$TMP/fallback.out"
 grep -Fq "install https://archive.ubuntu.com/ubuntu" "$APT_TEST_LOG"
 [[ "$(grep -c '^update ' "$APT_TEST_LOG")" -eq 2 ]]
 
@@ -63,7 +63,7 @@ if bash "$INSTALLER" >"$TMP/all-failed.out" 2>&1; then
   echo "Expected all-mirrors-failed case to exit non-zero" >&2
   exit 1
 fi
-grep -Fq "All configured Ubuntu Noble APT mirrors failed" "$TMP/all-failed.out"
+grep -Fq "No configured Ubuntu Noble APT mirror" "$TMP/all-failed.out"
 ! grep -q '^install ' "$APT_TEST_LOG"
 
 echo "Panther X2 NB APT mirror fallback tests passed."
