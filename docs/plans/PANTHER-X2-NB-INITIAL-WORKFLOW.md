@@ -177,7 +177,7 @@ The first NB implementation is kept independent of NA and uses the pinned Armbia
 ### 7.2 Armbian-native board and U-Boot package integration
 
 - `config/armbian/panther-x2.conf` is injected into the pinned Armbian source as `config/boards/panther-x2.conf`.
-- The board selects Armbian branch label `legacy` for the generic 6.1 line, and overrides the family kernel source/ref/config through the board's `post_family_config` hook.
+- The board selects Armbian branch label `legacy` for the generic 6.1 line, and overrides the family kernel source/ref/config through the board's `late_family_config` hook, which the pinned Armbian source documents as the final source/branch override point before source-directory resolution.
 - The kernel configuration is generated from the selected source commit's own ARM64 `defconfig`; no project-specific kernel-driver pruning is added.
 - The selected DTS is either the kernel source's own DTS or a patch from the fixed DTS A commit/blob. The A patch is generated against the exact selected kernel source and applied by Armbian's native patching stage.
 - The U-Boot asset source is pinned to `ophub/u-boot@6e70f41585f15c43f45fcae609adec1865e83eb5`. Both complete binary pairs are present at this commit:
