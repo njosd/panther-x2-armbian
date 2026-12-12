@@ -21,7 +21,7 @@ on:
           - "最新"
           - "手动指定版本"
       kernel_version_number:
-        description: "手动版本只填写 6.1. 后面的数字；选择 latest 时忽略此项"
+        description: "手动版本只填写 6.1. 后面的数字；选择“最新”时忽略此项"
         type: string
         required: false
         default: ""
