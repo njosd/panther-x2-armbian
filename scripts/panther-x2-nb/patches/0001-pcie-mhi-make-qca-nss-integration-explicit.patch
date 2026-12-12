@@ -1,7 +1,7 @@
 diff --git a/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c b/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
 --- a/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
 +++ b/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
-@@ -60,17 +60,15 @@
+@@ -60,16 +60,14 @@
  struct rmnet_nss_cb {
  	int (*nss_create)(struct net_device *dev);
  	int (*nss_free)(struct net_device *dev);
