@@ -1,4 +1,4 @@
-# Panther X2 项目 C：Armbian 6.1.193 常驻系统与家庭照片中心平台
+# Panther X2 项目 C：Armbian 常驻系统与家庭照片中心平台
 
 **状态：ACTIVE（2026-12-11 起）**
 
@@ -6,7 +6,7 @@
 
 ## 当前基线
 
-项目 C 从现有 NA 通用 Etcher 打包体系及 Linux 6.1.193 实机验证结果开始，不另建第二套打包器或并行 workflow。
+当前实机基线已更新为 NB #42 / Linux 6.1.194，系统已写入 eMMC 并成功启动。NB 是独立的 Armbian-native workflow；既有 NA / 6.1.193 记录保留为历史验证资料，不与 NB 构建流程混用。
 
 - 仓库：`njosd/panther-x2-armbian`
 - 当前主线：`main`
@@ -23,7 +23,20 @@
 
 构建采用 Armbian Noble 标准 CLI 用户空间，保留原版默认 NetworkManager + Netplan、首次登录/首次运行流程和默认软件包行为；内核使用版本默认 ARM64 defconfig，仅保留为根文件系统挂载所需的 ext 文件系统配置，以及已审查的 NA 构建依赖修正。详细规则以 NA workflow、脚本及对应构建报告为准。
 
-## 193 实机验证摘要
+## 最新实机基线：NB #42 / Linux 6.1.194（2026-12-12）
+
+- [完整验收记录](../../docs/reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)
+- [已验证] GitHub Actions NB #42 构建成功；内核源码为通用 `unifreq/linux-6.1.y`，精确 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- [已验证] Armbian 26.11.0-trunk / Ubuntu Noble 24.04，Linux `6.1.194-legacy-rockchip64`；镜像已通过 Etcher 写入 eMMC 并从 eMMC 成功启动。
+- [已验证] Panther X2 / RK3566 板型识别成功；eMMC ext4 根分区约 29.1G，约 4GB RAM 被识别。
+- [已验证] 板载以太网接口为 `eth0`，链路 UP，DHCPv4 和 IPv4 默认路由成功。
+- [已观察、未定性] 系统出现 `wlan0`，当前 DOWN；设备来源和驱动归属未核实。
+- [待验证] CPU 详细信息、NPU/RKNN 软件链、GPU/VPU workload、实际以太网速率、完整 IPv6、USB/TF 枚举、存储性能、温度和长期稳定性。
+- Docker、Immich 和 RKNN Runtime 均未在本次验证中安装或运行。
+
+此前文档中“eMMC 保留 6.1.116 与旧 Docker 环境、尚未写入”的描述属于 6.1.193 TF 测试阶段的历史状态，不再代表当前 eMMC 状态。旧系统数据是否仍存在或可恢复，本次没有验证，不作推断。
+
+## 6.1.193 NA 实机验证历史摘要
 
 以下结果来自 2026-12-11 用户在 SU08G TF 启动 6.1.193 后提供的实机输出：
 
@@ -41,19 +54,19 @@
 
 ## 项目 C 当前任务顺序
 
-1. **NA 镜像网络命名修订（脚本已修改，待构建/实机验证）：** 实机已确认 `ID_PATH=platform-fe010000.ethernet`。现有 NA 打包程序已加入仅匹配该路径的 systemd `.link` 规则，固定名称为 `eth0`；保留原版 NetworkManager、Netplan、DHCP 和 DTS，不重编内核、不新增 workflow。为避免仅因 `.link`/导出脚本变化而重新安装整套 Armbian 用户空间，NA workflow 已改为按 Armbian 源码版本复用 Noble CLI rootfs 缓存，并兼容恢复此前带旧缓存键的缓存；rootfs 导出脚本会在缓存缺失、损坏或缓存内容被重建时失败停止，不再静默执行完整用户空间重建。下一步运行唯一 NA workflow，复用 6.1.193 内核缓存并重新导出 rootfs、组装镜像，在 SU08G TF 验证 `eth0` 与 DHCP。详情见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-ETH0-NETWORK-NAME-20261211.md`。
-2. **eMMC 116 系统只读盘点：** 识别现有 Armbian 6.1.116、Docker Engine/Compose、容器、镜像、卷、bind mounts、数据库和照片数据位置；不启动旧服务、不安装软件、不写 eMMC。
-3. **制定迁移与回滚方案：** 明确系统分区替换边界、Docker 数据独立备份、备份校验、恢复顺序、启动链和失败回滚。不得假定 Docker 数据全部位于某一个目录。
-4. **经单独授权后迁移：** 在备份和恢复演练方案通过、设备与分区再次核对、用户明确授权后，才将 193 安装到 eMMC。优先保护旧 Docker 程序配置和数据；未确认可恢复前不得覆盖旧系统。
-5. **Docker / Immich 验证：** 在 eMMC 迁移安全门通过后，再安装/验证 Docker 与 Immich；NPU/RKNN 独立进行兼容性研究。
-6. **存储与备份架构：** 评估 eMMC、TF、外部存储与 iMac 数据访问，形成可靠备份和恢复流程。
+1. **NB #42 只读硬件枚举：** 在当前 6.1.194 eMMC 系统上一次性核实 CPU、NPU 设备树/驱动/设备节点、MMC/USB、板载网卡驱动与协商速率，以及 `wlan0` 的 sysfs 归属；不重复已经通过的启动、DHCP、根分区和内存识别检查。
+2. **NPU/RKNN 能力评估：** 区分设备树节点、驱动绑定、设备节点、RKNN Runtime 和实际模型执行；不把其中任一层的存在等同于 Immich 可加速。
+3. **Docker / Immich 兼容性研究：** 先基于现有系统与官方要求进行静态评估，明确 4GB RAM 的资源限制、数据库和媒体存储需求；未经单独授权不安装或启动服务。
+4. **存储、备份与恢复架构：** 评估 eMMC、TF、外部存储和 iMac 数据访问，形成独立备份、校验、恢复演练及回滚方案。
+5. **局域网临时算力协作：** 评估首次批量导入和高负载任务由其他局域网机器协助的可行性，Panther X2 保持长期常驻服务角色。
+6. **采购决策：** 在硬件、软件和存储评估完成前不急于购买新主机或存储设备。
 
 ## 强制约束
 
 - 当前阶段是架构研究与能力验证，不是部署阶段。
 - 不安装软件、不修改内核/DTS/驱动/网络配置、不启停服务、不写 TF/eMMC，除非用户针对该操作明确授权。
 - SN64G 64GB TF 参考卡保持原样，不得写入。
-- SU08G 是当前测试 TF；eMMC 现有 6.1.116 和 Docker 程序/数据必须先盘点和保护。
+- SU08G 是测试 TF；当前实机系统已位于 eMMC。
 - 不删除项目 A/B 历史文件，不重复已完成测试；只补充有明确目的的验证。
 - 所有结论标记为已验证、静态审计、待验证或推测。
 - 每个镜像只运行一个构建流程；保留单一 NA workflow 的分步构建、缓存恢复和单一 Etcher artifact 设计。
