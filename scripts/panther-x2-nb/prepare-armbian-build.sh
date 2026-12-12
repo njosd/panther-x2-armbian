@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+RESOLVER="$ROOT/scripts/panther-x2-nb/resolve-kernel-source.sh"
+ARMBIAN_DIR="$1"
+VERSION_MODE="$2"
+VERSION_NUMBER="$3"
+DTS_CHOICE="$4"
+UBOOT_VARIANT="$5"
+MANIFEST="$6"
+
+readonly ARMBIAN_REPO="https://github.com/armbian/build"
+readonly ARMBIAN_COMMIT="3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+readonly DTS_PATH="arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
+readonly DTS_A_COMMIT="c3c74d9402655c1e32aeed2276b937aa27cb067d"
+readonly DTS_A_BLOB="5d0ce802558c20ee5d142197a4cb24313bd8277d"
+
+[[ -d "$ARMBIAN_DIR/.git" ]] || { echo "Armbian source checkout is missing" >&2; exit 1; }
+[[ "$(git -C "$ARMBIAN_DIR" rev-parse HEAD)" == "$ARMBIAN_COMMIT" ]] || { echo "Armbian source commit mismatch" >&2; exit 1; }
+
+mkdir -p "$(dirname -- "$MANIFEST")"
+resolver_output="$(mktemp)"
+trap 'rm -f "$resolver_output"' EXIT
+bash "$RESOLVER" "$VERSION_MODE" "$VERSION_NUMBER" "$RUNNER_TEMP/panther-kernel-resolver" "$resolver_output"
+# shellcheck disable=SC1090
+source "$resolver_output"
+
+kernel_source_dir="$kernel_source_dir"
+git -C "$kernel_source_dir" checkout --detach "$kernel_source_commit"
+git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" || {
+  echo "Selected generic Linux source does not contain the Panther X2 DTS: ${DTS_PATH}" >&2
+  exit 1
+}
+
+# Generate the exact ARM64 defconfig from the selected kernel source version.
+# No project-specific kernel config pruning or additions are performed here.
+sudo apt-get update
+sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-pip rsync
+make -C "$kernel_source_dir" ARCH=arm64 defconfig
+mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
+cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
+
+# Isolate this kernel line from unrelated RK35xx/Vendor patch collections.
+mkdir -p "$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
+cat > "$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1/README.md" <<'EOF'
+# Panther X2 generic Linux 6.1.y patch set
+
+This directory is intentionally empty for the default DTS choice.
+Only the workflow-generated, project-pinned DTS A patch may be placed here.
+Do not inherit RK35xx Vendor BSP or unrelated Armbian 6.1 patch series.
+EOF
+
+default_dts_file="$(mktemp)"
+dts_a_file="$(mktemp)"
+trap 'rm -f "$resolver_output" "$default_dts_file" "$dts_a_file"' EXIT
+git -C "$kernel_source_dir" show "${kernel_source_commit}:${DTS_PATH}" > "$default_dts_file"
+default_dts_blob="$(git -C "$kernel_source_dir" rev-parse "${kernel_source_commit}:${DTS_PATH}")"
+selected_dts_blob="$default_dts_blob"
+
+case "$DTS_CHOICE" in
+  kernel_default)
+    ;;
+  a_version)
+    git -C "$kernel_source_dir" cat-file -e "${DTS_A_COMMIT}:${DTS_PATH}"
+    git -C "$kernel_source_dir" show "${DTS_A_COMMIT}:${DTS_PATH}" > "$dts_a_file"
+    actual_a_blob="$(git -C "$kernel_source_dir" hash-object "$dts_a_file")"
+    [[ "$actual_a_blob" == "$DTS_A_BLOB" ]] || {
+      echo "Pinned DTS A blob identity mismatch" >&2
+      exit 1
+    }
+    selected_dts_blob="$DTS_A_BLOB"
+    patch_file="$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1/0001-panther-x2-dts-a-version.patch"
+    if diff -u --label "a/${DTS_PATH}" --label "b/${DTS_PATH}" "$default_dts_file" "$dts_a_file" > "$patch_file"; then
+      rm -f "$patch_file"
+    else
+      diff_status=$?
+      [[ "$diff_status" -eq 1 ]] || { echo "Failed to generate DTS A patch" >&2; exit 1; }
+    fi
+    ;;
+  *)
+    echo "Invalid DTS choice: $DTS_CHOICE" >&2
+    exit 2
+    ;;
+esac
+
+case "$UBOOT_VARIANT" in
+  jp_tvbox|uboot_116) ;;
+  *) echo "Invalid U-Boot choice: $UBOOT_VARIANT" >&2; exit 2 ;;
+esac
+
+export PANTHER_KERNEL_COMMIT="$kernel_source_commit"
+export PANTHER_KERNEL_VERSION="$kernel_version"
+export PANTHER_UBOOT_VARIANT="$UBOOT_VARIANT"
+export PANTHER_DTS_CHOICE="$DTS_CHOICE"
+{
+  echo "PANTHER_KERNEL_COMMIT=$PANTHER_KERNEL_COMMIT"
+  echo "PANTHER_KERNEL_VERSION=$PANTHER_KERNEL_VERSION"
+  echo "PANTHER_UBOOT_VARIANT=$PANTHER_UBOOT_VARIANT"
+  echo "PANTHER_DTS_CHOICE=$PANTHER_DTS_CHOICE"
+} >> "${GITHUB_ENV:?GITHUB_ENV is not set}"
+
+mkdir -p "$(dirname -- "$MANIFEST")"
+cat > "$MANIFEST" <<EOF
+Project: Panther X2 NB
+Armbian repository: ${ARMBIAN_REPO}
+Armbian commit: ${ARMBIAN_COMMIT}
+Kernel source repository: ${kernel_source_repository}
+Kernel source branch: ${kernel_source_branch}
+Kernel version: ${kernel_version}
+Kernel source commit: ${kernel_source_commit}
+Kernel source commit subject: ${kernel_source_commit_subject}
+Kernel source commit date: ${kernel_source_commit_date}
+Kernel configuration: generic ARM64 defconfig from selected source commit
+DTS choice: ${DTS_CHOICE}
+DTS path: ${DTS_PATH}
+DTS source blob SHA1: ${selected_dts_blob}
+DTS A source commit: ${DTS_A_COMMIT}
+DTS A expected blob SHA1: ${DTS_A_BLOB}
+U-Boot choice: ${UBOOT_VARIANT}
+U-Boot source repository: https://github.com/ophub/u-boot
+U-Boot source commit: 6e70f41585f15c43f45fcae609adec1865e83eb5
+EOF
+
+{
+  echo "kernel_version=$kernel_version"
+  echo "kernel_source_commit=$kernel_source_commit"
+  echo "dts_source_blob=$selected_dts_blob"
+} >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+
+echo "Prepared Armbian-native build inputs for Panther X2 NB."
