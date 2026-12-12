@@ -68,3 +68,6 @@ sudo apt-get \
   install -y --no-install-recommends "${PACKAGES[@]}"
 
 echo "Build dependencies installed from $selected_mirror"
+if [[ -n "${PANTHER_APT_RESULT_FILE:-}" ]]; then
+  printf 'apt_mirror=%s\n' "$selected_mirror" > "$PANTHER_APT_RESULT_FILE"
+fi
