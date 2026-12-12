@@ -70,41 +70,48 @@ for symbol in ATH11K ATH11K_AHB ATH11K_PCI MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GEN
   fi
 done
 
-# This kernel source also carries a separate, non-Kconfig vendor PCIe MHI
-# module directory. Remove only its PCI subdirectory registration; retain
-# CONFIG_PCI and all normal PCIe controller/device support.
-python3 - "$kernel_source_dir/drivers/pci/Makefile" <<'PY'
+mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
+cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
+
+# The vendor pcie_mhi directory has no Kconfig symbol: its Makefile declares
+# obj-m unconditionally. A host-side source edit is lost when Armbian obtains
+# its kernel tree inside Docker, so carry this as a normal Armbian kernel patch.
+kernel_patch_dir="$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
+mkdir -p "$kernel_patch_dir"
+python3 - "$kernel_source_dir/drivers/pci/Makefile" "$kernel_patch_dir/0001-disable-vendor-pcie-mhi.patch" <<'PY'
+import difflib
 import pathlib
 import re
 import sys
 
-path = pathlib.Path(sys.argv[1])
-text = path.read_text()
-pattern = re.compile(r"^\s*obj-\$\(CONFIG_PCI\)\s*\+=\s*pcie_mhi/\s*$", re.M)
-matches = list(pattern.finditer(text))
-if len(matches) > 1:
-    raise SystemExit("Unexpected duplicate pcie_mhi directory registrations")
-if matches:
-    text = pattern.sub("", text)
-elif "pcie_mhi/" in text:
-    raise SystemExit("Unrecognized pcie_mhi directory registration; refusing to guess")
-path.write_text(text)
-if pattern.search(text):
-    raise SystemExit("Failed to disable the vendor pcie_mhi directory")
+source = pathlib.Path(sys.argv[1])
+patch = pathlib.Path(sys.argv[2])
+original = source.read_text()
+pattern = re.compile(r"^obj-\$\(CONFIG_PCI\)\s*\+=\s*pcie_mhi/\s*$", re.M)
+matches = list(pattern.finditer(original))
+if len(matches) != 1:
+    raise SystemExit(
+        f"Expected exactly one vendor pcie_mhi registration, found {len(matches)}"
+    )
+modified = pattern.sub("", original)
+diff = "".join(difflib.unified_diff(
+    original.splitlines(keepends=True),
+    modified.splitlines(keepends=True),
+    fromfile="a/drivers/pci/Makefile",
+    tofile="b/drivers/pci/Makefile",
+))
+if not diff:
+    raise SystemExit("Failed to generate vendor pcie_mhi disable patch")
+patch.write_text(diff)
 PY
 
-mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
-cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
-
-# No project-specific driver compatibility patches are required for this target.
-kernel_patch_dir="$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
-mkdir -p "$kernel_patch_dir"
 cat > "$kernel_patch_dir/README.md" <<'EOF'
 # Panther X2 generic Linux 6.1.y patch set
 
 No unrelated RK35xx/Vendor patch series are inherited.
 The Qualcomm ath11k WLAN family, its PCIe MHI dependency, WWAN MHI drivers,
 and the vendor pcie_mhi module are disabled for Panther X2.
+The pcie_mhi directory is excluded by 0001-disable-vendor-pcie-mhi.patch.
 Standard PCI/PCIe support and unrelated in-tree network drivers remain enabled.
 EOF
 
