@@ -102,6 +102,10 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
 
+      - name: Run APT mirror fallback tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
+
       - name: Prepare runner storage
         shell: bash
         run: |
