@@ -41,7 +41,7 @@ NB #42 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 - [已验证] 成功启动 Linux 6.1.193、Armbian Noble CLI；根文件系统位于 TF。
 - [已验证] 4 x Cortex-A55，最高 1.8GHz；RAM 约 3.83GiB。
-- [已验证] 板载有线网卡实际接口名为 `end0`；驱动 `st_gmac`，RTL8211F 链路 1000Mb/s Full，DHCP 地址曾为 `192.168.9.125/24`，默认网关 `192.168.9.1`。
+- [已验证] 板载有线网卡实际接口名为 `end0`；驱动 `st_gmac`，RTL8211F 链路 1000Mb/s Full，DHCPv4 动态获取地址，默认路由指向家庭 LAN 网关（具体地址已脱敏）。
 - [已验证] eMMC 与 TF 均被识别，eMMC 分区未挂载、未写入。
 - [已验证] Panfrost/Mali-G52 驱动初始化，DRM render 节点存在；实际 GPU workload 未测。
 - [已验证] Hantro VPU decoder/encoder 驱动注册，`/dev/video0` 与 `/dev/video1` 存在；实际编解码未测。
