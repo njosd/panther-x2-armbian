@@ -192,6 +192,7 @@ Workflow: `.github/workflows/build-panther-x2-nb.yml`
 
 - Manual inputs follow the approved order and choices. On a code push affecting NB implementation files, CI uses defaults: latest generic 6.1.y, kernel-default DTS, JP-TvBox U-Boot.
 - It runs resolver regression tests, injects the Panther X2 board config into the pinned Armbian tree, prepares the source-default kernel config/DTS patch, and calls Armbian's native `./compile.sh build`.
+- It builds the initial server image on Ubuntu 24.04 LTS (`RELEASE=noble`), because the pinned framework otherwise opens an interactive release selector for the `legacy` branch in a non-terminal runner. This OS release is an internal initial default, not an extra user-facing input.
 - It publishes the Armbian image, Debian packages and a provenance/checksum manifest as a prepare-only Actions artifact.
 - No device write or physical boot test is part of this workflow.
 
