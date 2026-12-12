@@ -9,7 +9,7 @@ trap 'rm -rf "$TMP"' EXIT
 expect_success() {
   local mode="$1" number="$2" expected_version="$3" expected_commit="$4"
   local out="$TMP/result.env"
-  "$RESOLVER" "$mode" "$number" "$TMP/source" "$out"
+  bash "$RESOLVER" "$mode" "$number" "$TMP/source" "$out"
   # shellcheck disable=SC1090
   source "$out"
   [[ "$kernel_version" == "$expected_version" ]]
@@ -20,7 +20,7 @@ expect_success() {
 expect_failure() {
   local mode="$1" number="$2" expected_text="$3"
   local out="$TMP/failure.env"
-  if "$RESOLVER" "$mode" "$number" "$TMP/source" "$out" >"$TMP/stdout" 2>"$TMP/stderr"; then
+  if bash "$RESOLVER" "$mode" "$number" "$TMP/source" "$out" >"$TMP/stdout" 2>"$TMP/stderr"; then
     echo "Expected failure but resolver succeeded: mode=$mode number=$number" >&2
     exit 1
   fi
@@ -41,7 +41,7 @@ expect_failure manual "6.1.194" "请输入有效的版本数字"
 expect_failure manual "abc" "请输入有效的版本数字"
 
 # Latest must always follow the current main HEAD and still identify a 6.1.y release.
-"$RESOLVER" latest "" "$TMP/source" "$TMP/latest.env"
+bash "$RESOLVER" latest "" "$TMP/source" "$TMP/latest.env"
 # shellcheck disable=SC1090
 source "$TMP/latest.env"
 [[ "$kernel_version" =~ ^6\.1\.[0-9]+$ ]]
