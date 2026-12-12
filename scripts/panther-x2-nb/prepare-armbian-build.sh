@@ -46,9 +46,15 @@ sudo apt-get update
 sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-pip rsync
 make -C "$kernel_source_dir" ARCH=arm64 defconfig
 
-# Panther X2 has no PCIe cellular modem requirement. Disable the standard MHI
-# modem bus and WWAN stack in the kernel configuration.
+# Panther X2 has no onboard Wi-Fi or PCIe modem requirement. In this kernel
+# source ATH11K_PCI explicitly selects MHI_BUS, so disabling MHI_BUS alone is
+# insufficient: olddefconfig would silently turn it back on. Disable the
+# Qualcomm ath11k WLAN family first, then the MHI/WWAN stack it would pull in.
+# Keep generic PCI/PCIe support and all unrelated in-tree network drivers.
 "$kernel_source_dir/scripts/config" --file "$kernel_source_dir/.config" \
+  --disable ATH11K \
+  --disable ATH11K_AHB \
+  --disable ATH11K_PCI \
   --disable MHI_BUS \
   --disable MHI_BUS_DEBUG \
   --disable MHI_BUS_PCI_GENERIC \
@@ -57,9 +63,9 @@ make -C "$kernel_source_dir" ARCH=arm64 defconfig
   --disable MHI_WWAN_MBIM
 make -C "$kernel_source_dir" ARCH=arm64 olddefconfig
 
-for symbol in MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GENERIC WWAN MHI_WWAN_CTRL MHI_WWAN_MBIM; do
+for symbol in ATH11K ATH11K_AHB ATH11K_PCI MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GENERIC WWAN MHI_WWAN_CTRL MHI_WWAN_MBIM; do
   if grep -qE "^CONFIG_${symbol}=(y|m)$" "$kernel_source_dir/.config"; then
-    echo "Unexpected enabled modem option: CONFIG_${symbol}" >&2
+    echo "Unexpected enabled WLAN/MHI option: CONFIG_${symbol}" >&2
     exit 1
   fi
 done
@@ -97,8 +103,9 @@ cat > "$kernel_patch_dir/README.md" <<'EOF'
 # Panther X2 generic Linux 6.1.y patch set
 
 No unrelated RK35xx/Vendor patch series are inherited.
-PCIe cellular-modem MHI support and the vendor pcie_mhi module are disabled
-for Panther X2; normal PCI and PCIe support remains enabled.
+The Qualcomm ath11k WLAN family, its PCIe MHI dependency, WWAN MHI drivers,
+and the vendor pcie_mhi module are disabled for Panther X2.
+Standard PCI/PCIe support and unrelated in-tree network drivers remain enabled.
 EOF
 
 default_dts_file="$(mktemp)"
@@ -164,7 +171,7 @@ Kernel source commit subject: ${kernel_source_commit_subject}
 Kernel source commit date: ${kernel_source_commit_date}
 Kernel configuration: generic ARM64 defconfig from selected source commit
 Kernel compatibility patches: none
-Kernel driver policy: PCIe modem MHI/WWAN and vendor pcie_mhi module disabled; standard PCI/PCIe retained
+Kernel driver policy: ath11k WLAN, MHI/WWAN and vendor pcie_mhi disabled; standard PCI/PCIe and unrelated in-tree networking retained
 DTS choice: ${DTS_CHOICE}
 DTS path: ${DTS_PATH}
 DTS source blob SHA1: ${selected_dts_blob}
