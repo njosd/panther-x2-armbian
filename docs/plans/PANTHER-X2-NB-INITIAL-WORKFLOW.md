@@ -121,7 +121,7 @@ Validation must:
 4. Reject versions that cannot be resolved from this generic source, or whose source metadata does not match. Do not substitute a similarly numbered Rockchip Vendor BSP, RK35xx BSP, or other vendor/custom kernel.
 5. Record the resolved version, ref and exact commit automatically in build provenance. These implementation details are not user-entered fields.
 
-Do not implement a hard-coded blacklist as the primary protection. Previously encountered numbers such as `6.1.99` and `6.1.174` must be rejected whenever they cannot be verified as versions in the configured generic Linux 6.1.y source. The rule applies equally to future version numbers.
+Source-history nuance and explicit project exclusions: the fixed `unifreq/linux-6.1.y` repository itself has Makefile history entries for numeric releases `6.1.99` and `6.1.174`. Therefore those numbers cannot truthfully be described as absent from the generic repository. The project nevertheless explicitly excludes both candidate numbers based on the earlier RK35xx/BSP screening decisions. They are recorded in `config/panther-x2-nb-excluded-kernel-versions.txt` and rejected as a project policy before source resolution. This exclusion list is supplementary; it does not replace repository identity, branch ancestry and Makefile-version validation for every other manual version. Future exclusions must be explicitly recorded rather than inferred from a number alone.
 
 If validation fails, stop before compilation and show a specific, user-readable error. At minimum distinguish:
 
@@ -160,17 +160,55 @@ The interface order is:
 3. **设备树（DTS）**: kernel-source default (default) or Panther X2 DTS A.
 4. **U-Boot**: JP-TvBox (default) or 116 U-Boot.
 
-Do not expose commit hashes, artifact IDs, SHA256 values, internal source-ref syntax, or cache keys as ordinary user inputs. Preserve them automatically in build metadata and logs for traceability. The interface is a design specification; it does not itself authorize a build or any physical-device write.
+Do not expose commit hashes, artifact IDs, SHA256 values, internal source-ref syntax, or cache keys as ordinary user inputs. Preserve them automatically in build metadata and logs for traceability. GitHub Actions `workflow_dispatch` does not support a true read-only display-only field or conditional visibility of inputs: the fixed source is represented as a single-option choice (the user cannot select another source), and the manual numeric field remains visible but is ignored when `latest` is selected. The interface is a design specification; it does not itself authorize a physical-device write.
 
-## 7. Current status and next work
+
+## 7. Implementation baseline added 2026-12-12
+
+The first NB implementation is kept independent of NA and uses the pinned Armbian framework.
+
+### 7.1 Generic Linux 6.1.y source resolver
+
+- `scripts/panther-x2-nb/resolve-kernel-source.sh` resolves `latest` from the fixed repository's `main` HEAD or finds a manual `6.1.x` commit by inspecting the repository's Makefile history.
+- It verifies the repository remote, `main` ancestry, `VERSION/PATCHLEVEL/SUBLEVEL/EXTRAVERSION`, and exact source commit. It writes the resolved version/ref/commit to an output file for the build.
+- `config/panther-x2-nb-excluded-kernel-versions.txt` explicitly rejects project-excluded `6.1.99` and `6.1.174`, even though those same numeric releases also appear in the generic repository's history.
+- `tests/panther-x2-nb/test-kernel-source-resolver.sh` covers 6.1.193/194 exact commit resolution, the two project exclusions, invalid input and dynamic latest resolution.
+
+### 7.2 Armbian-native board and U-Boot package integration
+
+- `config/armbian/panther-x2.conf` is injected into the pinned Armbian source as `config/boards/panther-x2.conf`.
+- The board selects Armbian branch label `legacy` for the generic 6.1 line, and overrides the family kernel source/ref/config through the board's `post_family_config` hook.
+- The kernel configuration is generated from the selected source commit's own ARM64 `defconfig`; no project-specific kernel-driver pruning is added.
+- The selected DTS is either the kernel source's own DTS or a patch from the fixed DTS A commit/blob. The A patch is generated against the exact selected kernel source and applied by Armbian's native patching stage.
+- The U-Boot asset source is pinned to `ophub/u-boot@6e70f41585f15c43f45fcae609adec1865e83eb5`. Both complete binary pairs are present at this commit:
+  - JP-TvBox: `u-boot/rockchip/jp-tvbox/{idbloader.img,u-boot.itb}`; Git blob SHA1 values `4bf6c334d4bf16b83c4317286907a361de8be489` and `2e453265e2e87e0ebd41897131fa6447dff4c0d1`.
+  - Panther X2 Ophub original / 6.1.116-associated baseline: `u-boot/rockchip/panther-x2/{idbloader.img,u-boot.itb}`; Git blob SHA1 values `d22b624fc90c46e656baf98894bee182316e692e` and `04cd10bddd4e823d2ea495ee95b264cb2bce1f4c`.
+- The board's `build_custom_uboot` hook places only the selected pair into the standard Armbian U-Boot package. Armbian still generates the package, `platform_install.sh`, image layout and installation/update integration. The default Rockchip writer installs `idbloader.img` and `u-boot.itb` using the pinned framework's standard RK35xx offsets.
+- JP-TvBox remains an experimental candidate: the existing Panther X2 boot log verifies the main U-Boot can run and load Linux, but its SPL/DDR strings do not match the archived JP idbloader. The build manifest must preserve this evidence boundary; image generation is not a hardware validation claim.
+
+### 7.3 Initial CI build
+
+Workflow: `.github/workflows/build-panther-x2-nb.yml`
+
+- Manual inputs follow the approved order and choices. On a code push affecting NB implementation files, CI uses defaults: latest generic 6.1.y, kernel-default DTS, JP-TvBox U-Boot.
+- It runs resolver regression tests, injects the Panther X2 board config into the pinned Armbian tree, prepares the source-default kernel config/DTS patch, and calls Armbian's native `./compile.sh build`.
+- It publishes the Armbian image, Debian packages and a provenance/checksum manifest as a prepare-only Actions artifact.
+- No device write or physical boot test is part of this workflow.
+
+## 8. Current status and next work
+
 
 - [x] User decision recorded: generic Linux 6.1.y, not Rockchip Vendor BSP.
 - [x] User-facing NB interface decisions recorded: fixed read-only generic Linux 6.1.y source label; latest/manual numeric version selection; mandatory source-family validation and user-readable errors; default-vs-DTS-A selection; JP-TvBox-vs-116 U-Boot selection.
 - [x] Existing NA source repository and exact-commit input mechanism inspected.
 - [x] Pinned Armbian board/family hook and native kernel package/config mechanisms inspected.
 - [x] Existing JP-TvBox binary hash and Actions artifact lineage inspected.
-- [ ] Verify the 6.1 custom kernel config and patch-directory handling against the pinned framework.
-- [ ] Resolve complete JP-TvBox-compatible boot chain and native U-Boot package/install writer.
+- [x] Add the generic 6.1.y source resolver, explicit version exclusions, and regression tests.
+- [x] Add the Panther X2 Armbian board configuration, default-vs-A DTS preparation, and two mutually exclusive prebuilt U-Boot asset package choices.
+- [x] Add the first Armbian-native NB Actions workflow; first default CI build is running.
+- [ ] Verify the generated generic 6.1 kernel config and DTS patch behavior in CI.
+- [x] Implement the native Armbian U-Boot package/install writer for the two pinned Ophub binary pairs.
+- [ ] Continue static/hardware evidence review of JP-TvBox SPL/DDR identity; do not claim hardware-verified SPL provenance.
 - [ ] Audit the pinned `armbian-config` installer module and native image assembly path.
 - [ ] Implement `.github/workflows/build-panther-x2-nb.yml` and the minimum board config/extensions.
 - [ ] Run workflow static validation and CI build; no device write.
