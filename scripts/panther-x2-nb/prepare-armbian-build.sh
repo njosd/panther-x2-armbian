@@ -127,8 +127,10 @@ DTS source blob SHA1: ${selected_dts_blob}
 DTS A source commit: ${DTS_A_COMMIT}
 DTS A expected blob SHA1: ${DTS_A_BLOB}
 U-Boot choice: ${UBOOT_VARIANT}
-U-Boot source repository: https://github.com/ophub/u-boot
-U-Boot source commit: 6e70f41585f15c43f45fcae609adec1865e83eb5
+U-Boot binary-asset repository: https://github.com/ophub/u-boot
+U-Boot binary-asset commit: 6e70f41585f15c43f45fcae609adec1865e83eb5
+U-Boot Armbian metadata anchor (not compiled): https://github.com/u-boot/u-boot
+U-Boot metadata anchor commit: e092e3250270a1016c877da7bdd9384f14b1321e
 EOF
 
 {
