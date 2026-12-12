@@ -1,7 +1,7 @@
 # Panther X2 NB — initial Armbian-native workflow
 
 Date: 2026-12-12
-Status: **DESIGN / PINNED-SOURCE AUDIT IN PROGRESS / NO BUILD OR DEVICE ACTION**
+Status: **NB #42 BUILD PASS / eMMC INSTALL AND BOOT PASS / FOLLOW-UP HARDWARE AUDIT PENDING**
 Repository: `njosd/panther-x2-armbian`
 
 ## 1. Decision
@@ -194,25 +194,31 @@ Workflow: `.github/workflows/build-panther-x2-nb.yml`
 - It runs resolver regression tests, injects the Panther X2 board config into the pinned Armbian tree, prepares the source-default kernel config/DTS patch, and calls Armbian's native `./compile.sh build`.
 - It builds the initial server image on Ubuntu 24.04 LTS (`RELEASE=noble`), because the pinned framework otherwise opens an interactive release selector for the `legacy` branch in a non-terminal runner. This OS release is an internal initial default, not an extra user-facing input.
 - It publishes the Armbian image, Debian packages and a provenance/checksum manifest as a prepare-only Actions artifact.
-- No device write or physical boot test is part of this workflow.
+- The workflow itself only builds and publishes artifacts; subsequent user-directed Etcher writing and physical boot validation are recorded separately in [NB #42 hardware acceptance](../reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md).
 
 ## 8. Current status and next work
 
+### Completed
 
 - [x] User decision recorded: generic Linux 6.1.y, not Rockchip Vendor BSP.
-- [x] User-facing NB interface decisions recorded: fixed read-only generic Linux 6.1.y source label; latest/manual numeric version selection; mandatory source-family validation and user-readable errors; default-vs-DTS-A selection; JP-TvBox-vs-116 U-Boot selection.
-- [x] Existing NA source repository and exact-commit input mechanism inspected.
-- [x] Pinned Armbian board/family hook and native kernel package/config mechanisms inspected.
-- [x] Existing JP-TvBox binary hash and Actions artifact lineage inspected.
-- [x] Add the generic 6.1.y source resolver, explicit version exclusions, and regression tests.
-- [x] Add the Panther X2 Armbian board configuration, default-vs-A DTS preparation, and two mutually exclusive prebuilt U-Boot asset package choices.
-- [x] Add the first Armbian-native NB Actions workflow; first default CI build is running.
-- [ ] Verify the generated generic 6.1 kernel config and DTS patch behavior in CI.
-- [x] Implement the native Armbian U-Boot package/install writer for the two pinned Ophub binary pairs.
-- [ ] Continue static/hardware evidence review of JP-TvBox SPL/DDR identity; do not claim hardware-verified SPL provenance.
-- [ ] Audit the pinned `armbian-config` installer module and native image assembly path.
-- [ ] Implement `.github/workflows/build-panther-x2-nb.yml` and the minimum board config/extensions.
-- [ ] Run workflow static validation and CI build; no device write.
-- [ ] Only after separate explicit authorization: TF boot, eMMC installation, independent eMMC boot and update-path tests.
+- [x] NB user-facing interface and source-family validation implemented.
+- [x] Generic Linux 6.1.y source resolver, explicit exclusions, and regression tests implemented.
+- [x] Panther X2 Armbian board configuration, kernel-default/DTS-A selection and U-Boot asset choices implemented.
+- [x] Armbian-native NB workflow implemented.
+- [x] NB #42 Actions run `48975274782` completed successfully for Linux 6.1.194.
+- [x] Kernel source commit resolved to `617de09a01778f2dd32faab2a3dc2630bded7eeb`; Armbian framework remained pinned at `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- [x] Main Etcher image, Debian packages and audit report artifacts uploaded successfully.
+- [x] User confirmed Etcher image write to eMMC and successful boot of Linux 6.1.194.
+- [x] Runtime confirmed Panther X2 board identity, eMMC ext4 root filesystem, approximately 4GB RAM, onboard `eth0`, DHCPv4 and IPv4 default route.
 
-No NA files, device configuration, TF, eMMC or physical device were changed while preparing this design note.
+### Pending / not yet verified
+
+- [ ] Static/hardware evidence review of JP-TvBox SPL/DDR provenance; do not infer source provenance from a successful Linux boot.
+- [ ] Audit the pinned `armbian-config` installer module and future native U-Boot update path.
+- [ ] Read-only hardware inventory on the running 6.1.194 system: CPU details, NPU device-tree/driver/device-node layers, MMC/USB enumeration, Ethernet driver/link speed and `wlan0` sysfs origin.
+- [ ] NPU/RKNN Runtime and Immich acceleration compatibility.
+- [ ] Docker/Immich, storage performance, backup/restore and long-term reliability.
+
+The full build and runtime evidence is recorded in [NB #42 / Linux 6.1.194 eMMC boot and baseline report](../reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md).
+
+The eMMC installation and boot are already completed user actions. This status update does not authorize further writes, package installation, service changes, driver changes, configuration changes, or stress testing.
