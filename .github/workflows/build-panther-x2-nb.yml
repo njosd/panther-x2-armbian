@@ -148,7 +148,8 @@ jobs:
             BUILD_DESKTOP=no \
             BUILD_MINIMAL=no \
             KERNEL_CONFIGURE=no \
-            UBOOT_CONFIGURE=no
+            UBOOT_CONFIGURE=no \
+            COMPRESS_OUTPUTIMAGE=sha,img,xz
 
       - name: Finalize build provenance and checksums
         working-directory: armbian-build
@@ -172,15 +173,26 @@ jobs:
           find output/images -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
           find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
 
-      - name: Upload prepare-only Armbian artifacts
+      - name: Upload flashable compressed image
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
           path: |
-            armbian-build/output/images/
-            armbian-build/output/debs/
-            armbian-build/output/nb-manifest/
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
