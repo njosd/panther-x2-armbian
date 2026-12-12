@@ -1,0 +1,5 @@
+# Project-level exclusions. These are additional policy exclusions, not a
+# substitute for checking that every other version resolves from unifreq/linux-6.1.y.
+# The same numeric release can exist in more than one kernel source lineage.
+6.1.99   # Previously screened RK35xx/BSP candidate; explicitly excluded by project decision.
+6.1.174  # Previously screened RK35xx/BSP candidate; explicitly excluded by project decision.
