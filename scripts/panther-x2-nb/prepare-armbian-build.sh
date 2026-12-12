@@ -74,12 +74,14 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 text = path.read_text()
-pattern = re.compile(r"^\\s*obj-\\$\\(CONFIG_PCI\\)\\s*\\+=\\s*pcie_mhi/\\s*$", re.M)
+pattern = re.compile(r"^\s*obj-\$\(CONFIG_PCI\)\s*\+=\s*pcie_mhi/\s*$", re.M)
 matches = list(pattern.finditer(text))
 if len(matches) > 1:
     raise SystemExit("Unexpected duplicate pcie_mhi directory registrations")
 if matches:
     text = pattern.sub("", text)
+elif "pcie_mhi/" in text:
+    raise SystemExit("Unrecognized pcie_mhi directory registration; refusing to guess")
 path.write_text(text)
 if pattern.search(text):
     raise SystemExit("Failed to disable the vendor pcie_mhi directory")
