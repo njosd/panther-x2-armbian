@@ -138,6 +138,7 @@ jobs:
           ./compile.sh build \
             BOARD=panther-x2 \
             BRANCH=legacy \
+            RELEASE=noble \
             BUILD_DESKTOP=no \
             BUILD_MINIMAL=no \
             KERNEL_CONFIGURE=no \
