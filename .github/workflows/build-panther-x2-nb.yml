@@ -185,6 +185,19 @@ jobs:
           compression-level: 0
           retention-days: 30
 
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v4
