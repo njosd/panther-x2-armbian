@@ -33,31 +33,31 @@ for mirror in "${MIRRORS[@]}"; do
   chmod -R a+rwx "$lists_dir"
   : > "$source_list"
   for suite in "${SUITES[@]}"; do
-    printf 'deb [arch=%s] %s %s %s\\n' "$arch" "$mirror" "$suite" "$COMPONENTS" >> "$source_list"
+    printf 'deb [arch=%s] %s %s %s\n' "$arch" "$mirror" "$suite" "$COMPONENTS" >> "$source_list"
   done
 
   echo "Checking Ubuntu APT mirror: $mirror"
-  if ! sudo apt-get \\
-    -o "Dir::Etc::sourcelist=$source_list" \\
-    -o "Dir::Etc::sourceparts=-" \\
-    -o "Dir::State::lists=$lists_dir" \\
-    -o "Dir::Cache::archives=$archives_dir" \\
-    -o "Acquire::Retries=2" \\
-    -o "Acquire::https::Timeout=20" \\
-    -o "Acquire::http::Timeout=20" \\
+  if ! sudo apt-get \
+    -o "Dir::Etc::sourcelist=$source_list" \
+    -o "Dir::Etc::sourceparts=-" \
+    -o "Dir::State::lists=$lists_dir" \
+    -o "Dir::Cache::archives=$archives_dir" \
+    -o "Acquire::Retries=2" \
+    -o "Acquire::https::Timeout=20" \
+    -o "Acquire::http::Timeout=20" \
     update; then
     echo "WARNING: Ubuntu APT index refresh failed; trying the next mirror: $mirror" >&2
     continue
   fi
 
-  if sudo apt-get \\
-    -o "Dir::Etc::sourcelist=$source_list" \\
-    -o "Dir::Etc::sourceparts=-" \\
-    -o "Dir::State::lists=$lists_dir" \\
-    -o "Dir::Cache::archives=$archives_dir" \\
-    -o "Acquire::Retries=2" \\
-    -o "Acquire::https::Timeout=20" \\
-    -o "Acquire::http::Timeout=20" \\
+  if sudo apt-get \
+    -o "Dir::Etc::sourcelist=$source_list" \
+    -o "Dir::Etc::sourceparts=-" \
+    -o "Dir::State::lists=$lists_dir" \
+    -o "Dir::Cache::archives=$archives_dir" \
+    -o "Acquire::Retries=2" \
+    -o "Acquire::https::Timeout=20" \
+    -o "Acquire::http::Timeout=20" \
     install -y --no-install-recommends "${PACKAGES[@]}"; then
     selected_mirror="$mirror"
     echo "Ubuntu APT mirror selected and build dependencies installed: $selected_mirror"
