@@ -66,6 +66,12 @@ git -C "$kernel_source_dir" apply --check "$driver_patch" || {
   echo "MHI/NSS compatibility patch does not apply to the exact selected kernel commit" >&2
   exit 1
 }
+# Armbian's pinned patch engine applies regular unified diffs with patch(1).
+# Validate with the same patch utility before handing the file to Armbian.
+patch --dry-run --batch -p0 -d "$kernel_source_dir" < "$driver_patch" || {
+  echo "MHI/NSS compatibility patch fails GNU patch(1) dry-run" >&2
+  exit 1
+}
 cp "$driver_patch" "$kernel_patch_dir/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
 MHI_NSS_PATCH_SHA256="$(sha256sum "$driver_patch" | awk '{print $1}')"
 
