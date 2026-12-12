@@ -1,0 +1,190 @@
+name: Panther X2 NB — Armbian native build
+
+run-name: Panther X2 NB Armbian build
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_source:
+        description: "内核源码仓库（通用 Linux 6.1.y）— 固定来源"
+        type: choice
+        required: true
+        default: "https://github.com/unifreq/linux-6.1.y"
+        options:
+          - "https://github.com/unifreq/linux-6.1.y"
+      kernel_version_mode:
+        description: "内核版本"
+        type: choice
+        required: true
+        default: latest
+        options:
+          - latest
+          - manual
+      kernel_version_number:
+        description: "手动版本只填写 6.1. 后面的数字；选择 latest 时忽略此项"
+        type: string
+        required: false
+        default: "194"
+      dts_choice:
+        description: "设备树（DTS）"
+        type: choice
+        required: true
+        default: kernel_default
+        options:
+          - kernel_default
+          - a_version
+      uboot_choice:
+        description: "U-Boot"
+        type: choice
+        required: true
+        default: jp_tvbox
+        options:
+          - jp_tvbox
+          - uboot_116
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-panther-x2-nb.yml"
+      - "config/armbian/**"
+      - "config/panther-x2-nb-excluded-kernel-versions.txt"
+      - "scripts/panther-x2-nb/**"
+      - "tests/panther-x2-nb/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-nb-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  KERNEL_SOURCE: ${{ inputs.kernel_source || 'https://github.com/unifreq/linux-6.1.y' }}
+  KERNEL_VERSION_MODE: ${{ inputs.kernel_version_mode || 'latest' }}
+  KERNEL_VERSION_NUMBER: ${{ inputs.kernel_version_number || '' }}
+  DTS_CHOICE: ${{ inputs.dts_choice || 'kernel_default' }}
+  UBOOT_VARIANT: ${{ inputs.uboot_choice || 'jp_tvbox' }}
+  ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+
+jobs:
+  build:
+    name: Resolve sources and build native Armbian image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Validate visible workflow inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$KERNEL_SOURCE" == "https://github.com/unifreq/linux-6.1.y" ]] || {
+            echo "错误：内核源码仓库必须是固定的通用 Linux 6.1.y 来源。" >&2
+            exit 2
+          }
+          [[ "$KERNEL_VERSION_MODE" == "latest" || "$KERNEL_VERSION_MODE" == "manual" ]] || {
+            echo "错误：内核版本选择无效。" >&2
+            exit 2
+          }
+          [[ "$DTS_CHOICE" == "kernel_default" || "$DTS_CHOICE" == "a_version" ]] || {
+            echo "错误：DTS 选择无效。" >&2
+            exit 2
+          }
+          [[ "$UBOOT_VARIANT" == "jp_tvbox" || "$UBOOT_VARIANT" == "uboot_116" ]] || {
+            echo "错误：U-Boot 选择无效。" >&2
+            exit 2
+          }
+
+      - name: Run kernel source resolver regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
+
+      - name: Prepare runner storage
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Check out pinned Armbian build framework
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/armbian/build.git armbian-build
+          git -C armbian-build checkout --detach "$ARMBIAN_COMMIT"
+          [[ "$(git -C armbian-build rev-parse HEAD)" == "$ARMBIAN_COMMIT" ]]
+          cp config/armbian/panther-x2.conf armbian-build/config/boards/panther-x2.conf
+
+      - name: Resolve kernel, generate source-default config and select DTS
+        id: prepare
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nb/prepare-armbian-build.sh \
+            "$GITHUB_WORKSPACE/armbian-build" \
+            "$KERNEL_VERSION_MODE" \
+            "$KERNEL_VERSION_NUMBER" \
+            "$DTS_CHOICE" \
+            "$UBOOT_VARIANT" \
+            "$GITHUB_WORKSPACE/armbian-build/output/nb-manifest/BUILD-MANIFEST.txt"
+
+      - name: Build Panther X2 with Armbian native pipeline
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ./compile.sh build \
+            BOARD=panther-x2 \
+            BRANCH=legacy \
+            BUILD_DESKTOP=no \
+            BUILD_MINIMAL=no \
+            KERNEL_CONFIGURE=no \
+            UBOOT_CONFIGURE=no
+
+      - name: Finalize build provenance and checksums
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          manifest="output/nb-manifest/BUILD-MANIFEST.txt"
+          {
+            echo
+            echo "Build result: SUCCESS"
+            echo "Build framework commit: $ARMBIAN_COMMIT"
+            echo "Selected kernel version: $PANTHER_KERNEL_VERSION"
+            echo "Selected kernel commit: $PANTHER_KERNEL_COMMIT"
+            echo "Selected DTS: $PANTHER_DTS_CHOICE"
+            echo "Selected U-Boot: $PANTHER_UBOOT_VARIANT"
+            echo
+            echo "Build output SHA256:"
+            find output/images output/debs -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } >> "$manifest"
+          test -s "$manifest"
+          find output/images -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+          find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
+
+      - name: Upload prepare-only Armbian artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/
+            armbian-build/output/debs/
+            armbian-build/output/nb-manifest/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
