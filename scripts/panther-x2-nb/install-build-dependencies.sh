@@ -27,45 +27,53 @@ arch="$(dpkg --print-architecture)"
 selected_mirror=""
 
 for mirror in "${MIRRORS[@]}"; do
+  # Never mix stale or partial package indexes from two different mirrors.
+  rm -rf "$lists_dir"
+  mkdir -p "$lists_dir/partial"
+  chmod -R a+rwx "$lists_dir"
   : > "$source_list"
   for suite in "${SUITES[@]}"; do
-    printf 'deb [arch=%s] %s %s %s\n' "$arch" "$mirror" "$suite" "$COMPONENTS" >> "$source_list"
+    printf 'deb [arch=%s] %s %s %s\\n' "$arch" "$mirror" "$suite" "$COMPONENTS" >> "$source_list"
   done
 
   echo "Checking Ubuntu APT mirror: $mirror"
-  if sudo apt-get \
-    -o "Dir::Etc::sourcelist=$source_list" \
-    -o "Dir::Etc::sourceparts=-" \
-    -o "Dir::State::lists=$lists_dir" \
-    -o "Dir::Cache::archives=$archives_dir" \
-    -o "Acquire::Retries=2" \
-    -o "Acquire::https::Timeout=20" \
-    -o "Acquire::http::Timeout=20" \
+  if ! sudo apt-get \\
+    -o "Dir::Etc::sourcelist=$source_list" \\
+    -o "Dir::Etc::sourceparts=-" \\
+    -o "Dir::State::lists=$lists_dir" \\
+    -o "Dir::Cache::archives=$archives_dir" \\
+    -o "Acquire::Retries=2" \\
+    -o "Acquire::https::Timeout=20" \\
+    -o "Acquire::http::Timeout=20" \\
     update; then
+    echo "WARNING: Ubuntu APT index refresh failed; trying the next mirror: $mirror" >&2
+    continue
+  fi
+
+  if sudo apt-get \\
+    -o "Dir::Etc::sourcelist=$source_list" \\
+    -o "Dir::Etc::sourceparts=-" \\
+    -o "Dir::State::lists=$lists_dir" \\
+    -o "Dir::Cache::archives=$archives_dir" \\
+    -o "Acquire::Retries=2" \\
+    -o "Acquire::https::Timeout=20" \\
+    -o "Acquire::http::Timeout=20" \\
+    install -y --no-install-recommends "${PACKAGES[@]}"; then
     selected_mirror="$mirror"
-    echo "Ubuntu APT mirror selected: $selected_mirror"
+    echo "Ubuntu APT mirror selected and build dependencies installed: $selected_mirror"
     break
   fi
-  echo "WARNING: Ubuntu APT mirror failed; trying the next mirror: $mirror" >&2
+  echo "WARNING: Required package installation failed; trying the next mirror: $mirror" >&2
 done
 
 if [[ -z "$selected_mirror" ]]; then
-  echo "ERROR: All configured Ubuntu Noble APT mirrors failed; build dependencies were not installed." >&2
+  echo "ERROR: No configured Ubuntu Noble APT mirror could refresh indexes and install all required build dependencies." >&2
   exit 1
 fi
 
-# Install using only the successfully refreshed Ubuntu indexes. Third-party
-# sources (including packages.microsoft.com) are deliberately outside this
-# isolated bootstrap and cannot turn an unrelated source outage into failure.
-sudo apt-get \
-  -o "Dir::Etc::sourcelist=$source_list" \
-  -o "Dir::Etc::sourceparts=-" \
-  -o "Dir::State::lists=$lists_dir" \
-  -o "Dir::Cache::archives=$archives_dir" \
-  -o "Acquire::Retries=2" \
-  -o "Acquire::https::Timeout=20" \
-  -o "Acquire::http::Timeout=20" \
-  install -y --no-install-recommends "${PACKAGES[@]}"
+# The isolated source list excludes all third-party runner repositories,
+# including packages.microsoft.com. Signature and package verification remain
+# enabled; no apt error is ignored and dependencies are never skipped.
 
 echo "Build dependencies installed from $selected_mirror"
 if [[ -n "${PANTHER_APT_RESULT_FILE:-}" ]]; then
