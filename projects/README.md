@@ -1,12 +1,12 @@
 # Panther X2 项目状态索引
 
-更新日期：2026-12-11
+更新日期：2026-12-12
 
 ## 当前唯一活动项目
 
-- [项目 C：Armbian 6.1.193 常驻系统与家庭照片中心平台](project-c/README.md)
+- [项目 C：Armbian 常驻系统与家庭照片中心平台](project-c/README.md)
 
-项目 C 从 NA 通用 Etcher 打包体系和 6.1.193 实机基线继续推进。构建继续复用仓库现有 `scripts/panther-x2-na/` 与唯一 NA workflow，不复制出第二套打包器或并行 workflow。
+当前实机基线为 NB #42 / Linux 6.1.194：NB Armbian-native workflow 构建成功，Etcher 镜像已写入 eMMC 并成功启动；板载有线网络 DHCPv4 成功。NA / 6.1.193 保留为历史参考。详见 [NB #42 实机验收报告](../docs/reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)。
 
 ## 已关闭并归档
 
@@ -21,5 +21,5 @@
 - 每个镜像只运行一个构建流程；沿用现有 NA workflow 的分步构建、缓存复用和单一 Etcher artifact。
 - 先只读核查，再决定是否需要构建或设备操作。
 - 不安装软件、不启停服务、不修改设备配置、不写 TF/eMMC，除非用户对具体操作另行明确授权。
-- eMMC 现有 6.1.116 与 Docker 程序/数据必须先盘点、备份并验证恢复方案，之后才讨论覆盖迁移。
+- 当前 eMMC 已运行 6.1.194；此前 6.1.116 / Docker 环境的历史数据是否仍存在或可恢复尚未验证，不作推断。
 - 所有结论区分已验证、静态审计确认、待验证和推测。
