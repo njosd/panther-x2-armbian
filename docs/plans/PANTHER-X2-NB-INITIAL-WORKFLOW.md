@@ -73,8 +73,8 @@ A U-Boot proper-only package that depends on an existing eMMC SPL is not accepta
 ## 5. Initial workflow design
 
 Once the kernel and boot-chain gates above are resolved, NB should provide a single `workflow_dispatch` workflow with only necessary inputs:
-- generic Linux 6.1.y version and exact source commit;
-- Panther DTS selection (`current_default` or `a_version`, only when they differ);
+- kernel version selection: `latest` (default, dynamically resolved from the selected generic Linux 6.1.y repository) or a manually specified final numeric component of `6.1.x`;
+- Panther DTS selection: repository/kernel-version default DTS (default) or the fixed Panther X2 DTS A version;
 - optional prior Actions run ID + artifact ID for a reusable verified U-Boot input;
 - pinned Armbian framework commit (defaulting to the project pin).
 
@@ -86,9 +86,86 @@ Reuse rules:
 
 The first workflow iteration should run native Armbian build and static/CI validation only. Do not flash TF/eMMC or perform a hardware boot test.
 
-## 6. Current status and next work
+## 6. User-facing workflow interface and input validation
+
+The NB workflow's user-facing interface is intentionally small. It must expose only the choices users need; source commits, artifact IDs, hashes and other provenance details are resolved and recorded automatically.
+
+### 6.1 Kernel source repository (display first)
+
+Show a read-only source field at the top of the interface:
+
+**内核源码仓库（通用 Linux 6.1.y）**
+
+`https://github.com/unifreq/linux-6.1.y`
+
+This label and URL must make it unmistakable that the selected source is the **generic Linux 6.1.y** line, not the Rockchip Vendor BSP or another Rockchip-specific BSP. The repository URL is fixed by the workflow design and is not a user-editable input.
+
+### 6.2 Kernel version (display second)
+
+Provide two choices:
+
+- **最新** — default. Dynamically resolve the latest valid version available from the fixed generic Linux 6.1.y repository at build time. Do not hard-code the currently observed version as the permanent default.
+- **手动指定版本** — the user enters only the final numeric component. The prefix `6.1.` is fixed and cannot be edited. For example, entering `194` forms `6.1.194`.
+
+The manual input accepts only digits representing the final numeric component; do not ask the user to type `6.1.`, `v`, a branch name, a suffix, or a commit. The complete version and exact source ref/commit are resolved internally.
+
+### 6.3 Mandatory version-family and source validation
+
+Correct numeric formatting alone is insufficient. Before starting the Armbian build, the workflow must prove that the requested version belongs to the selected **generic Linux 6.1.y** source line.
+
+Validation must:
+
+1. Validate that the manually entered final component contains digits only and construct the full `6.1.x` version.
+2. Resolve the requested version from the fixed `unifreq/linux-6.1.y` repository; for `latest`, dynamically resolve the latest valid version from that same source.
+3. Verify the resolved ref/commit is actually from the configured repository and that the source's own version metadata (including the kernel Makefile/kernel release as appropriate) matches the requested full version.
+4. Reject versions that cannot be resolved from this generic source, or whose source metadata does not match. Do not substitute a similarly numbered Rockchip Vendor BSP, RK35xx BSP, or other vendor/custom kernel.
+5. Record the resolved version, ref and exact commit automatically in build provenance. These implementation details are not user-entered fields.
+
+Do not implement a hard-coded blacklist as the primary protection. Previously encountered numbers such as `6.1.99` and `6.1.174` must be rejected whenever they cannot be verified as versions in the configured generic Linux 6.1.y source. The rule applies equally to future version numbers.
+
+If validation fails, stop before compilation and show a specific, user-readable error. At minimum distinguish:
+
+- invalid input: **请输入有效的版本数字；这里只能填写 6.1. 后面的数字。**
+- version not found in the configured source: **未找到对应的通用 Linux 6.1.y 版本，请检查版本号。**
+- vendor/BSP or wrong source family: **该版本不属于通用 Linux 6.1.y，不能用于本次构建。**
+- source metadata mismatch: **源码实际版本与指定版本不一致，已停止构建。**
+- repository lookup/network failure: **暂时无法验证版本来源，请稍后重试。**
+
+The UI may provide immediate numeric-format feedback, but repository membership and kernel-family validation must also run authoritatively at dispatch/build time. A client-side preview or format check must never be treated as proof that a version is valid.
+
+### 6.4 DTS selection
+
+Provide exactly two choices, matching the established NA interaction:
+
+- **使用内核版本自带的默认设备树** — default; use the Panther X2 DTS supplied by the selected kernel source/version.
+- **使用 Panther X2 DTS A 版** — use the project's fixed DTS A source/blob already identified in the project records.
+
+Do not force DTS A as the only choice, and do not silently substitute DTS A when the user selects the kernel's default DTS. The selected option must be reflected in build provenance.
+
+### 6.5 U-Boot selection
+
+The user-facing U-Boot selector has exactly two choices:
+
+- **JP-TvBox U-Boot** — default.
+- **116 U-Boot** — the U-Boot associated with the original Linux 6.1.116 system.
+
+Keep these as separate, mutually exclusive choices. Do not combine components from the two choices. The 116 U-Boot file set and complete boot-chain compatibility still require source/artifact verification; the UI choice does not imply that this gate has been passed.
+
+### 6.6 Interface ordering and visibility
+
+The interface order is:
+
+1. Read-only **内核源码仓库（通用 Linux 6.1.y）**.
+2. **内核版本**: 最新 (default) or 手动指定版本.
+3. **设备树（DTS）**: kernel-source default (default) or Panther X2 DTS A.
+4. **U-Boot**: JP-TvBox (default) or 116 U-Boot.
+
+Do not expose commit hashes, artifact IDs, SHA256 values, internal source-ref syntax, or cache keys as ordinary user inputs. Preserve them automatically in build metadata and logs for traceability. The interface is a design specification; it does not itself authorize a build or any physical-device write.
+
+## 7. Current status and next work
 
 - [x] User decision recorded: generic Linux 6.1.y, not Rockchip Vendor BSP.
+- [x] User-facing NB interface decisions recorded: fixed read-only generic Linux 6.1.y source label; latest/manual numeric version selection; mandatory source-family validation and user-readable errors; default-vs-DTS-A selection; JP-TvBox-vs-116 U-Boot selection.
 - [x] Existing NA source repository and exact-commit input mechanism inspected.
 - [x] Pinned Armbian board/family hook and native kernel package/config mechanisms inspected.
 - [x] Existing JP-TvBox binary hash and Actions artifact lineage inspected.
