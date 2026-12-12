@@ -42,38 +42,62 @@ git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" ||
 }
 
 # Generate the exact ARM64 defconfig from the selected kernel source version.
-# No project-specific kernel config pruning or additions are performed here.
 sudo apt-get update
 sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev libncurses-dev python3 python3-pip rsync
 make -C "$kernel_source_dir" ARCH=arm64 defconfig
+
+# Panther X2 has no PCIe cellular modem requirement. Disable the standard MHI
+# modem bus and WWAN stack in the kernel configuration.
+"$kernel_source_dir/scripts/config" --file "$kernel_source_dir/.config" \
+  --disable MHI_BUS \
+  --disable MHI_BUS_DEBUG \
+  --disable MHI_BUS_PCI_GENERIC \
+  --disable WWAN \
+  --disable MHI_WWAN_CTRL \
+  --disable MHI_WWAN_MBIM
+make -C "$kernel_source_dir" ARCH=arm64 olddefconfig
+
+for symbol in MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GENERIC WWAN MHI_WWAN_CTRL MHI_WWAN_MBIM; do
+  if grep -qE "^CONFIG_${symbol}=(y|m)$" "$kernel_source_dir/.config"; then
+    echo "Unexpected enabled modem option: CONFIG_${symbol}" >&2
+    exit 1
+  fi
+done
+
+# This kernel source also carries a separate, non-Kconfig vendor PCIe MHI
+# module directory. Remove only its PCI subdirectory registration; retain
+# CONFIG_PCI and all normal PCIe controller/device support.
+python3 - "$kernel_source_dir/drivers/pci/Makefile" <<'PY'
+import pathlib
+import re
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+pattern = re.compile(r"^\\s*obj-\\$\\(CONFIG_PCI\\)\\s*\\+=\\s*pcie_mhi/\\s*$", re.M)
+matches = list(pattern.finditer(text))
+if len(matches) > 1:
+    raise SystemExit("Unexpected duplicate pcie_mhi directory registrations")
+if matches:
+    text = pattern.sub("", text)
+path.write_text(text)
+if pattern.search(text):
+    raise SystemExit("Failed to disable the vendor pcie_mhi directory")
+PY
+
 mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
 cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
 
-# Isolate this kernel line from unrelated RK35xx/Vendor patch collections.
-# Keep the in-tree PCIe MHI driver, but make its optional out-of-tree QSDK NSS
-# provider an explicit opt-in instead of inferring it from Qualcomm pinctrl.
+# No project-specific driver compatibility patches are required for this target.
 kernel_patch_dir="$ARMBIAN_DIR/userpatches/kernel/panther-x2-generic-6.1"
 mkdir -p "$kernel_patch_dir"
 cat > "$kernel_patch_dir/README.md" <<'EOF'
 # Panther X2 generic Linux 6.1.y patch set
 
-Only narrowly scoped, source-verified compatibility patches belong here.
-Do not inherit RK35xx Vendor BSP or unrelated Armbian 6.1 patch series.
+No unrelated RK35xx/Vendor patch series are inherited.
+PCIe cellular-modem MHI support and the vendor pcie_mhi module are disabled
+for Panther X2; normal PCI and PCIe support remains enabled.
 EOF
-driver_patch="$ROOT/scripts/panther-x2-nb/patches/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
-[[ -s "$driver_patch" ]] || { echo "Required MHI/NSS compatibility patch is missing" >&2; exit 1; }
-git -C "$kernel_source_dir" apply --check "$driver_patch" || {
-  echo "MHI/NSS compatibility patch does not apply to the exact selected kernel commit" >&2
-  exit 1
-}
-# Armbian's pinned patch engine applies regular unified diffs with patch(1).
-# Validate with the same patch utility before handing the file to Armbian.
-patch --dry-run --batch -p1 -d "$kernel_source_dir" < "$driver_patch" || {
-  echo "MHI/NSS compatibility patch fails GNU patch(1) dry-run" >&2
-  exit 1
-}
-cp "$driver_patch" "$kernel_patch_dir/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
-MHI_NSS_PATCH_SHA256="$(sha256sum "$driver_patch" | awk '{print $1}')"
 
 default_dts_file="$(mktemp)"
 dts_a_file="$(mktemp)"
@@ -137,9 +161,8 @@ Kernel source commit: ${kernel_source_commit}
 Kernel source commit subject: ${kernel_source_commit_subject}
 Kernel source commit date: ${kernel_source_commit_date}
 Kernel configuration: generic ARM64 defconfig from selected source commit
-Kernel compatibility patch: 0001-pcie-mhi-make-qca-nss-integration-explicit.patch
-Kernel compatibility patch SHA256: ${MHI_NSS_PATCH_SHA256}
-Kernel driver policy: retain in-tree drivers; optional QSDK NSS integration explicitly opt-in
+Kernel compatibility patches: none
+Kernel driver policy: PCIe modem MHI/WWAN and vendor pcie_mhi module disabled; standard PCI/PCIe retained
 DTS choice: ${DTS_CHOICE}
 DTS path: ${DTS_PATH}
 DTS source blob SHA1: ${selected_dts_blob}
