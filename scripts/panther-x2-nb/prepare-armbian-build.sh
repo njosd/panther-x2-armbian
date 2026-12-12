@@ -68,7 +68,7 @@ git -C "$kernel_source_dir" apply --check "$driver_patch" || {
 }
 # Armbian's pinned patch engine applies regular unified diffs with patch(1).
 # Validate with the same patch utility before handing the file to Armbian.
-patch --dry-run --batch -p0 -d "$kernel_source_dir" < "$driver_patch" || {
+patch --dry-run --batch -p1 -d "$kernel_source_dir" < "$driver_patch" || {
   echo "MHI/NSS compatibility patch fails GNU patch(1) dry-run" >&2
   exit 1
 }
