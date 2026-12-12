@@ -105,6 +105,7 @@ cat > "$MANIFEST" <<EOF
 Project: Panther X2 NB
 Armbian repository: ${ARMBIAN_REPO}
 Armbian commit: ${ARMBIAN_COMMIT}
+Armbian OS release: noble (Ubuntu 24.04 LTS)
 Kernel source repository: ${kernel_source_repository}
 Kernel source branch: ${kernel_source_branch}
 Kernel version: ${kernel_version}
