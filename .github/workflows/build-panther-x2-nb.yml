@@ -109,6 +109,11 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL
           df -h
 
+      - name: Register QEMU binfmt handlers for ARM builds
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm,arm64
+
       - name: Check out pinned Armbian build framework
         shell: bash
         run: |
