@@ -129,3 +129,57 @@ w568w/rknpu-module README 声称其所测试的主线内核中，RK3566 IOMMU v2
 | 是否禁用 Panther NPU IOMMU | 暂不决定；不照搬社区 overlay |
 | 设备端安装、加载或 DTB 修改 | 未进行 |
 
+
+
+## 6.1.194 RKNPU out-of-tree API 静态复核（2026-12-13）
+
+本轮以审计快照 `w568w/rknpu-module` commit `a8792fe6b633f90cf2c6808267cac327537ab4cf` 为对象，并对照 NB 精确内核源码 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`。本节是源码静态对照，不是新一轮编译结果。
+
+### 已确认的 6.1 编译阻塞点：devfreq governor 头文件
+
+候选驱动的 `Kbuild`（Blob SHA `24b62ccf697abc1e17df35482f695d6c7c278fa4`）无条件把 `src/rknpu_devfreq.o` 链入 `rknpu.o`。
+
+该快照的 `src/rknpu_devfreq.c`（Blob SHA `b9fbed1ceef4e3ef811039f965d716d63d39d771`）包含：
+
+```c
+#include <linux/devfreq-governor.h>
+...
+static struct devfreq_governor devfreq_rknpu_ondemand = { ... };
+```
+
+但 NB 6.1.194 内核源码中：
+- `include/linux/devfreq-governor.h` 不存在（按该路径读取返回 NOT_FOUND）；
+- `struct devfreq_governor` 的定义位于 `drivers/devfreq/governor.h`，该文件明确标注为 devfreq governors 的内部头文件，而非对外驱动 API；
+- `include/linux/devfreq.h` 仅前向声明 `struct devfreq_governor`，不足以在模块源码中定义该结构体实例。
+
+因此，**该候选快照按现有 Kbuild 在 NB 6.1.194 上编译时，devfreq 源文件存在确定的头文件/API 阻塞**。这属于候选源码对 6.19+ 主线环境的适配残留，不是缺少普通内核 headers 或 `Module.symvers` 就能解决的问题。
+
+建议第一版驱动包暂不引入自定义 devfreq governor：从 Kbuild 排除 `rknpu_devfreq.o`，并在驱动接口层提供明确的 no-DVFS 实现（锁/解锁及 init/remove/runtime suspend/resume 等接口按调用点完整处理）。不能只删对象文件而留下未定义符号。NPU 固定频率/时钟控制及电压安全策略必须另行审计；在 OPP/电压配置未核实前，不尝试手动拉高频率。
+
+### DRM PRIME API：当前未发现这两处签名不兼容
+
+候选 `src/rknpu_gem.c` 使用：
+- `drm_prime_pages_to_sg(drm, pages, nr_pages)`
+- `drm_prime_sg_to_page_array(sgt, pages, max_pages)`
+
+NB 6.1.194 的 `include/drm/drm_prime.h`（Blob SHA `2a1d01e5b56b8c626e558c828a4c01252f3b0365`）明确声明了上述同样的函数签名。因此，这两处不能被笼统列为 NB 6.1 的 API 不兼容原因。仍需结合完整编译日志检查 GEM 其他接口、符号导出和配置依赖。
+
+### Rockchip 私有 IOMMU 头文件兼容层
+
+候选快照提供 `src/include/compat/soc/rockchip/rockchip_iommu.h`（Blob SHA `75510929c68c5826157fc23e7f34238521dbff6a`），以标准 `iommu_group_get()/iommu_group_put()` 判断设备是否加入 IOMMU group，并将 vendor enable/disable 控制封装为空操作。NB 6.1.194 源码树没有 `include/soc/rockchip/rockchip_iommu.h`，因此构建必须确保 compat include path 优先且该 stub 被实际采用。
+
+这只是编译兼容层，不等于证明 NPU IOMMU 的 attach、DMA 映射、地址宽度和运行时行为正确。前述 NB IOMMU v2 页表 GFP_DMA32 结论仍然有效，但不能替代 NPU 设备绑定和 DMA 路径验证。
+
+### 本轮结论与边界
+
+| 检查项 | 结论 |
+|---|---|
+| w568w Kbuild 是否编入 devfreq 对象 | 已确认：无条件编入 |
+| devfreq governor 头文件是否存在于 NB 6.1 公共 include | 不存在 |
+| devfreq governor 结构定义是否为公共 API | 否，位于 drivers/devfreq 内部头 |
+| 两个 DRM PRIME 函数签名 | 与 NB 6.1.194 一致 |
+| IOMMU compat stub 是否存在 | 已确认；仍需检查 include 顺序和运行时语义 |
+| 完整 6.1.194 模块构建是否通过 | 未通过/未完成；本节只定位静态阻塞，不替代构建日志 |
+| Panther X2 设备端安装、加载、DTB 修改 | 未进行 |
+
+**下一步只应在临时 CI 中做一次有针对性的编译修正验证：先禁用自定义 devfreq governor 路径并补齐 no-DVFS 接口，再根据编译器首个真实错误逐项处理。** 不触碰 192.168.9.6 实机，不重建 NB 基础镜像。
