@@ -339,3 +339,38 @@ NB 6.1.194 的固定源码头文件 `include/linux/mm.h` 确认：
 | Panther X2 实机 | 未操作 |
 
 本轮重要进展：之前补丁反复失败的问题已经结束，CI 首次真正进入模块编译。当前阻塞已从补丁格式转为具体的 6.1 MM/VMA API 兼容。Run #7 结果：`https://github.com/njosd/panther-x2-armbian/actions/runs/49096225540`。
+
+
+## NB 6.1.194 GEM API 兼容处理准备（2026-12-13）
+
+Run #7 后已完成固定源码与 NB 6.1.194 头文件的静态对照，并将一个确定性转换脚本接入手动 CI workflow；尚未触发下一轮 workflow。
+
+固定源码：
+- `w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- `src/rknpu_gem.c` blob：`9e7bc04a48298e1bb619e6c0bb5dd59e7839358a`
+
+NB 内核：
+- `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- `include/linux/mm.h` blob：`279c121ef6b3c7f4e9ef9b8412840279620edaf0`
+- `include/linux/pfn_t.h` blob：`2d9148221e9a6ab7b37a6d50b0a03e02907ac42f`
+- `include/linux/mm_types.h` blob：`690e0ea004a58560895674981d37931bb94644f9`
+
+静态确认：
+1. NB 6.1.194 的 `vmf_insert_mixed()` 第三个参数确为 `pfn_t`。
+2. NB 6.1.194 提供 `__pfn_to_pfn_t(unsigned long, u64)`，且候选源码在旧内核分支已有 `__pfn_to_pfn_t(pfn, PFN_DEV)` 用法。兼容转换沿用候选自身既有的 PFN 标志约定，不使用裸强转。
+3. NB 6.1.194 的 `struct vm_area_struct` 包含可写的 `vm_flags` 字段；候选源码的两个 `vm_flags_set/clear` 调用改由版本兼容宏包装：6.3 及更新内核继续调用 helpers，NB 6.1 路径访问 `vma->vm_flags`。
+4. 为显式声明 `__pfn_to_pfn_t`，转换脚本增加 `<linux/pfn_t.h>` include。
+
+本次新增：
+- `scripts/rknpu/apply-nb-6.1-gem-compat.py`：对固定候选源码执行五处唯一匹配替换；任何预期片段缺失或重复都会立即失败，避免静默改错文件。
+- workflow 在两个既有补丁成功应用后执行该脚本，再运行 `git diff --check` 并输出 `rknpu_gem.c` 差异。
+
+状态边界：
+- 静态 API 对照：已完成。
+- 转换脚本和 workflow 更新：已提交。
+- 脚本在真实 runner 上执行：待下一轮手动 CI。
+- GEM 对象编译、完整模块链接/modpost：待验证。
+- 驱动加载、DMA/IOMMU 行为、NPU 运行：未验证。
+- Panther X2 实机：未操作。
+
+本处理不禁用 IOMMU、不改变 OPP/电压/时钟，也不修改内核源码或设备配置。PFN 标志语义目前依据候选源码自身旧版本分支既有用法保持一致；运行时正确性仍须后续设备验证，编译成功不能替代该验证。
