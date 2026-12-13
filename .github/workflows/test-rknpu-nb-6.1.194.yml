@@ -1,4 +1,4 @@
-name: RKNPU NB 6.1.194 API compile check
+name: RKNPU NB 6.1.194 real-config modpost check
 
 on:
   workflow_dispatch:
@@ -7,15 +7,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: rknpu-nb-6.1.194-api-check
+  group: rknpu-nb-6.1.194-real-config
   cancel-in-progress: false
 
 jobs:
   compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
-      - name: Check out project audit and compatibility patches
+      - name: Check out project audit, real kernel config, and compatibility patches
         uses: actions/checkout@v4
 
       - name: Check out fixed RKNPU candidate and validate patches
@@ -36,7 +36,7 @@ jobs:
       - name: Install ARM64 kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex gcc-aarch64-linux-gnu libelf-dev libssl-dev make
+          sudo apt-get install -y bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
 
       - name: Check out exact NB kernel source
         run: |
@@ -44,37 +44,53 @@ jobs:
           git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
           test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
 
-      - name: Prepare an API-check ARM64 kernel configuration
+      - name: Configure and build the exact NB kernel with Panther X2 config
         working-directory: kernel
         run: |
           set -euxo pipefail
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
-          scripts/config --enable CONFIG_DRM
-          scripts/config --enable CONFIG_DRM_GEM_SHMEM_HELPER
-          scripts/config --enable CONFIG_IOMMU_SUPPORT
-          scripts/config --enable CONFIG_ROCKCHIP_IOMMU
-          scripts/config --enable CONFIG_PM
-          scripts/config --enable CONFIG_PM_OPP
-          scripts/config --disable CONFIG_PM_DEVFREQ
-          scripts/config --enable CONFIG_OF
-          scripts/config --enable CONFIG_DMA_SHARED_BUFFER
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare modules_prepare
-          cp .config "$GITHUB_WORKSPACE/nb-6.1.194-api-check.config"
+          test -s "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config"
+          cp "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config" .config
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export LOCALVERSION=-legacy-rockchip64
+          make olddefconfig
+          cp .config "$GITHUB_WORKSPACE/nb-6.1.194-real.config"
+          echo "===== KERNEL RELEASE ====="
+          make -s kernelrelease
+          test "$(make -s kernelrelease)" = "6.1.194-legacy-rockchip64"
+          echo "===== REQUIRED CONFIG ====="
+          grep -E '^(CONFIG_DRM=|CONFIG_DRM_GEM_SHMEM_HELPER=|CONFIG_IOMMU_SUPPORT=|CONFIG_ROCKCHIP_IOMMU=|CONFIG_PM=|CONFIG_PM_OPP=|CONFIG_PM_DEVFREQ=|CONFIG_MODVERSIONS=)' .config
+          test "$(grep -c '^CONFIG_DRM_GEM_SHMEM_HELPER=m$' .config)" -eq 1
+          test "$(grep -c '^CONFIG_PM_DEVFREQ=y$' .config)" -eq 1
+          test "$(grep -c '^# CONFIG_MODVERSIONS is not set$' .config)" -eq 1
+          make -j"$(nproc)" Image modules
+          test -s Module.symvers
+          grep -q 'drm_gem_shmem' Module.symvers
 
-      - name: Compile RKNPU module without devfreq
+      - name: Compile RKNPU module with strict modpost
         run: |
-          set -o pipefail
-          make -C kernel ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M="$GITHUB_WORKSPACE/rknpu" KBUILD_MODPOST_WARN=1 modules 2>&1 | tee rknpu-nb-6.1.194-build.log
+          set -euxo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export LOCALVERSION=-legacy-rockchip64
+          make -C kernel M="$GITHUB_WORKSPACE/rknpu" modules 2>&1 | tee rknpu-nb-6.1.194-build.log
+          test -s rknpu/rknpu.ko
+          if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' rknpu-nb-6.1.194-build.log; then
+            echo "Strict modpost check reported unresolved symbols."
+            exit 1
+          fi
+          echo "===== MODULE VERMAGIC ====="
+          strings rknpu/rknpu.ko | grep -m1 '6.1.194-legacy-rockchip64'
 
-      - name: Upload compile evidence
+      - name: Upload strict build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rknpu-nb-6.1.194-api-check
+          name: rknpu-nb-6.1.194-real-config-modpost
           path: |
             rknpu-nb-6.1.194-build.log
-            nb-6.1.194-api-check.config
+            nb-6.1.194-real.config
+            kernel/Module.symvers
             rknpu/rknpu.ko
           if-no-files-found: warn
           retention-days: 30
