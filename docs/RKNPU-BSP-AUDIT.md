@@ -251,3 +251,16 @@ NB 6.1.194 的 `include/drm/drm_prime.h`（Blob SHA `2a1d01e5b56b8c626e558c828a4
 新补丁使用与原始文件匹配的准确 hunk 行号和计数。CI workflow 调整为先 checkout 固定候选源码、执行 `git apply --check`，检查通过后才应用补丁；依赖安装和 NB 内核 checkout 放在补丁检查之后，避免无效补丁再次消耗完整构建准备时间。
 
 **当前状态：补丁已按固定源码内容重新生成并提交；仍需由下一次 Actions 运行实际验证 `git apply --check` 和完整编译。** 在 CI 通过前，不声称补丁已在 runner 上成功应用，也没有新的编译兼容性结论。未操作 Panther X2 实机。
+
+
+## Run #5：0002 补丁 hunk 计数错误（2026-12-13）
+
+Run ID `49095517445`（commit `3dccb0e580e75c849d336d45a36969a616163126`）仍在补丁预检阶段失败，错误仍为 `corrupt patch at line 13`。日志确认：
+- 固定候选源码 checkout 成功；
+- 0001 no-devfreq 补丁检查和应用成功；
+- 0002 在 `git apply --check` 阶段失败；
+- 依赖安装、NB 内核 checkout、模块编译均未执行；没有 artifact。
+
+复核本次提交的 0002 后，发现第一段 timer hunk 的旧/新行数都应为 7（两行替换为两行），此前误写成新行数 8。这是本次补丁格式错误的直接原因。已将 hunk header 修正为 `@@ -840,7 +840,7 @@`，并将单行签名替换的 header 简化为标准 `@@ -1657 +1657 @@`。
+
+修正补丁已单独提交。**尚未在 CI runner 上验证修正版**；下一次 Actions 应首先确认两个补丁均通过 `git apply --check`。此前“已按准确 hunk 计数生成”的表述不成立，现以本节记录为准。没有触碰 Panther X2 实机。
