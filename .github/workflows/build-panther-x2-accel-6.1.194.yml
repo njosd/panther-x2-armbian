@@ -65,19 +65,20 @@ jobs:
           set -Eeuo pipefail
           python3 - <<'PY'
           import pathlib
+          import re
 
           makefile = pathlib.Path("work/linux/drivers/pci/Makefile")
           source = makefile.read_text()
-          needle = "obj-$(CONFIG_PCI) += pcie_mhi/"
+          pattern = re.compile(r"^\s*obj-\$\(CONFIG_PCI\)\s*\+=\s*pcie_mhi/\s*$")
           lines = source.splitlines()
-          matches = [line for line in lines if line.strip() == needle]
+          matches = [line for line in lines if pattern.fullmatch(line)]
           if len(matches) != 1:
               raise SystemExit(f"Expected exactly one vendor pcie_mhi registration, found {len(matches)}")
-          updated = "\n".join(line for line in lines if line.strip() != needle) + "\n"
+          updated = "\n".join(line for line in lines if not pattern.fullmatch(line)) + "\n"
           makefile.write_text(updated)
-          if any(line.strip() == needle for line in makefile.read_text().splitlines()):
+          if any(pattern.fullmatch(line) for line in makefile.read_text().splitlines()):
               raise SystemExit("Vendor pcie_mhi registration remains enabled")
-          print("Excluded unrelated vendor pcie_mhi module (unresolved rmnet_nss_callbacks dependency)")
+          print(f"Excluded unrelated vendor pcie_mhi registration: {matches[0]!r}")
           PY
 
       - name: Configure exact ARM64 kernel and RGA
