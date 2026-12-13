@@ -482,3 +482,41 @@ Run #16 日志确认以下步骤全部成功：
 ### 下一步
 
 先保持驱动与基础镜像分离。下一阶段进行静态设备树 overlay 审计：固定候选 overlay 与 Panther X2 当前 NB DTB，离线检查符号解析、phandle、regulator、clock、reset、power-domain、IRQ、OPP 和 IOMMU 引用；只生成审计结果，不合并/部署到实机。完成该审计后，再决定独立 Debian 驱动包的安装脚本是否应包含 overlay，以及如何做到默认不自动启用硬件节点、可卸载和回退。
+
+
+## RK3566 候选 Overlay 对 NB #44 Panther X2 DTB 的静态预审（2026-12-13）
+
+本轮只做源码/构建产物静态对照，没有编译、合并或部署 overlay。
+
+### 固定输入
+
+- 候选 overlay：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf/dts/rk3566-rknpu-overlay.dts`，Blob SHA：`263a8c351e58d01050b0d926544f18986750ee4d`。
+- NB 内核/DTS：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- Panther X2 板级 DTS：`arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts`，Blob SHA：`5d0ce802558c20ee5d142197a4cb24313bd8277d`。
+- 继承 SoC DTS：`rk3566.dtsi` → `rk3566-base.dtsi` / `rk3568.dtsi` / `rk356x-base.dtsi`。
+- 从 NB #44 构建 artifact `16656840085` 提取 DTB 包中的 `rk3566-panther-x2.dtb`；SHA256：`56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37`。
+
+### 已确认的基础 DTB 条件
+
+- Panther X2 基础 DTS 已定义 `vdd_npu`、`power`、`cru`、`scmi_clk` 和 `qos_npu` 标签；提取的 NB #44 DTB 字符串表中也能看到 `__symbols__`、上述符号名及对应节点路径信息。
+- 基础 DTS 的 PMIC `DCDC_REG4`（`vdd_npu`）已经声明 `regulator-always-on` 和 `regulator-boot-on`。候选 overlay 再追加 `regulator-always-on` 是冗余设置，不是当前缺失项。
+- NB #44 Panther X2 基础 DTB 中未发现候选 NPU 节点 `npu@fde40000` 的字符串证据；板级 DTS 本身也没有定义该 NPU 设备节点。
+- NB #44 的 SoC DTS 在 `rk3568.dtsi` 中定义 PIPE power domain；候选 overlay 试图新增 NPU power-domain 子节点。是否符合该内核 Rockchip power-domain provider 的实际绑定与时钟依赖，仍须结合完整节点和驱动代码确认。
+
+### 候选 Overlay 的阻塞项 / 风险项
+
+1. **SCMI clock 宏疑似缺失 include：** overlay 使用 `SCMI_CLK_NPU`，但当前文件显式 include 的 clock header 只有 `<dt-bindings/clock/rk3568-cru.h>`；该头文件定义 CRU NPU clocks/reset IDs，不定义 `SCMI_CLK_NPU`。当前 overlay 没有显式 include 提供该 SCMI ID 的头文件，不能认定可直接预处理/编译。应先定位 NB 6.1.194 中 SCMI NPU clock ID 的权威定义及正确 include，不能猜数值补宏。
+2. **IOMMU 被候选 overlay 明确禁用：** overlay 注释为 non-IOMMU mode，并将 `iommu@fde4b000` 设为 `status = "disabled"`。这与前述 NB 6.1.194 IOMMU v2 页表使用 `GFP_DMA32` 的源码证据及“暂不禁用 IOMMU”的项目决策不一致。不得原样采用；也不能仅把 status 改成 okay，必须先审计 IOMMU node 的 clocks、interrupt、power-domain、`#iommu-cells`、NPU 的 `iommus` 引用及驱动 DMA 路径。
+3. **OPP/电压/固定时钟未经板级验证：** overlay 定义 200–800 MHz OPP、850–925 mV 电压，并把 `CLK_NPU` assigned rate 固定为 600 MHz。现有 Panther DTS 只证明 PMIC 有可调的 `vdd_npu` 电源轨，不证明这些频率、电压档位和 SCMI/CRU 时钟组合适用于 Panther X2。暂不采纳、不提高频率，也不生成可部署 overlay。
+4. **NPU power-domain 时钟与 QoS：** 候选新增 PD_NPU，并引用 `ACLK_NPU_PRE`、`HCLK_NPU_PRE`、`PCLK_NPU_PRE` 与 `qos_npu`。标签存在不等于 domain 时序/时钟组合正确；需对照 NB 6.1.194 power-domain 驱动和 RK3566/RK3568 官方 DTS 绑定确认。
+5. **Regulator always-on 不构成候选 overlay 的必要修复：** Panther X2 原始板级 DTS 已设置该属性，不应把候选 README 对其他板子的说明直接当作 Panther 缺陷。
+
+### 当前判断
+
+- 基础 DTB 具备 overlay symbols 及多个必要 phandle 标签：已确认。
+- 候选 overlay 可以直接用于 Panther X2：未成立；至少 SCMI clock 宏 include 尚未闭环，IOMMU 默认策略与项目决策冲突。
+- 候选 OPP、电压、assigned clock rate 和 NPU power-domain 配置适用于 Panther X2：未验证。
+- overlay 编译、合并及合并后 DTB 检查：尚未执行。
+- 实机 DTB 修改、overlay 加载、驱动加载：未进行。
+
+**下一步只做源码级依赖闭环：定位 NB 6.1.194 的 SCMI NPU clock ID 定义/供应关系，核对 NPU 与 IOMMU 的官方设备树绑定和驱动资源要求，再形成 Panther 专用 overlay 草案。** 在这些信息确认前，不修改候选 overlay 的 IOMMU、OPP、电压或时钟数值，也不做实机操作。
