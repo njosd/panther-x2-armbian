@@ -30,14 +30,14 @@ jobs:
           echo "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce  $src" | sha256sum -c -
           dtc -I dtb -O dts -o audit-atf1/report/fit.dts "$src" 2>audit-atf1/report/dtc-warnings.txt
           python3 - <<'PY'
-          import hashlib, re, struct
+          import hashlib, re
           from pathlib import Path
 
           src = Path("docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb")
           blob = src.read_bytes()
           dts = Path("audit-atf1/report/fit.dts").read_text()
-          m = re.search(r'\\batf-1\\s*\\{', dts)
-          if not m: raise SystemExit("FIT has no /images/atf-1 node")
+          m = re.search(r'atf-1\s*\{', dts)
+          if not m: raise SystemExit("FIT has no atf-1 image node")
           start = m.end()
           depth, end = 1, start
           while end < len(dts) and depth:
@@ -46,20 +46,14 @@ jobs:
               end += 1
           block = dts[start:end-1]
           def scalar(prop):
-              hit = re.search(rf'\\b{prop}\\s*=\\s*<([^>]+)>', block)
+              hit = re.search(rf'{prop}\s*=\s*<([^>]+)>', block)
               if not hit: raise SystemExit(f"Missing {prop}")
               return int(hit.group(1).split()[0], 16)
           size = scalar("data-size")
-          if re.search(r'\\bdata-position\\s*=\\s*<', block):
-              offset = scalar("data-position")
-          elif re.search(r'\\bdata-offset\\s*=\\s*<', block):
-              total = struct.unpack_from(">I", blob, 4)[0]
-              offset = ((total + 255) & ~255) + scalar("data-offset")
-          else:
-              raise SystemExit("ATF-1 has neither data-position nor data-offset")
-          h = re.search(r'\\bvalue\\s*=\\s*\\[([0-9a-fA-F ]+)\\]', block)
+          offset = scalar("data-offset")
+          h = re.search(r'value\s*=\s*<([^>]+)>', block)
           if not h: raise SystemExit("ATF-1 hash value not found")
-          expected = bytes.fromhex(h.group(1)).hex()
+          expected = b"".join(int(x, 16).to_bytes(4, "big") for x in h.group(1).split()).hex()
           data = blob[offset:offset+size]
           if len(data) != size: raise SystemExit("ATF-1 payload truncated")
           actual = hashlib.sha256(data).hexdigest()
@@ -75,7 +69,7 @@ jobs:
           sha256sum audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-sha256.txt
           stat -c '%s bytes' audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-size.txt
           file audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-file.txt
-          strings -a audit-atf1/extracted/atf-1.bin | grep -Ei 'BL31|SCMI|NPU|rk3568|rockchip|v2\\.3|g81e0b993a' | head -200 | tee audit-atf1/report/atf1-relevant-strings.txt || true
+          strings -a audit-atf1/extracted/atf-1.bin | grep -Ei 'BL31|SCMI|NPU|rk3568|rockchip|v2\.3|g81e0b993a' | head -200 | tee audit-atf1/report/atf1-relevant-strings.txt || true
       - name: Upload ATF-1 audit
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
