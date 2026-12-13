@@ -36,7 +36,9 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
-          echo "Both compatibility patches applied successfully."
+          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
+          echo "All three compatibility patches applied successfully."
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
