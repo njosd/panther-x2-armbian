@@ -84,6 +84,19 @@ make -C "$kernel_source_dir" ARCH=arm64 defconfig
   --disable WWAN \
   --disable MHI_WWAN_CTRL \
   --disable MHI_WWAN_MBIM
+
+# Enable the in-tree RK356x RGA V4L2 mem2mem driver as a kernel module.
+# Keep this change limited to the RGA prerequisites already validated against
+# the exact generic Linux 6.1.194 source; do not add vendor RGA sources/overlays.
+"$kernel_source_dir/scripts/config" --file "$kernel_source_dir/.config" \\
+  --enable MODULES \\
+  --enable ARCH_ROCKCHIP \\
+  --enable OF_OVERLAY \\
+  --enable DRM \\
+  --enable VIDEO_DEV \\
+  --enable V4L_MEM2MEM_DRIVERS \\
+  --module VIDEO_ROCKCHIP_RGA
+
 make -C "$kernel_source_dir" ARCH=arm64 olddefconfig
 
 for symbol in ATH11K ATH11K_AHB ATH11K_PCI MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GENERIC WWAN MHI_WWAN_CTRL MHI_WWAN_MBIM; do
@@ -92,6 +105,23 @@ for symbol in ATH11K ATH11K_AHB ATH11K_PCI MHI_BUS MHI_BUS_DEBUG MHI_BUS_PCI_GEN
     exit 1
   fi
 done
+
+for symbol in MODULES ARCH_ROCKCHIP OF_OVERLAY DRM V4L_MEM2MEM_DRIVERS; do
+  grep -qx "CONFIG_${symbol}=y" "$kernel_source_dir/.config" || {
+    echo "Required RGA prerequisite is not enabled: CONFIG_${symbol}" >&2
+    exit 1
+  }
+done
+awk -F= '$1=="CONFIG_VIDEO_DEV" && ($2=="y" || $2=="m"){ok=1} END{exit !ok}' "$kernel_source_dir/.config" || {
+  echo "Required RGA prerequisite is not enabled: CONFIG_VIDEO_DEV" >&2
+  exit 1
+}
+grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' "$kernel_source_dir/.config" || {
+  echo "CONFIG_VIDEO_ROCKCHIP_RGA did not resolve to module=m" >&2
+  exit 1
+}
+grep -q 'VIDEO_ROCKCHIP_RGA' "$kernel_source_dir/drivers/media/platform/rockchip/rga/Kconfig"
+grep -q 'rockchip-rga.o' "$kernel_source_dir/drivers/media/platform/rockchip/rga/Makefile"
 
 mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
 cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
@@ -201,8 +231,8 @@ Kernel version: ${kernel_version}
 Kernel source commit: ${kernel_source_commit}
 Kernel source commit subject: ${kernel_source_commit_subject}
 Kernel source commit date: ${kernel_source_commit_date}
-Kernel configuration: generic ARM64 defconfig from selected source commit
-Kernel compatibility patches: none
+Kernel configuration: generic ARM64 defconfig plus in-tree RGA module (CONFIG_VIDEO_ROCKCHIP_RGA=m)
+Kernel compatibility patches: none\nRGA driver: in-tree drivers/media/platform/rockchip/rga; CONFIG_VIDEO_ROCKCHIP_RGA=m; no vendor source or DT overlay added
 Kernel driver policy: ath11k WLAN, MHI/WWAN and vendor pcie_mhi disabled; standard PCI/PCIe and unrelated in-tree networking retained
 Network interface naming: systemd .link rule maps verified platform-fe010000.ethernet onboard Ethernet to eth0; USB NICs unaffected
 Network configuration: Armbian default NetworkManager, Netplan and DHCP unchanged
