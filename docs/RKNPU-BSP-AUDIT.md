@@ -757,3 +757,29 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 2. 追踪 callback 的寄存器访问目标，区分 `set_status`、`set_rate` 与 PMU bus idle 处理。
 3. 若反汇编仍不足以确定 callback 语义，再尝试按完整 payload SHA-256 在公开 rkbin / Rockchip 历史固件资产中寻找相同二进制或对应源码。
 4. 不触发 SCMI `CLOCK_CONFIG_SET` 写操作；不在当前系统上测试 rate change；不加载 RKNPU、不修改 DTB/overlay/时钟/电压/IOMMU。
+
+
+### 7. 活动 BL31 AArch64 反汇编：发现 NPU rate-set 候选路径（尚未完成 SCMI 表映射）
+
+对已校验的 raw `atf-1.bin` 做了只读 AArch64 反汇编，按 BL31 load address `0x40000` 还原虚拟地址。没有修改固件或在实机执行代码。
+
+观察到一组与 RK3568 NPU clock programming 高度吻合的函数：
+
+- 候选 rate-set 核心位于 BL31 VA `0x5e2d4`。
+- 函数读取一个 9 项、每项 0x20 bytes 的 rate/config table，并按输入 rate 选择配置。
+- PVTPLL 路径访问 GRF 地址 `0xfdc60740`，即 RK3568 NPU PVTPLL control register 地址。
+- 同一函数写 CRU 地址 `0xfdd2011c`，即 RK3568 CRU `CLKSEL_CON(7)` 所在寄存器。
+- wrapper 位于 `0x5e3a8`：设置第二参数为 0，调用 `0x5e2d4`；成功后将传入 rate 保存到 BL31 runtime data 地址 `0x77038`。
+- 邻近存在两个简单返回 0 的函数（`0x5e3d8`、`0x5e3e0`），但尚未证明哪个对应 NPU `set_status` 或其他 callback。
+
+这与 Rockchip 2024 SCMI patch 中的 NPU rate path（写 `RK3568_CLK_SEL(7)` 和 `GRF_BASE + 0x740`）在硬件寄存器目标上吻合。它显著提高了“活动 BL31 内含 NPU rate programming 实现”的置信度。
+
+**当前最强结论：** 活动 BL31 不只是包含 `clk_scmi_npu` 字符串；其机器码还包含一条高度吻合 NPU PVTPLL/CRU NPU clock selector 的 rate-set 路径，且存在调用该路径并保存 rate 的 wrapper。
+
+**仍未完全闭环的点：**
+- 尚未从 SCMI clock table 的结构/初始化代码证明 `clock_id=2` 的 `set_rate` 函数指针就是 `0x5e3a8`。
+- 尚未定位并确认 NPU `get_rate` 和 `set_status` callback。
+- 尚未证明 `pmu_bus_idle_req` 的该调用路径专用于 NPU，还是通用 PMU bus-idle 服务。
+- 因此不能把候选 wrapper 的语义直接写成“SCMI ID 2 callback 已最终确认”，也不能据此断言 bus de-idle 已成功。
+
+下一步应围绕 `0x5e3a8`、`0x5e2d4` 和 SCMI clock describe/config 路径继续静态追踪函数指针/clock ID 映射；保持不发起 SCMI 写操作、不加载模块、不改 DTB。
