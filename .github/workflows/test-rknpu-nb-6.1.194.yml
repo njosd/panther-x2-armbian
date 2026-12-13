@@ -1,0 +1,75 @@
+name: RKNPU NB 6.1.194 API compile check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rknpu-nb-6.1.194-api-check
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out project audit and compatibility patch
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y             bc bison flex gcc-aarch64-linux-gnu             libelf-dev libssl-dev make
+
+      - name: Check out exact NB kernel source
+        run: |
+          git clone --filter=blob:none https://github.com/unifreq/linux-6.1.y.git kernel
+          git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+
+      - name: Check out fixed RKNPU candidate snapshot
+        run: |
+          git clone --filter=blob:none https://github.com/w568w/rknpu-module.git rknpu
+          git -C rknpu checkout --detach a8792fe6b633f90cf2c6808267cac327537ab4cf
+          test "$(git -C rknpu rev-parse HEAD)" = "a8792fe6b633f90cf2c6808267cac327537ab4cf"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
+          echo "RKNPU source commit: $(git -C rknpu rev-parse HEAD)"
+          echo "Applied compatibility patch:"
+          git -C rknpu diff -- Kbuild
+
+      - name: Prepare an API-check ARM64 kernel configuration
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          scripts/config --enable CONFIG_DRM
+          scripts/config --enable CONFIG_DRM_GEM_SHMEM_HELPER
+          scripts/config --enable CONFIG_IOMMU_SUPPORT
+          scripts/config --enable CONFIG_ROCKCHIP_IOMMU
+          scripts/config --enable CONFIG_PM
+          scripts/config --enable CONFIG_PM_OPP
+          scripts/config --disable CONFIG_PM_DEVFREQ
+          scripts/config --enable CONFIG_OF
+          scripts/config --enable CONFIG_DMA_SHARED_BUFFER
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare modules_prepare
+          cp .config "$GITHUB_WORKSPACE/nb-6.1.194-api-check.config"
+
+      - name: Compile RKNPU module without devfreq
+        run: |
+          set -o pipefail
+          make -C kernel             ARCH=arm64             CROSS_COMPILE=aarch64-linux-gnu-             M="$GITHUB_WORKSPACE/rknpu"             KBUILD_MODPOST_WARN=1             modules 2>&1 | tee rknpu-nb-6.1.194-build.log
+
+      - name: Upload compile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-nb-6.1.194-api-check
+          path: |
+            rknpu-nb-6.1.194-build.log
+            nb-6.1.194-api-check.config
+            rknpu/rknpu.ko
+          if-no-files-found: warn
+          retention-days: 30
