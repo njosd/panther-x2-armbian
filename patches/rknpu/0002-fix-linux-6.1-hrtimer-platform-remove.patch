@@ -1,7 +1,7 @@
 diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 --- a/src/rknpu_drv.c
 +++ b/src/rknpu_drv.c
-@@ -840,7 +840,7 @@ static void rknpu_init_timer(struct rknpu_device *rknpu_dev)
+@@ -841,6 +841,6 @@ static void rknpu_init_timer(struct rknpu_device *rknpu_dev)
  {
  	rknpu_dev->kt = ktime_set(0, RKNPU_LOAD_INTERVAL);
 -	hrtimer_setup(&rknpu_dev->timer, hrtimer_handler, CLOCK_MONOTONIC,
@@ -10,9 +10,12 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 +	rknpu_dev->timer.function = hrtimer_handler;
  	hrtimer_start(&rknpu_dev->timer, rknpu_dev->kt, HRTIMER_MODE_REL);
  }
-@@ -1657 +1657 @@
+@@ -1655,4 +1655,4 @@
+ }
+ 
 -static void rknpu_remove(struct platform_device *pdev)
 +static int rknpu_remove(struct platform_device *pdev)
+ {
 @@ -1716,2 +1716,3 @@
  	pm_runtime_disable(&pdev->dev);
 +	return 0;
