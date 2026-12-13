@@ -520,3 +520,15 @@ Run #16 日志确认以下步骤全部成功：
 - 实机 DTB 修改、overlay 加载、驱动加载：未进行。
 
 **下一步只做源码级依赖闭环：定位 NB 6.1.194 的 SCMI NPU clock ID 定义/供应关系，核对 NPU 与 IOMMU 的官方设备树绑定和驱动资源要求，再形成 Panther 专用 overlay 草案。** 在这些信息确认前，不修改候选 overlay 的 IOMMU、OPP、电压或时钟数值，也不做实机操作。
+
+
+### SCMI clock 宏的进一步核实（2026-12-13，补充）
+
+对上一节第 1 项进一步核对后，需精确修正表述：
+
+- 候选 overlay 已 include `<dt-bindings/clock/rk3568-cru.h>`，因此问题不是漏写这个头文件。
+- NB 精确内核 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb` 的同名头文件 Blob SHA `d29890865150d3c6e371e3fd589116db91c7764e` 中，**没有** `SCMI_CLK_NPU` 定义；只有 CRU clock/reset IDs。
+- 上游 2025-11 的 RK3568 SCMI clock IDs 补丁将 `SCMI_CLK_CPU=0`、`SCMI_CLK_GPU=1`、`SCMI_CLK_NPU=2` 加入同一个 `rk3568-cru.h`，并说明 ID 对应 TF-A 的 RK3568 SCMI clock table。该定义没有进入本次 NB 固定内核源码快照。
+- 因此，候选 overlay 在 NB #44 当前源码头文件上会遇到未定义宏；不能误判为只要保留现有 include 就能通过。虽有上游补丁提供 SCMI NPU ID=2 的来源证据，但 Panther X2 当前 TF-A/SCMI firmware 是否实际暴露 NPU clock 仍未验证。不得仅为通过编译就在 overlay 中硬编码 2。
+
+这项应列为明确的源码构建阻塞 + 固件能力待验证，而不是单纯 include 缺失。
