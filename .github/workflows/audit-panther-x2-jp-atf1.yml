@@ -50,7 +50,9 @@ jobs:
               if not hit: raise SystemExit(f"Missing {prop}")
               return int(hit.group(1).split()[0], 16)
           size = scalar("data-size")
-          fdt_total = struct.unpack_from(">I", blob, 4)[0]\n          data_base = (fdt_total + 0xff) & ~0xff\n          offset = data_base + scalar("data-offset")
+          fdt_total = struct.unpack_from(">I", blob, 4)[0]
+          data_base = (fdt_total + 0xff) & ~0xff
+          offset = data_base + scalar("data-offset")
           h = re.search(r'value\s*=\s*<([^>]+)>', block)
           if not h: raise SystemExit("ATF-1 hash value not found")
           expected = b"".join(int(x, 16).to_bytes(4, "big") for x in h.group(1).split()).hex()
@@ -61,7 +63,9 @@ jobs:
           out = Path("audit-atf1/extracted/atf-1.bin")
           out.write_bytes(data)
           print(f"FIT size: {len(blob)}")
-          print(f"FDT totalsize: 0x{fdt_total:x}")\n          print(f"External data base: 0x{data_base:x}")\n          print(f"FDT totalsize: 0x{fdt_total:x}")
+          print(f"FDT totalsize: 0x{fdt_total:x}")
+          print(f"External data base: 0x{data_base:x}")
+          print(f"FDT totalsize: 0x{fdt_total:x}")
           print(f"External data base: 0x{data_base:x}")
           print(f"ATF-1 offset: 0x{offset:x}")
           print(f"ATF-1 size: {size}")
