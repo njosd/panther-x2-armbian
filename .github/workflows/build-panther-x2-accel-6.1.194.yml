@@ -29,10 +29,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu libelf-dev libssl-dev python3
+          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu kmod libelf-dev libssl-dev python3
           aarch64-linux-gnu-gcc --version | head -n1
           dtc --version
-          fdtoverlay --version
 
       - name: Fetch exact Linux and RKNPU sources
         shell: bash
@@ -171,7 +170,6 @@ jobs:
           grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
           grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
           grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
-          grep -q 'RK3568_PD_RGA' work/reports/rga-config-audit.txt || true
           {
             echo "RGA node: enabled in merged DTB"
             echo "RGA compatible: rockchip,rk3568-rga"
