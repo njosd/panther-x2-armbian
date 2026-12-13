@@ -107,3 +107,8 @@
 4. 原始证据只追加，不覆盖；分析结论另存报告。
 5. 不因目录整理删除旧文件；历史路径保留或提供映射。
 6. 大型镜像和构建产物不直接提交 Git；使用 Actions Artifacts/Releases，并记录 Run、Artifact、SHA-256。
+
+## Docker 与本地存储（2026-12-13）
+
+- [Panther X2 Docker / TF 数据根目录基线与验收报告](reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)：记录 Docker Engine/containerd/runc 版本、eMMC 程序与 TF 数据分离、Docker/containerd 数据目录、systemd TF 挂载保护、正常启动验收及未完成的重启/负向测试。
+- [Panther X2 本地存储架构与 Sun-Panel 恢复计划](architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)：记录 64GB TF 当前用途、外置 SSD 的 Immich 目标布局、备份恢复边界和 Sun-Panel 后续步骤。
