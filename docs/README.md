@@ -1,6 +1,6 @@
 # 文档总索引
 
-> **当前项目状态（2026-12-12）：项目 C 是唯一活动项目，当前实机基线为 NB #42 / Linux 6.1.194（eMMC 启动成功）。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
+> **当前项目状态（2026-12-13）：项目 C 是唯一活动项目，当前实机基线为 NB #42 / Linux 6.1.194（eMMC 启动成功）。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
@@ -110,5 +110,6 @@
 
 ## Docker 与本地存储（2026-12-13）
 
-- [Panther X2 Docker / TF 数据根目录基线与验收报告](reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)：记录 Docker Engine/containerd/runc 版本、eMMC 程序与 TF 数据分离、Docker/containerd 数据目录、systemd TF 挂载保护、正常启动验收及未完成的重启/负向测试。
-- [Panther X2 本地存储架构与 Sun-Panel 恢复计划](architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)：记录 64GB TF 当前用途、外置 SSD 的 Immich 目标布局、备份恢复边界和 Sun-Panel 后续步骤。
+- [Panther X2 Docker / TF 数据根目录基线与验收报告](reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)：记录 Docker Engine/containerd/runc 版本、eMMC 程序与 TF 数据分离、Docker/containerd 数据目录及 TF 挂载保护。后续已完成 Sun-Panel 2.0.2 正式恢复和 Portainer CE 2.45.5 初始化/本机 Docker 接管；测试容器保留为停止状态。
+- [Panther X2 本地存储架构与 Sun-Panel 恢复计划](architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)：记录 64GB TF 当前用途、外置 SSD 的 Immich 目标布局及备份恢复边界。
+- [Panther X2 ZRAM / Swap 与 Immich 内存规划评估](reports/2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)：记录当前 Armbian ZRAM 配置和 4GB RAM 资源快照；决策为保留现状，待 Immich 真实负载后再评估。
