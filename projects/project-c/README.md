@@ -24,7 +24,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 ## 最新实机基线：NB #44 / Linux 6.1.194（2026-12-13）
 
-- [完整验收记录](../../docs/reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)
+- [完整验收记录](../../docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)
 - [已验证] GitHub Actions NB #42 构建成功；内核源码为通用 `unifreq/linux-6.1.y`，精确 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`。
 - [已验证] Armbian 26.11.0-trunk / Ubuntu Noble 24.04，Linux `6.1.194-legacy-rockchip64`；镜像已通过 Etcher 写入 eMMC 并从 eMMC 成功启动。
 - [已验证] Panther X2 / RK3566 板型识别成功；eMMC ext4 根分区约 29.1G，约 4GB RAM 被识别。
