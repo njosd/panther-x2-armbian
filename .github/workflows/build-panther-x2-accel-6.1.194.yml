@@ -85,6 +85,50 @@ jobs:
           # VIDEO_DEV is tristate and may correctly resolve to m; RGA=m
           # is valid when its VIDEO_DEV dependency is m.
           grep -Eq '^CONFIG_VIDEO_DEV=(y|m)
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
             echo "=== Required configuration ==="
             grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
             echo
@@ -178,6 +222,878 @@ jobs:
           grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
           grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
           grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
+          {
+            echo "=== Required configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            echo
+            echo "=== RGA source integration ==="
+            grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
+            cat work/linux/drivers/media/platform/rockchip/rga/Makefile
+          } | tee work/reports/rga-config-audit.txt
+
+      - name: Build kernel modules and Panther X2 DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          jobs="$(nproc)"
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          test -s work/kernel-build/arch/arm64/boot/Image
+          test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
+          mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
+          test "${#rga_modules[@]}" -eq 1
+          cp "${rga_modules[0]}" work/output/rockchip-rga.ko
+          cp work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb work/output/
+          cp work/kernel-build/.config work/output/kernel.config
+          cp work/kernel-build/Module.symvers work/output/Module.symvers
+          modinfo work/output/rockchip-rga.ko > work/reports/rga-modinfo.txt
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/rga-vermagic.txt
+          dtc -I dtb -O dts -o work/reports/panther-x2-base.dts work/output/rk3566-panther-x2.dtb 2>work/reports/base-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-base.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-base.dts
+          grep -q 'qos_npu' work/reports/panther-x2-base.dts
+          grep -q 'vdd_npu' work/reports/panther-x2-base.dts
+
+      - name: Build RKNPU 0.9.8 with optional Devfreq excluded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          src="$PWD/work/rknpu"
+          ksrc="$PWD/work/linux"
+          kbuild="$PWD/work/kernel-build"
+          cp "$src/Kbuild" work/reports/Kbuild.upstream
+          python3 - "$src/Kbuild" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          pattern = r"\s+src/rknpu_debugger\.o src/rknpu_devfreq\.o"
+          if len(re.findall(pattern, s)) != 1:
+              raise SystemExit("Expected one Kbuild devfreq object-list entry")
+          s = re.sub(pattern, " src/rknpu_debugger.o", s)
+          s += "\nccflags-y += -DRKNPU_NO_DEVFREQ\n"
+          p.write_text(s)
+          PY
+          diff -u work/reports/Kbuild.upstream "$src/Kbuild" > work/reports/Kbuild-devfreq-disabled.patch || true
+          grep -q 'RKNPU_NO_DEVFREQ' "$src/Kbuild"
+          ! grep -q 'src/rknpu_devfreq.o' "$src/Kbuild"
+          make -C "$ksrc" O="$kbuild" M="$src" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" V=1 modules 2>&1 | tee work/reports/rknpu-build.log
+          test -s "$src/rknpu.ko"
+          cp "$src/rknpu.ko" work/output/
+          modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
+          modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
+          modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
+
+      - name: Adapt and compile combined RGA plus RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          overlay="work/rknpu/dts/rk3566-rknpu-overlay.dts"
+          cp "$overlay" work/reports/rknpu-overlay-upstream.dts
+          # This mainline 6.1 tree provides the NPU core clock through CRU.
+          # The upstream overlay's SCMI_CLK_NPU token is not defined by this
+          # tree's included bindings, so bind the same functional core clock
+          # directly to the mainline CRU provider.
+          python3 - "$overlay" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          old = "<&scmi_clk SCMI_CLK_NPU>"
+          if s.count(old) != 1:
+              raise SystemExit("Expected exactly one upstream SCMI NPU clock reference")
+          s = s.replace(old, "<&cru CLK_NPU>")
+          s += '\n/* Explicitly enable the inherited RK3566 RGA2 node. */\n&rga { status = "okay"; };\n'
+          p.write_text(s)
+          PY
+          cpp -nostdinc -I work/linux/include -undef -x assembler-with-cpp "$overlay" work/reports/panther-x2-accel-overlay.preprocessed.dts
+          dtc -@ -I dts -O dtb -o work/output/panther-x2-accel.dtbo work/reports/panther-x2-accel-overlay.preprocessed.dts 2>work/reports/overlay-dtc-warnings.txt
+          fdtoverlay -i work/output/rk3566-panther-x2.dtb -o work/output/rk3566-panther-x2-accel.dtb work/output/panther-x2-accel.dtbo
+          dtc -I dtb -O dts -o work/reports/panther-x2-accel-merged.dts work/output/rk3566-panther-x2-accel.dtb 2>work/reports/merged-dtc-warnings.txt
+          grep -q 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rga' work/reports/panther-x2-accel-merged.dts
+          grep -A30 'rga@fdeb0000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "okay"'
+          grep -q 'npu@fde40000' work/reports/panther-x2-accel-merged.dts
+          grep -q 'rockchip,rk3568-rknpu' work/reports/panther-x2-accel-merged.dts
+          grep -A20 'iommu@fde4b000' work/reports/panther-x2-accel-merged.dts | grep -q 'status = "disabled"'
+          grep -q 'vdd_npu' work/reports/panther-x2-accel-merged.dts
+          {
+            echo "RGA node: enabled in merged DTB"
+            echo "RGA compatible: rockchip,rk3568-rga"
+            echo "RGA register range: 0xfdeb0000 / 0x180"
+            echo "RGA IRQ: GIC SPI 90"
+            echo "RGA clocks: ACLK_RGA, HCLK_RGA, CLK_RGA_CORE"
+            echo "RGA resets: core, axi, ahb"
+            echo "RGA power domain: RK3568_PD_RGA"
+            echo "NPU node: rockchip,rk3568-rknpu"
+            echo "NPU core clock mapping: CRU CLK_NPU (mainline binding)"
+            echo "NPU IOMMU node: disabled"
+            echo "NPU regulator: vdd_npu reference retained"
+            echo "Note: NPU OPP voltage/frequency table is inherited from the pinned candidate overlay and remains a hardware-validation item."
+          } | tee work/reports/merged-dtb-audit.txt
+
+      - name: Produce checksums and CI result report
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          {
+            echo "Panther X2 RKNPU + RGA compile/static CI"
+            echo "Kernel: Linux 6.1.194 @ 617de09a01778f2dd32faab2a3dc2630bded7eeb"
+            echo "RKNPU: 0.9.8 @ a8792fe6b633f90cf2c6808267cac327537ab4cf"
+            echo "RGA: in-tree CONFIG_VIDEO_ROCKCHIP_RGA=m"
+            echo "No image assembled; no device flashed; no module loaded."
+            echo "Compile and merged-DTB checks must all pass before artifact is considered usable."
+            find work/output -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+          } | tee work/reports/CI-RESULT.txt
+          find work/reports work/output -type f -print0 | sort -z | xargs -0 -r sha256sum > work/reports/SHA256SUMS.txt
+
+      - name: Upload CI outputs and audit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-accel-6.1.194-ci
+          path: |
+            work/output/
+            work/reports/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30
+ work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
           {
             echo "RGA node: enabled in merged DTB"
             echo "RGA compatible: rockchip,rk3568-rga"
