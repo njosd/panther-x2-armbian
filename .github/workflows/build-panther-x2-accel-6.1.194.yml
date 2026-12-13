@@ -83,7 +83,8 @@ jobs:
             grep -qx "CONFIG_${symbol}=y" work/kernel-build/.config
           done
           # VIDEO_DEV is tristate; m is valid for the modular RGA driver.
-          grep -Eq '^CONFIG_VIDEO_DEV=(y|m)
+          grep -Eq '^CONFIG_VIDEO_DEV=(y|m)' work/kernel-build/.config
+          grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
           {
             echo "=== Required configuration ==="
             grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
