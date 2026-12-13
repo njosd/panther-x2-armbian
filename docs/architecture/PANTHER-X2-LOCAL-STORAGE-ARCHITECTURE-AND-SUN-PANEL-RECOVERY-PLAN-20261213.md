@@ -1,109 +1,130 @@
 # Panther X2 本地存储架构与 Sun-Panel 恢复计划
 
 更新日期：2026-12-13  
-状态：**本地存储架构已确认；Sun-Panel 原始备份已传入 Panther，数据恢复待执行。**
+状态：**Docker 基础环境已安装并运行；64GB TF 数据盘已准备；Sun-Panel / Immich 尚未部署。**
 
-## 1. 第一阶段范围
+> Docker 与 TF 数据盘的实机配置和验收证据以[Docker / TF 数据根目录基线报告](../reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)为准。本文件记录整体存储职责和后续应用数据规划。
 
-第一阶段先建设 Panther X2 本地家庭照片中心，不接入 FN NAS，不设计 NAS 同步、故障转移或自动归档。后续阶段再单独评估 NAS。
+## 1. 第一阶段范围与当前决定
 
-| 设备 | 第一阶段职责 | 不承担的职责 |
+第一阶段以 Panther X2 本地服务为主，不接入 FN NAS，不设计 NAS 同步、故障转移或自动归档。后续阶段再单独评估 NAS。
+
+| 介质 | 当前/目标职责 | 状态 |
 |---|---|---|
-| eMMC（约 29.1 GiB） | Armbian、内核/模块、Docker Engine、Compose/服务定义、系统配置 | 不存放照片主库；避免大体积媒体和缓存 |
-| TF 256GB（计划新增，尚未确认已插入/格式化） | Immich PostgreSQL、原始媒体库、缩略图、转码、模型缓存；Sun-Panel 持久化配置/数据库/uploads | 不作为唯一备份介质 |
-| USB 500GB 机械硬盘（现有） | 历史照片导入暂存、数据库/配置/系统备份 | 第一阶段不承担 PostgreSQL 在线数据目录 |
-| FN NAS（计划建设） | 暂不接入；第二阶段再确定照片同步/归档 | 第一阶段不作为 Immich 启动依赖 |
+| eMMC（约 29.1 GiB） | Armbian、内核/模块、Docker Engine、containerd/runc 程序、Compose/服务定义、系统配置 | 当前系统与 Docker 程序运行于 eMMC |
+| 64GB TF | Docker Engine 数据根目录、containerd 持久化 root、应用数据暂存目录 | 已重新分区为 GPT 单 ext4 分区，卷标 PANTHER_DOCKER，挂载于 `/mnt/tf` |
+| 外置 SSD（后续接入） | Immich 照片/视频原件、PostgreSQL 数据库、缩略图、转码、profile、模型及缓存等完整应用数据 | 尚未接入；正式使用前需验证接口、文件系统、可靠性和启动保护 |
+| USB 500GB HDD | 历史照片导入暂存、数据库/配置/系统备份的候选介质 | 尚未完成健康、容量和恢复验证；不作为 PostgreSQL 在线目录 |
+| FN NAS | 第二阶段再研究 | 第一阶段不作为 Immich 启动依赖 |
 | iMac | 管理、历史照片整理、批量迁移与文件访问 | 不作为 Panther 服务运行依赖 |
 
-## 2. 建议目录布局
+**TF 卡决策更新：** 旧文档曾将 SN64G 64GB TF 标记为保留的历史参考卡。用户已在 2026-12-13 明确授权清空并改作 Docker 数据盘，该卡已完成重新分区和 ext4 格式化。不得继续沿用旧的“保持原样”状态。此前出现 I/O 错误的 256GB ASTC 卡暂停使用，不作为当前 Docker 数据盘。
 
-以下是目标布局，不代表当前已创建或挂载：
+## 2. 当前 Docker 存储布局
 
-```text
-eMMC
-├── /opt/services/
-│   ├── sun-panel/compose.yaml
-│   └── immich/compose.yaml
-├── /var/lib/docker/              # Docker Engine 运行数据
-└── /etc/                         # 系统与服务配置
+    eMMC
+    ├── Armbian / Linux
+    ├── Docker Engine 程序
+    ├── containerd / runc 程序
+    ├── /etc/docker/daemon.json
+    ├── /etc/containerd/config.toml
+    └── systemd unit / drop-in / TF guard 脚本
 
-TF 256GB（建议 ext4，待卡片实测后确定）
-└── /mnt/tf-data/
-    ├── sun-panel/
-    │   ├── conf/
-    │   ├── database/
-    │   └── uploads/
+    64GB TF，挂载 /mnt/tf
+    ├── docker/       Docker data-root
+    ├── containerd/   containerd 持久化 root
+    └── appdata/      应用持久化目录（当前为空）
+
+当前配置：
+
+- Docker `data-root=/mnt/tf/docker`。
+- containerd 配置格式 version 3，`root=/mnt/tf/containerd`。
+- containerd `state=/run/containerd`，保留在临时运行目录。
+- TF 由 fstab 按 UUID 挂载到 `/mnt/tf`；具体 UUID 不在公开仓库披露。
+- Docker/containerd 的软件包本体在 eMMC，运行数据在 TF。不得把“程序安装位置”和“运行数据位置”混为一谈。
+
+Docker 29.1.3、containerd 2.2.1、runc 1.3.4 已安装；Docker 当前 Storage Driver 为 overlayfs。Docker、docker.socket 和 containerd 当前均为 active。尚未拉取镜像、创建容器或部署应用。
+
+## 3. TF 挂载保护与验证边界
+
+已创建本机 UUID guard 脚本，并为 `docker.socket`、`docker.service`、`containerd.service` 配置 systemd drop-in：
+
+- 增加 `RequiresMountsFor=/mnt/tf` 和挂载顺序依赖。
+- 服务启动前执行 UUID guard，拒绝在目标 TF 文件系统未正确挂载时启动。
+- 保护覆盖 Docker socket activation，而不只保护 dockerd。
+- 不直接修改 Ubuntu 软件包提供的原始 unit 文件。
+
+当前 TF 正常挂载时，guard 检查、systemd 配置静态验证、containerd 启动和 Docker 启动均已通过。Docker RootDir 实测为 `/mnt/tf/docker`，containerd 数据已在 `/mnt/tf/containerd` 产生。
+
+**尚未验证：** 重启后的自动挂载与服务启动顺序；TF 缺失、挂载失败或 UUID 不匹配时的负向保护；断电和数据恢复。详见 Docker 基线报告。不要把“配置已加载”表述成“TF 缺失保护已通过实机负向测试”。
+
+## 4. 未来应用目录规划
+
+应用部署前，目录仅作为规划，不代表已经创建或挂载：
+
+    外置 SSD（未来 Immich 数据盘）
     └── immich/
-        ├── postgres/
-        ├── library/
-        ├── thumbs/
-        ├── encoded-video/
-        ├── profile/
-        └── model-cache/
+        ├── postgres/       PostgreSQL 在线数据库
+        ├── library/        原始照片与视频
+        ├── thumbs/         缩略图
+        ├── encoded-video/  转码视频
+        ├── profile/        用户头像等衍生文件
+        └── model-cache/    模型与可重建缓存
 
-USB HDD
-└── /mnt/usb-data/
-    ├── photo-import/
-    ├── staging/
-    ├── database-backup/
-    ├── app-config-backup/
-    └── system-backup/
-```
+    64GB TF
+    ├── docker/             Docker Engine 运行数据
+    ├── containerd/         containerd 运行数据
+    └── appdata/
+        └── sun-panel/      Sun-Panel 配置、数据库和 uploads（部署前需恢复验证）
 
-## 3. Immich 数据放置原则
+    eMMC
+    ├── /opt/services/      Compose 文件与服务定义
+    └── /etc/               系统与应用配置
 
-- PostgreSQL 数据库放 Panther 本地 TF；不放 FN NAS，不依赖网络共享。
-- 原始照片/视频放 TF 本地媒体库；第一阶段不接入 NAS。
-- 缩略图、转码文件、profile 与模型缓存放 TF；可重建数据与原始媒体区分目录。
-- USB 机械硬盘用于导入暂存和备份，不作为数据库在线目录。
-- eMMC 保留系统、Docker 运行环境和 Compose 定义，控制容量与日志增长。
-- TF 的文件系统暂定 ext4；正式格式化前先核对设备身份、容量、健康状态，并由用户确认。不得误写 SN64G 参考卡。
-- TF 卡承担数据库属于成本优先的阶段性方案；正式长期运行前需评估随机 I/O、持续写入和耐久性。未来更换 SSD 时再评估迁移 PostgreSQL/媒体数据。
-- 第一阶段不做 NAS 在线/离线切换，不做自动同步后删除本地原件。
+Immich 规划采用整体迁移原则：照片/视频原件、PostgreSQL、缩略图、转码、profile、模型及缓存均纳入外置 SSD 的目录设计。迁移时必须按 Immich 官方支持的备份/迁移方式处理数据库一致性，不能在数据库运行时直接复制 PostgreSQL 数据目录。
 
-## 4. 备份与恢复原则
+## 5. 备份与恢复原则
 
-- 数据库与 Sun-Panel 持久化数据需要定期备份到 USB HDD；条件允许时再增加独立异地/网络副本。
-- TF 不是备份。原始照片至少需要另一份独立副本；USB HDD 当前容量和健康状况需先核实。
-- 数据库备份必须使用一致性备份方式；不能仅在数据库运行时直接复制 PostgreSQL 数据目录。
-- 恢复前先校验备份、在独立目录提取与检查，保留原始归档；确认内容和版本后再导入正式服务目录。
+- TF 不是备份。Docker 数据、应用配置、数据库和原始照片都必须有独立备份副本。
+- USB HDD 可作为导入暂存和备份候选介质；先核实健康状态、可用容量和实际读写，再确定备份任务。
+- 数据库备份使用一致性备份方式；不要在数据库运行时直接复制在线数据目录。
+- 原始照片至少保留另一份独立副本；条件允许时增加异地或网络副本。
+- 恢复前校验备份，先在独立暂存目录提取和检查，保留原始归档；确认内容、版本与权限后再导入正式服务目录。
 - NAS 后续作为第二阶段设计，不改变第一阶段本地可运行原则。
 
-## 5. Sun-Panel 原始备份与恢复状态
+## 6. Sun-Panel 恢复状态
 
-原始归档：`/root/app-data.tar.gz`（从 iMac 的 `~/Desktop/Panther-X2-Backup/app-data.tar.gz` 复制）。
+- 原始 Sun-Panel 备份此前已从 iMac 复制到 Panther；历史会话记录过两端校验值一致。
+- 备份中包含配置、SQLite 数据库和 uploads。恢复前仍需在设备上复核归档完整性、成员数量/大小、SQLite 完整性及上传文件清单。
+- 原始归档不得修改或删除；提取使用独立暂存目录，不覆盖现有数据。
+- 当前 Docker 基础环境已安装，但 Sun-Panel 尚未部署。恢复数据与新容器部署分开验收。
+- 目标持久化目录规划为 `/mnt/tf/appdata/sun-panel`；恢复前先确认旧数据结构与目标镜像版本兼容。旧容器版本尚未证实，不得假定升级兼容。
+- 需验证登录、分组、卡片、图标、壁纸和上传文件，再决定正式服务切换。
 
-- iMac 与 Panther 两端 SHA256 已核对一致：`e3040e7e22896081ee8c5d68ed775910e771f5b8f8d127fc61209693af98b7a2`。
-- 归档只读目录清单已定位：
-  - 配置：`root/docker_data/sun-panel/conf/conf.ini`
-  - 数据库：`var/lib/docker/overlay2/ada57b6a912b89003c713771025ea090f1e0133884fc1964ea9263f78da3f029/diff/app/database/database.db`
-  - 上传文件：同一 Overlay2 层的 `diff/app/uploads/`
-- 上传目录包含多级日期目录和图标/图片文件；此前历史整理记录为 31 个文件，但本次归档的完整性与当前文件数仍需在设备上复核。
-- 原始归档不得修改或删除。提取应使用独立暂存目录，不直接解压整个归档，不覆盖任何现有服务数据。
-- 当前 NB #44 eMMC 系统已启动；当前 Docker 未安装/未运行。Sun-Panel 应用恢复与容器部署分开验收。
-- TF 256GB 尚未完成设备核验/格式化/挂载。因此在 TF 准备好前，只能把恢复文件提取到明确标记的临时暂存目录，不应把 eMMC 临时目录误当作最终持久化位置。
-- Sun-Panel 新容器正式部署前，需确认旧数据结构与目标镜像版本兼容；优先评估 V1 直接升级到 V2.0.2，只有直接升级不可行才评估 V1.8.1 过渡。旧版本号尚未证实。
-
-## 6. 当前设备基线
+## 7. 当前设备与存储验证摘要
 
 截至 2026-12-13：
-- NB #44 / Linux `6.1.194-legacy-rockchip64` 已写入 eMMC 并成功从 eMMC 启动。
-- eMMC 根分区为 `/dev/mmcblk0p1`，约 29.1 GiB。
-- 当前 eth0 已取得 LAN 地址 `192.168.9.6/24`，网关连通性已验证。
-- USB HDD 为 TOSHIBA MQ01ABD050 500GB，当前 NTFS 分区；此前检查未挂载。
-- Docker 尚未安装或运行。
-- RGA 模块已加载并创建 V4L2 节点；真实图像运算尚未验证。
-- TF 256GB 是计划新增设备，尚未提供实机识别结果。
 
-## 7. 下一步
+- NB #44 / Linux `6.1.194-legacy-rockchip64` 已从 eMMC 启动。
+- Docker Engine 29.1.3、containerd 2.2.1、runc 1.3.4 已安装。
+- Docker RootDir 实测为 `/mnt/tf/docker`，Storage Driver 为 overlayfs。
+- containerd root 配置为 `/mnt/tf/containerd`，实际目录已产生运行数据。
+- 64GB TF ext4 挂载于 `/mnt/tf`；单次 256 MiB 顺序写入约 21.7 MB/s。该数据不是长期可靠性或随机 I/O 结论。
+- Docker、docker.socket、containerd 当前 active。
+- 尚无 Immich / Sun-Panel 容器或镜像；尚未验证重启、TF 缺失保护、备份恢复及外置 SSD。
 
-1. 先完成 Sun-Panel 归档完整性检查（gzip test、成员数量/大小清单）。
-2. 在独立临时目录提取配置、SQLite 数据库和 uploads；校验 SQLite 与文件清单，不触碰原始归档。
-3. 等 256GB TF 接入后，核对设备身份、容量、健康状态和文件系统，再建立最终持久化目录。
-4. 将恢复数据迁入 TF 的 Sun-Panel 目录，确认权限与数据结构。
-5. 再部署/启动独立 Sun-Panel 容器，验证登录、分组、卡片、图标/壁纸；通过后再确定正式服务切换。
-6. 完成后备份恢复数据与 Compose 配置到 USB HDD。
+详细证据：[Docker / TF 数据根目录基线报告](../reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)。
 
-## 8. 操作安全边界
+## 8. 下一步
 
-本文件是架构决策与执行计划，不授权格式化 TF、写入 USB HDD、安装 Docker、启动/停止服务或覆盖现有数据。涉及设备写入和服务变更时，按步骤确认目标、影响范围和回退方式。
+1. 维护窗口内受控重启，核对 TF 自动挂载、服务启动顺序和 Docker RootDir。
+2. 设计并执行安全的 TF 缺失负向保护验证，确认 Docker/containerd 不会回退写入 eMMC 默认数据目录。
+3. 完成 Docker/containerd 与应用数据的备份和恢复方案。
+4. 接入外置 SSD，评估文件系统、性能、耐久性、自动挂载及服务启动保护。
+5. 评估 4GB RAM 下 Immich 服务组合的资源需求和局域网临时算力协作方式。
+6. 完成 Sun-Panel 备份验证与恢复后，再部署容器。
+7. 评估通过后再部署 Immich，并完成手机备份、去重审核、分类归档、共享和恢复演练。
+
+## 9. 操作安全边界
+
+本文件记录已确认的架构与已完成的基础配置，不自动授权后续格式化、分区、迁移、覆盖数据、部署应用或启停其他服务。任何破坏性存储操作必须先确认目标设备、影响范围和回退方式。公开仓库不记录家庭 LAN 地址、设备 MAC、TF 文件系统 UUID、密码、令牌、照片或数据库内容。
