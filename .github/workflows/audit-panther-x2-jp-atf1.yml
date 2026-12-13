@@ -30,7 +30,7 @@ jobs:
           echo "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce  $src" | sha256sum -c -
           dtc -I dtb -O dts -o audit-atf1/report/fit.dts "$src" 2>audit-atf1/report/dtc-warnings.txt
           python3 - <<'PY'
-          import hashlib, re
+          import hashlib, re, struct
           from pathlib import Path
 
           src = Path("docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb")
@@ -61,7 +61,9 @@ jobs:
           out = Path("audit-atf1/extracted/atf-1.bin")
           out.write_bytes(data)
           print(f"FIT size: {len(blob)}")
-          print(f"FDT totalsize: 0x{fdt_total:x}")\n          print(f"External data base: 0x{data_base:x}")\n          print(f"ATF-1 offset: 0x{offset:x}")
+          print(f"FDT totalsize: 0x{fdt_total:x}")\n          print(f"External data base: 0x{data_base:x}")\n          print(f"FDT totalsize: 0x{fdt_total:x}")
+          print(f"External data base: 0x{data_base:x}")
+          print(f"ATF-1 offset: 0x{offset:x}")
           print(f"ATF-1 size: {size}")
           print(f"ATF-1 SHA-256: {actual}")
           print("Embedded FIT hash: VERIFIED")
