@@ -817,3 +817,14 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 在继续追踪 0x5e510 的调用者 0x5d088 后，对 0x5e510 的第二参数语义作出修正：该函数先以 100 MHz、第二参数 2 调用 GPU 配置函数 0x5e3e8，再以相同参数调用 NPU 配置函数 0x5e2d4。由于两个不同硬件时钟配置函数都收到相同的第二参数，不能把它解释成 SCMI clock ID 2。当前只能确认 BL31 初始化路径会设置 GPU/NPU 的相关 PLL/时钟配置；SCMI clock descriptor 的 ID 到 callback 映射仍未恢复。
 
 因此，上一段中“参数 ID 2 与 NPU rate-set 路径关联”的说法已撤回。保留的可靠结论只有：NPU rate-set 机器码确实写入 NPU PVTPLL 和 CRU CLKSEL_CON7；0x5e510 的初始化路径会以 100 MHz 调用它。
+
+### 9. SCMI clock 名称引用与 callback 注册表追踪（2026-12-13）
+
+继续对活动 BL31 raw payload 的反汇编和数据区引用进行离线检查。
+
+- `clk_scmi_cpu`、`clk_scmi_gpu`、`clk_scmi_npu`、`clk_scmi_ddr` 字符串连续位于 BL31 VA `0x64520` 附近；字符串存在已由 payload 内容确认。
+- 检查了反汇编中对其所在 `0x64000` 数据页的地址构造。现有可见引用主要落在通用日志/错误处理、平台服务和其他固件路径；尚未找到一段可可靠识别为 SCMI clock descriptor 数组初始化、并明确将 NPU clock ID 与 `0x5e3a8` 等函数地址绑定的代码。
+- `0x5e510` 是内部时钟初始化/配置路径：它以 100 MHz 调用 GPU 配置函数 `0x5e3e8`，再以 100 MHz 调用 NPU 配置核心 `0x5e2d4`；两次调用使用相同第二参数 2。因此该参数是两条配置路径共用的参数，不能解释为 SCMI clock ID。
+- `0x5e3a8` 仍是 NPU rate-set 核心的包装函数；`0x5e3d8` 和 `0x5e3e0` 仍只是返回 0 的短函数。没有 callback 注册表映射前，不对它们赋予 SCMI `get_rate/set_status` 等语义。
+
+**阶段性边界：** 当前已证明活动 BL31 含 NPU 时钟寄存器编程实现，并能定位其内部初始化调用；但剥离符号的 raw image 尚不足以恢复 SCMI clock descriptor 的 ID/callback 映射。继续在相邻代码中猜测回调名称不会增加可靠性。下一步应优先尝试寻找与完整 BL31 SHA-256 完全匹配的公开固件/源码构建产物；若无匹配，则转为只读运行时观测，不发送 SCMI CLOCK_CONFIG_SET，不做频率或电源状态写操作。
