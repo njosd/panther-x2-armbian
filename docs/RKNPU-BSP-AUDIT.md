@@ -183,3 +183,49 @@ NB 6.1.194 的 `include/drm/drm_prime.h`（Blob SHA `2a1d01e5b56b8c626e558c828a4
 | Panther X2 设备端安装、加载、DTB 修改 | 未进行 |
 
 **下一步只应在临时 CI 中做一次有针对性的编译修正验证：先禁用自定义 devfreq governor 路径并补齐 no-DVFS 接口，再根据编译器首个真实错误逐项处理。** 不触碰 192.168.9.6 实机，不重建 NB 基础镜像。
+
+
+## NB 6.1.194 CI 首轮编译错误与第二轮兼容补丁（2026-12-13）
+
+首轮 Actions run：`49094347301`，job：`151017815727`。本次是固定源码快照的 ARM64 API smoke build，不涉及 Panther X2 实机。
+
+### 首轮实际编译结果
+
+以下步骤已成功：
+- checkout 项目审计仓库；
+- checkout NB 内核精确 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`；
+- checkout w568w 驱动精确 commit `a8792fe6b633f90cf2c6808267cac327537ab4cf`；
+- 应用 no-DVFS 补丁；
+- ARM64 defconfig、`olddefconfig`、`prepare` 和 `modules_prepare`。
+
+编译在 `src/rknpu_drv.o` 阶段失败，日志确认两个 6.1 API 差异：
+
+1. 候选使用 `hrtimer_setup()`，NB 6.1.194 的 `include/linux/hrtimer.h` 没有该接口。6.1 兼容写法为 `hrtimer_init()` 后设置 `timer.function`。
+2. 候选 `rknpu_remove()` 返回 `void`，NB 6.1.194 的 `struct platform_driver.remove` 回调类型为 `int (*)(struct platform_device *)`。6.1 兼容写法应返回 `int`，完成清理后返回 0。
+
+这两个问题与 devfreq governor 阻塞不同，属于驱动主体源码对目标内核 API 的版本适配。
+
+### 已提交的第二轮补丁
+
+新增：`patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch`
+
+- 将 `hrtimer_setup()` 改为 6.1 的 `hrtimer_init()` + `timer.function` 初始化。
+- 将 `rknpu_remove()` 改为 `int` 返回类型，清理结束返回 0。
+- 原 no-DVFS 补丁保持不变。
+- Actions workflow 已更新为按顺序应用 0001、0002 两个补丁，并在日志中输出 Kbuild 与驱动源码差异。
+
+### 状态与边界
+
+| 项目 | 状态 |
+|---|---|
+| 首轮 NB 6.1.194 API smoke build | 失败，已定位 2 个源码 API 差异 |
+| 0001 no-DVFS 补丁 | 已提交并保留 |
+| 0002 hrtimer / platform remove 补丁 | 已提交 |
+| CI workflow 应用两个补丁 | 已更新 |
+| 第二轮编译 | 待手动 workflow_dispatch |
+| modpost / 未解析符号检查 | 待第二轮结果 |
+| `rknpu.ko` 可安装/可加载 | 未验证 |
+| Panther X2 NPU 节点、IOMMU、时钟、电源与运行时 | 未验证 |
+| 192.168.9.6 实机改动 | 未进行 |
+
+第二轮仍是临时 CI 编译检查，不代表 NB #44 完整配置验证。workflow 的 `KBUILD_MODPOST_WARN=1` 仍允许未解析符号以 warning 形式出现，因此即使模块生成，也必须单独审查全部 modpost warning。不得据此安装或加载到 Panther X2。
