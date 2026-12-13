@@ -68,19 +68,24 @@ jobs:
           scripts_config="work/linux/scripts/config"
           "$scripts_config" --file work/kernel-build/.config \
             --enable MODULES \
+            --enable ARCH_ROCKCHIP \
             --enable OF_OVERLAY \
             --enable DRM \
             --enable VIDEO_DEV \
             --enable V4L_MEM2MEM_DRIVERS \
             --module VIDEO_ROCKCHIP_RGA
           make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          for symbol in DRM VIDEO_DEV V4L_MEM2MEM_DRIVERS OF_OVERLAY; do
+          {
+            echo "=== Resolved configuration ==="
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=|^# CONFIG_(ARCH_ROCKCHIP|VIDEO_ROCKCHIP_RGA) is not set' work/kernel-build/.config || true
+          } | tee work/reports/rga-config-resolved.txt
+          for symbol in MODULES ARCH_ROCKCHIP DRM VIDEO_DEV V4L_MEM2MEM_DRIVERS OF_OVERLAY; do
             grep -qx "CONFIG_${symbol}=y" work/kernel-build/.config
           done
           grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' work/kernel-build/.config
           {
             echo "=== Required configuration ==="
-            grep -E '^(CONFIG_(MODULES|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
+            grep -E '^(CONFIG_(MODULES|ARCH_ROCKCHIP|OF_OVERLAY|DRM|VIDEO_DEV|V4L_MEM2MEM_DRIVERS|VIDEO_ROCKCHIP_RGA))=' work/kernel-build/.config
             echo
             echo "=== RGA source integration ==="
             grep -n 'VIDEO_ROCKCHIP_RGA' work/linux/drivers/media/platform/rockchip/rga/Kconfig
