@@ -54,9 +54,11 @@ Docker 29.1.3、containerd 2.2.1、runc 1.3.4 已安装；Docker 当前 Storage 
 - 保护覆盖 Docker socket activation，而不只保护 dockerd。
 - 不直接修改 Ubuntu 软件包提供的原始 unit 文件。
 
-当前 TF 正常挂载时，guard 检查、systemd 配置静态验证、containerd 启动和 Docker 启动均已通过。Docker RootDir 实测为 `/mnt/tf/docker`，containerd 数据已在 `/mnt/tf/containerd` 产生。
+正常挂载时 guard、systemd 配置静态验证、containerd 启动和 Docker 启动均已通过。2026-12-13 完成一次受控重启：TF 自动挂载成功；重启后 docker.socket 为 active，而 docker.service/containerd.service 初始 inactive；执行 `docker info` 后 Docker 与 containerd 均转为 active，Docker RootDir 为 `/mnt/tf/docker`，containerd root 为 `/mnt/tf/containerd`。
 
-**尚未验证：** 重启后的自动挂载与服务启动顺序；TF 缺失、挂载失败或 UUID 不匹配时的负向保护；断电和数据恢复。详见 Docker 基线报告。不要把“配置已加载”表述成“TF 缺失保护已通过实机负向测试”。
+**负向逻辑验证：** 使用临时脚本副本和模拟 `findmnt`，分别模拟 UUID 不匹配及 TF 未挂载，两种情况下 guard 均提示失败并返回退出码 `1`。没有拔卡、卸载真实 TF 或停止现有服务。该测试验证脚本分支逻辑，不等同于真实介质故障下 systemd 拒绝启动的端到端演练。
+
+**仍待验证：** 断电恢复、数据备份与恢复、真实介质故障场景及长期可靠性。详见 Docker 基线报告。
 
 ## 4. 未来应用目录规划
 
@@ -117,8 +119,8 @@ Immich 规划采用整体迁移原则：照片/视频原件、PostgreSQL、缩�
 
 ## 8. 下一步
 
-1. 维护窗口内受控重启，核对 TF 自动挂载、服务启动顺序和 Docker RootDir。
-2. 设计并执行安全的 TF 缺失负向保护验证，确认 Docker/containerd 不会回退写入 eMMC 默认数据目录。
+1. 已完成受控重启及 Docker/containerd 自动恢复验证；不重复执行。
+2. 已完成 UUID 不匹配和模拟 TF 未挂载两种 guard 逻辑负向测试；真实介质故障端到端演练须先制定不损坏数据的测试方案。
 3. 完成 Docker/containerd 与应用数据的备份和恢复方案。
 4. 接入外置 SSD，评估文件系统、性能、耐久性、自动挂载及服务启动保护。
 5. 评估 4GB RAM 下 Immich 服务组合的资源需求和局域网临时算力协作方式。
