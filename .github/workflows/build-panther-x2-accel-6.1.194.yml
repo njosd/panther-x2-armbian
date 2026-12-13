@@ -73,7 +73,7 @@ jobs:
           matches = [line for line in lines if line.strip() == needle]
           if len(matches) != 1:
               raise SystemExit(f"Expected exactly one vendor pcie_mhi registration, found {len(matches)}")
-          updated = "\\n".join(line for line in lines if line.strip() != needle) + "\\n"
+          updated = "\n".join(line for line in lines if line.strip() != needle) + "\n"
           makefile.write_text(updated)
           if any(line.strip() == needle for line in makefile.read_text().splitlines()):
               raise SystemExit("Vendor pcie_mhi registration remains enabled")
