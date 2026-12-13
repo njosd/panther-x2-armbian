@@ -2,6 +2,13 @@ name: RKNPU NB 6.1.194 real-config modpost check
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-rknpu-nb-6.1.194.yml'
+      - 'config/panther-x2-6.1.194.config'
+      - 'patches/rknpu/**'
+      - 'scripts/rknpu/**'
 
 permissions:
   contents: read
