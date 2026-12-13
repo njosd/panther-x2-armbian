@@ -4,7 +4,7 @@
 
 本报告记录 Panther X2（RK3566）在 NB #44 / Armbian Ubuntu Noble 24.04、Linux `6.1.194-legacy-rockchip64` eMMC 常驻系统上完成的 Docker Engine 安装、64GB TF 数据盘准备、数据目录迁移配置和首次启动验证。
 
-**阶段结论：Docker 与 containerd 已安装并运行；Docker/containerd 数据根目录已指向 64GB TF 卡；配置解析和当前挂载状态下的启动验证通过。重启恢复、TF 缺失保护及长期可靠性仍待验证。**
+**阶段结论：Docker 与 containerd 已安装并运行；Docker/containerd 数据根目录已指向 64GB TF 卡；配置解析、重启自动挂载、Docker socket activation、containerd 启动及两类 TF 异常保护逻辑均已通过当前验证。TF 卡长期可靠性、备份恢复及真实介质故障场景仍待验证。**
 
 本次操作已获用户明确授权。此前“SN64G 64GB TF 参考卡保持原样”的旧约束已由用户在本次操作中明确变更：允许清空该 64GB 卡并用作 Docker 数据盘。该卡已重新分区和格式化；不得再将旧约束误认为当前状态。
 
@@ -95,7 +95,7 @@ findmnt -rn -o UUID --target /mnt/tf
 
 取得 `/mnt/tf` 实际挂载文件系统 UUID，并与本机配置的预期 UUID 比较；不匹配或未挂载则返回失败。预期 UUID 是设备本地配置，不在公开仓库披露。
 
-在当前 TF 已正确挂载的状态下，脚本实测输出：`TF storage guard: OK`。
+在当前 TF 已正确挂载的状态下，脚本实测退出码为 `0`（脚本成功时不输出提示文本）。
 
 ### 4.2 systemd drop-in
 
@@ -109,7 +109,7 @@ findmnt -rn -o UUID --target /mnt/tf
 
 已执行 `systemctl daemon-reload`、`systemd-analyze verify docker.socket docker.service containerd.service`；verify 没有输出错误。通过 `systemctl cat` 和 `systemctl show` 确认 drop-in 已合并，三个单元的 `ExecStartPre` 均显示为 guard 脚本。
 
-**边界：** 当前只验证了 TF 正常挂载时服务可启动，以及保护配置被 systemd 加载；尚未在 TF 缺失/UUID 不匹配条件下进行负向测试，也尚未完成重启后的自动挂载和启动顺序验证。
+**负向验证（2026-12-13）：** 使用临时脚本副本及 PATH 中的模拟 `findmnt`，未卸载真实 TF、未停止服务、未修改原脚本。UUID 不匹配时脚本提示 `TF storage check failed` 并返回 `1`；模拟未挂载时提示 `got not-mounted` 并返回 `1`。两项保护逻辑测试均通过。此方法验证脚本分支逻辑，不等同于真实 TF 拔除/故障演练。
 
 ## 5. 实机启动与验收证据
 
@@ -146,8 +146,8 @@ findmnt -rn -o UUID --target /mnt/tf
 
 ## 6. 尚未执行 / 尚未通过的项目
 
-- 尚未重启 Panther 验证 TF 自动挂载、docker.socket、Docker 和 containerd 的开机顺序。
-- 尚未在 TF 卡缺失、挂载失败或 UUID 不匹配时验证三个单元确实拒绝启动。
+- 已完成一次受控重启验证：TF 自动挂载成功；重启后 docker.socket 为 active，而 docker.service/containerd.service 初始为 inactive；执行 `docker info` 后 Docker 与 containerd 均转为 active，Docker RootDir 为 `/mnt/tf/docker`，containerd root 为 `/mnt/tf/containerd`。
+- 已通过临时模拟分别验证 UUID 不匹配和 TF 未挂载两种 guard 失败分支，均返回退出码 `1`；尚未进行真实介质缺失/挂载故障时 systemd 单元拒绝启动的端到端演练。
 - 尚未验证断电恢复、文件系统异常恢复、Docker/containerd 数据备份与还原。
 - 尚未执行 Docker 镜像拉取、容器创建或 Compose 部署。
 - Immich、Sun-Panel 均未部署；数据库、照片媒体库和应用持久化数据尚未创建。
@@ -157,8 +157,8 @@ findmnt -rn -o UUID --target /mnt/tf
 
 ## 7. 后续工作顺序
 
-1. 在安排好的维护窗口进行一次受控重启，核对 TF 自动挂载、服务状态和 Docker RootDir；不重复已经完成的安装和配置步骤。
-2. 设计安全的 TF 缺失负向验证，确认失败时不会在 eMMC 默认目录创建 Docker/containerd 数据；验证前先明确测试方法和回退条件。
+1. 已完成一次受控重启，验证 TF 自动挂载、docker.socket activation、Docker RootDir 和 containerd root 恢复正常。
+2. 已完成 UUID 不匹配及模拟 TF 未挂载两种 guard 逻辑负向测试；真实介质故障端到端演练仍待设计，避免为验证而冒险拔卡或卸载数据盘。
 3. 完成 Docker/containerd 数据目录备份与恢复方案。
 4. 接入并评估外置 SSD，确定 Immich 全部数据目录及其启动保护、备份和迁移流程。
 5. 最后再部署 Sun-Panel / Immich；先做版本与资源评估，不因 Docker 已运行就默认适合直接部署。
