@@ -56,4 +56,4 @@
 - [Panther X2 本地存储架构与 Sun-Panel 恢复计划](docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
 - Docker Engine 29.1.3、containerd 2.2.1、runc 1.3.4 已安装在 eMMC；Docker data-root 为 64GB TF 的 /mnt/tf/docker，containerd root 为 /mnt/tf/containerd。systemd TF 挂载/UUID guard 已配置，正常挂载下的服务启动通过。
 - 64GB TF 已改作 Docker 数据盘；256GB ASTC TF 曾出现 I/O 错误/掉线，暂停使用。外置 SSD 后续承载 Immich 完整数据；USB HDD 作为导入暂存与备份候选；FN NAS 暂不接入。
-- 尚未完成重启自动挂载、TF 缺失负向保护、备份恢复和外置 SSD 验证；Immich、Sun-Panel 尚未部署，也没有拉取镜像或创建容器。
+- 已完成一次受控重启：TF 自动挂载、docker.socket activation、Docker 与 containerd 恢复正常；UUID 不匹配及模拟 TF 未挂载两种 guard 逻辑负向测试均通过。真实介质故障端到端演练、备份恢复和外置 SSD 验证仍待完成；Immich、Sun-Panel 尚未部署，也没有拉取镜像或创建容器。
