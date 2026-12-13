@@ -31,7 +31,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - [已验证] 板载以太网接口为 `eth0`，链路 UP，DHCPv4 和 IPv4 默认路由成功。
 - [已观察、未定性] 系统出现 `wlan0`，当前 DOWN；设备来源和驱动归属未核实。
 - [待验证] CPU 详细信息、NPU/RKNN 软件链、GPU/VPU workload、实际以太网速率、完整 IPv6、USB/TF 枚举、存储性能、温度和长期稳定性。
-- 上述 NB #44 基线验收完成后，已另行安装并启动 Docker；详细版本、TF 数据目录和验证边界见 [Docker / TF 数据根目录基线报告](../../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)。Immich、Sun-Panel 和 RKNN Runtime 仍未部署/运行。
+- 上述 NB #44 基线验收完成后，已另行安装并启动 Docker；详细版本、TF 数据目录和验证边界见 [Docker / TF 数据根目录基线报告](../../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)。Immich 和 RKNN Runtime 尚未部署/运行；Sun-Panel 已恢复并以正式容器运行。
 
 此前文档中“eMMC 保留 6.1.116 与旧 Docker 环境、尚未写入”的描述属于 6.1.193 TF 测试阶段的历史状态，不再代表当前 eMMC 状态。旧系统数据是否仍存在或可恢复，本次没有验证，不作推断。
 
@@ -103,5 +103,17 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - 外置 SSD 后续承载 Immich 全部数据（原始媒体、PostgreSQL、缩略图、转码、profile、模型和缓存）；SSD 尚未接入。
 - 256GB ASTC TF 曾出现 I/O 错误/掉线，当前暂停使用。
 - 第一阶段不接入 FN NAS。USB HDD 仅作为导入暂存和独立备份候选介质，健康、容量和恢复能力仍待验证。
-- Sun-Panel 原始备份此前已复制并完成两端校验值一致性核对；归档完整性、SQLite 与上传文件恢复验证仍待执行。Docker 已安装，但 Sun-Panel 尚未部署。
-- Immich、Sun-Panel 均未部署；没有拉取镜像或创建容器。
+- Sun-Panel 2.0.2 已从原始备份恢复：原始归档 SHA-256 已核对，SQLite integrity 检查通过，独立测试副本迁移验证成功，正式数据已复制到 `/mnt/tf/appdata/sun-panel`，正式容器运行正常。测试容器 `sun-panel-test` 保留为停止状态，测试目录、暂存源和原始归档未删除。
+- Portainer CE 2.45.5 已运行于主机 9443 HTTPS，管理员初始化完成，已能通过 local Environment 管理本机 Docker；当前采用官方英文界面，暂不更换第三方汉化镜像。
+- Immich 尚未部署；没有创建 Immich 容器或导入照片。
+
+
+## ZRAM / Swap 与 Immich 内存评估（2026-12-13）
+
+- [只读评估报告](../../docs/reports/2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)
+- [已验证] 物理内存 3.8 GiB；空闲快照 available 3.3 GiB；Swap 1.9 GiB、使用量 0。
+- [已验证] Armbian `armbian-zram-config` 已启用：zram0 约 1.91 GiB Swap（priority 5），zram1 50 MiB 挂载 `/var/log`，zram2 预创建但 disksize=0；活动算法 lzo-rle，`vm.swappiness=100`。
+- [已验证] `/proc/swaps` 仅列出 zram0；没有观察到磁盘/TF 后备 Swap。ZRAM 服务 enabled、active (exited)、status 0/SUCCESS。
+- [决策] 保留现有配置；不增加 TF Swap、不扩大 ZRAM、不更换算法、不调整 swappiness。待 Immich 实际负载后再观察容器内存、vmstat、zramctl、CPU/I/O 和 OOM。
+- [已验证] 当前 `/dev/rknpu*` 不存在、RKNPU version 文件不可用；DRM 节点存在不等于 NPU 可用。Docker CLI 无 `docker compose` 子命令，Portainer Stacks 可用于 Compose 项目管理。
+- [待验证] Immich 部署后的峰值内存、压缩开销、批量任务与日常备份并行影响；当前空闲内存快照不作为满载能力结论。
