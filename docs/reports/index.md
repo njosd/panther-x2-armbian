@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 ZRAM / Swap 运行状态与 Immich 内存规划评估（2026-12-13）](2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)：记录 4GB RAM 空闲快照、Armbian zram0 Swap / zram1 日志盘 / zram2 预创建状态、lzo-rle、swappiness=100、无磁盘后备 Swap 的只读证据；结论为保留现有配置，待 Immich 实际负载后再评估，不增加 TF Swap 或调整 ZRAM。
+
 ### N10 independent kernel-version screening
 
 - [Panther X2 Linux 6.1.169 UART 实机验收（2026-12-09）](2026-12/PANTHER-X2-KERNEL-SCREENING-6.1.169-UART-ACCEPTANCE-20261209.md)：6.1.169+ 从 SU08G TF 启动 Debian 12，RTL8211F 建立 1Gbps/Full 链路并完成 DHCPv4；固定配置、内核 commit、DTS blob 和运行时来源摘要一致。仅验证内建网卡路径；长期稳定性、吞吐、模块加载及 NPU/RKNN 未测试。下一候选为 6.1.170。
