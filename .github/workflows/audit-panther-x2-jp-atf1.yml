@@ -17,90 +17,61 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Extract and hash-verify active TF FIT firmware payload
+      - name: Extract and hash-verify active TF FIT ATF-1
         shell: bash
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler file
           src="docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb"
           test -f "$src"
           mkdir -p audit-atf1/extracted audit-atf1/report
+          test "$(stat -c '%s' "$src")" = "1464832"
+          echo "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce  $src" | sha256sum -c -
+          dtc -I dtb -O dts -o audit-atf1/report/fit.dts "$src" 2>audit-atf1/report/dtc-warnings.txt
           python3 - <<'PY'
-          import hashlib, struct
+          import hashlib, re, struct
           from pathlib import Path
 
           src = Path("docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb")
           blob = src.read_bytes()
-          if len(blob) != 1464832:
-              raise SystemExit(f"Unexpected FIT size: {len(blob)}")
-          if hashlib.sha256(blob).hexdigest() != "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce":
-              raise SystemExit("JP-TvBox FIT SHA-256 mismatch")
-          fields = struct.unpack(">10I", blob[:40])
-          magic, total, off_struct, off_strings, _off_mem, _ver, _last, _boot, size_strings, size_struct = fields
-          if magic != 0xd00dfeed or total > len(blob):
-              raise SystemExit("Invalid FIT header")
-          strings = blob[off_strings:off_strings + size_strings]
-          def string_at(offset):
-              end = strings.find(b"\\0", offset)
-              if end < 0: raise ValueError("Invalid string table")
-              return strings[offset:end].decode()
-          nodes, stack = {}, []
-          pos, end_struct = off_struct, off_struct + size_struct
-          while pos < end_struct:
-              token = struct.unpack_from(">I", blob, pos)[0]; pos += 4
-              if token == 1:
-                  end = blob.find(b"\\0", pos)
-                  if end < 0: raise ValueError("Unterminated node")
-                  stack.append(blob[pos:end].decode())
-                  pos = (end + 4) & ~3
-              elif token == 2:
-                  if not stack: raise ValueError("Unbalanced end node")
-                  stack.pop()
-              elif token == 3:
-                  length, nameoff = struct.unpack_from(">II", blob, pos); pos += 8
-                  name = string_at(nameoff)
-                  value = blob[pos:pos + length]
-                  if len(value) != length: raise ValueError("Truncated property")
-                  pos = (pos + length + 3) & ~3
-                  nodes.setdefault("/".join(stack), {})[name] = value
-              elif token == 4:
-                  continue
-              elif token == 9:
-                  break
-              else:
-                  raise ValueError(f"Unknown FDT token {token:#x}")
-          data_base = (total + 0xff) & ~0xff
-          out = Path("audit-atf1/extracted")
-          report = []
-          found = False
-          for node, props in nodes.items():
-              if not node.startswith("/images/") or "data-size" not in props:
-                  continue
-              name = node.rsplit("/", 1)[-1]
-              size = int.from_bytes(props["data-size"], "big")
-              if "data-position" in props:
-                  offset = int.from_bytes(props["data-position"], "big")
-              elif "data-offset" in props:
-                  offset = data_base + int.from_bytes(props["data-offset"], "big")
-              else:
-                  raise ValueError(f"{name}: no external data position/offset")
-              if offset + size > len(blob): raise ValueError(f"{name}: payload out of bounds")
-              data = blob[offset:offset + size]
-              hash_value = nodes.get(node + "/hash", {}).get("value", b"").hex()
-              actual = hashlib.sha256(data).hexdigest()
-              if not hash_value or actual != hash_value:
-                  raise ValueError(f"{name}: embedded hash mismatch expected={hash_value} actual={actual}")
-              typ = props.get("type", b"").rstrip(b"\\0").decode(errors="replace")
-              arch = props.get("arch", b"").rstrip(b"\\0").decode(errors="replace")
-              report.append(f"{name}: type={typ} arch={arch} offset=0x{offset:x} size={size} sha256={actual} FIT_HASH_VERIFIED")
-              if name == "atf-1":
-                  (out / "atf-1.bin").write_bytes(data)
-                  found = True
-          if not found: raise SystemExit("FIT image atf-1 not found")
-          Path("audit-atf1/report/payloads.txt").write_text("\\n".join(report) + "\\n")
-          print("\\n".join(report))
-          print("\\nATF-1 extracted and its embedded FIT SHA-256 verified.")
+          dts = Path("audit-atf1/report/fit.dts").read_text()
+          m = re.search(r'\\batf-1\\s*\\{', dts)
+          if not m: raise SystemExit("FIT has no /images/atf-1 node")
+          start = m.end()
+          depth, end = 1, start
+          while end < len(dts) and depth:
+              if dts[end] == "{": depth += 1
+              elif dts[end] == "}": depth -= 1
+              end += 1
+          block = dts[start:end-1]
+          def scalar(prop):
+              hit = re.search(rf'\\b{prop}\\s*=\\s*<([^>]+)>', block)
+              if not hit: raise SystemExit(f"Missing {prop}")
+              return int(hit.group(1).split()[0], 16)
+          size = scalar("data-size")
+          if re.search(r'\\bdata-position\\s*=\\s*<', block):
+              offset = scalar("data-position")
+          elif re.search(r'\\bdata-offset\\s*=\\s*<', block):
+              total = struct.unpack_from(">I", blob, 4)[0]
+              offset = ((total + 255) & ~255) + scalar("data-offset")
+          else:
+              raise SystemExit("ATF-1 has neither data-position nor data-offset")
+          h = re.search(r'\\bvalue\\s*=\\s*\\[([0-9a-fA-F ]+)\\]', block)
+          if not h: raise SystemExit("ATF-1 hash value not found")
+          expected = bytes.fromhex(h.group(1)).hex()
+          data = blob[offset:offset+size]
+          if len(data) != size: raise SystemExit("ATF-1 payload truncated")
+          actual = hashlib.sha256(data).hexdigest()
+          if actual != expected: raise SystemExit(f"ATF-1 embedded hash mismatch: {actual} != {expected}")
+          out = Path("audit-atf1/extracted/atf-1.bin")
+          out.write_bytes(data)
+          print(f"FIT size: {len(blob)}")
+          print(f"ATF-1 offset: 0x{offset:x}")
+          print(f"ATF-1 size: {size}")
+          print(f"ATF-1 SHA-256: {actual}")
+          print("Embedded FIT hash: VERIFIED")
           PY
-          echo "===== ATF-1 identity ====="
           sha256sum audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-sha256.txt
           stat -c '%s bytes' audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-size.txt
           file audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-file.txt
