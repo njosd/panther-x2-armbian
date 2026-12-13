@@ -83,3 +83,49 @@
 | 候选适配 Panther X2 | 未验证 |
 | Immich 能直接调用 RKNN | 未验证 |
 | 安装/加载/修改 Panther X2 | 未进行 |
+
+
+## 6.1.194 NB 内核的 IOMMU 关键复核（2026-12-13）
+
+本节基于当前 NB #44 实际使用的精确内核源码快照复核，不以 w568w 项目的主线内核测试结论代替。
+
+- NB 内核仓库：`unifreq/linux-6.1.y`
+- 精确源码 commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- 文件：`drivers/iommu/rockchip-iommu.c`
+- 文件 Blob SHA：`f7705f01638a19a5473e59fef07b18f7fd244074`
+
+### 已确认的源码事实
+
+该精确源码中的 RK3568 IOMMU v2（RK3566 使用的兼容实现）页表分配路径明确使用：
+
+```c
+page_table = (u32 *)get_zeroed_page(GFP_ATOMIC | GFP_DMA32);
+...
+rk_domain->dt = (u32 *)get_zeroed_page(GFP_KERNEL | GFP_DMA32);
+```
+
+同一文件将 `rockchip,rk3568-iommu` 绑定到 `iommu_data_ops_v2`，其 IOMMU DMA mask 为 40-bit。页表本身通过 `GFP_DMA32` 分配，确保其 CPU 物理页位于 4 GiB 以下；这正是 w568w README 所描述的主线 IOMMU v2 页表高地址风险所针对的关键环节。
+
+### 对既有结论的修正
+
+w568w/rknpu-module README 声称其所测试的主线内核中，RK3566 IOMMU v2 页表可能被分配到 4 GiB 以上，因此其 overlay 选择禁用 IOMMU。该说明针对其测试的 6.19.x / 7.0.0 环境，不能直接外推到 NB 6.1.194。
+
+**当前 NB 6.1.194 精确源码已经在 IOMMU v2 的 DTE 和页表分配处使用 GFP_DMA32。因此，不能因为 w568w 项目禁用了 IOMMU，就在 Panther X2 上照搬禁用策略。** 这也不等于已经证明 Panther NPU IOMMU 可以正常工作：仍需确认实际 DT 节点绑定、DMA mask、IOMMU group/domain、设备关联、驱动 DMA 路径以及运行时映射行为。
+
+### 对 Panther 设备树和驱动适配的影响
+
+1. 暂不接受 w568w overlay 中 `status = "disabled"` 的 NPU IOMMU 设置作为 Panther 的默认方案。
+2. 优先以 NB 精确内核源码为基准，审计 Panther X2 的 NPU/IOMMU 设备节点、IRQ、时钟、reset、power-domain、regulator 和 OPP。
+3. 将 IOMMU 保留为待验证选项；若后续发现 NB 内核的其他 IOMMU/DMA 路径仍有地址约束问题，再针对具体代码和日志评估修复。
+4. 不使用 `mem=3840M` 作为当前方案，也不为绕过未经证实的问题牺牲可用内存。
+
+### 当前状态更新
+
+| 项目 | 状态 |
+|---|---|
+| NB #44 精确内核源码中的 RK3568 IOMMU v2 页表分配 | 已静态确认使用 GFP_DMA32 |
+| w568w 主线内核 IOMMU workaround 可直接用于 NB 6.1.194 | 不成立，不能直接外推 |
+| Panther X2 NPU IOMMU 实际绑定与 DMA 映射 | 待验证 |
+| 是否禁用 Panther NPU IOMMU | 暂不决定；不照搬社区 overlay |
+| 设备端安装、加载或 DTB 修改 | 未进行 |
+
