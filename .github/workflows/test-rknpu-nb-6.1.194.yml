@@ -35,9 +35,10 @@ jobs:
           git -C rknpu checkout --detach a8792fe6b633f90cf2c6808267cac327537ab4cf
           test "$(git -C rknpu rev-parse HEAD)" = "a8792fe6b633f90cf2c6808267cac327537ab4cf"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
           echo "RKNPU source commit: $(git -C rknpu rev-parse HEAD)"
           echo "Applied compatibility patch:"
-          git -C rknpu diff -- Kbuild
+          git -C rknpu diff -- Kbuild src/rknpu_drv.c
 
       - name: Prepare an API-check ARM64 kernel configuration
         working-directory: kernel
