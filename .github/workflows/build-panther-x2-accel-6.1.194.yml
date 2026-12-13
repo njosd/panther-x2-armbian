@@ -29,7 +29,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu kmod libelf-dev libssl-dev python3
+          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu kmod libelf-dev libssl-dev python3 u-boot-tools
           aarch64-linux-gnu-gcc --version | head -n1
           dtc --version
 
