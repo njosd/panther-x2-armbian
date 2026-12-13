@@ -532,3 +532,88 @@ Run #16 日志确认以下步骤全部成功：
 - 因此，候选 overlay 在 NB #44 当前源码头文件上会遇到未定义宏；不能误判为只要保留现有 include 就能通过。虽有上游补丁提供 SCMI NPU ID=2 的来源证据，但 Panther X2 当前 TF-A/SCMI firmware 是否实际暴露 NPU clock 仍未验证。不得仅为通过编译就在 overlay 中硬编码 2。
 
 这项应列为明确的源码构建阻塞 + 固件能力待验证，而不是单纯 include 缺失。
+
+
+## 2026-12-13 SCMI NPU 初始化与 NB genpd 上电路径复核
+
+本节继续使用固定源码快照做静态审计；不代表 Panther X2 已完成 NPU 实机测试。
+
+### 固定源码
+
+- NB 内核：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- NB `drivers/soc/rockchip/pm_domains.c`：本轮读取的固定 commit 文件。
+- NB `drivers/clk/rockchip/clk-rk3568.c`：Blob SHA `25cf960793648f5861246a9b2b2613b85fa32c43`。
+- Rockchip TF-A 参考实现：`ARM-software/arm-trusted-firmware@87cc230066271910096e025cf07376dba6c361d8`。
+- TF-A RK3568 SCMI clock 文件：`plat/rockchip/rk3568/drivers/scmi/rk3568_clk.c`，Blob SHA `48a1d7e2287866ac3d66a4ddf9f3ce3e879df82e`。
+- 候选驱动：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`。
+- 候选 overlay：`dts/rk3566-rknpu-overlay.dts`，Blob SHA `263a8c351e58d01050b0d926544f18986750ee4d`。
+
+### 1. SCMI NPU enable 与 set_rate 的硬件效果不同
+
+固定 TF-A 参考实现中：
+
+- `clk_scmi_npu_set_status()` 直接返回 0，没有写 NPU CRU/GRF 寄存器。
+- `clk_scmi_npu_set_rate()` 调用 `clk_npu_set_rate()`。
+- `clk_npu_set_rate()` 会写 `CRU_BASE + RK3568_CLK_SEL(7)`，设置 NPU 时钟源、分频和 bit 15 mux；需要时还会写 NPU PVTPLL 配置寄存器。
+- Linux NB 6.1.194 的 `CLK_NPU` mux 同样位于 `RK3568_CLKSEL_CON(7)` bit 15。
+
+因此在这份 TF-A 参考实现中，SCMI enable/disable 本身不触及时钟 mux；SCMI set_rate 则会触及与 Linux CRU `CLK_NPU` 相同的硬件寄存器字段。不能把 SCMI enable 和 set_rate 混为一谈。
+
+**适用边界：** 这份 TF-A 源码是可读的 Rockchip RK3568 参考实现，不是 Panther X2 当前 BL31 的已确认源码。Panther 历史 JP 启动日志记录 BL31 `v2.3-167-g81e0b993a-dirty`（2021-09-06）；当前运行时 SCMI 日志显示 Rockchip SCMI protocol v2.0、firmware version `0x0`，但该信息不能唯一识别 BL31 构建或证明其 NPU clock callbacks 与上述源码完全相同。
+
+### 2. 当前候选驱动没有显式的上电 SCMI rate 初始化
+
+固定候选 `src/rknpu_drv.c` 的 `rknpu_power_on()` 顺序包含 regulator、`clk_bulk_prepare_enable()`、genpd/runtime PM 和状态初始化；没有显式调用 `clk_set_rate()`。
+
+固定候选 `src/rknpu_devfreq.c` 的 rate 修改路径位于 devfreq target，通过 `dev_pm_opp_set_rate()` 实现。devfreq 初始化主要注册 OPP/devfreq 配置，不等同于在每次上电时强制执行一次 SCMI NPU rate 设置。
+
+本项目 NB 6.1 构建通过 `RKNPU_NO_DEVFREQ` 排除了候选 devfreq 对象。因此当前构建没有已确认的驱动路径会在 NPU 上电时主动触发 SCMI NPU `set_rate`。
+
+### 3. NB RK3568 genpd 的 NPU 上电过程存在错误被忽略的风险
+
+NB 固定 `drivers/soc/rockchip/pm_domains.c` 中 RK3568 NPU domain 定义为：
+
+```c
+[RK3568_PD_NPU] = DOMAIN_RK3568("npu", BIT(1), BIT(2), false),
+```
+
+`rockchip_pd_power()` 的上电路径是：
+
+1. 临时 enable power-domain 节点 clocks；
+2. 调用 `rockchip_do_pmu_set_power_domain(pd, true)`；
+3. 调用 `rockchip_pmu_set_idle_request(pd, false)`，请求 NPU NIU 离开 idle；
+4. 恢复 QoS；
+5. 关闭临时 clocks。
+
+`rockchip_pmu_set_idle_request()` 会等待 ACK 和 idle 状态，超时窗口各为 10ms，并返回错误码。但 `rockchip_pd_power()` 没有检查该返回值；`rockchip_do_pmu_set_power_domain()` 本身也是 void，电源域状态轮询失败不会向上返回错误。随后 `rockchip_pd_power()` 仍返回 0。
+
+这意味着：如果 NPU bus de-idle 失败，genpd 上层仍可能收到 power-on 成功。驱动随后执行 NPU 状态寄存器访问时，存在设备不可访问甚至同步外部 abort 的风险。此风险是由 NB 源码错误处理路径直接支持的静态判断，不是 Panther 实机已发生的故障。
+
+### 4. 候选 overlay 的 assigned-clock-rate 不能替代 SCMI rate 初始化
+
+候选 overlay 声明：
+
+```dts
+assigned-clocks = <&cru CLK_NPU>;
+assigned-clock-rates = <600000000>;
+```
+
+NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_pre_ndft` 与 `npu_pvtpll_out`。该属性由 Linux CRU CCF 路径处理，不是 SCMI clock ID 2 的 `set_rate` 调用。
+
+因此不能把 overlay 的 CRU assigned rate 当成 TF-A `clk_npu_set_rate()` 已执行的证据。社区 RK3568 NPU 调查项目也报告 CRU-only assigned-clock 设置不足以触发其观察到的 NPU bus de-idle；该报告属于独立平台经验，需在 Panther 固件上验证后才能外推。
+
+### 5. 当前风险判断和后续边界
+
+| 项目 | 状态 |
+|---|---|
+| TF-A 参考实现中 SCMI NPU enable 为 no-op | 已由固定参考源码确认 |
+| TF-A 参考实现中 SCMI NPU set_rate 会写 CLKSEL_CON7 / PVTPLL | 已由固定参考源码确认 |
+| Panther 当前 BL31 与该 TF-A 源码完全一致 | 未验证 |
+| Panther SCMI provider 暴露 NPU clock ID 2 | 运行时存在 `clk_scmi_npu`，但固件实现细节未闭环 |
+| 候选驱动上电时主动调用 SCMI set_rate | 固定候选源码未发现 |
+| NB genpd NPU 上电会请求退出 idle | 已由固定 NB 源码确认 |
+| NB genpd 对 idle-request / power transition 错误完整上报 | 否；相关返回/超时错误存在被忽略路径 |
+| Panther NPU bus de-idle 是否会失败 | 未验证 |
+| 驱动加载、DTB 修改、寄存器写入或实机推理 | 未进行 |
+
+**阶段结论：** 当前 NB 6.1.194 模块 strict modpost 通过只证明构建链完整，不足以支持实机加载。相比继续微调 clocks 列表，下一优先级应是闭环 Panther 当前 BL31 的 SCMI NPU `set_status/set_rate` 实现身份，并判断是否需要受控的一次性 NPU 初始化步骤，且必须保证不与 Linux CRU 同时争用 CLKSEL_CON7。未完成该审计前，不最终化 overlay，不加载模块，不修改 OPP、电压或时钟。
