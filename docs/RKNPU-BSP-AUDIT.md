@@ -797,7 +797,7 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
    - w1 = 2；
    - 先调用 0x5e3e8，再调用 0x5e2d4。
 
-   这说明 BL31 内部初始化/配置路径会以 ID 参数 2 调用 NPU rate-set 核心；它是 clock ID 2 与该 NPU 寄存器编程路径之间新增的直接关联证据。需要注意，这段代码本身仍不能证明 SCMI framework 的 clock descriptor 中 set_rate 函数指针最终登记为 0x5e3a8。
+   这说明 BL31 内部初始化/配置路径会以第二参数 2 调用 NPU rate-set 核心。但进一步检查发现，同一调用序列也以相同第二参数 2 调用 GPU rate-set 路径 0x5e3e8，因此该参数不能解释为 SCMI clock ID；更可能是 rate-set 的模式/配置参数。此处不构成 clock ID 2 的关联证据，也不能证明 SCMI framework 的 clock descriptor 中 set_rate 函数指针最终登记为 0x5e3a8。
 3. 0x5e3a8 包装 0x5e2d4，将第二参数置 0，并在成功后把传入频率保存到 runtime data 0x77038。与之相邻的 0x5e234 / 0x5e4bc 分别包装其他时钟配置路径，并保存到 0x77028 / 0x77030。
 4. 0x5e3d8 与 0x5e3e0 仍只是简单返回 0 的函数。当前没有足够的调用表或 descriptor 证据将它们分别命名为 NPU enable、disable 或 get_rate callback。
 5. 字符串 pmu_bus_idle_req 位于 BL31 VA 0x64414；已有代码引用该字符串并读取 PMU 状态寄存器，但当前尚未建立它与 NPU clock ID 2 或 NPU power-on 路径之间的专属调用关系。
@@ -805,8 +805,15 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 #### 结论更新
 
 - **已确认：** 活动 BL31 中存在直接写 NPU PVTPLL/CRU CLKSEL_CON7 的 rate-set 机器码路径。
-- **高置信度：** BL31 内部初始化代码以参数 ID 2 调用该 NPU rate-set 路径，目标频率参数为 100 MHz。
+- **已确认：** BL31 内部初始化代码以 100 MHz 调用 NPU rate-set 核心，第二参数为 2；同一第二参数也用于 GPU rate-set 路径，不能将其解释为 SCMI clock ID。
 - **仍未确认：** SCMI clock descriptor 中 ID 2 的 set_rate/get_rate/set_status 函数指针映射；0x5e3d8/0x5e3e0 的具体 callback 身份；PMU bus-idle 代码是否由 NPU 专属路径调用。
 - **运行时未验证：** 当前固件是否在 Linux 请求 CLOCK_CONFIG_SET 时执行相同路径、NPU bus 是否成功 de-idle，以及设置时钟后 NPU 是否可安全访问。
 
 下一步继续从 SCMI clock descriptor 初始化/注册处恢复函数指针关系。如果无法从剥离符号的 raw BL31 中可靠恢复，则停止对 callback 名称做推断，转为设计只读运行时检查；不通过写时钟配置来验证。
+
+
+#### 重要勘误：第二参数 2 不是 SCMI clock ID
+
+在继续追踪 0x5e510 的调用者 0x5d088 后，对 0x5e510 的第二参数语义作出修正：该函数先以 100 MHz、第二参数 2 调用 GPU 配置函数 0x5e3e8，再以相同参数调用 NPU 配置函数 0x5e2d4。由于两个不同硬件时钟配置函数都收到相同的第二参数，不能把它解释成 SCMI clock ID 2。当前只能确认 BL31 初始化路径会设置 GPU/NPU 的相关 PLL/时钟配置；SCMI clock descriptor 的 ID 到 callback 映射仍未恢复。
+
+因此，上一段中“参数 ID 2 与 NPU rate-set 路径关联”的说法已撤回。保留的可靠结论只有：NPU rate-set 机器码确实写入 NPU PVTPLL 和 CRU CLKSEL_CON7；0x5e510 的初始化路径会以 100 MHz 调用它。
