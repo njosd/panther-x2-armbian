@@ -62,7 +62,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - **用户态分层：** RKNPU driver、RKNN Runtime、模型工具分别管理；驱动可加载不等于 RKNN 可执行，更不等于 Immich 已获得 NPU 加速。
 - **操作边界：** 不自动改 U-Boot、基础 DTB、时钟/电压/OPP/IOMMU，不在设备上安装/加载/卸载驱动，除非另行获得明确授权。
 
-当前 RGA 配置改动仍在 NB CI 验证阶段，不能提前标记为成功；此前 w568w RKNPU 0.9.8 对 Linux 6.1.194 的编译因内核 API 不兼容失败，官方源码包兼容性尚待审计。
+当前 RGA 配置改动仍在 NB CI 验证阶段，不能提前标记为成功。RKNPU 方面，w568w 固定候选源码已在 CI 中针对 NB #44 实际 6.1.194 配置完成内核构建、模块编译和 strict modpost（见 `docs/RKNPU-BSP-AUDIT.md` 的 Run #16 记录）；这只证明编译与符号解析，不代表设备树、模块加载、IOMMU/DMA、RKNN Runtime 或实际推理已验证。官方 Rockchip 驱动包的独立源码审计仍未完成。
 
 ## 项目 C 当前任务顺序
 
