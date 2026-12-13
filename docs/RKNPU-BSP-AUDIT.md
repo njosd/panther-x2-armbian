@@ -828,3 +828,14 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 - `0x5e3a8` 仍是 NPU rate-set 核心的包装函数；`0x5e3d8` 和 `0x5e3e0` 仍只是返回 0 的短函数。没有 callback 注册表映射前，不对它们赋予 SCMI `get_rate/set_status` 等语义。
 
 **阶段性边界：** 当前已证明活动 BL31 含 NPU 时钟寄存器编程实现，并能定位其内部初始化调用；但剥离符号的 raw image 尚不足以恢复 SCMI clock descriptor 的 ID/callback 映射。继续在相邻代码中猜测回调名称不会增加可靠性。下一步应优先尝试寻找与完整 BL31 SHA-256 完全匹配的公开固件/源码构建产物；若无匹配，则转为只读运行时观测，不发送 SCMI CLOCK_CONFIG_SET，不做频率或电源状态写操作。
+
+
+### 10. 按 BL31 SHA / banner 搜索公开来源（2026-12-13）
+
+对完整活动 BL31 SHA-256 `5938a9cdfc82a91694095542f0234a9d624767d04890af9993c5d617ceee64e9` 及 banner `v2.3-167-g81e0b993a-dirty:xsf` 做公开网页检索：
+
+- 未找到完整 SHA-256 的公开精确匹配，也未找到可对应此 payload 的 TF-A 源码 commit / 构建 recipe。
+- 相同 banner 与启动日志摘要前缀 `5938a9cdfc...` 出现在多个 RK3566 板卡的公开启动记录中，包括 Quartz64、Radxa ROCK 3C 和其他 RK3566 设备。这说明该 BL31 build 可能被多个厂商/镜像复用，但不能据此确定 Panther 当前 payload 的具体源码来源。
+- 公开记录中相同 banner 的出现，只能作为固件版本复用的旁证；不能代替完整 payload 哈希匹配，也不能用于推断 SCMI NPU callback 注册关系。
+
+**结论：** 通过公开 banner 搜索暂未恢复精确源码。当前应保留前述静态分析边界，不将 2024 年公开 RK3568 SCMI patch 当作活动 2021 BL31 的精确源码。
