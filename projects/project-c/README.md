@@ -31,7 +31,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - [已验证] 板载以太网接口为 `eth0`，链路 UP，DHCPv4 和 IPv4 默认路由成功。
 - [已观察、未定性] 系统出现 `wlan0`，当前 DOWN；设备来源和驱动归属未核实。
 - [待验证] CPU 详细信息、NPU/RKNN 软件链、GPU/VPU workload、实际以太网速率、完整 IPv6、USB/TF 枚举、存储性能、温度和长期稳定性。
-- Docker、Immich 和 RKNN Runtime 均未在本次验证中安装或运行。
+- 上述 NB #44 基线验收完成后，已另行安装并启动 Docker；详细版本、TF 数据目录和验证边界见 [Docker / TF 数据根目录基线报告](../../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)。Immich、Sun-Panel 和 RKNN Runtime 仍未部署/运行。
 
 此前文档中“eMMC 保留 6.1.116 与旧 Docker 环境、尚未写入”的描述属于 6.1.193 TF 测试阶段的历史状态，不再代表当前 eMMC 状态。旧系统数据是否仍存在或可恢复，本次没有验证，不作推断。
 
@@ -77,7 +77,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 - 当前阶段是架构研究与能力验证，不是部署阶段。
 - 不安装软件、不修改内核/DTS/驱动/网络配置、不启停服务、不写 TF/eMMC，除非用户针对该操作明确授权。
-- SN64G 64GB TF 参考卡保持原样，不得写入。
+- 64GB SN64G TF 已于 2026-12-13 经用户明确授权清空并改作 Docker 数据盘；当前为 ext4，挂载于 /mnt/tf。不得再套用此前“保持原样”的旧状态。
 - SU08G 是测试 TF；当前实机系统已位于 eMMC。
 - 不删除项目 A/B 历史文件，不重复已完成测试；只补充有明确目的的验证。
 - 所有结论标记为已验证、静态审计、待验证或推测。
@@ -93,12 +93,15 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - 项目 B 归档：`docs/reports/2026-11/PANTHER-X2-GMAC-TX-INVESTIGATION-STAGE-1-4-SUMMARY-20261120.md`
 
 
-## 本地存储架构与 Sun-Panel 恢复（2026-12-13）
+## 本地存储架构、Docker 与 Sun-Panel 恢复（2026-12-13）
 
 - [本地存储架构与 Sun-Panel 恢复计划](../../docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
-- **第一阶段只做 Panther 本地存储，不接入 FN NAS，不做 NAS 同步/故障转移。**
-- eMMC：Armbian、Docker Engine、Compose/服务定义及系统配置。
-- TF 256GB（待插入和核验）：Immich PostgreSQL、原始媒体、缩略图、转码、模型缓存，以及 Sun-Panel 配置/数据库/uploads。文件系统暂定 ext4，正式格式化前必须核对设备身份。
-- USB 500GB 机械硬盘：历史照片导入暂存、数据库/配置/系统备份；暂不承载 PostgreSQL 在线数据目录。
-- FN NAS：第二阶段再研究；第一阶段 Immich 不依赖 NAS。
-- Sun-Panel 原始归档已从 iMac 复制到 Panther，双方 SHA256 一致；配置、Overlay2 数据库和 uploads 路径已定位。归档完整性检查和独立提取尚未完成；Docker 尚未安装，TF 也尚未准备，因此当前不宣称 Sun-Panel 已恢复。
+- [Docker / TF 数据根目录基线与验收报告](../../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)
+- **已完成 Docker 基础环境：** Docker Engine 29.1.3、containerd 2.2.1、runc 1.3.4 安装于 eMMC；Docker data-root 指向 64GB TF 的 /mnt/tf/docker，containerd root 指向 /mnt/tf/containerd，Docker Storage Driver 为 overlayfs。
+- **TF 启动保护：** 已配置 UUID guard 及 docker.socket、docker.service、containerd.service 的 systemd drop-in；当前挂载状态下配置加载和正常启动已验证。重启自动挂载、TF 缺失/UUID 不符负向测试仍待完成。
+- 64GB TF：GPT 单 ext4 分区，卷标 PANTHER_DOCKER，挂载点 /mnt/tf；应用持久化目录 /mnt/tf/appdata 已创建，目前为空。公开仓库不记录文件系统 UUID。
+- 外置 SSD 后续承载 Immich 全部数据（原始媒体、PostgreSQL、缩略图、转码、profile、模型和缓存）；SSD 尚未接入。
+- 256GB ASTC TF 曾出现 I/O 错误/掉线，当前暂停使用。
+- 第一阶段不接入 FN NAS。USB HDD 仅作为导入暂存和独立备份候选介质，健康、容量和恢复能力仍待验证。
+- Sun-Panel 原始备份此前已复制并完成两端校验值一致性核对；归档完整性、SQLite 与上传文件恢复验证仍待执行。Docker 已安装，但 Sun-Panel 尚未部署。
+- Immich、Sun-Panel 均未部署；没有拉取镜像或创建容器。
