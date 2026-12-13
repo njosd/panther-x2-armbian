@@ -1,6 +1,6 @@
 # Panther X2 Armbian / 项目 C
 
-本仓库当前唯一活动主线为**项目 C：Armbian 常驻系统与家庭照片中心平台**。最新实机基线为 NB #42 / Linux 6.1.194，已写入 eMMC 并成功启动；项目 A、项目 B 已关闭归档，历史资料完整保留。
+本仓库当前唯一活动主线为**项目 C：Armbian 常驻系统与家庭照片中心平台**。最新实机基线为 NB #44 / Linux 6.1.194，已写入 eMMC 并成功启动；项目 A、项目 B 已关闭归档，历史资料完整保留。
 
 ## 项目状态
 
@@ -19,8 +19,8 @@
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 - Kernel：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
 - 实际 kernel release：`6.1.194-legacy-rockchip64`
-- 已成功构建 Actions run：`48975274782`
-- 主 Etcher Artifact：`16620510725`
+- 已成功构建 Actions run：`49060568694`
+- 主 Etcher Artifact：`16656182204`
 - 当前实机验证介质：eMMC，6.1.194 已成功启动；旧系统数据状态未验证。
 
 ## RGA / RKNPU 实施架构
@@ -48,3 +48,10 @@
 - 当前 eMMC 已运行 6.1.194；此前系统和 Docker 数据是否保留、是否可恢复均未验证，不作推断。
 - 保留项目 A/B 的历史文档、证据和分支；归档不等于删除。
 - 结论明确区分已验证、静态审计确认、待验证和推测。
+
+
+## 本地存储与 Sun-Panel 恢复
+
+- [Panther X2 本地存储架构与 Sun-Panel 恢复计划](docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
+- 第一阶段采用本地存储：eMMC 放系统/Docker/Compose；256GB TF 规划存 Immich 数据库、媒体与衍生数据及 Sun-Panel 持久化数据；USB HDD 用于导入暂存和备份；FN NAS 暂不接入。
+- Sun-Panel 原始备份已复制并完成两端 SHA256 一致性核对；归档完整性检查、独立提取和服务恢复仍待执行。
