@@ -11,7 +11,7 @@
 
 ## 项目 C 当前基线
 
-- [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收报告](docs/reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)
+- [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收报告](docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)
 - [NA / Linux 6.1.193 TF 历史构建与硬件核查报告](docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)
 - [Panther X2 硬件与启动设备基准（含 Linux/U-Boot MMC 编号、eMMC/TF 分区及 U-Boot ext4 读取实测）](docs/hardware/PANTHER-X2-HARDWARE-INVENTORY.md)
 - 当前构建工作流：`.github/workflows/build-panther-x2-nb.yml`（NB）；NA workflow 保留为历史/参考。
