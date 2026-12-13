@@ -374,3 +374,63 @@ NB 内核：
 - Panther X2 实机：未操作。
 
 本处理不禁用 IOMMU、不改变 OPP/电压/时钟，也不修改内核源码或设备配置。PFN 标志语义目前依据候选源码自身旧版本分支既有用法保持一致；运行时正确性仍须后续设备验证，编译成功不能替代该验证。
+
+
+## Run #8：GEM 编译通过并生成模块文件（2026-12-13）
+
+Run ID：`49096695453`；Job ID：`151025252324`；Run #8；head commit：`50aa41b02dd0dd0ec6d4eb8878246832d0bfb7b6`。
+
+### 本轮验证结果
+
+- 两个既有补丁均通过 `git apply --check` 并成功应用。
+- GEM 兼容转换脚本成功执行，`git diff --check` 通过。
+- 固定 NB 内核源码 checkout 成功，ARM64 API-check 配置及 `prepare modules_prepare` 成功。
+- 以下全部对象编译成功：
+  - `src/rknpu_drv.o`
+  - `src/rknpu_gem.o`
+  - `src/rknpu_fence.o`
+  - `src/rknpu_job.o`
+  - `src/rknpu_reset.o`
+  - `src/rknpu_iommu.o`
+  - `src/rknpu_debugger.o`
+- `rknpu.o` 链接成功。
+- `rknpu.mod.o` 编译成功。
+- 最终生成 `rknpu/rknpu.ko`，Actions artifact 已包含该文件。
+
+### modpost 警告的准确解释
+
+日志明确出现：
+- `Module.symvers is missing`；
+- 大量 undefined symbol warning（例如 DRM、regulator、workqueue、platform driver 等符号）；
+- workflow 使用 `KBUILD_MODPOST_WARN=1`，因此未解析符号作为 warning 处理，构建继续并生成 `.ko`。
+
+这是因为本轮只执行了内核 `defconfig + olddefconfig + prepare modules_prepare`，没有完整构建内核以生成与该配置匹配的 `Module.symvers`。因此本轮证明了驱动源文件与 NB 6.1.194 头文件/API 的编译兼容性及模块对象链接路径可走通；**不证明符号依赖已解析，也不证明该 `.ko` 可在 NB #44 上正常加载**。不能将这些 warning 视为已解决，也不能据此判定驱动存在这些符号的真实 ABI 问题。
+
+### 本轮产物
+
+- Artifact：`rknpu-nb-6.1.194-api-check`
+- Artifact ID：`16668992388`
+- Artifact ZIP SHA256：`eb6855de0a1c9504b43c384ede86264982ac8b952793b54abe1bbf646c79080a`
+- 内容：编译日志、API-check config、`rknpu/rknpu.ko`
+- 保留期至：2027-01-12（GitHub Actions 显示）
+
+### 状态边界
+
+| 检查项 | 结果 |
+|---|---|
+| 两个补丁应用 | 通过 |
+| GEM 兼容转换脚本 | 通过 |
+| 所有 RKNPU C 对象 | 编译通过 |
+| `rknpu.o` / `rknpu.mod.o` | 链接/编译通过 |
+| `rknpu.ko` 文件生成 | 已生成 |
+| modpost 符号解析 | 未验证；因缺少 Module.symvers 有大量 warning |
+| NB #44 实际内核配置匹配 | 未验证；本轮使用 API-check defconfig |
+| 模块安装/加载 | 未验证 |
+| Panther X2 NPU、DMA/IOMMU 运行 | 未验证 |
+| Panther X2 实机改动 | 未进行 |
+
+### 下一步建议
+
+下一阶段不再继续盲目修改 GEM 源码。应先取得 NB #44 当前运行内核对应的准确配置、构建版本和 `Module.symvers`（优先从该内核构建产物或匹配的 headers/build tree 获取），再做严格 modpost 检查。若只能取得配置而没有匹配的 `Module.symvers`，就不能把 modpost warning 清零当作可靠目标。随后再审查驱动依赖符号、模块版本信息和 NB #44 内核配置差异。
+
+本轮只是 CI 编译验证；没有安装软件、修改系统、加载模块或操作 Panther X2 实机。
