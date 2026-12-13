@@ -53,6 +53,7 @@
 ## Docker、本地存储与 Sun-Panel 恢复
 
 - [Docker / TF 数据根目录基线与验收报告](docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)
+- [ZRAM / Swap 与 Immich 内存规划评估](docs/reports/2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)
 - [Panther X2 本地存储架构与 Sun-Panel 恢复计划](docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
 - Docker Engine 29.1.3、containerd 2.2.1、runc 1.3.4 已安装在 eMMC；Docker data-root 为 64GB TF 的 /mnt/tf/docker，containerd root 为 /mnt/tf/containerd。systemd TF 挂载/UUID guard 已配置，正常挂载下的服务启动通过。
 - 64GB TF 已改作 Docker 数据盘；256GB ASTC TF 曾出现 I/O 错误/掉线，暂停使用。外置 SSD 后续承载 Immich 完整数据；USB HDD 作为导入暂存与备份候选；FN NAS 暂不接入。
