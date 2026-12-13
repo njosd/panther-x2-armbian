@@ -23,9 +23,17 @@
 - 主 Etcher Artifact：`16620510725`
 - 当前实机验证介质：eMMC，6.1.194 已成功启动；旧系统数据状态未验证。
 
+## RGA / RKNPU 实施架构
+
+- [项目 C 实施架构与计划：NB 稳定底座、RGA 原生模块、RKNPU 独立 Debian 包](docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)
+- RGA 当前处于 NB 配置改动后的 CI 验收阶段；尚未确认最终模块包和镜像通过。
+- RKNPU 驱动独立打包，不并入基础镜像；后续复用 NB 精确内核构建材料，按 ABI 重新编译。
+
 ## 当前任务顺序
 
-1. 对当前 NB #42 / 6.1.194 eMMC 系统进行一次精简只读硬件枚举，确认 CPU、NPU 设备树/驱动/设备节点、MMC/USB、网卡驱动与速率及 `wlan0` 归属。
+1. 完成当前 NB RGA CI 验收，核实内核模块包确实包含 `rockchip-rga.ko`。
+2. 审计官方 Rockchip 与移植版 RKNPU 0.9.8 源码，设计独立 Debian 包生成流程。
+3. 对当前 NB #42 / 6.1.194 eMMC 系统进行一次精简只读硬件枚举，确认 CPU、NPU 设备树/驱动/设备节点、MMC/USB、网卡驱动与速率及 `wlan0` 归属。
 2. 研究 RKNN Runtime 与 Immich 加速兼容性，严格区分设备树、驱动、Runtime 和实际模型执行。
 3. 评估 Docker/Immich 在 4GB RAM 下的常驻运行能力；未经单独授权不安装软件或启停服务。
 4. 设计照片存储、手机备份、去重审核、外部存储、iMac 访问、独立备份与恢复方案。
