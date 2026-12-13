@@ -98,7 +98,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - [本地存储架构与 Sun-Panel 恢复计划](../../docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
 - [Docker / TF 数据根目录基线与验收报告](../../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)
 - **已完成 Docker 基础环境：** Docker Engine 29.1.3、containerd 2.2.1、runc 1.3.4 安装于 eMMC；Docker data-root 指向 64GB TF 的 /mnt/tf/docker，containerd root 指向 /mnt/tf/containerd，Docker Storage Driver 为 overlayfs。
-- **TF 启动保护：** 已配置 UUID guard 及 docker.socket、docker.service、containerd.service 的 systemd drop-in；当前挂载状态下配置加载和正常启动已验证。重启自动挂载、TF 缺失/UUID 不符负向测试仍待完成。
+- **TF 启动保护：** 已配置 UUID guard 及 docker.socket、docker.service、containerd.service 的 systemd drop-in。2026-12-13 已通过一次受控重启，验证 TF 自动挂载、docker.socket activation、Docker RootDir 和 containerd root 恢复正常；另以临时模拟分别验证 UUID 不匹配和 TF 未挂载时 guard 均返回 1。真实介质故障下 systemd 拒绝启动的端到端演练仍未执行。
 - 64GB TF：GPT 单 ext4 分区，卷标 PANTHER_DOCKER，挂载点 /mnt/tf；应用持久化目录 /mnt/tf/appdata 已创建，目前为空。公开仓库不记录文件系统 UUID。
 - 外置 SSD 后续承载 Immich 全部数据（原始媒体、PostgreSQL、缩略图、转码、profile、模型和缓存）；SSD 尚未接入。
 - 256GB ASTC TF 曾出现 I/O 错误/掉线，当前暂停使用。
