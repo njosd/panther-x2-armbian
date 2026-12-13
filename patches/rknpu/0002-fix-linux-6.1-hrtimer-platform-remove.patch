@@ -1,7 +1,9 @@
 diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
+index 0000000..0000000 100644
 --- a/src/rknpu_drv.c
 +++ b/src/rknpu_drv.c
-@@ -22066,8 +22066,9 @@ static void rknpu_init_timer(struct rknpu_device *rknpu_dev)
+@@ -840,7 +840,8 @@
+ static void rknpu_init_timer(struct rknpu_device *rknpu_dev)
  {
  	rknpu_dev->kt = ktime_set(0, RKNPU_LOAD_INTERVAL);
 -	hrtimer_setup(&rknpu_dev->timer, hrtimer_handler, CLOCK_MONOTONIC,
@@ -10,20 +12,10 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 +	rknpu_dev->timer.function = hrtimer_handler;
  	hrtimer_start(&rknpu_dev->timer, rknpu_dev->kt, HRTIMER_MODE_REL);
  }
-@@ -42608,7 +42609,7 @@ static void rknpu_remove(struct platform_device *pdev)
- 	return ret;
- }
- 
+@@ -1657,1 +1658,1 @@
 -static void rknpu_remove(struct platform_device *pdev)
 +static int rknpu_remove(struct platform_device *pdev)
- {
- 	struct rknpu_device *rknpu_dev = platform_get_drvdata(pdev);
- 	int i = 0;
-@@ -42675,6 +42676,8 @@ static void rknpu_remove(struct platform_device *pdev)
- 
+@@ -1716,2 +1717,3 @@
  	pm_runtime_disable(&pdev->dev);
-+
 +	return 0;
  }
- 
- #ifndef FPGA_PLATFORM

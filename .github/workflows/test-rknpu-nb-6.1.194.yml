@@ -15,30 +15,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Check out project audit and compatibility patch
+      - name: Check out project audit and compatibility patches
         uses: actions/checkout@v4
+
+      - name: Check out fixed RKNPU candidate and validate patches
+        run: |
+          set -euxo pipefail
+          git clone --filter=blob:none https://github.com/w568w/rknpu-module.git rknpu
+          git -C rknpu checkout --detach a8792fe6b633f90cf2c6808267cac327537ab4cf
+          test "$(git -C rknpu rev-parse HEAD)" = "a8792fe6b633f90cf2c6808267cac327537ab4cf"
+          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
+          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
+          echo "Both compatibility patches applied successfully."
+          git -C rknpu diff --check
+          git -C rknpu diff -- Kbuild src/rknpu_drv.c
 
       - name: Install ARM64 kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y             bc bison flex gcc-aarch64-linux-gnu             libelf-dev libssl-dev make
+          sudo apt-get install -y bc bison flex gcc-aarch64-linux-gnu libelf-dev libssl-dev make
 
       - name: Check out exact NB kernel source
         run: |
           git clone --filter=blob:none https://github.com/unifreq/linux-6.1.y.git kernel
           git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
           test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
-
-      - name: Check out fixed RKNPU candidate snapshot
-        run: |
-          git clone --filter=blob:none https://github.com/w568w/rknpu-module.git rknpu
-          git -C rknpu checkout --detach a8792fe6b633f90cf2c6808267cac327537ab4cf
-          test "$(git -C rknpu rev-parse HEAD)" = "a8792fe6b633f90cf2c6808267cac327537ab4cf"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
-          echo "RKNPU source commit: $(git -C rknpu rev-parse HEAD)"
-          echo "Applied compatibility patch:"
-          git -C rknpu diff -- Kbuild src/rknpu_drv.c
 
       - name: Prepare an API-check ARM64 kernel configuration
         working-directory: kernel
@@ -61,7 +64,7 @@ jobs:
       - name: Compile RKNPU module without devfreq
         run: |
           set -o pipefail
-          make -C kernel             ARCH=arm64             CROSS_COMPILE=aarch64-linux-gnu-             M="$GITHUB_WORKSPACE/rknpu"             KBUILD_MODPOST_WARN=1             modules 2>&1 | tee rknpu-nb-6.1.194-build.log
+          make -C kernel ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- M="$GITHUB_WORKSPACE/rknpu" KBUILD_MODPOST_WARN=1 modules 2>&1 | tee rknpu-nb-6.1.194-build.log
 
       - name: Upload compile evidence
         if: always()

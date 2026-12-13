@@ -229,3 +229,25 @@ NB 6.1.194 的 `include/drm/drm_prime.h`（Blob SHA `2a1d01e5b56b8c626e558c828a4
 | 192.168.9.6 实机改动 | 未进行 |
 
 第二轮仍是临时 CI 编译检查，不代表 NB #44 完整配置验证。workflow 的 `KBUILD_MODPOST_WARN=1` 仍允许未解析符号以 warning 形式出现，因此即使模块生成，也必须单独审查全部 modpost warning。不得据此安装或加载到 Panther X2。
+
+
+## Run #2–#4：0002 补丁格式错误及修复（2026-12-13）
+
+连续三次手动运行（Run IDs `49094740826`、`49095002534`、`49095203743`）均未进入内核配置或模块编译阶段，失败原因相同：`git apply` 报 `corrupt patch`。复核发现旧补丁中的 hunk 行号错误，且混入了明显不属于固定候选源码（1800 行）的行号/上下文，因此不能继续沿用。
+
+本次重新从固定上游文件生成补丁：
+- 候选仓库：`w568w/rknpu-module`
+- 固定 commit：`a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- 原始文件：`src/rknpu_drv.c`（1800 行）
+- timer 修改位置：原文件第 843–844 行
+- remove 回调签名：第 1657 行
+- 清理结束位置：第 1716–1717 行
+
+新补丁只包含三处精确改动：
+1. `hrtimer_setup()` 改为 `hrtimer_init()` 并设置 `timer.function`；
+2. `rknpu_remove()` 返回类型由 `void` 改为 `int`；
+3. 清理完成后返回 0。
+
+新补丁使用与原始文件匹配的准确 hunk 行号和计数。CI workflow 调整为先 checkout 固定候选源码、执行 `git apply --check`，检查通过后才应用补丁；依赖安装和 NB 内核 checkout 放在补丁检查之后，避免无效补丁再次消耗完整构建准备时间。
+
+**当前状态：补丁已按固定源码内容重新生成并提交；仍需由下一次 Actions 运行实际验证 `git apply --check` 和完整编译。** 在 CI 通过前，不声称补丁已在 runner 上成功应用，也没有新的编译兼容性结论。未操作 Panther X2 实机。
