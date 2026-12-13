@@ -92,7 +92,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           jobs="$(nproc)"
-          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
+          make -C work/linux O="$PWD/work/kernel-build" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- DTC_FLAGS="-@" -j"$jobs" Image modules dtbs 2>&1 | tee work/reports/kernel-build.log
           test -s work/kernel-build/arch/arm64/boot/Image
           test -s work/kernel-build/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb
           mapfile -t rga_modules < <(find work/kernel-build -type f -name rockchip-rga.ko)
@@ -137,6 +137,8 @@ jobs:
           modinfo work/output/rknpu.ko > work/reports/rknpu-modinfo.txt
           modinfo -F vermagic work/output/rknpu.ko > work/reports/rknpu-vermagic.txt
           modinfo -F depends work/output/rknpu.ko > work/reports/rknpu-depends.txt
+          test "$(modinfo -F vermagic work/output/rockchip-rga.ko)" = "$(modinfo -F vermagic work/output/rknpu.ko)"
+          modinfo -F vermagic work/output/rockchip-rga.ko > work/reports/common-vermagic.txt
 
       - name: Adapt and compile combined RGA plus RKNPU overlay
         shell: bash
