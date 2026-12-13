@@ -783,3 +783,30 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 - 因此不能把候选 wrapper 的语义直接写成“SCMI ID 2 callback 已最终确认”，也不能据此断言 bus de-idle 已成功。
 
 下一步应围绕 `0x5e3a8`、`0x5e2d4` 和 SCMI clock describe/config 路径继续静态追踪函数指针/clock ID 映射；保持不发起 SCMI 写操作、不加载模块、不改 DTB。
+
+
+### 8. 活动 BL31 NPU 时钟路径的进一步调用关联（2026-12-13）
+
+继续对同一份已验证 SHA-256 的活动 TF BL31 payload 做离线反汇编，没有执行固件代码，也没有对设备发送 SCMI 写请求。
+
+#### 新增观察
+
+1. 0x5e2d4 的 NPU rate-set 核心以第一个参数作为目标频率，并以第二个参数选择配置路径；其代码会按频率匹配 9 项、每项 0x20 bytes 的配置表，随后操作 CRU 0xfdd2011c 和 NPU PVTPLL GRF 0xfdc60740。
+2. BL31 VA 0x5e510 的调用序列明确构造：
+   - x0 = 0x05f5e100，即 100,000,000；
+   - w1 = 2；
+   - 先调用 0x5e3e8，再调用 0x5e2d4。
+
+   这说明 BL31 内部初始化/配置路径会以 ID 参数 2 调用 NPU rate-set 核心；它是 clock ID 2 与该 NPU 寄存器编程路径之间新增的直接关联证据。需要注意，这段代码本身仍不能证明 SCMI framework 的 clock descriptor 中 set_rate 函数指针最终登记为 0x5e3a8。
+3. 0x5e3a8 包装 0x5e2d4，将第二参数置 0，并在成功后把传入频率保存到 runtime data 0x77038。与之相邻的 0x5e234 / 0x5e4bc 分别包装其他时钟配置路径，并保存到 0x77028 / 0x77030。
+4. 0x5e3d8 与 0x5e3e0 仍只是简单返回 0 的函数。当前没有足够的调用表或 descriptor 证据将它们分别命名为 NPU enable、disable 或 get_rate callback。
+5. 字符串 pmu_bus_idle_req 位于 BL31 VA 0x64414；已有代码引用该字符串并读取 PMU 状态寄存器，但当前尚未建立它与 NPU clock ID 2 或 NPU power-on 路径之间的专属调用关系。
+
+#### 结论更新
+
+- **已确认：** 活动 BL31 中存在直接写 NPU PVTPLL/CRU CLKSEL_CON7 的 rate-set 机器码路径。
+- **高置信度：** BL31 内部初始化代码以参数 ID 2 调用该 NPU rate-set 路径，目标频率参数为 100 MHz。
+- **仍未确认：** SCMI clock descriptor 中 ID 2 的 set_rate/get_rate/set_status 函数指针映射；0x5e3d8/0x5e3e0 的具体 callback 身份；PMU bus-idle 代码是否由 NPU 专属路径调用。
+- **运行时未验证：** 当前固件是否在 Linux 请求 CLOCK_CONFIG_SET 时执行相同路径、NPU bus 是否成功 de-idle，以及设置时钟后 NPU 是否可安全访问。
+
+下一步继续从 SCMI clock descriptor 初始化/注册处恢复函数指针关系。如果无法从剥离符号的 raw BL31 中可靠恢复，则停止对 callback 名称做推断，转为设计只读运行时检查；不通过写时钟配置来验证。
