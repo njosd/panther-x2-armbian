@@ -9,6 +9,7 @@ on:
       - 'config/panther-x2-6.1.194.config'
       - 'patches/rknpu/**'
       - 'scripts/rknpu/**'
+      - 'patches/kernel/**'
 
 permissions:
   contents: read
@@ -54,6 +55,22 @@ jobs:
           git clone --filter=blob:none https://github.com/unifreq/linux-6.1.y.git kernel
           git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
           test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+
+      - name: Apply scoped vendor MHI NSS compatibility patch
+        working-directory: kernel
+        run: |
+          set -euxo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/kernel/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
+          test -s "$PATCH"
+          git apply --check "$PATCH"
+          git apply "$PATCH"
+          git diff --check
+          grep -Fq '#ifdef CONFIG_QCA_NSS_DRV' drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
+          if grep -Fq '#define CONFIG_QCA_NSS_DRV' drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c; then
+            echo "NSS must remain explicit opt-in; found forced enable."
+            exit 1
+          fi
+          echo "Vendor MHI source retained; QSDK NSS callback dependency is opt-in only."
 
       - name: Configure and build the exact NB kernel with Panther X2 config
         working-directory: kernel
