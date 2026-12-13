@@ -617,3 +617,43 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 | 驱动加载、DTB 修改、寄存器写入或实机推理 | 未进行 |
 
 **阶段结论：** 当前 NB 6.1.194 模块 strict modpost 通过只证明构建链完整，不足以支持实机加载。相比继续微调 clocks 列表，下一优先级应是闭环 Panther 当前 BL31 的 SCMI NPU `set_status/set_rate` 实现身份，并判断是否需要受控的一次性 NPU 初始化步骤，且必须保证不与 Linux CRU 同时争用 CLKSEL_CON7。未完成该审计前，不最终化 overlay，不加载模块，不修改 OPP、电压或时钟。
+
+
+## 2026-12-13 补充：当前启动链 BL31 身份证据收敛
+
+本轮重新检查仓库已有启动证据和 bootloader 来源记录，未执行实机操作。
+
+### 新增交叉证据
+
+1. 2026-12-05 Panther X2 / Linux 6.18.63 G5-A2 UART 记录：
+   - SPL：`U-Boot SPL 2017.09-armbian (Apr 23 2023 - 13:08:07)`
+   - SPL 对 FIT 中 `atf-1` 的校验摘要前缀：`5938a9cdfc...`，结果 `+ OK`
+   - BL31 banner：`v2.3-167-g81e0b993a-dirty`
+   - BL31 build time：2021-09-06 11:20:08
+   - U-Boot proper：`U-Boot 2017.09-armbian (Nov 12 2023 - 15:05:14 +0000)`
+2. 2026-12-09 的 6.1.160 / 6.1.161 UART 记录也打印相同 BL31 banner 和相同 `atf-1` SHA256 前缀 `5938a9cdfc...`。
+3. 2026-12-04 / 12-05 的 6.18.63 记录也重复出现相同 BL31 banner 和 `atf-1` SHA256 前缀。
+4. 既有 eMMC 原始用户区审计已验证：
+   - LBA 16384 的 1,431,552 bytes 数据 SHA-256：`3a662accda44a1efcb7822972f701dc95ef07a81830f7679440de04d916ab0af`
+   - Git Blob SHA-1：`04cd10bddd4e823d2ea495ee95b264cb2bce1f4c`
+   - 与 Ophub `u-boot/rockchip/panther-x2/u-boot.itb` 固定资产逐字节一致。
+5. 该 ITB 的既有 FIT 解析记录确认默认配置包含 `firmware = "atf-1"`，因此 BL31 属于该 FIT 的 firmware payload。
+6. 既有启动来源分析还记录 U-Boot SRAM source ID 为 `0x02`（对应 eMMC），与 eMMC LBA 64 / LBA 16384 的启动布局证据相互支持。
+
+### 结论强度
+
+**高置信度支持：** 当前反复启动所报告的 BL31 是 2021-09-06 构建的 `v2.3-167-g81e0b993a-dirty`；启动日志中的 `atf-1` 校验摘要前缀与既有 FIT 启动证据一致；eMMC LBA 16384 存在已知 Ophub Panther X2 ITB 的逐字节镜像。
+
+**尚未达到密码学闭环：**
+- 当前日志只保留 `atf-1` SHA-256 的前缀 `5938a9cdfc...`，没有完整摘要。
+- 尚未从已验证 ITB 二进制中独立提取 `atf-1` payload，计算完整 SHA-256，并与具体 rkbin/TF-A BL31 文件逐字节比较。
+- BL31 banner 的 git describe 字符串和日期不是源码仓库 commit 的完整证明；`-dirty` 表明构建树存在未提交改动。
+- 尚未找到这份 2021 BL31 对应的确切源码仓库、commit、未提交 diff 或构建配置。
+
+因此，不需要为了“找 BL31 版本”再次向实机索取普通启动日志。剩余工作应转为**离线二进制溯源**：从固定 Ophub ITB / 对应 rkbin 历史资产提取 atf-1，计算完整摘要，再定位二进制来源。若无法恢复源码和 dirty diff，最终只能把固件身份锁定到二进制及 banner，不能声称已确认 SCMI callback 与某份公开 TF-A 源码完全相同。
+
+### 对 RKNPU 决策的影响
+
+- 当前 BL31 banner 与新构建候选（例如 rkbin `rk3568_bl31_v1.44.elf`）不是同一版本系列；不能把候选 v1.44 的 SCMI 行为直接当成当前固件行为。
+- 仍不能从版本字符串推断当前固件具体实现了哪种 `clk_scmi_npu_set_rate()` 行为。
+- 下一步先完成 ITB 内 `atf-1` payload 的离线提取和历史二进制来源比对；在此之前不需要执行实机固件读取、不写 eMMC、不加载 RKNPU、不改 overlay。
