@@ -657,3 +657,103 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 - 当前 BL31 banner 与新构建候选（例如 rkbin `rk3568_bl31_v1.44.elf`）不是同一版本系列；不能把候选 v1.44 的 SCMI 行为直接当成当前固件行为。
 - 仍不能从版本字符串推断当前固件具体实现了哪种 `clk_scmi_npu_set_rate()` 行为。
 - 下一步先完成 ITB 内 `atf-1` payload 的离线提取和历史二进制来源比对；在此之前不需要执行实机固件读取、不写 eMMC、不加载 RKNPU、不改 overlay。
+
+
+## 2026-12-13 补充：活动 TF FIT 中 BL31 二进制已提取并完成 SHA-256 闭环
+
+### 1. 纠正启动介质归属
+
+前一轮把 eMMC LBA 16384 中的 Ophub `u-boot.itb` 与当前活动 BL31 启动链联系起来，证据不足，应予纠正：
+
+- eMMC LBA 16384 的 1,431,552-byte Ophub ITB 是已归档的独立启动资产；其与 Ophub 来源文件逐字节一致。
+- 当前用于 Panther X2 TF 启动测试的启动资产是 JP-TvBox `u-boot.itb`，路径：
+  `docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb`
+- JP-TvBox FIT 大小 1,464,832 bytes，SHA-256：
+  `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`
+- 当前 TF 启动日志的 `atf-1` 检查摘要前缀为 `5938a9cdfc...`；下述 JP FIT 的 atf-1 实际 payload SHA-256 与该前缀吻合。
+- 因此，当前 BL31 应归属到活动 TF 的 JP-TvBox FIT。eMMC Ophub ITB 仅作为另一份归档启动资产，不再用它证明当前启动来源。
+
+### 2. 活动 TF FIT 的 atf-1 提取结果
+
+通过 GitHub Actions 对固定 JP-TvBox FIT 做离线解析和 payload 提取：
+- Workflow run：`49118995629`
+- Job：`151095720259`
+- Artifact ID：`16677618473`
+- Artifact ZIP SHA-256：`1864b332b83b5a1cada8fcd9494f7fcf27a960068159dbff0eddbebbae9f1760`
+- FIT FDT totalsize：`0x9ef`
+- 外部数据基址：`0xa00`
+- `atf-1` data-offset：`0x12e800`
+- 实际 payload 偏移：`0x12f200`
+- payload 大小：`0x26000`（155,648 bytes）
+- 实际 payload SHA-256：
+  `5938a9cdfc82a91694095542f0234a9d624767d04890af9993c5d617ceee64e9`
+- 实际计算值与 FIT `/images/atf-1/hash/value` 完全一致：**已验证**。
+
+这把启动日志中的 12 位摘要前缀提升为完整的、经 FIT 内部哈希验证的 BL31 payload SHA-256。
+
+### 3. 二进制内部字符串证据
+
+提取出的 `atf-1.bin` 被 `file` 识别为 raw data（不是可直接读取符号表的 ELF）。字符串扫描发现：
+- `v2.3():v2.3-167-g81e0b993a-dirty:xsf`
+- `clk_scmi_cpu`
+- `clk_scmi_gpu`
+- `clk_scmi_npu`
+- `clk_scmi_ddr`
+- `rockchip_sip_svc`
+- `rockchip_plat_sip_handler`
+- `post_set_rate`
+- `pmu_bus_idle_req`
+- `SCMI payload too big` / `SCMI channel bad status`
+
+**已验证：** 当前活动 BL31 二进制包含 Rockchip SCMI 服务相关代码/数据及名为 `clk_scmi_npu` 的字符串。该结果证明 NPU SCMI clock 名称存在于活动固件中，不再只是从 Linux provider 侧推断。
+
+**尚未由字符串本身证明：**
+- clock ID 2 的 `describe_rates/get_rate/set_rate/set_status` callback 的确切函数地址和调用路径；
+- `set_status` 是否为 no-op；
+- `set_rate` 是否会写 CRU CLKSEL_CON7、GRF NPU PVTPLL；
+- 是否存在单独的 NPU bus de-idle 动作。
+
+二进制是 raw image，当前无原始 ELF 符号表或对应源码树。仅凭字符串不能把 callback 行为定案。
+
+### 4. 与公开 Rockchip 源码参考的关系
+
+找到 Rockchip 作者 Shengfei Xu（`xsf@rock-chips.com`）于 2024-09-29 提交的 RK3568 SCMI clock/reset 支持 patch：
+- 仓库镜像：`maskedeken/openwrt`
+- 固定 commit：`6dfde443b7a98a12bb6ab6cb769e665f478c804d`
+- 文件：`package/boot/arm-trusted-firmware-rockchip/patches/001-feat-rk3568-support-SCMI-for.patch`
+- 源码文件新增：`plat/rockchip/rk3568/drivers/scmi/rk3568_clk.c`
+
+该 patch 的 NPU SCMI 代码明确写出：
+- `clk_scmi_npu_set_status()` 直接 `return 0`；
+- `clk_scmi_npu_set_rate()` 调用 `clk_npu_set_rate()`；
+- `clk_npu_set_rate()` 写 CRU `RK3568_CLK_SEL(7)`，并在 PVTPLL 路径写 `GRF_BASE + RK3568_NPU_PVTPLL_CON0`。
+
+源码链接：
+`https://github.com/maskedeken/openwrt/blob/6dfde443b7a98a12bb6ab6cb769e665f478c804d/package/boot/arm-trusted-firmware-rockchip/patches/001-feat-rk3568-support-SCMI-for.patch`
+
+**适用边界非常重要：**
+- 该公开 patch 日期为 2024-09-29，而活动 BL31 banner 报告构建于 2021-09-06。
+- banner 的 `xsf` 与 patch 作者邮箱用户名相同，是来源线索，不是源码身份或代码相同的证明。
+- 活动二进制确实含 `clk_scmi_npu`，但没有证据证明 2021 binary 与 2024 patch 的函数实现逐字节/语义相同。
+- 因此 2024 patch 仍只能作为强相关 Rockchip RK3568 参考实现，不能升级为 Panther 当前 BL31 callback 的已验证事实。
+
+### 5. 当前阶段判断
+
+| 项目 | 状态 |
+|---|---|
+| 当前活动 TF FIT 的归属 | JP-TvBox FIT，已由固定资产与启动日志摘要交叉确认 |
+| 活动 BL31 payload 完整 SHA-256 | 已验证：`5938a9cdfc82a91694095542f0234a9d624767d04890af9993c5d617ceee64e9` |
+| 活动 BL31 banner / build date | 已验证：`v2.3-167-g81e0b993a-dirty` / 2021-09-06 |
+| 活动 BL31 内含 SCMI / clk_scmi_npu 字符串 | 已验证 |
+| 精确 TF-A 仓库、commit、dirty diff | 未找到 |
+| NPU SCMI ID 2 callback 行为 | 尚未从当前 binary 闭环 |
+| 当前 BL31 的 NPU set_rate 是否写 CLKSEL_CON7 / PVTPLL | 未验证 |
+| 当前 BL31 是否包含 NPU bus de-idle 代码 | 未验证 |
+
+### 6. 下一步
+
+优先继续活动 BL31 的离线静态逆向：
+1. 用 AArch64 反汇编和字符串引用，定位 SCMI clock table、clock ID 2 结构及 callback 函数指针。
+2. 追踪 callback 的寄存器访问目标，区分 `set_status`、`set_rate` 与 PMU bus idle 处理。
+3. 若反汇编仍不足以确定 callback 语义，再尝试按完整 payload SHA-256 在公开 rkbin / Rockchip 历史固件资产中寻找相同二进制或对应源码。
+4. 不触发 SCMI `CLOCK_CONFIG_SET` 写操作；不在当前系统上测试 rate change；不加载 RKNPU、不修改 DTB/overlay/时钟/电压/IOMMU。
