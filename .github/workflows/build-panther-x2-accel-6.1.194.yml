@@ -59,6 +59,27 @@ jobs:
             echo "Runner: $(uname -a)"
           } | tee work/reports/source-provenance.txt
 
+      - name: Exclude unrelated vendor PCIe MHI/NSS module
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          makefile = pathlib.Path("work/linux/drivers/pci/Makefile")
+          source = makefile.read_text()
+          pattern = re.compile(r"^obj-\\$\\(CONFIG_PCI\\)\\s*\\+=\\s*pcie_mhi/\\s*$", re.M)
+          matches = list(pattern.finditer(source))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one vendor pcie_mhi registration, found {len(matches)}")
+          makefile.write_text(pattern.sub("", source))
+          updated = makefile.read_text()
+          if re.search(r"^obj-\\$\\(CONFIG_PCI\\)\\s*\\+=\\s*pcie_mhi/", updated, re.M):
+              raise SystemExit("Vendor pcie_mhi registration remains enabled")
+          print("Excluded drivers/pci/pcie_mhi: unrelated vendor module references unavailable rmnet_nss_callbacks")
+          PY
+
       - name: Configure exact ARM64 kernel and RGA
         shell: bash
         run: |
