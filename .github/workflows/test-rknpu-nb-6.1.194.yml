@@ -44,6 +44,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
+          # Ubuntu names the GCC 14 cross compiler with a -14 suffix;
+          # provide the conventional name expected by CROSS_COMPILE.
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
+          aarch64-linux-gnu-gcc --version
 
       - name: Check out exact NB kernel source
         run: |
@@ -55,6 +59,7 @@ jobs:
         working-directory: kernel
         run: |
           set -euxo pipefail
+          exec > >(tee "$GITHUB_WORKSPACE/rknpu-nb-6.1.194-build.log") 2>&1
           test -s "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config"
           cp "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config" .config
           export ARCH=arm64
@@ -80,7 +85,7 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           export LOCALVERSION=-legacy-rockchip64
-          make -C kernel M="$GITHUB_WORKSPACE/rknpu" modules 2>&1 | tee rknpu-nb-6.1.194-build.log
+          make -C kernel M="$GITHUB_WORKSPACE/rknpu" modules
           test -s rknpu/rknpu.ko
           if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' rknpu-nb-6.1.194-build.log; then
             echo "Strict modpost check reported unresolved symbols."
