@@ -1,28 +1,28 @@
 # Panther X2 项目 C：Armbian 常驻系统与家庭照片中心平台
 
-**状态：ACTIVE（2026-12-11 起；2026-12-12 更新）**
+**状态：ACTIVE（2026-12-11 起；2026-12-13 更新）**
 
 项目 C 是 Panther X2 后续唯一活跃项目。项目 A（最小系统/网络验证）与项目 B（历史 GMAC TX 专项调查）均已关闭并归档；其历史文档、构建产物和证据保留，不再作为执行路线。
 
 ## 当前基线
 
-当前实机基线已更新为 NB #42 / Linux 6.1.194，系统已写入 eMMC 并成功启动。NB 是独立的 Armbian-native workflow；既有 NA / 6.1.193 记录保留为历史验证资料，不与 NB 构建流程混用。
+当前实机基线已更新为 NB #44 / Linux 6.1.194，系统已写入 eMMC 并成功启动。NB 是独立的 Armbian-native workflow；既有 NA / 6.1.193 记录保留为历史验证资料，不与 NB 构建流程混用。
 
 - 仓库：`njosd/panther-x2-armbian`
 - 当前主线：`main`
 - 当前 workflow：`.github/workflows/build-panther-x2-nb.yml`
 - 当前构建入口：`scripts/panther-x2-nb/`
-- 最近成功 NB Actions run：`48975274782`
-- NB 主 Etcher Artifact：`16620510725`
+- 最近成功 NB Actions run：`49060568694`
+- NB 主 Etcher Artifact：`16656182204`
 - Kernel：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
 - 实际 kernel release：`6.1.194-legacy-rockchip64`
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 - 历史 NA workflow：`.github/workflows/build-panther-x2-na.yml`（独立历史构建线，不与 NB 混用）
 - 历史 NA 构建入口：`scripts/panther-x2-na/`
 
-NB #42 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间及版本默认 ARM64 内核配置；具体输入、产物和验收边界见 NB #42 实机报告。
+NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间及版本默认 ARM64 内核配置；具体输入、产物和验收边界见 NB #42 实机报告。
 
-## 最新实机基线：NB #42 / Linux 6.1.194（2026-12-12）
+## 最新实机基线：NB #44 / Linux 6.1.194（2026-12-13）
 
 - [完整验收记录](../../docs/reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)
 - [已验证] GitHub Actions NB #42 构建成功；内核源码为通用 `unifreq/linux-6.1.y`，精确 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`。
@@ -91,3 +91,14 @@ NB #42 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - Armbian 原版 rootfs 恢复：`docs/reports/2026-12/PANTHER-X2-NA-ARMBIAN-ROOTFS-RESTORATION-20261210.md`
 - 项目 A 归档：`docs/reports/2026-11/PANTHER-X2-PROJECT-A-MASTER-ROADMAP-20261121.md`
 - 项目 B 归档：`docs/reports/2026-11/PANTHER-X2-GMAC-TX-INVESTIGATION-STAGE-1-4-SUMMARY-20261120.md`
+
+
+## 本地存储架构与 Sun-Panel 恢复（2026-12-13）
+
+- [本地存储架构与 Sun-Panel 恢复计划](../../docs/architecture/PANTHER-X2-LOCAL-STORAGE-ARCHITECTURE-AND-SUN-PANEL-RECOVERY-PLAN-20261213.md)
+- **第一阶段只做 Panther 本地存储，不接入 FN NAS，不做 NAS 同步/故障转移。**
+- eMMC：Armbian、Docker Engine、Compose/服务定义及系统配置。
+- TF 256GB（待插入和核验）：Immich PostgreSQL、原始媒体、缩略图、转码、模型缓存，以及 Sun-Panel 配置/数据库/uploads。文件系统暂定 ext4，正式格式化前必须核对设备身份。
+- USB 500GB 机械硬盘：历史照片导入暂存、数据库/配置/系统备份；暂不承载 PostgreSQL 在线数据目录。
+- FN NAS：第二阶段再研究；第一阶段 Immich 不依赖 NAS。
+- Sun-Panel 原始归档已从 iMac 复制到 Panther，双方 SHA256 一致；配置、Overlay2 数据库和 uploads 路径已定位。归档完整性检查和独立提取尚未完成；Docker 尚未安装，TF 也尚未准备，因此当前不宣称 Sun-Panel 已恢复。
