@@ -1,0 +1,115 @@
+name: Audit Panther X2 active TF FIT ATF-1
+
+on:
+  push:
+    paths:
+      - ".github/workflows/audit-panther-x2-jp-atf1.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-atf1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract and hash-verify active TF FIT firmware payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb"
+          test -f "$src"
+          mkdir -p audit-atf1/extracted audit-atf1/report
+          python3 - <<'PY'
+          import hashlib, struct
+          from pathlib import Path
+
+          src = Path("docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb")
+          blob = src.read_bytes()
+          if len(blob) != 1464832:
+              raise SystemExit(f"Unexpected FIT size: {len(blob)}")
+          if hashlib.sha256(blob).hexdigest() != "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce":
+              raise SystemExit("JP-TvBox FIT SHA-256 mismatch")
+          fields = struct.unpack(">10I", blob[:40])
+          magic, total, off_struct, off_strings, _off_mem, _ver, _last, _boot, size_strings, size_struct = fields
+          if magic != 0xd00dfeed or total > len(blob):
+              raise SystemExit("Invalid FIT header")
+          strings = blob[off_strings:off_strings + size_strings]
+          def string_at(offset):
+              end = strings.find(b"\\0", offset)
+              if end < 0: raise ValueError("Invalid string table")
+              return strings[offset:end].decode()
+          nodes, stack = {}, []
+          pos, end_struct = off_struct, off_struct + size_struct
+          while pos < end_struct:
+              token = struct.unpack_from(">I", blob, pos)[0]; pos += 4
+              if token == 1:
+                  end = blob.find(b"\\0", pos)
+                  if end < 0: raise ValueError("Unterminated node")
+                  stack.append(blob[pos:end].decode())
+                  pos = (end + 4) & ~3
+              elif token == 2:
+                  if not stack: raise ValueError("Unbalanced end node")
+                  stack.pop()
+              elif token == 3:
+                  length, nameoff = struct.unpack_from(">II", blob, pos); pos += 8
+                  name = string_at(nameoff)
+                  value = blob[pos:pos + length]
+                  if len(value) != length: raise ValueError("Truncated property")
+                  pos = (pos + length + 3) & ~3
+                  nodes.setdefault("/".join(stack), {})[name] = value
+              elif token == 4:
+                  continue
+              elif token == 9:
+                  break
+              else:
+                  raise ValueError(f"Unknown FDT token {token:#x}")
+          data_base = (total + 0xff) & ~0xff
+          out = Path("audit-atf1/extracted")
+          report = []
+          found = False
+          for node, props in nodes.items():
+              if not node.startswith("/images/") or "data-size" not in props:
+                  continue
+              name = node.rsplit("/", 1)[-1]
+              size = int.from_bytes(props["data-size"], "big")
+              if "data-position" in props:
+                  offset = int.from_bytes(props["data-position"], "big")
+              elif "data-offset" in props:
+                  offset = data_base + int.from_bytes(props["data-offset"], "big")
+              else:
+                  raise ValueError(f"{name}: no external data position/offset")
+              if offset + size > len(blob): raise ValueError(f"{name}: payload out of bounds")
+              data = blob[offset:offset + size]
+              hash_value = nodes.get(node + "/hash", {}).get("value", b"").hex()
+              actual = hashlib.sha256(data).hexdigest()
+              if not hash_value or actual != hash_value:
+                  raise ValueError(f"{name}: embedded hash mismatch expected={hash_value} actual={actual}")
+              typ = props.get("type", b"").rstrip(b"\\0").decode(errors="replace")
+              arch = props.get("arch", b"").rstrip(b"\\0").decode(errors="replace")
+              report.append(f"{name}: type={typ} arch={arch} offset=0x{offset:x} size={size} sha256={actual} FIT_HASH_VERIFIED")
+              if name == "atf-1":
+                  (out / "atf-1.bin").write_bytes(data)
+                  found = True
+          if not found: raise SystemExit("FIT image atf-1 not found")
+          Path("audit-atf1/report/payloads.txt").write_text("\\n".join(report) + "\\n")
+          print("\\n".join(report))
+          print("\\nATF-1 extracted and its embedded FIT SHA-256 verified.")
+          PY
+          echo "===== ATF-1 identity ====="
+          sha256sum audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-sha256.txt
+          stat -c '%s bytes' audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-size.txt
+          file audit-atf1/extracted/atf-1.bin | tee audit-atf1/report/atf1-file.txt
+          strings -a audit-atf1/extracted/atf-1.bin | grep -Ei 'BL31|SCMI|NPU|rk3568|rockchip|v2\\.3|g81e0b993a' | head -200 | tee audit-atf1/report/atf1-relevant-strings.txt || true
+      - name: Upload ATF-1 audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-active-tf-atf1-audit
+          path: audit-atf1/
+          if-no-files-found: error
+          retention-days: 30
