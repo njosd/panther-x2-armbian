@@ -289,3 +289,53 @@ Run ID `49095686324` 仍在 `git apply --check` 阶段失败，未进入 NB 内�
 | 完整上游文件 `git apply --check` | 待下一轮 CI 验证 |
 | NB 6.1.194 模块编译 | 尚未开始 |
 | Panther X2 实机操作 | 未进行 |
+
+
+## Run #7：补丁全部通过，首次进入 NB 6.1.194 模块编译（2026-12-13）
+
+Run ID `49096225540`，Job ID `151023735263`，workflow head commit `032150cfea261f5b027b4c9bee6d02630e8678d4`。
+
+### 已验证通过
+
+- 固定候选源码 checkout：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`。
+- 0001 no-devfreq 补丁 `git apply --check` 和应用成功。
+- 0002 hrtimer/platform remove 补丁 `git apply --check` 和应用成功。
+- `git diff --check` 成功。
+- NB 内核源码固定 checkout：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- ARM64 API-check 配置生成、内核 prepare 成功。
+- 模块编译开始；`src/rknpu_drv.o` 成功编译。
+
+### 首个真实编译阻塞：`src/rknpu_gem.c`
+
+NB 6.1.194 编译在 `src/rknpu_gem.o` 失败，报错集中在 MM/VMA API 差异：
+
+1. 第 1024 行：`vm_flags_set(vma, VM_MIXEDMAP)` 隐式声明。NB 6.1.194 没有该 helper。
+2. 第 1189 行：`vm_flags_clear(vma, VM_PFNMAP)` 隐式声明。NB 6.1.194 没有该 helper。
+3. 第 1313 行：传给 `vmf_insert_mixed()` 的第三个参数是 `unsigned long` PFN，但 NB 6.1.194 函数原型要求 `pfn_t`。
+4. 第 1314 行的“control reaches end of non-void function”是前述类型错误导致的连带诊断，不应作为独立根因处理。
+
+NB 6.1.194 的固定源码头文件 `include/linux/mm.h` 确认：
+`vmf_insert_mixed(struct vm_area_struct *, unsigned long, pfn_t)`。
+同一内核树的 `include/linux/pfn_t.h` 提供 `__pfn_to_pfn_t(unsigned long, u64)`；内核代码也存在将 PFN 转为 `pfn_t` 后调用 `vmf_insert_mixed()` 的用法。
+
+### 下一轮修复方向（尚未提交）
+
+- 对 Linux 6.1 兼容路径，评估将 `vm_flags_set/clear` 转为该版本支持的 `vma->vm_flags |= / &= ~` 操作；需结合该内核版本的 VMA 锁定/修改约束确认，不能盲目全局替换。
+- `vmf_insert_mixed()` 参数应按 NB 6.1.194 的 `pfn_t` API 正确构造。由于此处 PFN 来源是 `page_to_pfn(rknpu_obj->pages[page_offset])`，必须先确认语义应使用的 PFN 标志，再修改；不能只为消除编译错误随意强转。
+- 将兼容逻辑限制在版本条件或 compat helper 中，避免破坏 w568w 原本面向较新内核的构建路径。
+- 先做固定源码静态对照和最小补丁，再由 CI 复测；不触发实机操作。
+
+### 当前结果
+
+| 检查项 | 结果 |
+|---|---|
+| 两个补丁预检与应用 | 通过 |
+| NB 6.1.194 内核 prepare | 通过 |
+| `rknpu_drv.o` | 编译通过 |
+| `rknpu_gem.o` | 编译失败（上述 3 个 API 差异） |
+| `.ko` | 未生成可用模块 |
+| modpost / 最终链接 | 尚未到达 |
+| Artifact | 已上传编译日志和 API-check config；不能视为模块产物 |
+| Panther X2 实机 | 未操作 |
+
+本轮重要进展：之前补丁反复失败的问题已经结束，CI 首次真正进入模块编译。当前阻塞已从补丁格式转为具体的 6.1 MM/VMA API 兼容。Run #7 结果：`https://github.com/njosd/panther-x2-armbian/actions/runs/49096225540`。
