@@ -6,7 +6,7 @@
 
 - [项目 C：Armbian 常驻系统与家庭照片中心平台](project-c/README.md)
 
-当前实机基线为 NB #44 / Linux 6.1.194：Armbian-native workflow 构建成功，镜像已写入 eMMC 并成功启动；基础有线网络验收通过。其后已按用户授权安装 Docker Engine，并将 Docker/containerd 数据配置到 64GB TF。详见 [NB #44 实机验收报告](../docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md) 与 [Docker / TF 数据根目录报告](../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)。NA / 6.1.193 保留为历史参考。
+当前实机基线为 NB #44 / Linux 6.1.194：Armbian-native workflow 构建成功，镜像已写入 eMMC 并成功启动；基础有线网络验收通过。其后已安装 Docker Engine，Docker/containerd 数据位于 64GB TF；Sun-Panel 2.0.2 正式容器和 Portainer CE 2.45.5 已运行，Portainer 已连接本机 Docker。Armbian 原生 ZRAM 状态已只读核验，决策为保留现状。详见 [NB #44 实机验收报告](../docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)、[Docker / TF 数据根目录报告](../docs/reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md) 与 [ZRAM / Swap 评估报告](../docs/reports/2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)。NA / 6.1.193 保留为历史参考。
 
 ## 已关闭并归档
 
