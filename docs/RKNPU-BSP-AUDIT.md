@@ -434,3 +434,51 @@ Run ID：`49096695453`；Job ID：`151025252324`；Run #8；head commit：`50aa4
 下一阶段不再继续盲目修改 GEM 源码。应先取得 NB #44 当前运行内核对应的准确配置、构建版本和 `Module.symvers`（优先从该内核构建产物或匹配的 headers/build tree 获取），再做严格 modpost 检查。若只能取得配置而没有匹配的 `Module.symvers`，就不能把 modpost warning 清零当作可靠目标。随后再审查驱动依赖符号、模块版本信息和 NB #44 内核配置差异。
 
 本轮只是 CI 编译验证；没有安装软件、修改系统、加载模块或操作 Panther X2 实机。
+
+
+## Run #16：NB 6.1.194 实际配置 strict modpost 通过（2026-12-13）
+
+Run ID：`49107788568`；Job ID：`151060319942`；workflow head commit：`5907d12f21b594cd700c12dbd08d3f279853b2e3`。
+
+### 固定输入
+
+- RKNPU 候选：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`。
+- NB 内核：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- 内核配置输入：仓库 `config/panther-x2-6.1.194.config`，来源为 NB #44 实机配置。
+- 目标 kernel release：`6.1.194-legacy-rockchip64`。
+- 构建环境：GitHub Actions Ubuntu 24.04 / ARM64 cross compile。
+
+### 本轮修正与验证结果
+
+此前 0003 namespace patch 连续因 hunk 格式及行号匹配失败。最终 workflow 不再使用该 diff，而是对固定候选源码执行唯一匹配替换：要求 `MODULE_IMPORT_NS("DMA_BUF");` 恰好出现一次，再改为 NB 6.1 宏所需的 `MODULE_IMPORT_NS(DMA_BUF);`；匹配数量不符即失败。
+
+Run #16 日志确认以下步骤全部成功：
+
+- 固定 RKNPU 源码 checkout 和兼容修改；
+- 0001 no-devfreq、0002 hrtimer/platform remove 补丁应用；
+- GEM 6.1 API 兼容脚本执行及 `git diff --check`；
+- MHI/NSS 定向兼容补丁应用，保留普通 MHI 源码，不强制启用 QSDK NSS；
+- 以 Panther X2 实际配置为输入执行 `olddefconfig`；
+- 完整构建 NB 内核 `Image modules`，生成 `Module.symvers`；
+- 编译 RKNPU 模块并执行 strict modpost；
+- 未发现 unresolved symbol / modpost error；
+- 模块 vermagic 与目标 `6.1.194-legacy-rockchip64` 一致。
+
+### 产物
+
+- Artifact：`rknpu-nb-6.1.194-real-config-modpost`
+- Artifact ID：`16674577808`
+- Artifact ZIP SHA256：`4d68f42a53267844c6277dcaaeacb4cbba67a2d272f67d73adfbb41de9cde98b`
+- 内容：构建日志、olddefconfig 后配置、内核 `Module.symvers`、`rknpu/rknpu.ko`。
+
+### 结论与边界
+
+**已验证：** 固定候选源码经过仓库中记录的 NB 6.1 兼容修改后，能够针对 NB #44 实际配置完成内核构建、RKNPU 模块构建和 strict modpost；模块 vermagic 对应目标 kernel release。
+
+**仍未验证：** 模块能否在 Panther X2 加载；设备树 overlay 的资源映射是否正确；NPU regulator、clock、reset、power-domain、IRQ、OPP、IOMMU attach/DMA 映射是否匹配；RKNN Runtime 与驱动 ABI 是否匹配；实际推理、稳定性和性能；Immich 是否能使用 RKNN 后端。
+
+本次是 CI 交叉构建，不是实机测试。没有在 192.168.9.6 安装、加载或卸载模块，没有修改 DTB、U-Boot、时钟、电压、OPP 或 IOMMU。
+
+### 下一步
+
+先保持驱动与基础镜像分离。下一阶段进行静态设备树 overlay 审计：固定候选 overlay 与 Panther X2 当前 NB DTB，离线检查符号解析、phandle、regulator、clock、reset、power-domain、IRQ、OPP 和 IOMMU 引用；只生成审计结果，不合并/部署到实机。完成该审计后，再决定独立 Debian 驱动包的安装脚本是否应包含 overlay，以及如何做到默认不自动启用硬件节点、可卸载和回退。
