@@ -29,8 +29,9 @@ jobs:
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
           echo "Both compatibility patches applied successfully."
+          python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
-          git -C rknpu diff -- Kbuild src/rknpu_drv.c
+          git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
 
       - name: Install ARM64 kernel build dependencies
         run: |
