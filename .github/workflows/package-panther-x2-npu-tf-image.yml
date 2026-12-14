@@ -25,6 +25,15 @@ jobs:
           run-id: "49060568694"
           github-token: ${{ github.token }}
 
+      - name: Download the exact NB #44 kernel headers package
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs
+          path: input/headers
+          repository: ${{ github.repository }}
+          run-id: "49060568694"
+          github-token: ${{ github.token }}
+
       - name: Download the already merged NPU DTB
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
         with:
@@ -50,9 +59,12 @@ jobs:
           BASE="$(find input/base -type f -name '*.img.xz' -print -quit)"
           MERGED="$(find input/overlay -type f -name 'panther-x2-npu-merged.dtb' -print -quit)"
           DEB="$(find input/rknpu -type f -name 'panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb' -print -quit)"
+          HEADERS="$(find input/headers -type f -name 'linux-headers*.deb' -print -quit)"
           test -n "$BASE" && test -s "$BASE"
           test -n "$MERGED" && test -s "$MERGED"
           test -n "$DEB" && test -s "$DEB"
+          test -n "$HEADERS" && test -s "$HEADERS"
+          test "$(sha256sum "$HEADERS" | awk '{print $1}')" = "d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861"
           test "$(sha256sum "$MERGED" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
           test "$(dpkg-deb -f "$DEB" Package)" = "panther-x2-rknpu"
           test "$(dpkg-deb -f "$DEB" Version)" = "0.9.8+nb6.1.194-1"
@@ -62,9 +74,11 @@ jobs:
           cp "$BASE" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
           cp "$MERGED" work/output/panther-x2-npu-merged.dtb
           cp "$DEB" work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
+          cp "$HEADERS" work/output/linux-headers-nb-6.1.194.deb
           echo "BASE_IMAGE=$GITHUB_WORKSPACE/work/output/panther-x2-nb-6.1.194-npu-tf.img.xz" >> "$GITHUB_ENV"
           echo "MERGED_DTB=$GITHUB_WORKSPACE/work/output/panther-x2-npu-merged.dtb" >> "$GITHUB_ENV"
           echo "RKNPU_DEB=$GITHUB_WORKSPACE/work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb" >> "$GITHUB_ENV"
+          echo "HEADERS_DEB=$GITHUB_WORKSPACE/work/output/linux-headers-nb-6.1.194.deb" >> "$GITHUB_ENV"
 
       - name: Patch only the TF image DTB and stage the driver package
         shell: bash
@@ -158,9 +172,21 @@ jobs:
           KCFG="${KCFG_FILES[0]}"
           EXPECTED_CONFIG_SHA="$(sed -n 's/^Kernel config SHA256: //p' "$PKG_MANIFEST")"
           ACTUAL_CONFIG_SHA="$(sudo sha256sum "$KCFG" | awk '{print $1}')"
-          echo "RKNPU build kernel config SHA256: $EXPECTED_CONFIG_SHA"
+          dpkg-deb -x "$HEADERS_DEB" "$RUNNER_TEMP/nb-headers-extract"
+          mapfile -t HEADER_CONFIGS < <(find "$RUNNER_TEMP/nb-headers-extract/usr/src" -type f -name .config -print)
+          test "${#HEADER_CONFIGS[@]}" -eq 1 || { echo "::error::Expected one .config in the exact NB headers package."; exit 1; }
+          HEADER_CONFIG="${HEADER_CONFIGS[0]}"
+          HEADER_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
+          echo "RKNPU build manifest config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 headers package config SHA256: $HEADER_CONFIG_SHA"
           echo "NB #44 boot kernel config SHA256: $ACTUAL_CONFIG_SHA"
-          test -n "$EXPECTED_CONFIG_SHA" && test "$ACTUAL_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::NB #44 kernel config differs from the exact headers used to build RKNPU."; exit 1; }
+          test "$HEADER_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::RKNPU build manifest does not match downloaded NB #44 headers package."; exit 1; }
+          if ! cmp -s "$KCFG" "$HEADER_CONFIG"; then
+            echo "::error::NB #44 boot config differs byte-for-byte from the exact headers config; emitting full diff."
+            diff -u "$HEADER_CONFIG" "$KCFG" | tee "$RUNNER_TEMP/kernel-config.diff" || true
+            cp "$RUNNER_TEMP/kernel-config.diff" work/output/NB44-vs-RKNPU-kernel-config.diff
+            exit 1
+          fi
           for required in CONFIG_ARM_SCMI_PROTOCOL=y CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
             grep -Fxq "$required" "$KCFG" || { echo "::error::Required NPU kernel config missing: $required"; exit 1; }
           done
