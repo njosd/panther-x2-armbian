@@ -130,6 +130,21 @@ jobs:
           fi
           ROOTFS="${ROOTS[0]}"
           TARGET_DTB="${DTBS[0]}"
+          echo "===== ROOTFS INSTALLED KERNEL PACKAGE CHECK ====="
+          KPKG_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' linux-image-legacy-rockchip64 2>/dev/null || true)"
+          KMOD_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' kmod 2>/dev/null || true)"
+          echo "linux-image-legacy-rockchip64: $KPKG_INFO"
+          echo "kmod: $KMOD_INFO"
+          test "$KPKG_INFO" = "install ok installed|26.11.0-trunk" || { echo "::error::Target rootfs kernel package does not satisfy the RKNPU package exact dependency."; exit 1; }
+          test "${KMOD_INFO%%|*}" = "install ok installed" || { echo "::error::Target rootfs does not have kmod installed."; exit 1; }
+          EXTRACT="$RUNNER_TEMP/rknpu-package-check"
+          mkdir -p "$EXTRACT"
+          dpkg-deb -x "$RKNPU_DEB" "$EXTRACT"
+          MODULE="$(find "$EXTRACT" -type f \\( -name 'rknpu.ko' -o -name 'rknpu.ko.xz' -o -name 'rknpu.ko.zst' \\) -print -quit)"
+          test -n "$MODULE" || { echo "::error::RKNPU module is missing from the Debian package."; exit 1; }
+          VERMAGIC="$(modinfo -F vermagic "$MODULE")"
+          echo "RKNPU module vermagic: $VERMAGIC"
+          test "${VERMAGIC%% *}" = "6.1.194-legacy-rockchip64" || { echo "::error::RKNPU module vermagic does not match target kernel."; exit 1; }
           ORIGINAL_SHA="$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
           echo "Original DTB SHA256: $ORIGINAL_SHA"
           test "$ORIGINAL_SHA" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37" || {
