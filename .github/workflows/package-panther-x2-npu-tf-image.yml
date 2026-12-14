@@ -49,7 +49,7 @@ jobs:
           name: rknpu-from-nb-6.1.194-existing-headers
           path: input/rknpu
           repository: ${{ github.repository }}
-          run-id: "49198965108"
+          run-id: "49214553767"
           github-token: ${{ github.token }}
 
       - name: Verify immutable inputs
@@ -69,6 +69,21 @@ jobs:
           test "$(dpkg-deb -f "$DEB" Package)" = "panther-x2-rknpu"
           test "$(dpkg-deb -f "$DEB" Version)" = "0.9.8+nb6.1.194-1"
           test "$(dpkg-deb -f "$DEB" Architecture)" = "arm64"
+          test "$(sha256sum "$DEB" | awk '{print $1}')" = "934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7"
+          # Verify the successful module build against the exact NB #44 config.
+          EVIDENCE="$(find input/rknpu -type f -name BUILD-MANIFEST.txt -print -quit)"
+          BEFORE_SEM="$(find input/rknpu -type f -name headers-config.before-semantic -print -quit)"
+          AFTER_SEM="$(find input/rknpu -type f -name headers-config.after-semantic -print -quit)"
+          AFTER_CONFIG="$(find input/rknpu -type f -name headers-config.after-prepare -print -quit)"
+          test -s "$EVIDENCE" && test -s "$BEFORE_SEM" && test -s "$AFTER_SEM" && test -s "$AFTER_CONFIG"
+          cmp -s "$BEFORE_SEM" "$AFTER_SEM"
+          test "$(sha256sum "$AFTER_CONFIG" | awk '{print $1}')" = "$(sed -n 's/^Kernel config SHA256: //p' "$EVIDENCE")"
+          test "$(sed -n 's/^Module.symvers SHA256: //p' "$EVIDENCE")" = "4b669b067ccedc2108ac78990fed7db3f7a6d3332c23143b600a21f482014cb1"
+          dpkg-deb -x "$HEADERS" "$RUNNER_TEMP/nb-headers-precheck"
+          ORIGINAL_CONFIG="$(find "$RUNNER_TEMP/nb-headers-precheck/usr/src" -type f -name .config -print -quit)"
+          test -s "$ORIGINAL_CONFIG"
+          sed -E '/^(CONFIG_CC_VERSION_TEXT|CONFIG_AS_VERSION|CONFIG_LD_VERSION|CONFIG_PAHOLE_VERSION)=/d' "$ORIGINAL_CONFIG" > "$RUNNER_TEMP/nb-config.semantic"
+          cmp -s "$RUNNER_TEMP/nb-config.semantic" "$BEFORE_SEM"
           xz -t "$BASE"
           mkdir -p work/output
           cp "$BASE" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
