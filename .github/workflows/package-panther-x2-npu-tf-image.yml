@@ -1,0 +1,154 @@
+name: Panther X2 NB 6.1.194 NPU TF image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/package-panther-x2-npu-tf-image.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Download the exact NB #44 base image
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-nb-6.1.194-kernel_default-jp_tvbox
+          path: input/base
+          repository: ${{ github.repository }}
+          run-id: "49060568694"
+          github-token: ${{ github.token }}
+
+      - name: Download the already merged NPU DTB
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-rknpu-iommu-overlay-offline-audit
+          path: input/overlay
+          repository: ${{ github.repository }}
+          run-id: "49191292280"
+          github-token: ${{ github.token }}
+
+      - name: Download the existing RKNPU Debian package
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: rknpu-from-nb-6.1.194-existing-headers
+          path: input/rknpu
+          repository: ${{ github.repository }}
+          run-id: "49198965108"
+          github-token: ${{ github.token }}
+
+      - name: Verify immutable inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="$(find input/base -type f -name '*.img.xz' -print -quit)"
+          MERGED="$(find input/overlay -type f -name 'panther-x2-npu-merged.dtb' -print -quit)"
+          DEB="$(find input/rknpu -type f -name 'panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb' -print -quit)"
+          test -n "$BASE" && test -s "$BASE"
+          test -n "$MERGED" && test -s "$MERGED"
+          test -n "$DEB" && test -s "$DEB"
+          test "$(sha256sum "$MERGED" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          test "$(dpkg-deb -f "$DEB" Package)" = "panther-x2-rknpu"
+          test "$(dpkg-deb -f "$DEB" Version)" = "0.9.8+nb6.1.194-1"
+          test "$(dpkg-deb -f "$DEB" Architecture)" = "arm64"
+          xz -t "$BASE"
+          mkdir -p work/output
+          cp "$BASE" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
+          cp "$MERGED" work/output/panther-x2-npu-merged.dtb
+          cp "$DEB" work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
+          echo "BASE_IMAGE=$GITHUB_WORKSPACE/work/output/panther-x2-nb-6.1.194-npu-tf.img.xz" >> "$GITHUB_ENV"
+          echo "MERGED_DTB=$GITHUB_WORKSPACE/work/output/panther-x2-npu-merged.dtb" >> "$GITHUB_ENV"
+          echo "RKNPU_DEB=$GITHUB_WORKSPACE/work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb" >> "$GITHUB_ENV"
+
+      - name: Patch only the TF image DTB and stage the driver package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils
+          xz -dk "$BASE_IMAGE"
+          RAW="${BASE_IMAGE%.xz}"
+          LOOP="$(sudo losetup --find --show --partscan "$RAW")"
+          MOUNT_ROOT="$RUNNER_TEMP/panther-tf-mounts"
+          sudo mkdir -p "$MOUNT_ROOT"
+          cleanup() {
+            set +e
+            for m in "$MOUNT_ROOT"/*; do
+              mountpoint -q "$m" && sudo umount "$m"
+            done
+            sudo losetup -d "$LOOP"
+          }
+          trap cleanup EXIT
+          sudo udevadm settle
+          shopt -s nullglob
+          PARTS=("$LOOP"p*)
+          test "${#PARTS[@]}" -gt 0
+          for part in "${PARTS[@]}"; do
+            name="$(basename "$part")"
+            target="$MOUNT_ROOT/$name"
+            sudo mkdir -p "$target"
+            sudo mount "$part" "$target" 2>/dev/null || true
+          done
+          ROOTS=()
+          DTBS=()
+          for m in "$MOUNT_ROOT"/*; do
+            mountpoint -q "$m" || continue
+            if [ -s "$m/etc/os-release" ] && [ -d "$m/lib/modules/6.1.194-legacy-rockchip64" ]; then
+              ROOTS+=("$m")
+            fi
+            while IFS= read -r f; do DTBS+=("$f"); done < <(sudo find "$m" -type f -path '*/rockchip/rk3566-panther-x2.dtb' -print)
+          done
+          test "${#ROOTS[@]}" -eq 1
+          test "${#DTBS[@]}" -eq 1
+          ROOTFS="${ROOTS[0]}"
+          TARGET_DTB="${DTBS[0]}"
+          ORIGINAL_SHA="$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
+          test "$ORIGINAL_SHA" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37"
+          sudo install -m 0644 "$MERGED_DTB" "$TARGET_DTB"
+          test "$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          sudo install -d -m 0755 "$ROOTFS/root/panther-npu"
+          sudo install -m 0644 "$RKNPU_DEB" "$ROOTFS/root/panther-npu/"
+          sudo tee "$ROOTFS/root/panther-npu/README.txt" >/dev/null <<'EOF'
+          Panther X2 NPU validation package
+          Base kernel: 6.1.194-legacy-rockchip64
+          The NPU-enabled merged DTB is already installed in the TF image.
+          After first boot and SSH login, install and load the driver with:
+            dpkg -i /root/panther-npu/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
+            depmod -a
+            modprobe rknpu
+          Then inspect /sys/kernel/debug/rknpu/version, /dev/dri, dmesg and IOMMU state.
+          This package is staged, not auto-installed or auto-loaded.
+          eMMC is not accessed or modified by this workflow.
+          EOF
+          sudo sync
+          {
+            echo "Image source: NB #44 native Armbian image artifact 16656182204 (run 49060568694)"
+            echo "Kernel: 6.1.194-legacy-rockchip64"
+            echo "U-Boot selection: JP-TvBox"
+            echo "TF image DTB original SHA256: $ORIGINAL_SHA"
+            echo "TF image DTB NPU merged SHA256: $(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
+            echo "RKNPU package: $(basename "$RKNPU_DEB")"
+            echo "NPU driver state: staged, not installed or loaded"
+            echo "eMMC: not accessed"
+            echo "Hardware boot test: NOT RUN"
+          } | tee work/output/TF-IMAGE-MANIFEST.txt
+          sudo chown "$USER:$USER" "$RAW"
+          sudo xz -T0 -z -f "$RAW"
+          mv "$RAW.xz" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
+          xz -t work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
+          sha256sum work/output/panther-x2-nb-6.1.194-npu-tf.img.xz | tee work/output/SHA256SUMS
+
+      - name: Upload the complete Etcher-ready TF image
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-nb-6.1.194-NPU-TF-ETCHER-IMAGE
+          path: work/output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
