@@ -105,7 +105,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
+          sudo apt-get install -y bc bison dwarves flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
+          pahole --version
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
           aarch64-linux-gnu-gcc --version
 
@@ -169,8 +170,22 @@ jobs:
             echo "::error::Kbuild release does not match the NB headers ABI."
             exit 1
           }
+          # Preserve the exact packaged NB config. Kconfig sync during prepare
+          # must not silently rewrite it (for example due to missing pahole).
+          mkdir -p "$RUNNER_TEMP/build-evidence"
+          cp "$KERNEL_HEADERS/.config" "$RUNNER_TEMP/build-evidence/headers-config.before-prepare"
+          config_before="$(sha256sum "$KERNEL_HEADERS/.config" | awk '{print $1}')"
+          echo "NB headers config before prepare: $config_before"
           # Use the complete matching source tree with NB's exact headers as O=.
           make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" prepare -j"$(nproc)"
+          cp "$KERNEL_HEADERS/.config" "$RUNNER_TEMP/build-evidence/headers-config.after-prepare"
+          config_after="$(sha256sum "$KERNEL_HEADERS/.config" | awk '{print $1}')"
+          echo "NB headers config after prepare: $config_after"
+          diff -u "$RUNNER_TEMP/build-evidence/headers-config.before-prepare" "$RUNNER_TEMP/build-evidence/headers-config.after-prepare" > "$RUNNER_TEMP/build-evidence/headers-config.prepare.diff" || true
+          [[ "$config_before" == "$config_after" ]] || {
+            echo "::error::make prepare changed the exact NB #44 kernel config; refusing to build a module against altered configuration."
+            exit 1
+          }
           actual_release="$(cat "$KERNEL_HEADERS/include/generated/utsrelease.h")"
           echo "Generated UTS release: $actual_release"
           grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KERNEL_HEADERS/include/generated/utsrelease.h"
