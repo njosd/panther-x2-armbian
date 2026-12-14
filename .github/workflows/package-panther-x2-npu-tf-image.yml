@@ -160,6 +160,7 @@ jobs:
               exit 1
             }
           done
+          ORIGINAL_SHA="56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37"
           # Discovery was read-only; remount the boot and root filesystems for writes.
           declare -A RW_MOUNTS=()
           RW_MOUNTS["$ROOTFS"]=1
@@ -195,8 +196,9 @@ jobs:
             echo "Image source: NB #44 native Armbian image artifact 16656182204 (run 49060568694)"
             echo "Kernel: 6.1.194-legacy-rockchip64"
             echo "U-Boot selection: JP-TvBox"
-            echo "TF image DTB original SHA256: $ORIGINAL_SHA"
-            echo "TF image DTB NPU merged SHA256: $(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
+            echo "All original DTB copies SHA256: $ORIGINAL_SHA"
+            echo "All merged DTB copies SHA256: a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+            printf 'Patched DTB: %s\\n' "${DTBS[@]}"
             echo "RKNPU package: $(basename "$RKNPU_DEB")"
             echo "NPU driver state: staged, not installed or loaded"
             echo "eMMC: not accessed"
