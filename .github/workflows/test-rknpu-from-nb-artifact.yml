@@ -167,9 +167,11 @@ jobs:
           set -Eeuo pipefail
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          # Debian headers packages carry the helper C sources but omit host binaries.
-          # Build only the two host tools required by this external-module path.
-          make -C "$KERNEL_HEADERS" scripts/basic/fixdep scripts/mod/modpost -j"$(nproc)"
+          # Use the kernel's own preparation target: prepare0 invokes
+          # $(MAKE) $(build)=scripts/mod, which is the supported Kbuild path
+          # for generating modpost (there is no top-level file target).
+          # This operates only on the extracted NB headers workspace.
+          make -C "$KERNEL_HEADERS" prepare -j"$(nproc)"
           test -x "$KERNEL_HEADERS/scripts/basic/fixdep"
           test -x "$KERNEL_HEADERS/scripts/mod/modpost"
 
