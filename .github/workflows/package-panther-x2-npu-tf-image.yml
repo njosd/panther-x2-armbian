@@ -140,7 +140,7 @@ jobs:
           EXTRACT="$RUNNER_TEMP/rknpu-package-check"
           mkdir -p "$EXTRACT"
           dpkg-deb -x "$RKNPU_DEB" "$EXTRACT"
-          MODULE="$(find "$EXTRACT" -type f \\( -name 'rknpu.ko' -o -name 'rknpu.ko.xz' -o -name 'rknpu.ko.zst' \\) -print -quit)"
+          MODULE="$(find "$EXTRACT" -type f \( -name 'rknpu.ko' -o -name 'rknpu.ko.xz' -o -name 'rknpu.ko.zst' \) -print -quit)"
           test -n "$MODULE" || { echo "::error::RKNPU module is missing from the Debian package."; exit 1; }
           VERMAGIC="$(modinfo -F vermagic "$MODULE")"
           echo "RKNPU module vermagic: $VERMAGIC"
@@ -151,6 +151,13 @@ jobs:
             echo "::error::Base image DTB hash differs from the audited NB #44 DTB."
             exit 1
           }
+          # Discovery was read-only; remount only the two target filesystems for the required writes.
+          DTB_MOUNT="$(findmnt -n -o TARGET --target "$TARGET_DTB")"
+          test -n "$DTB_MOUNT"
+          sudo mount -o remount,rw "$DTB_MOUNT"
+          sudo mount -o remount,rw "$ROOTFS"
+          echo "DTB filesystem: $DTB_MOUNT"
+          echo "Root filesystem: $ROOTFS"
           sudo install -m 0644 "$MERGED_DTB" "$TARGET_DTB"
           test "$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
           sudo install -d -m 0755 "$ROOTFS/root/panther-npu"
