@@ -19,7 +19,7 @@ This is an offline Device Tree validation record for the Panther X2 / NB 6.1.194
 | Base DTB SHA-256 | `56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37` |
 | RKNPU source candidate | `w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf` |
 | Validation overlay | `docs/research-assets/rknpu/panther-x2-nb-6.1.194-npu-iommu-validation-overlay.dts` |
-| Overlay source SHA-256 | `11c959622eba06c47192e1778de5a59ffeff2dfd5008d52649513d595d744243` |
+| Overlay source SHA-256 | `3b03ed5792083a8bf8a05162db96d68c32be4346229f9770770a5a9d5cf13497` |
 
 The base DTB was extracted from the fixed NB #44 artifact and its SHA-256 was checked in CI before compilation.
 
@@ -40,11 +40,11 @@ The base DTB also contains `/reserved-memory/rknpu` as an inactive placeholder: 
 
 ## CI result
 
-- Workflow run: [49191026775](https://github.com/njosd/panther-x2-armbian/actions/runs/49191026775)
-- Job: `151325958608`
+- Workflow run: [49191611562](https://github.com/njosd/panther-x2-armbian/actions/runs/49191026775)
+- Job: `151327883229`
 - Conclusion: **success**
-- Output artifact ID: `16708517051`
-- Artifact SHA-256: `ef89386627a2a96d3290ce08ec7452c640ac35e6b098f8ab53cebc6677b45165`
+- Output artifact ID: `16707769863`
+- Artifact SHA-256: `7efb836694e795b4d4c999f68dce9e050d71548ac71ca2b7a30deb198bae795e`
 
 ### Output hashes
 
