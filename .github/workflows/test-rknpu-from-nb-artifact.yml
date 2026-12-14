@@ -170,8 +170,8 @@ jobs:
             echo "::error::Kbuild release does not match the NB headers ABI."
             exit 1
           }
-          # Preserve the exact packaged NB config. Kconfig sync during prepare
-          # must not silently rewrite it (for example due to missing pahole).
+          # Preserve and audit the exact packaged NB config. Kconfig sync may
+          # refresh host-tool fingerprints; those are metadata, not kernel options.
           mkdir -p "$RUNNER_TEMP/build-evidence"
           cp "$KERNEL_HEADERS/.config" "$RUNNER_TEMP/build-evidence/headers-config.before-prepare"
           config_before="$(sha256sum "$KERNEL_HEADERS/.config" | awk '{print $1}')"
@@ -182,10 +182,19 @@ jobs:
           config_after="$(sha256sum "$KERNEL_HEADERS/.config" | awk '{print $1}')"
           echo "NB headers config after prepare: $config_after"
           diff -u "$RUNNER_TEMP/build-evidence/headers-config.before-prepare" "$RUNNER_TEMP/build-evidence/headers-config.after-prepare" > "$RUNNER_TEMP/build-evidence/headers-config.prepare.diff" || true
-          [[ "$config_before" == "$config_after" ]] || {
-            echo "::error::make prepare changed the exact NB #44 kernel config; refusing to build a module against altered configuration."
+          # Ignore only build-host identity/version fingerprints. Every actual
+          # CONFIG option must remain byte-for-byte identical.
+          for side in before after; do
+            sed -E '/^(CONFIG_CC_VERSION_TEXT|CONFIG_AS_VERSION|CONFIG_LD_VERSION|CONFIG_PAHOLE_VERSION)=/d' \
+              "$RUNNER_TEMP/build-evidence/headers-config.${side}-prepare" \
+              > "$RUNNER_TEMP/build-evidence/headers-config.${side}-semantic"
+          done
+          if ! cmp -s "$RUNNER_TEMP/build-evidence/headers-config.before-semantic" "$RUNNER_TEMP/build-evidence/headers-config.after-semantic"; then
+            echo "::error::make prepare changed one or more kernel CONFIG options beyond the explicitly ignored host-tool fingerprints."
+            diff -u "$RUNNER_TEMP/build-evidence/headers-config.before-semantic" "$RUNNER_TEMP/build-evidence/headers-config.after-semantic" || true
             exit 1
-          }
+          fi
+          echo "Kernel CONFIG options are unchanged; only host-tool fingerprints may differ."
           actual_release="$(cat "$KERNEL_HEADERS/include/generated/utsrelease.h")"
           echo "Generated UTS release: $actual_release"
           grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KERNEL_HEADERS/include/generated/utsrelease.h"
