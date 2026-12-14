@@ -137,43 +137,34 @@ jobs:
           git -C rknpu diff --check
           git -C rknpu diff --stat
 
-      - name: Restore exact kernel modpost helper sources omitted by the headers package
+      - name: Check out the complete exact NB kernel source tree
         shell: bash
         run: |
           set -Eeuo pipefail
           source_tree="$RUNNER_TEMP/kernel-source"
           git init "$source_tree"
           git -C "$source_tree" remote add origin https://github.com/unifreq/linux-6.1.y.git
-          git -C "$source_tree" sparse-checkout init --cone
-          git -C "$source_tree" sparse-checkout set scripts/mod
           git -C "$source_tree" fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
           git -C "$source_tree" checkout --detach FETCH_HEAD
           [[ "$(git -C "$source_tree" rev-parse HEAD)" == "$KERNEL_SOURCE_COMMIT" ]]
-          # Reuse the exact NB kernel source revision; restore only the host-side
-          # modpost helper sources absent from the packaged headers tree.
-          cp -a "$source_tree/scripts/mod/." "$KERNEL_HEADERS/scripts/mod/"
-          for f in Makefile modpost.c modpost.h file2alias.c sumversion.c mk_elfconfig.c devicetable-offsets.c empty.c list.h; do
-            test -s "$KERNEL_HEADERS/scripts/mod/$f" || {
-              echo "::error::Missing restored modpost source: $f"
-              exit 1
-            }
-          done
-          sha256sum "$KERNEL_HEADERS/scripts/mod/Makefile" "$KERNEL_HEADERS/scripts/mod/modpost.c" "$KERNEL_HEADERS/scripts/mod/file2alias.c" "$KERNEL_HEADERS/scripts/mod/sumversion.c"
-          echo "Restored scripts/mod from exact NB kernel source commit: $KERNEL_SOURCE_COMMIT"
+          test -s "$source_tree/arch/arm64/tools/gen-cpucaps.awk"
+          test -s "$source_tree/scripts/mod/Makefile"
+          echo "KERNEL_SOURCE_TREE=$source_tree" >> "$GITHUB_ENV"
+          echo "Checked out complete kernel source at exact NB commit: $KERNEL_SOURCE_COMMIT"
 
-      - name: Build required host-side Kbuild helpers from packaged source
+      - name: Prepare the exact NB kernel build tree
         shell: bash
         run: |
           set -Eeuo pipefail
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          # Use the kernel's own preparation target: prepare0 invokes
-          # $(MAKE) $(build)=scripts/mod, which is the supported Kbuild path
-          # for generating modpost (there is no top-level file target).
-          # This operates only on the extracted NB headers workspace.
-          make -C "$KERNEL_HEADERS" prepare -j"$(nproc)"
+          # The packaged headers remain the output tree: preserve its exact
+          # .config, Module.symvers and generated ABI files. Use the complete,
+          # matching source checkout for all source-side Kbuild inputs.
+          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" prepare -j"$(nproc)"
           test -x "$KERNEL_HEADERS/scripts/basic/fixdep"
           test -x "$KERNEL_HEADERS/scripts/mod/modpost"
+          test -s "$KERNEL_HEADERS/Module.symvers"
 
       - name: Build RKNPU against the existing NB headers package
         shell: bash
@@ -183,7 +174,7 @@ jobs:
           exec > >(tee "$RUNNER_TEMP/build-evidence/rknpu-build.log") 2>&1
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/rknpu" modules -j"$(nproc)"
+          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/rknpu" modules -j"$(nproc)"
           test -s rknpu/rknpu.ko
           if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' "$RUNNER_TEMP/build-evidence/rknpu-build.log"; then
             echo "::error::MODPOST reported unresolved symbols."
