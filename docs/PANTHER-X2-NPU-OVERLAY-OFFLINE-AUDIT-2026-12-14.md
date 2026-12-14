@@ -82,6 +82,8 @@ The candidate RKNPU driver obtains the IOMMU group and initializes domain 0 from
 
 The runtime-PM device link is a positive source-level compatibility result. It does not replace physical verification of the IOMMU attach, clocking, page-table DMA, and fault handling paths.
 
+The candidate driver's RK356x configuration uses a 32-bit DMA mask, one NPU core, and `nbuf_size = 0`; it does not require the optional NBUF carveout for this RK3566 path. The IOMMU driver uses a 40-bit DMA mask for the IOMMU device, while the NPU DMA aperture remains 32-bit. The candidate GEM path uses the standard DMA mapping API for scatter-gather buffers. These are source-level configuration facts, not runtime DMA proof.
+
 ## Remaining unverified
 
 This result does **not** prove:
