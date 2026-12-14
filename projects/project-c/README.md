@@ -55,6 +55,7 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 - [NC：NB 扩展构建与三种交付形式](../../docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。这是已确认的目标规格，尚不代表 workflow / NPU 包流程已实现。
 - NPU 选项默认关闭；关闭时保持 NB 原有构建行为。开启时可分离交付基础镜像和 NPU 功能包，或将两者封装为一个整合下载包；整合包内部仍保留两个独立产物。
+- NB workflow 已增加 `include_npu_support` 与 `npu_delivery_mode` 输入；目前 NPU 选项开启会在构建前安全停止，因为最终 NB `.config` / `Module.symvers` / ABI provenance 尚未从同一次 Armbian 构建导出并接入驱动包流程。该安全门用于防止误发与 NB ABI 不匹配的模块，不代表 NPU 包已可构建。
 - 不使用 `armbian-install` 将 TF 系统整体迁移到 eMMC；先在 SU08G 验证，再在获得明确授权后单独安装功能包。
 
 ## RGA / RKNPU 实施原则（2026-12-13）
