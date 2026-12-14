@@ -1,0 +1,15 @@
+diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
+--- a/src/rknpu_drv.c
++++ b/src/rknpu_drv.c
+@@ -795,6 +795,7 @@ static struct drm_driver rknpu_drm_driver = {
+ #endif
+ 	.ioctls = rknpu_ioctls,
+ 	.num_ioctls = ARRAY_SIZE(rknpu_ioctls),
+ 	.fops = &rknpu_drm_driver_fops,
+ 	.name = DRIVER_NAME,
+ 	.desc = DRIVER_DESC,
++	.date = DRIVER_DATE,
+ 	.major = DRIVER_MAJOR,
+ 	.minor = DRIVER_MINOR,
+ 	.patchlevel = DRIVER_PATCHLEVEL,
+ };
