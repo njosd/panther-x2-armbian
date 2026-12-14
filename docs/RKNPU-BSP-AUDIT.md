@@ -861,3 +861,20 @@ callback 顺序与 Rockchip 公开 SCMI ops 参考实现的 get_rate / set_rate 
 `0x5e2d4` 的机器码写入 NPU PVTPLL GRF `0xfdc60740` 和 CRU `0xfdd2011c`。因此活动 BL31 的 NPU set_rate 实现已静态闭环。相反，NPU set_status callback 是 no-op success：SCMI enable/disable 返回成功不等于硬件时钟门控状态已改变。NPU 电源域和本地 CRU clocks 仍须由 Linux genpd/CCF 独立控制与验证。
 
 NPU/GPU 共享的 12 项频率描述表为 100 MHz 至 1.2 GHz。实机 NPU CLOCK_RATE_GET 已成功返回 594 MHz。当前仍未发送 RATE_SET / CONFIG_SET，未加载模块、应用 overlay 或修改设备状态；因此 NPU 频率切换、genpd/bus de-idle、寄存器访问和推理能力仍未验证。
+
+
+### 12. NPU local CRU / genpd / candidate driver path audit（2026-12-14）
+
+详细记录：[`PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md`](PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md)。
+
+新增源码核对结论：
+
+1. SCMI `clk_scmi_npu` 与本地 CRU `CLK_NPU`、`ACLK_NPU`、`HCLK_NPU` 是不同 clock objects。NB 6.1.194 中 `CLK_NPU` 是 mux，`ACLK_NPU` / `HCLK_NPU` 是本地 gate；NPU power-domain 使用 `ACLK_NPU_PRE`、`HCLK_NPU_PRE`、`PCLK_NPU_PRE` 临时 clocks。
+2. SCMI NPU `set_status` callback 为 no-op success，不代表本地 CRU gates 或 genpd 无法控制；必须分开审计 SCMI secure clock、本地 CCF clock tree 和 PMU power domain。
+3. candidate overlay 使用 NPU power-domain ID 6，与 NB `rk3568_pm_domains[]` 的 `RK3568_PD_NPU` 项对应；其 domain clock 列表也与 NB genpd 机制匹配。
+4. NB genpd 的 `rockchip_pd_power()` 会启用临时 clocks、操作 PMU power bit、请求 NIU exit-idle、恢复 QoS。但它忽略 `rockchip_pmu_set_idle_request()` 返回值；底层 `rockchip_do_pmu_set_power_domain()` 也是 void，内部状态轮询失败不会传回上层。因此 genpd power_on 可能在硬件转换失败时仍返回 0。不能仅凭 `pm_runtime_get_sync()` 成功或 runtime_status=active 认定 NPU 电源域真实可用。
+5. candidate driver 的 power_on 顺序为 regulator -> bulk prepare/enable device clocks -> runtime PM/genpd；genpd 同时会把 device clocks 加入 PM clock framework，形成 CCF 引用计数的多份引用。
+6. candidate overlay 的 `SCMI_CLK_NPU` 在其自身 include 和 NB 6.1.194 binding headers 中没有定义，overlay 文档给出的 cpp 命令也没有传入该宏。正确 SCMI index 已确认是 2，但当前 overlay 存在未定义宏的离线编译风险，尚未修改源文件。
+7. `CLK_NPU` 的第二个 parent 名称是 `npu_pvtpll_out`，在该 NB kernel tree 中未找到同名 clock provider；SCMI clock 实际注册名为 `clk_scmi_npu`。当前不能假设两者自动连接，需要只读确认运行时 parent/alias。
+
+**当前下一步：** 先只读检查当前运行系统的 `clk_npu` parent 与 NPU PMU power/status/idle/ack 状态；再离线修复并编译验证 overlay 的 SCMI index 定义和 clock parent 关系。继续不加载模块、不应用 overlay、不发送 NPU RATE_SET / CONFIG_SET。
