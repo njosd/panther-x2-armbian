@@ -51,6 +51,12 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 温度 25°C CPU / 26.1°C GPU 是当时空闲观测值，不代表持续负载温度。当前证据和边界见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md`。
 
+## NC 构建与交付规格（2026-12-14）
+
+- [NC：NB 扩展构建与三种交付形式](../../docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。这是已确认的目标规格，尚不代表 workflow / NPU 包流程已实现。
+- NPU 选项默认关闭；关闭时保持 NB 原有构建行为。开启时可分离交付基础镜像和 NPU 功能包，或将两者封装为一个整合下载包；整合包内部仍保留两个独立产物。
+- 不使用 `armbian-install` 将 TF 系统整体迁移到 eMMC；先在 SU08G 验证，再在获得明确授权后单独安装功能包。
+
 ## RGA / RKNPU 实施原则（2026-12-13）
 
 项目 C 的加速组件采用分层维护架构，详细权威计划见[《项目 C：实施架构与执行计划》](../../docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)。
