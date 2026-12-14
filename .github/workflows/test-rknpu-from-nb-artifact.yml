@@ -1,0 +1,159 @@
+name: Reuse NB 6.1.194 headers for RKNPU module build
+
+on:
+  push:
+    branches:
+      - nc-abi-exporter
+    paths:
+      - ".github/workflows/test-rknpu-from-nb-artifact.yml"
+      - "patches/rknpu/**"
+      - "scripts/rknpu/**"
+  workflow_dispatch:
+    inputs:
+      nb_run_id:
+        description: "Successful NB workflow run ID that produced the headers artifact"
+        required: true
+        type: string
+        default: "49060568694"
+      headers_artifact_name:
+        description: "Exact headers Debian-package artifact name"
+        required: true
+        type: string
+        default: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-rknpu-from-existing-nb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      NB_RUN_ID: ${{ inputs.nb_run_id || '49060568694' }}
+      HEADERS_ARTIFACT_NAME: ${{ inputs.headers_artifact_name || 'panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs' }}
+      EXPECTED_HEADERS_SHA256: "d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861"
+      KERNEL_RELEASE: "6.1.194-legacy-rockchip64"
+      KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+      RKNPU_SOURCE_COMMIT: "a8792fe6b633f90cf2c6808267cac327537ab4cf"
+    steps:
+      - name: Check out Panther X2 compatibility patches
+        uses: actions/checkout@v4
+
+      - name: Download the existing NB headers artifact (no NB rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/nb-artifact"
+          gh run download "$NB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "$HEADERS_ARTIFACT_NAME" \
+            --dir "$RUNNER_TEMP/nb-artifact"
+          mapfile -t debs < <(find "$RUNNER_TEMP/nb-artifact" -type f -name 'linux-headers*.deb')
+          [[ "${#debs[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one linux-headers Debian package; found ${#debs[@]}."
+            find "$RUNNER_TEMP/nb-artifact" -maxdepth 3 -type f -print
+            exit 1
+          }
+          echo "HEADERS_DEB=${debs[0]}" >> "$GITHUB_ENV"
+          actual="$(sha256sum "${debs[0]}" | awk '{print $1}')"
+          echo "Headers package SHA256: $actual"
+          [[ "$actual" == "$EXPECTED_HEADERS_SHA256" ]] || {
+            echo "::error::Headers package SHA256 does not match the recorded NB #44 artifact."
+            exit 1
+          }
+
+      - name: Extract and validate the exact packaged kernel build tree
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          dpkg-deb -f "$HEADERS_DEB" Package Version Architecture
+          [[ "$(dpkg-deb -f "$HEADERS_DEB" Architecture)" == arm64 ]]
+          mkdir -p "$RUNNER_TEMP/headers"
+          dpkg-deb -x "$HEADERS_DEB" "$RUNNER_TEMP/headers"
+          mapfile -t trees < <(find "$RUNNER_TEMP/headers/usr/src" -mindepth 1 -maxdepth 1 -type d -name 'linux-headers-*')
+          [[ "${#trees[@]}" -eq 1 ]]
+          KERNEL_HEADERS="${trees[0]}"
+          [[ "${KERNEL_HEADERS##*/linux-headers-}" == "$KERNEL_RELEASE" ]]
+          for f in .config Module.symvers include/config/auto.conf include/generated/autoconf.h include/generated/utsrelease.h scripts/Makefile.modpost scripts/mod/modpost.c scripts/basic/fixdep.c; do
+            test -s "$KERNEL_HEADERS/$f" || { echo "::error::Missing packaged build input: $f"; exit 1; }
+          done
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KERNEL_HEADERS/include/generated/utsrelease.h"
+          grep -Fqx 'CONFIG_ARM64=y' "$KERNEL_HEADERS/.config"
+          grep -Fqx 'CONFIG_DRM_GEM_SHMEM_HELPER=m' "$KERNEL_HEADERS/.config"
+          grep -Fqx 'CONFIG_PM_DEVFREQ=y' "$KERNEL_HEADERS/.config"
+          echo "KERNEL_HEADERS=$KERNEL_HEADERS" >> "$GITHUB_ENV"
+          sha256sum "$KERNEL_HEADERS/.config" "$KERNEL_HEADERS/Module.symvers"
+
+      - name: Install external-module build prerequisites
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
+          aarch64-linux-gnu-gcc --version
+
+      - name: Check out and adapt the pinned RKNPU source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --filter=blob:none https://github.com/w568w/rknpu-module.git rknpu
+          git -C rknpu checkout --detach "$RKNPU_SOURCE_COMMIT"
+          [[ "$(git -C rknpu rev-parse HEAD)" == "$RKNPU_SOURCE_COMMIT" ]]
+          for patch in \
+            patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch \
+            patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch \
+            patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch; do
+            git -C rknpu apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C rknpu apply "$GITHUB_WORKSPACE/$patch"
+          done
+          python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
+          git -C rknpu diff --check
+          git -C rknpu diff --stat
+
+      - name: Build RKNPU against the existing NB headers package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/build-evidence"
+          exec > >(tee "$RUNNER_TEMP/build-evidence/rknpu-build.log") 2>&1
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          make -C "$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/rknpu" modules -j"$(nproc)"
+          test -s rknpu/rknpu.ko
+          if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' "$RUNNER_TEMP/build-evidence/rknpu-build.log"; then
+            echo "::error::MODPOST reported unresolved symbols."
+            exit 1
+          fi
+          vermagic="$(modinfo -F vermagic rknpu/rknpu.ko)"
+          echo "Module vermagic: $vermagic"
+          [[ "$vermagic" == "$KERNEL_RELEASE "* ]]
+          modinfo rknpu/rknpu.ko > "$RUNNER_TEMP/build-evidence/rknpu-modinfo.txt"
+          sha256sum rknpu/rknpu.ko > "$RUNNER_TEMP/build-evidence/rknpu.ko.sha256"
+          cp rknpu/rknpu.ko "$RUNNER_TEMP/build-evidence/"
+          {
+            echo "NB workflow run: $NB_RUN_ID"
+            echo "Headers artifact: $HEADERS_ARTIFACT_NAME"
+            echo "Headers package SHA256: $EXPECTED_HEADERS_SHA256"
+            echo "Kernel release: $KERNEL_RELEASE"
+            echo "Kernel source commit (NB manifest): $KERNEL_SOURCE_COMMIT"
+            echo "RKNPU source commit: $RKNPU_SOURCE_COMMIT"
+            echo "Kernel config SHA256: $(sha256sum "$KERNEL_HEADERS/.config" | awk '{print $1}')"
+            echo "Module.symvers SHA256: $(sha256sum "$KERNEL_HEADERS/Module.symvers" | awk '{print $1}')"
+            echo "Module vermagic: $vermagic"
+            echo "Result: RKNPU module compiled against the existing NB headers artifact; no NB kernel rebuild."
+          } > "$RUNNER_TEMP/build-evidence/BUILD-MANIFEST.txt"
+
+      - name: Upload RKNPU build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-from-nb-6.1.194-existing-headers
+          path: |
+            ${{ runner.temp }}/build-evidence/
+            rknpu/rknpu.ko
+          if-no-files-found: warn
+          retention-days: 30
