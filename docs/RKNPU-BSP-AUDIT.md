@@ -839,3 +839,25 @@ NB CRU `CLK_NPU` 是 `RK3568_CLKSEL_CON(7)` bit 15 的 mux，父项为 `clk_npu_
 - 公开记录中相同 banner 的出现，只能作为固件版本复用的旁证；不能代替完整 payload 哈希匹配，也不能用于推断 SCMI NPU callback 注册关系。
 
 **结论：** 通过公开 banner 搜索暂未恢复精确源码。当前应保留前述静态分析边界，不将 2024 年公开 RK3568 SCMI patch 当作活动 2021 BL31 的精确源码。
+
+### 11. 活动 FIT 的 SCMI NPU 描述表与 callback 已闭环（2026-12-14）
+
+本节更新并取代第 7–10 节中“尚未找到 SCMI clock descriptor / callback 注册表映射”的阶段性结论。此前章节保留为历史分析记录。
+
+完整审计报告：[`PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md`](PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)。
+
+本次对当前 TF 实际使用的 JP-TvBox FIT 所有 external payload 完整提取并校验 FIT 内嵌 SHA-256。FIT SHA-256 为 `a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce`；全部 payload 校验通过。审计 workflow run `49186127667`，artifact `16705518264`。
+
+关键数据在 `atf-2`（load address `0x68000`），不是只看 `atf-1` 的字符串段。该数据段含四个连续 SCMI 时钟描述记录，顺序为 CPU、GPU、NPU、DDR。第三条记录的名称指针为 `0x64539`（`clk_scmi_npu`），ops pointer 为 `0x68078`，rate table pointer 为 `0x681a0`，rate count 为 12。按 Linux SCMI provider 的固件枚举索引机制，NPU 对应 clock ID 2；与实机 CLOCK_RATE_GET 请求负载 `02000000` 完全一致。
+
+NPU ops pointer `0x68078` 的三个函数指针依次为：
+
+- `0x5e29c`：读取 CRU `0xfdd2011c` 并计算返回频率，对应 get_rate。
+- `0x5e3a8`：调用 `0x5e2d4` NPU rate-set 核心，对应 set_rate。
+- `0x5e3d8`：仅返回 0，无寄存器访问，对应 set_status。
+
+callback 顺序与 Rockchip 公开 SCMI ops 参考实现的 get_rate / set_rate / set_status 顺序一致；函数行为也与各自职责吻合。公开补丁只作为结构/语义旁证，不视为当前活动 BL31 的精确源码来源。
+
+`0x5e2d4` 的机器码写入 NPU PVTPLL GRF `0xfdc60740` 和 CRU `0xfdd2011c`。因此活动 BL31 的 NPU set_rate 实现已静态闭环。相反，NPU set_status callback 是 no-op success：SCMI enable/disable 返回成功不等于硬件时钟门控状态已改变。NPU 电源域和本地 CRU clocks 仍须由 Linux genpd/CCF 独立控制与验证。
+
+NPU/GPU 共享的 12 项频率描述表为 100 MHz 至 1.2 GHz。实机 NPU CLOCK_RATE_GET 已成功返回 594 MHz。当前仍未发送 RATE_SET / CONFIG_SET，未加载模块、应用 overlay 或修改设备状态；因此 NPU 频率切换、genpd/bus de-idle、寄存器访问和推理能力仍未验证。
