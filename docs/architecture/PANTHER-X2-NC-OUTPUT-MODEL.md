@@ -98,6 +98,7 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **已确认：** 三种交付形式为“基础镜像”“基础镜像 + NPU 包（分离）”“一个整合压缩包（内部仍含两个独立产物）”。
 - **已确认：** NPU 选项默认关闭；关闭时 NB 行为不变。
 - **已确认：** 不采用 `armbian-install` 将 TF 系统整体迁移到 eMMC。
-- **待实现：** workflow 输入、条件构建、NB 精确构建材料导出、NPU Debian 包流程、分离/整合 artifact 发布。
+- **已实现（第一步）：** NB workflow 已增加 `include_npu_support`（默认 `false`）与 `npu_delivery_mode`（`separate` / `bundle`）两个手动触发输入；NPU 选项开启时目前会 fail-closed 停止，避免误用独立审计 workflow 的固定版本模块。
+- **待实现：** 从同一次 Armbian-native NB 构建中导出最终 `.config`、`Module.symvers`、kernel release / ABI provenance，并让 RKNPU 包流程消费这些材料；随后实现 NPU Debian 包、分离/整合 artifact 发布。
 - **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
