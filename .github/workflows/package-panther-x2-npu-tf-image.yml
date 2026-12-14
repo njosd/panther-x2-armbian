@@ -84,7 +84,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils kmod
+          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils kmod bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
           xz -dk "$BASE_IMAGE"
           RAW="${BASE_IMAGE%.xz}"
           LOOP="$(sudo losetup --find --show --partscan "$RAW")"
@@ -175,16 +175,32 @@ jobs:
           mapfile -t HEADER_CONFIGS < <(find "$RUNNER_TEMP/nb-headers-extract/usr/src" -type f -name .config -print)
           test "${#HEADER_CONFIGS[@]}" -eq 1 || { echo "::error::Expected one .config in the exact NB headers package."; exit 1; }
           HEADER_CONFIG="${HEADER_CONFIGS[0]}"
+          HEADER_TREE="${HEADER_CONFIG%/.config}"
+          cp "$HEADER_CONFIG" "$RUNNER_TEMP/NB44-original-headers.config"
           HEADER_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
-          echo "RKNPU build manifest config SHA256: $EXPECTED_CONFIG_SHA"
-          echo "NB #44 headers package config SHA256: $HEADER_CONFIG_SHA"
+          echo "RKNPU build post-prepare config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 original headers config SHA256: $HEADER_CONFIG_SHA"
           echo "NB #44 boot kernel config SHA256: $ACTUAL_CONFIG_SHA"
-          test "$HEADER_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::RKNPU build manifest does not match downloaded NB #44 headers package."; exit 1; }
-          if ! cmp -s "$KCFG" "$HEADER_CONFIG"; then
-            echo "::error::NB #44 boot config differs byte-for-byte from the exact headers config; emitting full diff."
-            diff -u "$HEADER_CONFIG" "$KCFG" | tee "$RUNNER_TEMP/kernel-config.diff" || true
-            cp "$RUNNER_TEMP/kernel-config.diff" work/output/NB44-vs-RKNPU-kernel-config.diff
-            exit 1
+          test "$HEADER_CONFIG_SHA" = "$ACTUAL_CONFIG_SHA" || { echo "::error::NB #44 boot config does not match the original exact headers config."; exit 1; }
+          SOURCE_TREE="$RUNNER_TEMP/nb-kernel-source"
+          git init "$SOURCE_TREE"
+          git -C "$SOURCE_TREE" remote add origin https://github.com/unifreq/linux-6.1.y.git
+          git -C "$SOURCE_TREE" fetch --depth=1 origin 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          git -C "$SOURCE_TREE" checkout --detach FETCH_HEAD
+          test "$(git -C "$SOURCE_TREE" rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export LOCALVERSION="-legacy-rockchip64"
+          export LOCALVERSION_AUTO=n
+          make -C "$SOURCE_TREE" O="$HEADER_TREE" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" prepare -j"$(nproc)"
+          PREPARED_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
+          echo "Reproduced NB 6.1.194 make prepare config SHA256: $PREPARED_CONFIG_SHA"
+          test "$PREPARED_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::Reproduced prepared config does not match the RKNPU build manifest."; exit 1; }
+          if ! cmp -s "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG"; then
+            echo "===== CONFIG CHANGES INTRODUCED BY THE EXACT RKNPU make prepare STEP ====="
+            diff -u "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" | tee "$RUNNER_TEMP/kernel-config-prepare.diff" || true
+            cp "$RUNNER_TEMP/kernel-config-prepare.diff" work/output/RKNPU-prepare-config-diff.txt
           fi
           for required in CONFIG_ARM_SCMI_PROTOCOL=y CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
             grep -Fxq "$required" "$KCFG" || { echo "::error::Required NPU kernel config missing: $required"; exit 1; }
