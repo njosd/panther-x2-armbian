@@ -1,0 +1,156 @@
+name: Audit Panther X2 RKNPU IOMMU overlay (NB 6.1.194)
+
+on:
+  push:
+    branches:
+      - audit/rknpu-overlay-nb-6.1.194-20261214
+    paths:
+      - .github/workflows/audit-rknpu-overlay.yml
+      - docs/research-assets/rknpu/panther-x2-nb-6.1.194-npu-iommu-validation-overlay.dts
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  overlay-compile-merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout validation branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install device-tree tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler
+
+      - name: Fetch exact NB source and NB #44 base DTB
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/panther-npu-overlay-audit"
+          mkdir -p "$work"
+
+          kernel_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          artifact_id="16656840085"
+          expected_dtb_sha="56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37"
+
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/unifreq/linux-6.1.y.git "$work/kernel"
+          git -C "$work/kernel" fetch --depth=1 origin "$kernel_commit"
+          git -C "$work/kernel" checkout --detach FETCH_HEAD
+          test "$(git -C "$work/kernel" rev-parse HEAD)" = "$kernel_commit"
+
+          curl --fail --location --retry 3 --retry-delay 3 \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/njosd/panther-x2-armbian/actions/artifacts/$artifact_id/zip" \
+            -o "$work/NB44-artifact.zip"
+
+          unzip -p "$work/NB44-artifact.zip" \
+            'linux-dtb-legacy-rockchip64_*.deb' > "$work/linux-dtb.deb"
+          test -s "$work/linux-dtb.deb"
+          dpkg-deb -x "$work/linux-dtb.deb" "$work/dtb-root"
+
+          dtb="$(find "$work/dtb-root" -type f -path '*/rockchip/rk3566-panther-x2.dtb' -print -quit)"
+          test -n "$dtb"
+          actual_dtb_sha="$(sha256sum "$dtb" | awk '{print $1}')"
+          test "$actual_dtb_sha" = "$expected_dtb_sha"
+
+          {
+            echo "NB kernel source commit: $kernel_commit"
+            echo "NB #44 artifact ID: $artifact_id"
+            echo "Panther X2 base DTB: $dtb"
+            echo "Panther X2 base DTB SHA256: $actual_dtb_sha"
+          } | tee "$work/input-manifest.txt"
+
+          echo "WORK_DIR=$work" >> "$GITHUB_ENV"
+          echo "BASE_DTB=$dtb" >> "$GITHUB_ENV"
+
+      - name: Compile overlay and merge with exact Panther X2 DTB
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$WORK_DIR/output"
+          mkdir -p "$out"
+
+          overlay="docs/research-assets/rknpu/panther-x2-nb-6.1.194-npu-iommu-validation-overlay.dts"
+          kernel_include="$WORK_DIR/kernel/include"
+
+          cpp -nostdinc -I "$kernel_include" -undef -x assembler-with-cpp \
+            "$overlay" "$out/panther-npu-overlay.preprocessed.dts" \
+            2>&1 | tee "$out/overlay-cpp.log"
+
+          dtc -@ -I dts -O dtb \
+            -o "$out/panther-npu-overlay.dtbo" \
+            "$out/panther-npu-overlay.preprocessed.dts" \
+            2>&1 | tee "$out/overlay-dtc.log"
+
+          fdtoverlay -i "$BASE_DTB" -o "$out/panther-x2-npu-merged.dtb" \
+            "$out/panther-npu-overlay.dtbo"
+
+          dtc -I dtb -O dts \
+            -o "$out/panther-x2-npu-merged.dts" \
+            "$out/panther-x2-npu-merged.dtb" \
+            2>&1 | tee "$out/merged-dtb-decompile.log"
+
+          merged="$out/panther-x2-npu-merged.dtb"
+          npu="/npu@fde40000"
+          iommu="/iommu@fde4b000"
+          pd="/power-management@fdd90000/power-controller/power-domain@6"
+          regulator="/i2c@fdd40000/pmic@20/regulators/DCDC_REG4"
+
+          test "$(fdtget -t s "$merged" "$npu" status)" = "okay"
+          test "$(fdtget -t s "$merged" "$iommu" status)" = "okay"
+          test "$(fdtget -t s "$merged" "$iommu" compatible)" = "rockchip,rk3568-iommu"
+          test "$(fdtget -t x "$merged" "$pd" reg)" = "6"
+
+          npu_iommu_phandle="$(fdtget -t x "$merged" "$npu" iommus)"
+          iommu_phandle="$(fdtget -t x "$merged" "$iommu" phandle)"
+          test "$npu_iommu_phandle" = "$iommu_phandle"
+
+          fdtget -p "$merged" "$regulator" | grep -qx regulator-always-on
+          fdtget -p "$merged" "$regulator" | grep -qx regulator-boot-on
+
+          if fdtget -p "$merged" "$npu" | grep -Eq '^(operating-points-v2|assigned-clock-rates)$'; then
+            echo "::error::Validation overlay unexpectedly adds OPP or assigned clock rate"
+            exit 1
+          fi
+          if fdtget -l "$merged" /reserved-memory | grep -qx rknpu; then
+            echo "::error::Validation overlay unexpectedly adds an NPU reserved-memory carveout"
+            exit 1
+          fi
+
+          {
+            cat "$WORK_DIR/input-manifest.txt"
+            echo "Overlay source SHA256: $(sha256sum "$overlay" | awk '{print $1}')"
+            echo "Overlay DTBO SHA256: $(sha256sum "$out/panther-npu-overlay.dtbo" | awk '{print $1}')"
+            echo "Merged DTB SHA256: $(sha256sum "$merged" | awk '{print $1}')"
+            echo
+            echo "NPU compatible: $(fdtget -t s "$merged" "$npu" compatible)"
+            echo "NPU clock-names: $(fdtget -t s "$merged" "$npu" clock-names)"
+            echo "NPU IOMMU phandle: $npu_iommu_phandle"
+            echo "IOMMU compatible: $(fdtget -t s "$merged" "$iommu" compatible)"
+            echo "NPU power-domain ID: $(fdtget -t x "$merged" "$pd" reg)"
+            echo "IOMMU status: $(fdtget -t s "$merged" "$iommu" status)"
+            echo "Regulator always-on and boot-on: present in original base DTB"
+            echo "OPP table / assigned clock rate / reserved-memory carveout: absent"
+            echo
+            echo "Compile and offline merge checks: PASS"
+            echo "No device was modified; no overlay or module was installed or loaded."
+          } | tee "$out/audit-result.txt"
+
+      - name: Upload offline audit outputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-rknpu-iommu-overlay-offline-audit
+          path: ${{ runner.temp }}/panther-npu-overlay-audit/output/
+          if-no-files-found: warn
+          retention-days: 30
