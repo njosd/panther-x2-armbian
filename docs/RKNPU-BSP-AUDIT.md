@@ -891,3 +891,15 @@ NPU/GPU 共享的 12 项频率描述表为 100 MHz 至 1.2 GHz。实机 NPU CLOC
 - 因此尚无实机证据证明 NPU 电源域已上电、NIU 已退出 idle 或 NPU 可执行计算。
 
 下一步只读核对 live DT 的 CRU clock provider 输出/alias 与 candidate overlay 的 `npu_pvtpll_out` parent 引用是否匹配；不加载模块、不应用 overlay、不直接读写 PMU 物理地址，也不发送 SCMI RATE_SET / CONFIG_SET。
+
+
+### 14. NPU PVTPLL parent name discrepancy in NB CCF source（2026-12-14）
+
+固定 NB 6.1.194 的 `drivers/clk/rockchip/clk-rk3568.c` 中：
+
+- `clk_npu` mux 的第二个 parent 名称是 `npu_pvtpll_out`。
+- 同一 clock table 实际注册的本地 PVTPLL gate 名称是 `clk_npu_pvtpll`，parent 为 `clk_npu_pre_ndft`。
+- 未在该文件找到 `npu_pvtpll_out` 对应 provider。
+- SCMI provider 暴露的名称是 `clk_scmi_npu`，也不是 `npu_pvtpll_out`。
+
+实机当前选择第一个 parent（`clk_npu_pre_ndft`），所以该疑点没有影响当前 CCF parent 查询；但 candidate overlay / 其他 DTS 是否定义 alias 或额外 provider 尚未确认。部署前须查明该名称来源，不可把 `clk_npu_pvtpll`、`clk_scmi_npu` 与 `npu_pvtpll_out` 当作同一时钟。
