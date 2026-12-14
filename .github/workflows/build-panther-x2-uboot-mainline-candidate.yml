@@ -1,0 +1,102 @@
+name: Panther X2 — Mainline U-Boot candidate (Rock 3C RK3566)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - uboot-mainline-v2026.10-candidate
+    paths:
+      - ".github/workflows/build-panther-x2-uboot-mainline-candidate.yml"
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  fetch-verify-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: v2026.10-013c6ce
+      UPSTREAM_REPO: schneid-l/u-boot-rockchip
+      DEFCONFIG: rock-3c-rk3566
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3.8.2
+
+      - name: Download pinned upstream release assets
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p candidate
+          base="https://github.com/${UPSTREAM_REPO}/releases/download/${RELEASE_TAG}"
+          for asset in \
+            "u-boot-${DEFCONFIG}.bin" \
+            "u-boot-rk3566.manifest.json" \
+            "SHA256SUMS" \
+            "SHA256SUMS.cosign.bundle"; do
+            curl --fail --location --retry 3 --retry-all-errors \
+              "${base}/${asset}" -o "candidate/${asset}"
+          done
+          test -s "candidate/u-boot-${DEFCONFIG}.bin"
+          test -s candidate/u-boot-rk3566.manifest.json
+          test -s candidate/SHA256SUMS
+          test -s candidate/SHA256SUMS.cosign.bundle
+
+      - name: Verify signed upstream checksum manifest
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -Eeuo pipefail
+          cosign verify-blob \
+            --bundle SHA256SUMS.cosign.bundle \
+            --certificate-identity "https://github.com/${UPSTREAM_REPO}/.github/workflows/build.yaml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            SHA256SUMS
+          grep -E "[[:space:]]u-boot-${DEFCONFIG}\\.bin$" SHA256SUMS > selected.sha256
+          test -s selected.sha256
+          sha256sum --check selected.sha256
+
+      - name: Verify SLSA build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -Eeuo pipefail
+          gh attestation verify "u-boot-${DEFCONFIG}.bin" \
+            --repo "${UPSTREAM_REPO}" \
+            --signer-workflow "${UPSTREAM_REPO}/.github/workflows/build.yaml"
+
+      - name: Static candidate inspection
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -Eeuo pipefail
+          file "u-boot-${DEFCONFIG}.bin"
+          sha256sum "u-boot-${DEFCONFIG}.bin"
+          stat -c 'candidate_size_bytes=%s' "u-boot-${DEFCONFIG}.bin"
+          strings "u-boot-${DEFCONFIG}.bin" | grep -m 20 -E 'U-Boot|BL31|Trusted Firmware|rk3566|rock-3c' || true
+          cat > CANDIDATE-STATUS.txt <<EOF
+          Candidate: ${DEFCONFIG}
+          Upstream repository: ${UPSTREAM_REPO}
+          Upstream release: ${RELEASE_TAG}
+          SoC: RK3566
+          U-Boot: v2026.10
+          BL31: Trusted Firmware-A v2.15.0 (RK3568 platform port used for RK3566)
+          DDR init: Rockchip rkbin RK3566 DDR 1056 MHz blob, as declared by upstream build matrix
+          Board identity: Radxa ROCK 3C; selected because the current Panther X2 FIT U-Boot FDT identifies as rk3566-rock-3c
+          Checks: cosign-signed SHA256SUMS verified; selected binary SHA256 verified; SLSA provenance verified
+          Device test: NOT YET TESTED ON PANTHER X2
+          Flashing: NOT PERFORMED
+          EOF
+          cat CANDIDATE-STATUS.txt
+
+      - name: Upload verified candidate (no flashing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-uboot-mainline-v2026.10-rock-3c-rk3566-candidate
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
