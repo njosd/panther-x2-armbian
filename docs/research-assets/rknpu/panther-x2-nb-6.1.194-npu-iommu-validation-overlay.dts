@@ -13,7 +13,7 @@
  *   carveout is added. DVFS remains disabled in the current module build.
  */
 
- /dts-v1/;
+/dts-v1/;
 /plugin/;
 
 #include <dt-bindings/clock/rk3568-cru.h>
