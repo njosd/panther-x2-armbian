@@ -166,3 +166,24 @@ domain clocks 来自 overlay 的 `ACLK_NPU_PRE`、`HCLK_NPU_PRE`、`PCLK_NPU_PRE
 ## 8. 下一步
 
 下一步先只读确认当前运行系统的 CCF parent 关系与 PMU NPU domain 状态，不应用 overlay、不加载模块、不执行 rate/config writes。随后对 candidate overlay 做离线预处理/编译检查，先解决宏定义和 parent 关系问题，再决定是否需要独立 TF 的受控实机验证。
+
+
+### 5.1 RK3568 PMU NPU bit/register mapping
+
+NB `rk3568_pmu` sets:
+
+- `pwr_offset = 0xa0`
+- `status_offset = 0x98`
+- `req_offset = 0x50`
+- `idle_offset = 0x68`
+- `ack_offset = 0x60`
+
+With RK3568 NPU domain masks:
+
+- PMU power register: `0xfdd900a0`, bit 1.
+- PMU status register: `0xfdd90098`, bit 1 (status interpretation is inverted by `rockchip_pmu_domain_is_on()`: clear means on).
+- NIU request register: `0xfdd90050`, bit 2.
+- NIU idle-state register: `0xfdd90068`, bit 2.
+- NIU ACK register: `0xfdd90060`, bit 2.
+
+These are read targets for a future passive check only. Do not write them directly. The PMU register mapping is derived from NB 6.1.194 source, not yet read back from the Panther runtime.
