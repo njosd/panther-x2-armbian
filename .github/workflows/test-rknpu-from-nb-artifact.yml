@@ -241,7 +241,7 @@ jobs:
           cat > "$pkgroot/DEBIAN/preinst" <<EOF
           #!/bin/sh
           set -e
-          case "$1" in
+          case "\$1" in
             install|upgrade)
               if [ ! -d "/lib/modules/$KERNEL_RELEASE" ]; then
                 echo "Required kernel module directory /lib/modules/$KERNEL_RELEASE is missing." >&2
@@ -254,7 +254,7 @@ jobs:
           cat > "$pkgroot/DEBIAN/postinst" <<EOF
           #!/bin/sh
           set -e
-          if [ "$1" = configure ]; then
+          if [ "\$1" = configure ]; then
             depmod -a "$KERNEL_RELEASE"
           fi
           exit 0
@@ -262,7 +262,7 @@ jobs:
           cat > "$pkgroot/DEBIAN/postrm" <<EOF
           #!/bin/sh
           set -e
-          case "$1" in
+          case "\$1" in
             remove|purge)
               depmod -a "$KERNEL_RELEASE" || true
               ;;
