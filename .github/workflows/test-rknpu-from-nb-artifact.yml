@@ -65,6 +65,18 @@ jobs:
             exit 1
           }
 
+          audit_name="${HEADERS_ARTIFACT_NAME%-debs}-audit-report"
+          mkdir -p "$RUNNER_TEMP/nb-audit"
+          gh run download "$NB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$audit_name" --dir "$RUNNER_TEMP/nb-audit"
+          mapfile -t manifests < <(find "$RUNNER_TEMP/nb-audit" -type f -name 'BUILD-MANIFEST.txt')
+          [[ "${#manifests[@]}" -eq 1 ]] || { echo "::error::NB build manifest missing or ambiguous."; exit 1; }
+          grep -Fqx "Kernel source commit: $KERNEL_SOURCE_COMMIT" "${manifests[0]}"
+          grep -Fqx "Kernel version: 6.1.194" "${manifests[0]}"
+          grep -Fqx "Build result: SUCCESS" "${manifests[0]}"
+          grep -Fqx "Armbian commit: 3f3849bf50bfadff94d0d488eb968bdaf970dc72" "${manifests[0]}"
+          cp "${manifests[0]}" "$RUNNER_TEMP/nb-build-manifest.txt"
+          echo "Verified NB build manifest provenance."
+
       - name: Extract and validate the exact packaged kernel build tree
         shell: bash
         run: |
