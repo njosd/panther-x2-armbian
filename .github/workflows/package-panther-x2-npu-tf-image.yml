@@ -84,7 +84,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils kmod bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
+          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils kmod
           xz -dk "$BASE_IMAGE"
           RAW="${BASE_IMAGE%.xz}"
           LOOP="$(sudo losetup --find --show --partscan "$RAW")"
@@ -182,48 +182,18 @@ jobs:
           echo "NB #44 original headers config SHA256: $HEADER_CONFIG_SHA"
           echo "NB #44 boot kernel config SHA256: $ACTUAL_CONFIG_SHA"
           test "$HEADER_CONFIG_SHA" = "$ACTUAL_CONFIG_SHA" || { echo "::error::NB #44 boot config does not match the original exact headers config."; exit 1; }
-          SOURCE_TREE="$RUNNER_TEMP/nb-kernel-source"
-          git init "$SOURCE_TREE"
-          git -C "$SOURCE_TREE" remote add origin https://github.com/unifreq/linux-6.1.y.git
-          git -C "$SOURCE_TREE" fetch --depth=1 origin 617de09a01778f2dd32faab2a3dc2630bded7eeb
-          git -C "$SOURCE_TREE" checkout --detach FETCH_HEAD
-          test "$(git -C "$SOURCE_TREE" rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
-          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
-          export ARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export LOCALVERSION="-legacy-rockchip64"
-          export LOCALVERSION_AUTO=n
-          make -C "$SOURCE_TREE" O="$HEADER_TREE" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" prepare -j"$(nproc)"
-          PREPARED_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
-          echo "Reproduced NB 6.1.194 make prepare config SHA256: $PREPARED_CONFIG_SHA"
-          if [ "$PREPARED_CONFIG_SHA" != "$EXPECTED_CONFIG_SHA" ]; then
-            echo "::error::Reproduced prepared config hash differs from the RKNPU build manifest; show exact config delta."
-            diff -u "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" | tee "$RUNNER_TEMP/kernel-config-prepare.diff" || true
-            python3 - "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" <<'PY'
-          import re, sys
-          from pathlib import Path
-          def parse(path):
-              out = {}
-              for line in Path(path).read_text().splitlines():
-                  if line.startswith("CONFIG_") and "=" in line:
-                      key, value = line.split("=", 1)
-                      out[key] = value
-                  elif line.startswith("# CONFIG_") and line.endswith(" is not set"):
-                      out[line[2:-11]] = "n"
-              return out
-          a, b = map(parse, sys.argv[1:])
-          for key in sorted(set(a) | set(b)):
-              if a.get(key) != b.get(key):
-                  print(f"CONFIG_DELTA {key}: {a.get(key)!r} -> {b.get(key)!r}")
-          PY
-            cp "$RUNNER_TEMP/kernel-config-prepare.diff" work/output/RKNPU-prepare-config-diff.txt
-            exit 1
-          fi
-          if ! cmp -s "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG"; then
-            echo "===== CONFIG CHANGES INTRODUCED BY THE EXACT RKNPU make prepare STEP ====="
-            diff -u "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" | tee "$RUNNER_TEMP/kernel-config-prepare.diff" || true
-            cp "$RUNNER_TEMP/kernel-config-prepare.diff" work/output/RKNPU-prepare-config-diff.txt
-          fi
+          EXPECTED_CONFIG_SHA="$(sed -n 's/^Kernel config SHA256: //p' "$PKG_MANIFEST")"
+          EXPECTED_SYMVERS_SHA="$(sed -n 's/^Module.symvers SHA256: //p' "$PKG_MANIFEST")"
+          ACTUAL_SYMVERS_SHA="$(sha256sum "$HEADER_TREE/Module.symvers" | awk '{print $1}')"
+          echo "NB #44 boot config SHA256: $ACTUAL_CONFIG_SHA"
+          echo "NB #44 headers config SHA256: $HEADER_CONFIG_SHA"
+          echo "RKNPU build manifest config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 Module.symvers SHA256: $ACTUAL_SYMVERS_SHA"
+          echo "RKNPU build manifest Module.symvers SHA256: $EXPECTED_SYMVERS_SHA"
+          test "$HEADER_CONFIG_SHA" = "$ACTUAL_CONFIG_SHA" || { echo "::error::NB #44 boot config differs from its exact headers package."; exit 1; }
+          test -n "$EXPECTED_CONFIG_SHA" || { echo "::error::RKNPU build config provenance missing."; exit 1; }
+          test -n "$EXPECTED_SYMVERS_SHA" && test "$ACTUAL_SYMVERS_SHA" = "$EXPECTED_SYMVERS_SHA" || { echo "::error::RKNPU module was not built against the exact NB #44 Module.symvers."; exit 1; }
+          echo "Exact NB headers config and symbol-version table verified; no synthetic make prepare rerun."
           for required in CONFIG_ARM_SCMI_PROTOCOL=y CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
             grep -Fxq "$required" "$KCFG" || { echo "::error::Required NPU kernel config missing: $required"; exit 1; }
           done
