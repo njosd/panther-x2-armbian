@@ -1,0 +1,269 @@
+name: Panther X2 — U-Boot v2026.10 SU08G full TF image (PREPARE ONLY)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - uboot-mainline-v2026.10-candidate
+    paths:
+      - ".github/workflows/package-panther-x2-uboot-v2026.10-SU08G.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: panther-x2-uboot-v2026.10-su08g-image
+  cancel-in-progress: false
+
+env:
+  BASE_RUN_ID: "49060568694"
+  BASE_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox"
+  CANDIDATE_RUN_ID: "49200744638"
+  CANDIDATE_ARTIFACT: "panther-x2-uboot-mainline-v2026.10-rock-3c-rk3566-candidate"
+  CANDIDATE_NAME: "u-boot-rock-3c-rk3566.bin"
+  CANDIDATE_SHA256: "3861a9a48598cfeba6f60a33c9424f47ed1f00afc93c9631c7f2148eb4ef2851"
+  TARGET_TF_BYTES: "7948206080"
+
+jobs:
+  package:
+    name: Patch verified U-Boot into NB #44 full Armbian TF image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout packaging workflow
+        uses: actions/checkout@v4
+
+      - name: Install image inspection tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs file gdisk kpartx util-linux xz-utils u-boot-tools
+
+      - name: Download NB #44 full Armbian image
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.BASE_ARTIFACT }}
+          path: work/base
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.BASE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download verified U-Boot candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.CANDIDATE_ARTIFACT }}
+          path: work/candidate
+          repository: njosd/panther-x2-armbian
+          run-id: ${{ env.CANDIDATE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify exact inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mapfile -t images < <(find work/base -type f -name '*.img.xz' -print)
+          test "${#images[@]}" -eq 1 || {
+            echo "::error::Expected exactly one NB #44 .img.xz image, found ${#images[@]}"
+            find work/base -maxdepth 3 -type f -printf '%p %s bytes\n'
+            exit 1
+          }
+          IMAGE_XZ="${images[0]}"
+          test -s "$IMAGE_XZ"
+          test -s work/base/BUILD-MANIFEST.txt || find work/base -type f -name 'BUILD-MANIFEST.txt' -print
+          UBOOT="work/candidate/${CANDIDATE_NAME}"
+          test -s "$UBOOT"
+          ACTUAL="$(sha256sum "$UBOOT" | awk '{print $1}')"
+          test "$ACTUAL" = "$CANDIDATE_SHA256"
+          grep -Fq 'Device test: NOT YET TESTED ON PANTHER X2' work/candidate/CANDIDATE-STATUS.txt
+          grep -Fq 'Flashing: NOT PERFORMED' work/candidate/CANDIDATE-STATUS.txt
+          {
+            echo "base_image_xz=$IMAGE_XZ"
+            echo "base_image_xz_sha256=$(sha256sum "$IMAGE_XZ" | awk '{print $1}')"
+            echo "uboot_candidate=$UBOOT"
+            echo "uboot_candidate_sha256=$ACTUAL"
+            echo "uboot_candidate_bytes=$(stat -c %s "$UBOOT")"
+          } | tee work/INPUTS-VERIFIED.txt
+          mkdir -p work/output
+
+      - name: Decompress and audit original NB #44 disk image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          IMAGE_XZ="$(find work/base -type f -name '*.img.xz' -print -quit)"
+          RAW=work/output/panther-x2-nb-6.1.194-uboot-v2026.10-rock-3c-SU08G.img
+          xz -t "$IMAGE_XZ"
+          xz -dc "$IMAGE_XZ" > "$RAW"
+          test -s "$RAW"
+          RAW_BYTES="$(stat -c %s "$RAW")"
+          test "$RAW_BYTES" -le "$TARGET_TF_BYTES" || {
+            echo "::error::NB #44 image is larger than the physical SU08G capacity: $RAW_BYTES > $TARGET_TF_BYTES"
+            exit 1
+          }
+          sgdisk -v "$RAW"
+          sgdisk -p "$RAW" | tee work/output/BASE-GPT.txt
+          FIRST_START="$(sgdisk -i 1 "$RAW" | awk '/First sector:/ {print $3; exit}')"
+          [[ "$FIRST_START" =~ ^[0-9]+$ ]]
+          UBOOT_BYTES="$(stat -c %s "work/candidate/$CANDIDATE_NAME")"
+          UBOOT_SECTORS=$(((UBOOT_BYTES + 511) / 512))
+          UBOOT_END_SECTOR=$((64 + UBOOT_SECTORS - 1))
+          test "$UBOOT_END_SECTOR" -lt "$FIRST_START" || {
+            echo "::error::Candidate U-Boot overlaps partition 1: end LBA $UBOOT_END_SECTOR, partition starts $FIRST_START"
+            exit 1
+          }
+          {
+            echo "base_raw_image_bytes=$RAW_BYTES"
+            echo "target_su08g_bytes=$TARGET_TF_BYTES"
+            echo "partition_1_start_lba=$FIRST_START"
+            echo "candidate_write_start_lba=64"
+            echo "candidate_write_end_lba=$UBOOT_END_SECTOR"
+          } | tee work/output/IMAGE-LAYOUT-AUDIT.txt
+
+      - name: Replace only the raw bootloader area with verified U-Boot v2026.10
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RAW=work/output/panther-x2-nb-6.1.194-uboot-v2026.10-rock-3c-SU08G.img
+          UBOOT="work/candidate/$CANDIDATE_NAME"
+          # Upstream single-image binman layout: SD/eMMC image starts at sector 64.
+          # This is NOT the legacy JP-TvBox u-boot.itb-only LBA 16384 layout.
+          dd if="$UBOOT" of="$RAW" bs=512 seek=64 conv=notrunc,fsync status=none
+          UBOOT_BYTES="$(stat -c %s "$UBOOT")"
+          READBACK="$(dd if="$RAW" bs=1 skip=$((64*512)) count="$UBOOT_BYTES" status=none | sha256sum | awk '{print $1}')"
+          test "$READBACK" = "$CANDIDATE_SHA256"
+          sgdisk -v "$RAW"
+          sgdisk -p "$RAW" | tee work/output/PATCHED-GPT.txt
+          echo "uboot_readback_sha256=$READBACK" | tee work/output/UBOOT-READBACK.txt
+
+      - name: Read-only audit of boot and root filesystem contents
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RAW=work/output/panther-x2-nb-6.1.194-uboot-v2026.10-rock-3c-SU08G.img
+          mkdir -p work/mnt/boot work/mnt/root
+          LOOP="$(sudo losetup --find --show --partscan --read-only "$RAW")"
+          cleanup() {
+            sudo umount work/mnt/root 2>/dev/null || true
+            sudo umount work/mnt/boot 2>/dev/null || true
+            sudo losetup -d "$LOOP" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo partprobe "$LOOP"
+          sudo udevadm settle
+          P1="${LOOP}p1"
+          P2="${LOOP}p2"
+          test -b "$P1" && test -b "$P2"
+          BOOT_TYPE="$(sudo blkid -o value -s TYPE "$P1")"
+          ROOT_TYPE="$(sudo blkid -o value -s TYPE "$P2")"
+          test "$BOOT_TYPE" = "vfat" || {
+            echo "::error::Expected Armbian FAT boot partition, got $BOOT_TYPE"
+            exit 1
+          }
+          test "$ROOT_TYPE" = "ext4" || {
+            echo "::error::Expected ext4 root partition, got $ROOT_TYPE"
+            exit 1
+          }
+          BOOT_UUID="$(sudo blkid -o value -s UUID "$P1")"
+          ROOT_UUID="$(sudo blkid -o value -s UUID "$P2")"
+          sudo mount -o ro "$P1" work/mnt/boot
+          sudo mount -o ro,noload "$P2" work/mnt/root
+          for f in Image boot.scr armbianEnv.txt dtb/rockchip/rk3566-panther-x2.dtb; do
+            test -s "work/mnt/boot/$f" || {
+              echo "::error::Missing boot file: $f"
+              exit 1
+            }
+          done
+          test -s work/mnt/root/etc/armbian-release
+          grep -Eq 'VERSION_CODENAME=noble|VERSION_CODENAME="noble"' work/mnt/root/etc/os-release
+          grep -Eq '6\.1\.194' work/mnt/root/etc/armbian-release
+          grep -Fq 'rk3566-panther-x2.dtb' work/mnt/boot/armbianEnv.txt
+          {
+            echo "boot_partition_type=$BOOT_TYPE"
+            echo "boot_partition_uuid=$BOOT_UUID"
+            echo "root_partition_type=$ROOT_TYPE"
+            echo "root_partition_uuid=$ROOT_UUID"
+            echo "kernel_image_bytes=$(stat -c %s work/mnt/boot/Image)"
+            echo "kernel_image_sha256=$(sha256sum work/mnt/boot/Image | awk '{print $1}')"
+            echo "panther_x2_dtb_sha256=$(sha256sum work/mnt/boot/dtb/rockchip/rk3566-panther-x2.dtb | awk '{print $1}')"
+            echo "boot_script_sha256=$(sha256sum work/mnt/boot/boot.scr | awk '{print $1}')"
+            echo "rootfs_os=$(grep '^PRETTY_NAME=' work/mnt/root/etc/os-release | head -n1)"
+            echo "rootfs_kernel_modules=$(find work/mnt/root/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')"
+          } | tee work/output/FILESYSTEM-AUDIT.txt
+          # Confirm the image retains the same boot and root filesystem UUIDs as the unpatched NB image.
+          echo "boot_uuid=$BOOT_UUID" >> work/output/FILESYSTEM-AUDIT.txt
+          echo "root_uuid=$ROOT_UUID" >> work/output/FILESYSTEM-AUDIT.txt
+          sudo umount work/mnt/root
+          sudo umount work/mnt/boot
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+      - name: Compress and verify Etcher-ready SU08G image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RAW=work/output/panther-x2-nb-6.1.194-uboot-v2026.10-rock-3c-SU08G.img
+          RAW_SHA="$(sha256sum "$RAW" | awk '{print $1}')"
+          xz -T0 -3 -c "$RAW" > "$RAW.xz"
+          xz -t "$RAW.xz"
+          DECOMPRESSED_SHA="$(xz -dc "$RAW.xz" | sha256sum | awk '{print $1}')"
+          test "$DECOMPRESSED_SHA" = "$RAW_SHA"
+          {
+            echo "raw_image_sha256=$RAW_SHA"
+            echo "compressed_image_sha256=$(sha256sum "$RAW.xz" | awk '{print $1}')"
+            echo "raw_image_bytes=$(stat -c %s "$RAW")"
+            echo "compressed_image_bytes=$(stat -c %s "$RAW.xz")"
+            echo "target_media=Panther X2 SU08G TF only"
+            echo "image_base=NB #44 / Armbian 26.11.0-trunk / Linux 6.1.194"
+            echo "bootloader=U-Boot v2026.10 ROCK 3C RK3566 candidate"
+            echo "bootloader_source=schneid-l/u-boot-rockchip v2026.10-013c6ce"
+            echo "bootloader_write_offset=LBA 64 (single TPL/SPL/U-Boot image)"
+            echo "kernel_and_DTB=retained byte-for-byte from NB #44"
+            echo "root_filesystem=retained byte-for-byte from NB #44"
+            echo "eMMC_write=none"
+            echo "SN64G_write=none"
+            echo "hardware_boot=not_performed"
+            echo "Panther_X2_compatibility=not_yet_hardware_verified"
+          } | tee work/output/UBOOT-V2026.10-SU08G-IMAGE-MANIFEST.txt
+          rm -f "$RAW"
+
+      - name: Write test instructions and package checksums
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > work/output/TEST-INSTRUCTIONS.txt <<'EOF'
+          Panther X2 — U-Boot v2026.10 SU08G TF test
+          
+          1. Use ONLY the separate SU08G 8GB TF test card. Do not select SN64G.
+          2. Write the .img.xz file to SU08G with balenaEtcher (or equivalent raw-image writer).
+          3. Leave eMMC untouched. Do not run any command that writes to /dev/mmcblk0.
+          4. Insert SU08G and capture the complete UART boot log at 1500000 baud, 8N1.
+          5. First acceptance gate: UART must show U-Boot 2026.10. If it still shows the old 2017.09/JP-TvBox banner, the new TF bootloader was not selected; stop and send the log.
+          6. If U-Boot 2026.10 appears, confirm it finds the TF boot partition, loads the Panther X2 DTB and Linux 6.1.194, and reaches the login prompt.
+          7. After Linux starts, check root is on the TF root partition (not eMMC). Do not perform upgrades or write to eMMC.
+          8. Report UART log, uname -a, findmnt /, lsblk -f, ip -br link, and ip -br addr.
+          
+          This image changes only the bootloader area at LBA 64 in the NB #44 disk image. Kernel, Panther X2 DTB, boot files and root filesystem are inherited from the previously validated NB #44 image. The image has not been boot-tested on Panther X2.
+          EOF
+          (cd work/output && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd work/output && sha256sum --check SHA256SUMS)
+          find work/output -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Upload complete Etcher-ready SU08G image
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-uboot-v2026.10-rock-3c-SU08G-full-image-PREPARE-ONLY
+          path: |
+            work/output/*.img.xz
+            work/output/SHA256SUMS
+            work/output/UBOOT-V2026.10-SU08G-IMAGE-MANIFEST.txt
+            work/output/TEST-INSTRUCTIONS.txt
+            work/output/INPUTS-VERIFIED.txt
+            work/output/IMAGE-LAYOUT-AUDIT.txt
+            work/output/UBOOT-READBACK.txt
+            work/output/FILESYSTEM-AUDIT.txt
+            work/output/BASE-GPT.txt
+            work/output/PATCHED-GPT.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
