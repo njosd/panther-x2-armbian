@@ -111,12 +111,19 @@ jobs:
           done
           ROOTS=()
           DTBS=()
+          declare -A DTB_SEEN=()
           for m in "$MOUNT_ROOT"/*; do
             mountpoint -q "$m" || continue
             if [ -s "$m/etc/os-release" ] && { [ -d "$m/lib/modules/6.1.194-legacy-rockchip64" ] || [ -d "$m/usr/lib/modules/6.1.194-legacy-rockchip64" ]; }; then
               ROOTS+=("$m")
             fi
-            while IFS= read -r f; do DTBS+=("$f"); done < <(sudo find -L "$m" -path '*/rockchip/rk3566-panther-x2.dtb' -print 2>/dev/null)
+            while IFS= read -r f; do
+              real="$(sudo readlink -f "$f")"
+              if [ -n "$real" ] && [ -z "${DTB_SEEN[$real]+x}" ]; then
+                DTBS+=("$real")
+                DTB_SEEN["$real"]=1
+              fi
+            done < <(sudo find -L "$m" -path '*/rockchip/rk3566-panther-x2.dtb' -print 2>/dev/null)
           done
           echo "Detected root filesystems: ${#ROOTS[@]}"
           printf 'ROOT: %s\n' "${ROOTS[@]}"
