@@ -252,9 +252,10 @@ jobs:
           } | tee work/output/TF-IMAGE-MANIFEST.txt
           sudo chown "$USER:$USER" "$RAW"
           sudo xz -T0 -z -f "$RAW"
-          mv "$RAW.xz" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
-          xz -t work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
-          sha256sum work/output/panther-x2-nb-6.1.194-npu-tf.img.xz | tee work/output/SHA256SUMS
+          test "$RAW.xz" = "$BASE_IMAGE" || { echo "::error::Compressed image path differs from the declared output path."; exit 1; }
+          test -s "$BASE_IMAGE"
+          xz -t "$BASE_IMAGE"
+          sha256sum "$BASE_IMAGE" | tee work/output/SHA256SUMS
 
       - name: Upload the complete Etcher-ready TF image
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
