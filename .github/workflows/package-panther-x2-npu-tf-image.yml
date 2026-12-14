@@ -122,14 +122,13 @@ jobs:
           printf 'ROOT: %s\n' "${ROOTS[@]}"
           echo "Detected Panther X2 DTBs: ${#DTBS[@]}"
           printf 'DTB: %s\n' "${DTBS[@]}"
-          if [ "${#ROOTS[@]}" -ne 1 ] || [ "${#DTBS[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one root filesystem and one Panther X2 DTB."
+          if [ "${#ROOTS[@]}" -ne 1 ] || [ "${#DTBS[@]}" -lt 1 ]; then
+            echo "::error::Expected exactly one root filesystem and at least one Panther X2 DTB."
             echo "===== MOUNT TREE ====="
             sudo find "$MOUNT_ROOT" -maxdepth 3 -printf '%y %p -> %l\n' | head -200
             exit 1
           fi
           ROOTFS="${ROOTS[0]}"
-          TARGET_DTB="${DTBS[0]}"
           echo "===== ROOTFS INSTALLED KERNEL PACKAGE CHECK ====="
           KPKG_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' linux-image-legacy-rockchip64 2>/dev/null || true)"
           KMOD_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' kmod 2>/dev/null || true)"
@@ -145,21 +144,31 @@ jobs:
           VERMAGIC="$(modinfo -F vermagic "$MODULE")"
           echo "RKNPU module vermagic: $VERMAGIC"
           test "${VERMAGIC%% *}" = "6.1.194-legacy-rockchip64" || { echo "::error::RKNPU module vermagic does not match target kernel."; exit 1; }
-          ORIGINAL_SHA="$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
-          echo "Original DTB SHA256: $ORIGINAL_SHA"
-          test "$ORIGINAL_SHA" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37" || {
-            echo "::error::Base image DTB hash differs from the audited NB #44 DTB."
-            exit 1
-          }
-          # Discovery was read-only; remount only the two target filesystems for the required writes.
-          DTB_MOUNT="$(findmnt -n -o TARGET --target "$TARGET_DTB")"
-          test -n "$DTB_MOUNT"
-          sudo mount -o remount,rw "$DTB_MOUNT"
-          sudo mount -o remount,rw "$ROOTFS"
-          echo "DTB filesystem: $DTB_MOUNT"
-          echo "Root filesystem: $ROOTFS"
-          sudo install -m 0644 "$MERGED_DTB" "$TARGET_DTB"
-          test "$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          echo "===== VERIFY EVERY NB #44 DTB COPY ====="
+          for dtb in "${DTBS[@]}"; do
+            hash="$(sudo sha256sum "$dtb" | awk '{print $1}')"
+            echo "$hash  $dtb"
+            test "$hash" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37" || {
+              echo "::error::Unexpected original DTB hash at $dtb"
+              exit 1
+            }
+          done
+          # Discovery was read-only; remount the boot and root filesystems for writes.
+          declare -A RW_MOUNTS=()
+          RW_MOUNTS["$ROOTFS"]=1
+          for dtb in "${DTBS[@]}"; do
+            dtb_mount="$(findmnt -n -o TARGET --target "$dtb")"
+            test -n "$dtb_mount"
+            RW_MOUNTS["$dtb_mount"]=1
+          done
+          for mount_path in "${!RW_MOUNTS[@]}"; do
+            sudo mount -o remount,rw "$mount_path"
+            echo "Read-write target: $mount_path"
+          done
+          for dtb in "${DTBS[@]}"; do
+            sudo install -m 0644 "$MERGED_DTB" "$dtb"
+            test "$(sudo sha256sum "$dtb" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          done
           sudo install -d -m 0755 "$ROOTFS/root/panther-npu"
           sudo install -m 0644 "$RKNPU_DEB" "$ROOTFS/root/panther-npu/"
           sudo tee "$ROOTFS/root/panther-npu/README.txt" >/dev/null <<'EOF'
