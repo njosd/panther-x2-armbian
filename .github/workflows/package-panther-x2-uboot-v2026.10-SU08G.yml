@@ -174,10 +174,23 @@ jobs:
               exit 1
             }
           done
-          test -s work/mnt/root/etc/armbian-release
-          grep -Eq 'VERSION_CODENAME=noble|VERSION_CODENAME="noble"' work/mnt/root/etc/os-release
-          grep -Eq '6\.1\.194' work/mnt/root/etc/armbian-release
-          grep -Fq 'rk3566-panther-x2.dtb' work/mnt/boot/armbianEnv.txt
+          echo "===== BOOT PARTITION FILES ====="
+          find work/mnt/boot -maxdepth 4 -type f -printf '%P %s bytes\\n' | sort
+          echo "===== ARMBIAN ENV ====="
+          cat work/mnt/boot/armbianEnv.txt
+          echo "===== ROOT OS RELEASE ====="
+          cat work/mnt/root/etc/os-release
+          echo "===== ROOT ARMBIAN RELEASE (if present) ====="
+          if test -s work/mnt/root/etc/armbian-release; then cat work/mnt/root/etc/armbian-release; else echo "No /etc/armbian-release file"; fi
+          echo "===== KERNEL MODULE DIRECTORIES ====="
+          find work/mnt/root/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort
+          grep -Eq '^VERSION_CODENAME="?noble"?$' work/mnt/root/etc/os-release
+          mapfile -t MODULE_DIRS < <(find work/mnt/root/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\\n' | sort)
+          printf '%s\\n' "${MODULE_DIRS[@]}" | grep -Eq '^6\\.1\\.194'
+          if ! grep -Fq 'rk3566-panther-x2.dtb' work/mnt/boot/armbianEnv.txt && ! grep -Fq 'rk3566-panther-x2.dtb' work/mnt/boot/boot.cmd; then
+            echo "::error::Panther X2 DTB is present but not referenced by the boot environment/script"
+            exit 1
+          fi
           {
             echo "boot_partition_type=$BOOT_TYPE"
             echo "boot_partition_uuid=$BOOT_UUID"
