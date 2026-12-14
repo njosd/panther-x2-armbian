@@ -196,7 +196,29 @@ jobs:
           make -C "$SOURCE_TREE" O="$HEADER_TREE" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" prepare -j"$(nproc)"
           PREPARED_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
           echo "Reproduced NB 6.1.194 make prepare config SHA256: $PREPARED_CONFIG_SHA"
-          test "$PREPARED_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::Reproduced prepared config does not match the RKNPU build manifest."; exit 1; }
+          if [ "$PREPARED_CONFIG_SHA" != "$EXPECTED_CONFIG_SHA" ]; then
+            echo "::error::Reproduced prepared config hash differs from the RKNPU build manifest; show exact config delta."
+            diff -u "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" | tee "$RUNNER_TEMP/kernel-config-prepare.diff" || true
+            python3 - "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" <<'PY'
+          import re, sys
+          from pathlib import Path
+          def parse(path):
+              out = {}
+              for line in Path(path).read_text().splitlines():
+                  if line.startswith("CONFIG_") and "=" in line:
+                      key, value = line.split("=", 1)
+                      out[key] = value
+                  elif line.startswith("# CONFIG_") and line.endswith(" is not set"):
+                      out[line[2:-11]] = "n"
+              return out
+          a, b = map(parse, sys.argv[1:])
+          for key in sorted(set(a) | set(b)):
+              if a.get(key) != b.get(key):
+                  print(f"CONFIG_DELTA {key}: {a.get(key)!r} -> {b.get(key)!r}")
+          PY
+            cp "$RUNNER_TEMP/kernel-config-prepare.diff" work/output/RKNPU-prepare-config-diff.txt
+            exit 1
+          fi
           if ! cmp -s "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG"; then
             echo "===== CONFIG CHANGES INTRODUCED BY THE EXACT RKNPU make prepare STEP ====="
             diff -u "$RUNNER_TEMP/NB44-original-headers.config" "$HEADER_CONFIG" | tee "$RUNNER_TEMP/kernel-config-prepare.diff" || true
