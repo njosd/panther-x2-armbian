@@ -74,11 +74,10 @@ jobs:
           cp "$BASE" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
           cp "$MERGED" work/output/panther-x2-npu-merged.dtb
           cp "$DEB" work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
-          cp "$HEADERS" work/output/linux-headers-nb-6.1.194.deb
           echo "BASE_IMAGE=$GITHUB_WORKSPACE/work/output/panther-x2-nb-6.1.194-npu-tf.img.xz" >> "$GITHUB_ENV"
           echo "MERGED_DTB=$GITHUB_WORKSPACE/work/output/panther-x2-npu-merged.dtb" >> "$GITHUB_ENV"
           echo "RKNPU_DEB=$GITHUB_WORKSPACE/work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb" >> "$GITHUB_ENV"
-          echo "HEADERS_DEB=$GITHUB_WORKSPACE/work/output/linux-headers-nb-6.1.194.deb" >> "$GITHUB_ENV"
+          echo "HEADERS_DEB=$HEADERS" >> "$GITHUB_ENV"
 
       - name: Patch only the TF image DTB and stage the driver package
         shell: bash
