@@ -187,3 +187,69 @@ With RK3568 NPU domain masks:
 - NIU ACK register: `0xfdd90060`, bit 2.
 
 These are read targets for a future passive check only. Do not write them directly. The PMU register mapping is derived from NB 6.1.194 source, not yet read back from the Panther runtime.
+
+
+## 9. Panther X2 实机只读 CCF / PMU 检查（2026-12-14）
+
+本节为用户在 Panther X2 当前系统上执行的只读检查结果；未修改设备状态。
+
+### 9.1 CCF debugfs 结果
+
+`/sys/kernel/debug/clk`：
+
+| Clock | Rate | Parent | Prepare | Enable |
+|---|---:|---|---:|---:|
+| `clk_scmi_npu` | 594 MHz | debugfs 未显示 | 0 | 0 |
+| `clk_npu_src` | 600 MHz | `npll` | 0 | 0 |
+| `clk_npu_pre_ndft` | 600 MHz | `clk_npu_src` | 0 | 0 |
+| `clk_npu` | 600 MHz | `clk_npu_pre_ndft` | 0 | 0 |
+| `aclk_npu` | 600 MHz | `aclk_npu_pre` | 0 | 0 |
+| `hclk_npu` | 150 MHz | `hclk_npu_pre` | 0 | 0 |
+
+`clk_summary` 显示当前 NPU 本地时钟树的关系：
+
+```
+npll
+└── clk_npu_src
+    └── clk_npu_pre_ndft
+        ├── clk_npu_pvtpll
+        ├── clk_npu_pvtm_core
+        └── clk_npu
+            └── aclk_npu_pre
+                └── aclk_npu
+```
+
+另有 `hclk_npu_pre -> hclk_npu` 和 `pclk_npu_pre -> pclk_npu_pvtm` 分支。
+
+重要解释：`clk_npu` 的 debugfs `clk_parent` 明确为 `clk_npu_pre_ndft`；`clk_npu_pre_ndft` 的 parent 为 `clk_npu_src`，其 parent 为 `npll`。因此当前 CCF 报告的 NPU 核心时钟 parent 路径是 NPLL -> `clk_npu_src` -> `clk_npu_pre_ndft` -> `clk_npu`。虽然 `clk_npu_pvtpll` 是 `clk_npu_pre_ndft` 的子节点，但它不是当前 `clk_npu` 的 parent。不可将其误读为 NPU 当前使用 PVTPLL。
+
+所有上述 NPU clock 的 prepare/enable 计数均为 0；这与当前没有加载 RKNPU 驱动、没有 NPU 设备 runtime PM 引用的状态相符。频率读数反映 CCF 当前报告的配置，不证明 NPU 正在执行计算或电源域已可访问。clk_summary 的 hardware enable 列也不单独构成 NPU 功能可用的证据。
+
+### 9.2 PMU regmap 未提供真实寄存器读数
+
+检查 `/sys/kernel/debug/regmap` 时，发现的唯一匹配项为：
+
+```
+/sys/kernel/debug/regmap/dummy-power-management@0x00000000fdd90000
+name: nodev
+```
+
+该项是 dummy/no-device regmap，未暴露真实 PMU 寄存器内容。因此本次没有获得 NPU power/status/NIU request/idle/ACK 位的实机值。此前依据 NB 源码计算的寄存器地址仍只是静态映射，不能写成已从 Panther 硬件读回。
+
+### 9.3 更新后的结论
+
+已由实机只读结果确认：
+
+- SCMI NPU clock 报告 594 MHz，prepare/enable 计数为 0。
+- 本地 `clk_npu` 报告 600 MHz，parent 为 `clk_npu_pre_ndft`。
+- `clk_npu_pre_ndft` parent 为 `clk_npu_src`，再上溯至 NPLL。
+- NPU 本地 ACLK/HCLK 分支的 parent 和频率可见，prepare/enable 计数为 0。
+- 当前没有实机证据证明 NPU 电源域已上电、NIU 已退出 idle，或 NPU 正在运行。
+
+仍未解决：
+
+- candidate overlay 所写 `npu_pvtpll_out` 与当前 CCF clock tree 的实际 provider/alias 关系。
+- PMU NPU power/status/idle/ACK 的实机值。
+- NPU 电源域切换、寄存器访问、DMA/IOMMU、驱动加载和推理。
+
+下一步优先检查当前 live DT 中 CRU clock provider 的输出命名/alias，以及 candidate overlay 对 parent 的引用是否匹配；PMU 状态暂不通过直接物理地址访问。保持不加载模块、不应用 overlay、不发送 SCMI RATE_SET / CONFIG_SET。
