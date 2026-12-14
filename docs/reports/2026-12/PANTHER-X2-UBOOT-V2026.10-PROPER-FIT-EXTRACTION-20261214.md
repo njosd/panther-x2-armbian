@@ -164,3 +164,46 @@ https://github.com/ARM-software/arm-trusted-firmware/blob/v2.15.0/plat/rockchip/
 3. 单独评估 BL31 v2.15.0 与旧 SPL/DRAM handoff 的兼容性；不要把 DDR v1.26 与新 FIT 混为一谈；
 4. 静态审计通过后，再构建 Panther X2 专用 proper FIT。整个过程中 eMMC 现有 SPL 保持不动。
 
+
+## 9. U-Boot v2017.09 通用 SPL FIT 解析路径交叉核对
+
+为评估现有旧 SPL 对新 FIT 的格式兼容性，另查阅了 U-Boot v2017.09 的通用源码：
+
+https://github.com/u-boot/u-boot/blob/v2017.09/common/spl/spl_fit.c
+
+源码中的 spl_load_simple_fit() 明确处理：
+
+- image 节点的 data-offset + data-size；
+- configuration 的 firmware 属性；
+- configuration 的 fdt 属性；
+- configuration 的 loadables 列表；
+- firmware image 的 load / entry；
+- 先加载 firmware，再加载 FDT 和 loadables。
+
+候选 FIT 正好使用这组属性；其 data-offset 外部数据布局也与 v2017.09 通用 SPL loader 的读取方式一致。候选 FIT totalsize 为 2560，按该源码 4 字节对齐计算的 external data base 仍为 2560。因此从 FIT 结构和字段层面看，没有发现需要新 SPL 才能解析的格式特性。
+
+### 9.1 Entry 与内存地址的细节
+
+候选 FIT 的 firmware=atf-1，load=entry=0x40000；U-Boot proper 位于 load=entry=0x800000。旧 SPL 通用代码以 firmware 作为首个启动镜像，若其 entry 已设置，则后续 loadables 的 entry 不会替换该启动入口。因此候选结构表达的是先进入 BL31，再由 BL31 完成后续 handoff，而不是因为 U-Boot proper 自身带有 entry 就直接跳过 BL31。
+
+### 9.2 FDT 与 ATF loadable 地址重合
+
+旧 SPL 通用代码在 FDT 没有显式 load 属性时，会把 FDT 放在 firmware image 末尾：
+
+- 候选：atf-1 的 0x40000 + 102400 bytes = 0x59000；候选 atf-2 的显式 load 也是 0x59000。
+- 已知可启动的 JP FIT：atf-1 的 0x40000 + 155648 bytes = 0x66000；JP FIT 的 atf-5 显式 load 也是 0x66000。
+
+这说明“FDT 默认落点与某个 ATF loadable 地址相同”并非候选独有；已知能启动的 JP FIT 也呈现相同布局。不能仅凭静态地址相等就判定镜像错误。但 FDT 是否在该 loadable 覆盖前已被消费、是否由 Rockchip 分支做了额外处理，仍需对照实际 Armbian SPL 代码/构建配置，不能只把上游通用源码等同于设备上的精确二进制。
+
+### 9.3 签名验证边界
+
+v2017.09 通用 spl_load_simple_fit() 路径读取 FIT image 与 loadables，但该函数本身没有直接调用 fit_config_verify()。现有 idbloader 的嵌入 FDT 中未发现 /signature 公钥节点；旧 eMMC/JP FIT 虽有 configuration signature 节点，但目前没有证据证明现有 SPL 强制验证该签名。
+
+因此候选 FIT 没有 configuration signature 节点是一个需记录的差异，但现阶段不能据此判定旧 SPL 必然拒绝。仍应继续核对实际 Armbian SPL 构建配置和厂商补丁；在完成前保持“未验证”，不将其写成兼容或不兼容的确定结论。
+
+### 9.4 本节结论
+
+- **已确认的格式兼容线索：** v2017.09 通用 SPL FIT loader 支持候选使用的 data-offset、data-size、firmware、fdt、loadables 结构。
+- **高置信度：** 候选 FIT 的基础封装方式与旧 SPL 已经成功加载的 JP FIT 属于同一类标准 FIT 组织方式。
+- **仍未确认：** 设备实际 Armbian SPL 的精确源码修订、编译配置、签名策略，以及 BL31/ATF loadables 的最终内存 handoff。
+- **继续保持：** 不替换 eMMC SPL，不写 TF/eMMC；先完成静态控制流和内存布局审计。
