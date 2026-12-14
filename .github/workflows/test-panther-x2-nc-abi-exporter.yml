@@ -1,0 +1,33 @@
+name: Panther X2 NC kernel ABI exporter tests
+
+on:
+  push:
+    branches:
+      - nc-abi-exporter
+    paths:
+      - ".github/workflows/test-panther-x2-nc-abi-exporter.yml"
+      - ".github/workflows/build-panther-x2-nb.yml"
+      - "scripts/panther-x2-nb/export-kernel-build-inputs.sh"
+      - "tests/panther-x2-nb/test-kernel-build-input-exporter.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-exporter:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Check shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-nb/export-kernel-build-inputs.sh
+          bash -n tests/panther-x2-nb/test-kernel-build-input-exporter.sh
+
+      - name: Test same-run kernel build-input exporter
+        shell: bash
+        run: bash tests/panther-x2-nb/test-kernel-build-input-exporter.sh
