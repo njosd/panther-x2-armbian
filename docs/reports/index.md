@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 RK3566 RKNN Runtime 初始化、推理提交与复位观察（2026-12-14）](2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：归档 Runtime 2.3.2 / RKNPU 0.9.8 实机测试；rknn_init() 与 rknn_inputs_set() 成功，rknn_run() 返回 -1 / failed submit，约 6 秒超时后 soft reset；记录 IRQ status/raw status=0、复位后 power off/load 0% 等观察，并明确区分早期 SIGSEGV 探针与后续实际任务提交失败。首次成功推理保留为用户报告、原始成功日志待补。
+
 - [Panther X2 ZRAM / Swap 运行状态与 Immich 内存规划评估（2026-12-13）](2026-12/PANTHER-X2-ZRAM-SWAP-AND-IMMICH-MEMORY-ASSESSMENT-20261213.md)：记录 4GB RAM 空闲快照、Armbian zram0 Swap / zram1 日志盘 / zram2 预创建状态、lzo-rle、swappiness=100、无磁盘后备 Swap 的只读证据；结论为保留现有配置，待 Immich 实际负载后再评估，不增加 TF Swap 或调整 ZRAM。
 
 ### N10 independent kernel-version screening
