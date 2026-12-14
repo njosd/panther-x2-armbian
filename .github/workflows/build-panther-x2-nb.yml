@@ -141,6 +141,10 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
 
+      - name: Run same-run kernel build-input exporter regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-kernel-build-input-exporter.sh
+
       - name: Prepare runner storage
         shell: bash
         run: |
@@ -190,6 +194,20 @@ jobs:
             UBOOT_CONFIGURE=no \
             COMPRESS_OUTPUTIMAGE=sha,img,xz
 
+      # Conditional so the NB-only path remains unchanged.
+      # After the safety guard is lifted, export ABI inputs from this same build.
+      - name: Export exact same-run NB kernel build inputs
+        if: success() && env.INCLUDE_NPU_SUPPORT == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nb/export-kernel-build-inputs.sh \
+            "$GITHUB_WORKSPACE/armbian-build" \
+            "$PANTHER_KERNEL_VERSION" \
+            "$PANTHER_KERNEL_COMMIT" \
+            "$ARMBIAN_COMMIT" \
+            "$GITHUB_WORKSPACE/armbian-build/output/nb-manifest/kernel-build-inputs"
+
       - name: Finalize build provenance and checksums
         working-directory: armbian-build
         shell: bash
@@ -232,6 +250,16 @@ jobs:
         with:
           name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
           path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload same-run kernel ABI build inputs for NC
+        if: success() && env.INCLUDE_NPU_SUPPORT == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-kernel-build-inputs-${{ steps.prepare.outputs.kernel_version }}
+          path: armbian-build/output/nb-manifest/kernel-build-inputs/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
