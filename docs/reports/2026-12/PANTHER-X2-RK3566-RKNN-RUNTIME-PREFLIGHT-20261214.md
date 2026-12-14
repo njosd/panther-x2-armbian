@@ -1,5 +1,8 @@
 # Panther X2 RK3566 NPU：Runtime 缺失与实机推理验证前置检查（2026-12-14）
 
+> **后续状态更新：** 本文件记录 Runtime 安装前的历史快照。2026-12-14 后续已在 /opt/panther-npu-test 使用 RKNN Runtime 2.3.2 完成 rknn_init() 与 rknn_inputs_set()，但 rknn_run() 返回 -1 / failed submit，并发生约 6 秒任务超时及 soft reset。后续实机结果见 [RKNN inference and reset test report](PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)。本文件中的“Runtime 未安装/推理尚未执行”仅适用于本次较早检查时点。
+
+
 ## 1. 本次实机检查
 
 设备：Panther X2 / RK3566，TF SU08G 测试系统；运行内核 `6.1.194-legacy-rockchip64`。
