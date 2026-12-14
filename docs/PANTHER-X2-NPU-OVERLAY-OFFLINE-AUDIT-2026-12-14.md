@@ -74,6 +74,14 @@ The merged DTB size is 112,852 bytes.
 
 The standalone plugin overlay compile reports `reg_format`, `avoid_default_addr_size`, and `interrupts_property` context warnings. At standalone DTBO compile time, dtc does not have the target nodes' inherited `#address-cells`, `#size-cells`, or `interrupt-parent` context. The DTBO was generated, `fdtoverlay` applied it successfully to the fixed base DTB, and the complete merged DTB decompiled without warnings. The warnings are retained in the CI artifact rather than suppressed.
 
+## Additional static IOMMU / runtime-PM review
+
+The fixed NB 6.1.194 Rockchip IOMMU driver has a runtime-PM dependency link in `rk_iommu_probe_device()`: it calls `device_link_add(npu_dev, iommu_dev, DL_FLAG_STATELESS | DL_FLAG_PM_RUNTIME)`. This ties the NPU consumer's runtime-PM lifecycle to the IOMMU supplier. The IOMMU runtime-resume callback invokes `rk_iommu_enable()`, which enables the IOMMU clocks, configures the page-table base, invalidates cache, enables interrupts/paging, and performs hardware register operations.
+
+The candidate RKNPU driver obtains the IOMMU group and initializes domain 0 from `iommu_get_domain_for_dev()`. The helper currently does not check whether that returned domain pointer is NULL, and the probe path does not check the helper's return value. This is a static robustness point to verify in runtime logs; it is not evidence that the NB IOMMU integration is broken.
+
+The runtime-PM device link is a positive source-level compatibility result. It does not replace physical verification of the IOMMU attach, clocking, page-table DMA, and fault handling paths.
+
 ## Remaining unverified
 
 This result does **not** prove:
