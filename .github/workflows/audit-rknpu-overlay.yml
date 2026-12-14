@@ -146,7 +146,10 @@ jobs:
             echo "NPU power-domain ID: $(fdtget -t x "$merged" "$pd" reg)"
             echo "IOMMU status: $(fdtget -t s "$merged" "$iommu" status)"
             echo "Regulator always-on and boot-on: present in original base DTB"
-            echo "OPP table / assigned clock rate / reserved-memory carveout: absent"
+            echo "OPP table / assigned clock rate: absent"
+            echo "Reserved memory: base rknpu placeholder remains disabled; no reg or NPU memory-region reference"
+            echo "Standalone DTBO warnings: inherited address/size/interrupt-parent context is unavailable to dtc before merge"
+            echo "Merged DTB decompilation: completed without warnings"
             echo
             echo "Compile and offline merge checks: PASS"
             echo "No device was modified; no overlay or module was installed or loaded."
