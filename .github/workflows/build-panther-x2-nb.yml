@@ -40,7 +40,8 @@ on:
         default: "JP-TvBox U-Boot"
         options:
           - "JP-TvBox U-Boot"
-          - "116 U-Boot"      include_npu_support:
+          - "116 U-Boot"
+      include_npu_support:
         description: "是否额外构建 NPU 功能安装包（当前仅开放输入；包流程完成前选择是会安全停止）"
         type: boolean
         required: true
