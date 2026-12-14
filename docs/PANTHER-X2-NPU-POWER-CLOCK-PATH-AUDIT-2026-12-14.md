@@ -253,3 +253,17 @@ name: nodev
 - NPU 电源域切换、寄存器访问、DMA/IOMMU、驱动加载和推理。
 
 下一步优先检查当前 live DT 中 CRU clock provider 的输出命名/alias，以及 candidate overlay 对 parent 的引用是否匹配；PMU 状态暂不通过直接物理地址访问。保持不加载模块、不应用 overlay、不发送 SCMI RATE_SET / CONFIG_SET。
+
+
+## 10. NB clock provider 名称核对：`npu_pvtpll_out` 未见对应 provider
+
+进一步复核固定版本 `drivers/clk/rockchip/clk-rk3568.c`（commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`）：
+
+- `clk_npu_p` 的 parent 列表是 `"clk_npu_pre_ndft"`、`"npu_pvtpll_out"`。
+- 同一 NPU clock table 注册的 PVTPLL gate 输出名称是 `"clk_npu_pvtpll"`，其 parent 是 `"clk_npu_pre_ndft"`。
+- 在该文件中没有发现名为 `"npu_pvtpll_out"` 的 clock provider。
+- Linux SCMI clock provider 暴露的 NPU 时钟名称是 firmware CLOCK_ATTRIBUTES 提供的 `clk_scmi_npu`，不是 `npu_pvtpll_out`。
+
+因此，在当前固定 NB clock provider 源码中，`clk_npu` 第二个 parent 名称 `npu_pvtpll_out` 没有找到对应 provider；它也不能直接等同于本地 gate `clk_npu_pvtpll` 或 SCMI clock `clk_scmi_npu`。当前 live CCF 实际选择第一个 parent `clk_npu_pre_ndft`，所以这个未解析的第二 parent 尚未妨碍当前 NPU clock tree 的显示。
+
+这是固定源码中的命名/连接疑点，不足以证明 candidate overlay 必然无法运行；但部署前必须明确它的预期来源，不能自行把三个不同名称视为同一时钟。需要检查 overlay / 厂商 DTS / 其他 clock provider 是否有 alias 或 clock-output-names 连接，并离线验证 CCF parent 是否能解析。当前不修改源码。
