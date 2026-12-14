@@ -92,6 +92,199 @@ jobs:
           EOF
           cat CANDIDATE-STATUS.txt
 
+      - name: Extract and audit U-Boot proper FIT only (preserve existing eMMC SPL)
+        shell: bash
+        working-directory: candidate
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import re
+          import struct
+          from pathlib import Path
+
+          src = Path("u-boot-rock-3c-rk3566.bin")
+          blob = src.read_bytes()
+
+          def parse_fdt(buf, base=0):
+              if len(buf) < base + 40:
+                  raise ValueError("truncated FDT header")
+              fields = struct.unpack_from(">10I", buf, base)
+              magic, total, off_struct, off_strings, _, _, _, _, size_strings, size_struct = fields
+              if magic != 0xd00dfeed or total < 40 or base + total > len(buf):
+                  raise ValueError("invalid FDT header")
+              strings = buf[base + off_strings:base + off_strings + size_strings]
+
+              def string_at(offset):
+                  end = strings.find(b"\0", offset)
+                  if end < 0:
+                      raise ValueError("invalid FDT strings offset")
+                  return strings[offset:end].decode("utf-8", "replace")
+
+              nodes, stack = {}, []
+              pos = base + off_struct
+              end = pos + size_struct
+              while pos < end:
+                  token = struct.unpack_from(">I", buf, pos)[0]
+                  pos += 4
+                  if token == 1:
+                      name_end = buf.find(b"\0", pos)
+                      if name_end < 0:
+                          raise ValueError("unterminated FDT node name")
+                      stack.append(buf[pos:name_end].decode("utf-8", "replace"))
+                      pos = (name_end + 4) & ~3
+                  elif token == 2:
+                      if not stack:
+                          raise ValueError("unbalanced FDT end-node")
+                      stack.pop()
+                  elif token == 3:
+                      length, nameoff = struct.unpack_from(">II", buf, pos)
+                      pos += 8
+                      name = string_at(nameoff)
+                      value = buf[pos:pos + length]
+                      if len(value) != length:
+                          raise ValueError("truncated FDT property")
+                      pos = (pos + length + 3) & ~3
+                      path = "/" + "/".join(x for x in stack if x)
+                      nodes.setdefault(path, {})[name] = value
+                  elif token == 4:
+                      continue
+                  elif token == 9:
+                      break
+                  else:
+                      raise ValueError(f"unknown FDT token {token:#x}")
+              return total, nodes
+
+          def prop_string(props, key):
+              value = props.get(key)
+              return value.rstrip(b"\0").decode("utf-8", "replace") if value is not None else ""
+
+          def prop_num(props, key):
+              value = props.get(key)
+              return int.from_bytes(value, "big") if value is not None else None
+
+          # Locate the FIT by its root description, not by assuming that every
+          # FDT header in a Rockchip combined image is a FIT.
+          fit_offset = None
+          fit_total = None
+          fit_nodes = None
+          for match in re.finditer(b"\xd0\x0d\xfe\xed", blob):
+              try:
+                  total, nodes = parse_fdt(blob, match.start())
+              except (ValueError, struct.error):
+                  continue
+              root = nodes.get("/", {})
+              if "FIT image for U-Boot with bl31" in prop_string(root, "description"):
+                  fit_offset, fit_total, fit_nodes = match.start(), total, nodes
+                  break
+
+          if fit_offset is None:
+              raise SystemExit("Rockchip U-Boot proper FIT not found")
+          if fit_offset != 8355840:
+              raise SystemExit(f"unexpected FIT offset: {fit_offset}")
+          absolute_lba = 64 + fit_offset // 512
+          if fit_offset % 512 or absolute_lba != 16384:
+              raise SystemExit(f"FIT does not map to expected absolute LBA16384: {absolute_lba}")
+
+          data_base = (fit_total + 0xff) & ~0xff
+          images = []
+          max_end = data_base
+          for path, props in fit_nodes.items():
+              if not path.startswith("/images/") or path.count("/") != 2:
+                  continue
+              name = path.rsplit("/", 1)[-1]
+              size = prop_num(props, "data-size")
+              if size is None:
+                  raise SystemExit(f"{name}: missing data-size")
+              if "data-position" in props:
+                  rel = prop_num(props, "data-position")
+              elif "data-offset" in props:
+                  rel = data_base + prop_num(props, "data-offset")
+              else:
+                  raise SystemExit(f"{name}: missing data-position/data-offset")
+              start = fit_offset + rel
+              payload = blob[start:start + size]
+              if len(payload) != size:
+                  raise SystemExit(f"{name}: truncated payload")
+              hash_props = fit_nodes.get(path + "/hash", {})
+              expected = hash_props.get("value", b"").hex()
+              actual = hashlib.sha256(payload).hexdigest()
+              if not expected or actual != expected:
+                  raise SystemExit(f"{name}: embedded SHA-256 mismatch")
+              max_end = max(max_end, rel + size)
+              image = {
+                  "name": name,
+                  "size": size,
+                  "relative_offset": rel,
+                  "load": prop_num(props, "load"),
+                  "entry": prop_num(props, "entry"),
+                  "type": prop_string(props, "type"),
+                  "description": prop_string(props, "description"),
+                  "sha256": actual,
+              }
+              if image["type"] == "flat_dt":
+                  fdt_total, fdt_nodes = parse_fdt(payload)
+                  root = fdt_nodes.get("/", {})
+                  image["fdt_model"] = prop_string(root, "model")
+                  image["fdt_compatible"] = prop_string(root, "compatible")
+                  image["fdt_size"] = fdt_total
+              images.append(image)
+
+          fit_length = (max_end + 511) & ~511
+          if fit_offset + fit_length != len(blob):
+              raise SystemExit(
+                  f"unexpected FIT end: {fit_offset + fit_length}, binary size {len(blob)}"
+              )
+          fit_path = Path("u-boot-proper-v2026.10-rock3c.itb")
+          fit_path.write_bytes(blob[fit_offset:fit_offset + fit_length])
+
+          configs = fit_nodes.get("/configurations", {})
+          default = prop_string(configs, "default")
+          config = fit_nodes.get("/configurations/" + default, {})
+          config_summary = {
+              key: prop_string(config, key)
+              for key in ("description", "compatible", "firmware", "loadables", "fdt")
+          }
+          lines = [
+              "U-Boot proper FIT extraction: VERIFIED",
+              f"Source binary: {src.name}",
+              f"Source binary SHA-256: {hashlib.sha256(blob).hexdigest()}",
+              f"FIT file offset: {fit_offset} (0x{fit_offset:x})",
+              f"FIT relative LBA: {fit_offset // 512}",
+              f"Absolute device LBA when image is written at seek=64: {absolute_lba}",
+              f"FIT FDT header totalsize: {fit_total}",
+              f"External data base: {data_base}",
+              f"Extracted FIT length (512-byte aligned): {fit_length}",
+              f"Extracted file: {fit_path}",
+              f"Default configuration: {default}",
+              f"Configuration: {config_summary}",
+              "",
+              "Images (each embedded SHA-256 verified):",
+          ]
+          for image in images:
+              lines.append(
+                  f"- {image['name']}: size={image['size']} "
+                  f"offset=0x{image['relative_offset']:x} "
+                  f"load={image['load']} entry={image['entry']} "
+                  f"type={image['type']} sha256={image['sha256']}"
+              )
+              if "fdt_model" in image:
+                  lines.append(
+                      f"  FDT model={image['fdt_model']}; "
+                      f"compatible={image['fdt_compatible']}; size={image['fdt_size']}"
+                  )
+          lines += [
+              "",
+              "Scope: extracted FIT only. The combined image's TPL/SPL/idbloader portion",
+              "is deliberately excluded; the existing eMMC SPL is to remain unchanged.",
+              "No TF/eMMC device was accessed or modified. No flashing was performed.",
+              "Board compatibility: NOT YET VERIFIED; the FIT control FDT identifies ROCK 3C.",
+          ]
+          Path("PROPER-FIT-EXTRACTION.txt").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+          file u-boot-proper-v2026.10-rock3c.itb
+
       - name: Upload verified candidate (no flashing)
         uses: actions/upload-artifact@v4
         with:
