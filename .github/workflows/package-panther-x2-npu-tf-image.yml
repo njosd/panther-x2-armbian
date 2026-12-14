@@ -86,30 +86,56 @@ jobs:
           }
           trap cleanup EXIT
           sudo udevadm settle
-          shopt -s nullglob
-          PARTS=("$LOOP"p*)
-          test "${#PARTS[@]}" -gt 0
+          echo "===== BASE IMAGE PARTITION TABLE ====="
+          sudo fdisk -l "$RAW"
+          echo "===== LOOP DEVICE TREE ====="
+          sudo lsblk -o NAME,PATH,SIZE,FSTYPE,LABEL,PARTLABEL,UUID,MOUNTPOINTS "$LOOP"
+          mapfile -t PARTS < <(sudo lsblk -lnpo NAME "$LOOP" | tail -n +2)
+          test "${#PARTS[@]}" -gt 0 || { echo "::error::No partition devices found for $LOOP"; exit 1; }
           for part in "${PARTS[@]}"; do
             name="$(basename "$part")"
             target="$MOUNT_ROOT/$name"
             sudo mkdir -p "$target"
-            sudo mount "$part" "$target" 2>/dev/null || true
+            echo "===== PROBE $part ====="
+            sudo blkid "$part" || true
+            if ! sudo mount -o ro "$part" "$target"; then
+              echo "Read-only mount failed for $part; trying default mount"
+              sudo mount "$part" "$target" || true
+            fi
+            if mountpoint -q "$target"; then
+              echo "Mounted $part at $target"
+              sudo find "$target" -maxdepth 3 \( -name os-release -o -name rk3566-panther-x2.dtb \) -print | head -80
+            else
+              echo "Not mountable: $part"
+            fi
           done
           ROOTS=()
           DTBS=()
           for m in "$MOUNT_ROOT"/*; do
             mountpoint -q "$m" || continue
-            if [ -s "$m/etc/os-release" ] && [ -d "$m/lib/modules/6.1.194-legacy-rockchip64" ]; then
+            if [ -s "$m/etc/os-release" ] && { [ -d "$m/lib/modules/6.1.194-legacy-rockchip64" ] || [ -d "$m/usr/lib/modules/6.1.194-legacy-rockchip64" ]; }; then
               ROOTS+=("$m")
             fi
-            while IFS= read -r f; do DTBS+=("$f"); done < <(sudo find "$m" -type f -path '*/rockchip/rk3566-panther-x2.dtb' -print)
+            while IFS= read -r f; do DTBS+=("$f"); done < <(sudo find -L "$m" -path '*/rockchip/rk3566-panther-x2.dtb' -print 2>/dev/null)
           done
-          test "${#ROOTS[@]}" -eq 1
-          test "${#DTBS[@]}" -eq 1
+          echo "Detected root filesystems: ${#ROOTS[@]}"
+          printf 'ROOT: %s\n' "${ROOTS[@]}"
+          echo "Detected Panther X2 DTBs: ${#DTBS[@]}"
+          printf 'DTB: %s\n' "${DTBS[@]}"
+          if [ "${#ROOTS[@]}" -ne 1 ] || [ "${#DTBS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one root filesystem and one Panther X2 DTB."
+            echo "===== MOUNT TREE ====="
+            sudo find "$MOUNT_ROOT" -maxdepth 3 -printf '%y %p -> %l\n' | head -200
+            exit 1
+          fi
           ROOTFS="${ROOTS[0]}"
           TARGET_DTB="${DTBS[0]}"
           ORIGINAL_SHA="$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')"
-          test "$ORIGINAL_SHA" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37"
+          echo "Original DTB SHA256: $ORIGINAL_SHA"
+          test "$ORIGINAL_SHA" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37" || {
+            echo "::error::Base image DTB hash differs from the audited NB #44 DTB."
+            exit 1
+          }
           sudo install -m 0644 "$MERGED_DTB" "$TARGET_DTB"
           test "$(sudo sha256sum "$TARGET_DTB" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
           sudo install -d -m 0755 "$ROOTFS/root/panther-npu"
