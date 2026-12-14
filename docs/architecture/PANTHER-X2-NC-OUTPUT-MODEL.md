@@ -74,6 +74,8 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 
 不得仅凭相同的 Linux 主/次版本号认定模块兼容。内核升级后，必须使用新内核对应的构建材料重新生成并验证模块包。
 
+**已核实的 Armbian 实现依据：** 固定框架 commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 `lib/functions/compilation/kernel-debs.sh` 中，`kernel_package_callback_linux_headers()` 会将内核构建树的 `.config`、`Module.symvers`、`include/config`、`include/generated` 与 `scripts` 等文件纳入 `linux-headers` 包。因此 NC 应提取同次 NB 产出的该 `.deb`，而不是重新构建内核或仅凭 release 字符串配对。参考：[固定版本 Armbian kernel-debs.sh](https://github.com/armbian/build/blob/3f3849bf50bfadff94d0d488eb968bdaf970dc72/lib/functions/compilation/kernel-debs.sh)。
+
 ## 5. 安装和设备安全边界
 
 - NPU 功能包只针对已存在的 Panther X2 Armbian 系统，不执行完整系统迁移，不运行 `armbian-install`。
