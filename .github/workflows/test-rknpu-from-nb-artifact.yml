@@ -137,6 +137,18 @@ jobs:
           git -C rknpu diff --check
           git -C rknpu diff --stat
 
+      - name: Build required host-side Kbuild helpers from packaged source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          # Debian headers packages carry the helper C sources but omit host binaries.
+          # Build only the two host tools required by this external-module path.
+          make -C "$KERNEL_HEADERS" scripts/basic/fixdep scripts/mod/modpost -j"$(nproc)"
+          test -x "$KERNEL_HEADERS/scripts/basic/fixdep"
+          test -x "$KERNEL_HEADERS/scripts/mod/modpost"
+
       - name: Build RKNPU against the existing NB headers package
         shell: bash
         run: |
