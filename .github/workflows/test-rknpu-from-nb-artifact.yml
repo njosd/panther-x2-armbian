@@ -117,11 +117,22 @@ jobs:
           [[ "$(git -C rknpu rev-parse HEAD)" == "$RKNPU_SOURCE_COMMIT" ]]
           for patch in \
             patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch \
-            patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch \
-            patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch; do
+            patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch; do
             git -C rknpu apply --check "$GITHUB_WORKSPACE/$patch"
             git -C rknpu apply "$GITHUB_WORKSPACE/$patch"
           done
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("rknpu/src/rknpu_drv.c")
+          text = source.read_text()
+          old = 'MODULE_IMPORT_NS("DMA_BUF");'
+          new = 'MODULE_IMPORT_NS(DMA_BUF);'
+          count = text.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one DMA_BUF namespace import, found {count}")
+          source.write_text(text.replace(old, new, 1))
+          print("Applied the verified NB 6.1 DMA_BUF namespace token fix.")
+          PY
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff --stat
