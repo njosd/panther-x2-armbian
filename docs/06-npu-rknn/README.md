@@ -8,6 +8,8 @@
 - [NPU 电源域与本地时钟路径静态审计](../PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md)：记录 SCMI clock、本地 CRU、genpd 和 candidate overlay 的静态关系及未决项。
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
 
+- [RK3566 Runtime 缺失与实机推理前置检查](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：本次实机确认 RKNPU 0.9.8 已加载绑定、renderD129 已注册，但系统未发现 RKNN Runtime；实际推理尚未验证。
+
 ## 当前判定
 
 | 项目 | 状态 |
