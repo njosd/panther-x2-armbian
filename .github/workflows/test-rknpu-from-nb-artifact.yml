@@ -34,6 +34,7 @@ jobs:
       HEADERS_ARTIFACT_NAME: ${{ inputs.headers_artifact_name || 'panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs' }}
       EXPECTED_HEADERS_SHA256: "d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861"
       KERNEL_RELEASE: "6.1.194-legacy-rockchip64"
+      KERNEL_PACKAGE_VERSION: "26.11.0-trunk"
       KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
       RKNPU_SOURCE_COMMIT: "a8792fe6b633f90cf2c6808267cac327537ab4cf"
     steps:
@@ -212,6 +213,80 @@ jobs:
             echo "Result: RKNPU module compiled against the existing NB headers artifact; no NB kernel rebuild."
           } > "$RUNNER_TEMP/build-evidence/BUILD-MANIFEST.txt"
 
+      - name: Build and validate the standalone RKNPU Debian package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          pkgroot="$RUNNER_TEMP/rknpu-package"
+          debdir="$RUNNER_TEMP/debian-package"
+          rm -rf "$pkgroot" "$debdir"
+          install -d "$pkgroot/DEBIAN" "$pkgroot/lib/modules/$KERNEL_RELEASE/updates/rknpu" "$pkgroot/usr/share/doc/panther-x2-rknpu"
+          install -m 0644 rknpu/rknpu.ko "$pkgroot/lib/modules/$KERNEL_RELEASE/updates/rknpu/rknpu.ko"
+          install -m 0644 "$RUNNER_TEMP/build-evidence/BUILD-MANIFEST.txt" "$pkgroot/usr/share/doc/panther-x2-rknpu/BUILD-MANIFEST.txt"
+          install -m 0644 "$RUNNER_TEMP/build-evidence/rknpu.ko.sha256" "$pkgroot/usr/share/doc/panther-x2-rknpu/rknpu.ko.sha256"
+          install -m 0644 /usr/share/common-licenses/GPL-2 "$pkgroot/usr/share/doc/panther-x2-rknpu/copyright"
+          cat > "$pkgroot/DEBIAN/control" <<EOF
+          Package: panther-x2-rknpu
+          Version: 0.9.8+nb6.1.194-1
+          Section: kernel
+          Priority: optional
+          Architecture: arm64
+          Maintainer: Panther X2 project <noreply@github.com>
+          Depends: linux-image-legacy-rockchip64 (= $KERNEL_PACKAGE_VERSION), kmod
+          Description: Rockchip NPU kernel driver for Panther X2 NB 6.1.194
+           External RKNPU kernel module built against the exact NB 6.1.194
+           kernel headers and symbol versions. This package does not include
+           RKNN userspace runtime or perform device-side activation.
+          EOF
+          cat > "$pkgroot/DEBIAN/preinst" <<EOF
+          #!/bin/sh
+          set -e
+          case "$1" in
+            install|upgrade)
+              if [ ! -d "/lib/modules/$KERNEL_RELEASE" ]; then
+                echo "Required kernel module directory /lib/modules/$KERNEL_RELEASE is missing." >&2
+                exit 1
+              fi
+              ;;
+          esac
+          exit 0
+          EOF
+          cat > "$pkgroot/DEBIAN/postinst" <<EOF
+          #!/bin/sh
+          set -e
+          if [ "$1" = configure ]; then
+            depmod -a "$KERNEL_RELEASE"
+          fi
+          exit 0
+          EOF
+          cat > "$pkgroot/DEBIAN/postrm" <<EOF
+          #!/bin/sh
+          set -e
+          case "$1" in
+            remove|purge)
+              depmod -a "$KERNEL_RELEASE" || true
+              ;;
+          esac
+          exit 0
+          EOF
+          chmod 0755 "$pkgroot/DEBIAN/preinst" "$pkgroot/DEBIAN/postinst" "$pkgroot/DEBIAN/postrm"
+          mkdir -p "$debdir"
+          deb="$debdir/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb"
+          dpkg-deb --build --root-owner-group "$pkgroot" "$deb"
+          [[ "$(dpkg-deb -f "$deb" Package)" == panther-x2-rknpu ]]
+          [[ "$(dpkg-deb -f "$deb" Version)" == "0.9.8+nb6.1.194-1" ]]
+          [[ "$(dpkg-deb -f "$deb" Architecture)" == arm64 ]]
+          dpkg-deb -f "$deb" Depends
+          dpkg-deb -c "$deb"
+          mkdir -p "$RUNNER_TEMP/package-check"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/package-check"
+          test -s "$RUNNER_TEMP/package-check/lib/modules/$KERNEL_RELEASE/updates/rknpu/rknpu.ko"
+          test -s "$RUNNER_TEMP/package-check/usr/share/doc/panther-x2-rknpu/BUILD-MANIFEST.txt"
+          sha256sum "$deb" | tee "$deb.sha256"
+          cp "$deb" "$RUNNER_TEMP/build-evidence/"
+          cp "$deb.sha256" "$RUNNER_TEMP/build-evidence/"
+          echo "Standalone RKNPU Debian package built and payload verified; it has not been installed on Panther X2."
+
       - name: Upload RKNPU build evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -220,5 +295,6 @@ jobs:
           path: |
             ${{ runner.temp }}/build-evidence/
             rknpu/rknpu.ko
+            ${{ runner.temp }}/debian-package/*.deb
           if-no-files-found: warn
           retention-days: 30
