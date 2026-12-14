@@ -99,6 +99,8 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **已确认：** NPU 选项默认关闭；关闭时 NB 行为不变。
 - **已确认：** 不采用 `armbian-install` 将 TF 系统整体迁移到 eMMC。
 - **已实现（第一步）：** NB workflow 已增加 `include_npu_support`（默认 `false`）与 `npu_delivery_mode`（`separate` / `bundle`）两个手动触发输入；NPU 选项开启时目前会 fail-closed 停止，避免误用独立审计 workflow 的固定版本模块。
-- **待实现：** 从同一次 Armbian-native NB 构建中导出最终 `.config`、`Module.symvers`、kernel release / ABI provenance，并让 RKNPU 包流程消费这些材料；随后实现 NPU Debian 包、分离/整合 artifact 发布。
+- **实现中（分支 `nc-abi-exporter`，尚未合并/实测）：** 已增加 `export-kernel-build-inputs.sh`，从本次 NB 输出的 `linux-headers` `.deb` 提取 `.config`、`Module.symvers` 和内核头文件树；并增加合成 Debian 包回归测试及条件导出/上传步骤。该步骤仅在 NPU 选项开启时执行，默认 NB 路径不变。
+- **待验证：** 回归测试尚未在 CI 运行；需用真实 NB 产物确认 Armbian headers 包的 release 路径、文件清单和外部模块编译能力。验证通过后，再接入 RKNPU 模块构建与 Debian 包生成。
+- **待实现：** RKNPU Debian 包、分离/整合 artifact 发布。
 - **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
