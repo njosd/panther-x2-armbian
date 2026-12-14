@@ -158,10 +158,21 @@ jobs:
           set -Eeuo pipefail
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          # The packaged headers remain the output tree: preserve its exact
-          # .config, Module.symvers and generated ABI files. Use the complete,
-          # matching source checkout for all source-side Kbuild inputs.
-          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" prepare -j"$(nproc)"
+          # NB's packaged release suffix is part of the module ABI. The
+          # shallow source checkout would otherwise add a git-derived "+".
+          export LOCALVERSION="-legacy-rockchip64"
+          export LOCALVERSION_AUTO=n
+          expected_release="$(make -s -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" kernelrelease)"
+          echo "Computed kernel release before prepare: $expected_release"
+          [[ "$expected_release" == "$KERNEL_RELEASE" ]] || {
+            echo "::error::Kbuild release does not match the NB headers ABI."
+            exit 1
+          }
+          # Use the complete matching source tree with NB's exact headers as O=.
+          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" prepare -j"$(nproc)"
+          actual_release="$(cat "$KERNEL_HEADERS/include/generated/utsrelease.h")"
+          echo "Generated UTS release: $actual_release"
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KERNEL_HEADERS/include/generated/utsrelease.h"
           test -x "$KERNEL_HEADERS/scripts/basic/fixdep"
           test -x "$KERNEL_HEADERS/scripts/mod/modpost"
           test -s "$KERNEL_HEADERS/Module.symvers"
@@ -174,7 +185,9 @@ jobs:
           exec > >(tee "$RUNNER_TEMP/build-evidence/rknpu-build.log") 2>&1
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
-          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" M="$GITHUB_WORKSPACE/rknpu" modules -j"$(nproc)"
+          export LOCALVERSION="-legacy-rockchip64"
+          export LOCALVERSION_AUTO=n
+          make -C "$KERNEL_SOURCE_TREE" O="$KERNEL_HEADERS" LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" M="$GITHUB_WORKSPACE/rknpu" modules -j"$(nproc)"
           test -s rknpu/rknpu.ko
           if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' "$RUNNER_TEMP/build-evidence/rknpu-build.log"; then
             echo "::error::MODPOST reported unresolved symbols."
