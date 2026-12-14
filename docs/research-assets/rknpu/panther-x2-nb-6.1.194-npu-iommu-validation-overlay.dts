@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Panther X2 / NB 6.1.194 RKNPU validation overlay.
+ *
+ * VALIDATION ONLY: this file is for offline DTBO compile/merge checks.
+ * It is not an approved deployment overlay and must not be applied to
+ * the running Panther X2 until a separate, explicitly authorized test.
+ *
+ * Compared with the upstream candidate:
+ * - SCMI CLOCK NPU ID is written as numeric ID 2 (verified on Panther).
+ * - NB 6.1.194 IOMMU compatible is used and the NPU IOMMU path is enabled.
+ * - No OPP table, voltage entries, assigned clock rate, or reserved-memory
+ *   carveout is added. DVFS remains disabled in the current module build.
+ */
+
+ /dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rk3568-cru.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/power/rk3568-power.h>
+
+/* NB 6.1.194 already implements this RK3568 NPU genpd ID. */
+&power {
+	pd_npu: power-domain@6 {
+		reg = <RK3568_PD_NPU>;
+		clocks = <&cru ACLK_NPU_PRE>,
+			 <&cru HCLK_NPU_PRE>,
+			 <&cru PCLK_NPU_PRE>;
+		pm_qos = <&qos_npu>;
+	};
+};
+
+/* NPU clock ID 2 is confirmed by Panther SCMI CLOCK_RATE_GET trace. */
+&{/} {
+	npu@fde40000 {
+		compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";
+		reg = <0x00 0xfde40000 0x00 0x10000>;
+		interrupts = <GIC_SPI 151 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "npu_irq";
+		clocks = <&scmi_clk 2>,
+			 <&cru CLK_NPU>,
+			 <&cru ACLK_NPU>,
+			 <&cru HCLK_NPU>;
+		clock-names = "scmi_clk", "clk", "aclk", "hclk";
+		resets = <&cru SRST_A_NPU>, <&cru SRST_H_NPU>;
+		reset-names = "srst_a", "srst_h";
+		power-domains = <&power RK3568_PD_NPU>;
+		rknpu-supply = <&vdd_npu>;
+		iommus = <&rknpu_mmu>;
+		status = "okay";
+	};
+
+	/*
+	 * NB 6.1.194 matches "rockchip,rk3568-iommu".
+	 * The NPU and IOMMU share SPI 151; both drivers request IRQF_SHARED.
+	 */
+	rknpu_mmu: iommu@fde4b000 {
+		compatible = "rockchip,rk3568-iommu";
+		reg = <0x00 0xfde4b000 0x00 0x40>;
+		interrupts = <GIC_SPI 151 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "rknpu_mmu";
+		clocks = <&cru ACLK_NPU>, <&cru HCLK_NPU>;
+		clock-names = "aclk", "iface";
+		power-domains = <&power RK3568_PD_NPU>;
+		#iommu-cells = <0>;
+		status = "okay";
+	};
+};
