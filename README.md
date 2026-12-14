@@ -23,6 +23,10 @@
 - 主 Etcher Artifact：`16656182204`
 - 当前实机验证介质：eMMC，6.1.194 已成功启动；旧系统数据状态未验证。
 
+## NC 构建与交付模型
+
+- [NC：NB 扩展构建与三种交付形式](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NPU 默认关闭；开启后支持基础镜像与 NPU 包分离交付，或将两者封装为一个整合下载包。该文档是已确认的目标规格，workflow 与 NPU 包流程尚待实现。
+
 ## RGA / RKNPU 实施架构
 
 - [项目 C 实施架构与计划：NB 稳定底座、RGA 原生模块、RKNPU 独立 Debian 包](docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)
