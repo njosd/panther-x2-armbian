@@ -137,6 +137,30 @@ jobs:
           git -C rknpu diff --check
           git -C rknpu diff --stat
 
+      - name: Restore exact kernel modpost helper sources omitted by the headers package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source_tree="$RUNNER_TEMP/kernel-source"
+          git init "$source_tree"
+          git -C "$source_tree" remote add origin https://github.com/unifreq/linux-6.1.y.git
+          git -C "$source_tree" sparse-checkout init --cone
+          git -C "$source_tree" sparse-checkout set scripts/mod
+          git -C "$source_tree" fetch --depth=1 origin "$KERNEL_SOURCE_COMMIT"
+          git -C "$source_tree" checkout --detach FETCH_HEAD
+          [[ "$(git -C "$source_tree" rev-parse HEAD)" == "$KERNEL_SOURCE_COMMIT" ]]
+          # Reuse the exact NB kernel source revision; restore only the host-side
+          # modpost helper sources absent from the packaged headers tree.
+          cp -a "$source_tree/scripts/mod/." "$KERNEL_HEADERS/scripts/mod/"
+          for f in Makefile modpost.c modpost.h file2alias.c sumversion.c mk_elfconfig.c devicetable-offsets.c empty.c list.h; do
+            test -s "$KERNEL_HEADERS/scripts/mod/$f" || {
+              echo "::error::Missing restored modpost source: $f"
+              exit 1
+            }
+          done
+          sha256sum "$KERNEL_HEADERS/scripts/mod/Makefile" "$KERNEL_HEADERS/scripts/mod/modpost.c" "$KERNEL_HEADERS/scripts/mod/file2alias.c" "$KERNEL_HEADERS/scripts/mod/sumversion.c"
+          echo "Restored scripts/mod from exact NB kernel source commit: $KERNEL_SOURCE_COMMIT"
+
       - name: Build required host-side Kbuild helpers from packaged source
         shell: bash
         run: |
