@@ -151,6 +151,19 @@ jobs:
           VERMAGIC="$(modinfo -F vermagic "$MODULE")"
           echo "RKNPU module vermagic: $VERMAGIC"
           test "${VERMAGIC%% *}" = "6.1.194-legacy-rockchip64" || { echo "::error::RKNPU module vermagic does not match target kernel."; exit 1; }
+          PKG_MANIFEST="$EXTRACT/usr/share/doc/panther-x2-rknpu/BUILD-MANIFEST.txt"
+          test -s "$PKG_MANIFEST" || { echo "::error::RKNPU build provenance manifest missing from package."; exit 1; }
+          mapfile -t KCFG_FILES < <(sudo find "$MOUNT_ROOT" -type f -name "config-6.1.194-legacy-rockchip64" -print)
+          test "${#KCFG_FILES[@]}" -eq 1 || { echo "::error::Expected exactly one boot kernel config file, found ${#KCFG_FILES[@]}."; printf "%s\\n" "${KCFG_FILES[@]}"; exit 1; }
+          KCFG="${KCFG_FILES[0]}"
+          EXPECTED_CONFIG_SHA="$(sed -n 's/^Kernel config SHA256: //p' "$PKG_MANIFEST")"
+          ACTUAL_CONFIG_SHA="$(sudo sha256sum "$KCFG" | awk '{print $1}')"
+          echo "RKNPU build kernel config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 boot kernel config SHA256: $ACTUAL_CONFIG_SHA"
+          test -n "$EXPECTED_CONFIG_SHA" && test "$ACTUAL_CONFIG_SHA" = "$EXPECTED_CONFIG_SHA" || { echo "::error::NB #44 kernel config differs from the exact headers used to build RKNPU."; exit 1; }
+          for required in CONFIG_ARM_SCMI_PROTOCOL=y CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
+            grep -Fxq "$required" "$KCFG" || { echo "::error::Required NPU kernel config missing: $required"; exit 1; }
+          done
           echo "===== VERIFY EVERY NB #44 DTB COPY ====="
           for dtb in "${DTBS[@]}"; do
             hash="$(sudo sha256sum "$dtb" | awk '{print $1}')"
