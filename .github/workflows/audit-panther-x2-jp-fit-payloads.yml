@@ -1,0 +1,103 @@
+name: Audit Panther X2 active TF FIT payloads
+
+on:
+  push:
+    paths:
+      - ".github/workflows/audit-panther-x2-jp-fit-payloads.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract-fit-payloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract and verify every external FIT image payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler file
+          src="docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb"
+          test -f "$src"
+          mkdir -p audit-fit/extracted audit-fit/report
+          test "$(stat -c '%s' "$src")" = "1464832"
+          echo "a1ae35a8522e4353611042e62c3b7b7eaa7e4b6955bae5e5c4f8499500dbfdce  $src" | sha256sum -c -
+          dtc -I dtb -O dts -o audit-fit/report/fit.dts "$src" 2>audit-fit/report/dtc-warnings.txt
+          python3 - <<'PY'
+          import hashlib, re, struct
+          from pathlib import Path
+
+          src = Path("docs/research-assets/bootloader/panther-x2/JP-TvBox-U-Boot/u-boot.itb")
+          blob = src.read_bytes()
+          dts = Path("audit-fit/report/fit.dts").read_text()
+          fdt_total = struct.unpack_from(">I", blob, 4)[0]
+          data_base = (fdt_total + 0xff) & ~0xff
+          report = [
+              f"FIT size: {len(blob)}",
+              f"FDT totalsize: 0x{fdt_total:x}",
+              f"External data base: 0x{data_base:x}",
+              "",
+          ]
+          images = re.search(r"\bimages\s*\{(.*?)\n\s*\};\s*\n\s*configurations", dts, re.S)
+          if not images:
+              raise SystemExit("FIT images node not found")
+          body = images.group(1)
+          nodes = list(re.finditer(r"^\s*([A-Za-z0-9,_-]+)\s*\{", body, re.M))
+          for i, match in enumerate(nodes):
+              name = match.group(1)
+              start = match.end()
+              depth, end = 1, start
+              while end < len(body) and depth:
+                  if body[end] == "{": depth += 1
+                  elif body[end] == "}": depth -= 1
+                  end += 1
+              block = body[start:end-1]
+              def scalar(prop):
+                  hit = re.search(rf"{prop}\s*=\s*<([^>]+)>", block)
+                  return int(hit.group(1).split()[0], 16) if hit else None
+              size, rel = scalar("data-size"), scalar("data-offset")
+              if size is None or rel is None:
+                  report.append(f"{name}: embedded/non-external data; skipped")
+                  continue
+              offset = data_base + rel
+              data = blob[offset:offset+size]
+              if len(data) != size:
+                  raise SystemExit(f"{name}: truncated payload")
+              h = re.search(r"hash\s*\{.*?value\s*=\s*<([^>]+)>", block, re.S)
+              if not h:
+                  raise SystemExit(f"{name}: embedded hash missing")
+              expected = b"".join(int(x, 16).to_bytes(4, "big") for x in h.group(1).split()).hex()
+              actual = hashlib.sha256(data).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"{name}: SHA-256 mismatch: {actual} != {expected}")
+              out = Path(f"audit-fit/extracted/{name}.bin")
+              out.write_bytes(data)
+              report.extend([
+                  f"{name}: offset=0x{offset:x} size=0x{size:x} ({size})",
+                  f"  sha256={actual}",
+                  f"  embedded FIT hash=VERIFIED",
+                  f"  output={out}",
+              ])
+          Path("audit-fit/report/payloads.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
+          PY
+          for f in audit-fit/extracted/*.bin; do
+            base="$(basename "$f" .bin)"
+            file "$f" > "audit-fit/report/$base-file.txt"
+            strings -a -tx "$f" > "audit-fit/report/$base-strings.txt"
+          done
+          grep -RniE 'clk_scmi|SCMI|NPU|rockchip|pmu_bus_idle|PVTPLL' audit-fit/report/*-strings.txt > audit-fit/report/scmi-npu-string-hits.txt || true
+      - name: Upload complete FIT payload audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-active-tf-fit-payload-audit
+          path: audit-fit/
+          if-no-files-found: error
+          retention-days: 30
