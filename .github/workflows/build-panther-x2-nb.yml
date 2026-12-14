@@ -40,7 +40,19 @@ on:
         default: "JP-TvBox U-Boot"
         options:
           - "JP-TvBox U-Boot"
-          - "116 U-Boot"
+          - "116 U-Boot"      include_npu_support:
+        description: "是否额外构建 NPU 功能安装包（当前仅开放输入；包流程完成前选择是会安全停止）"
+        type: boolean
+        required: true
+        default: false
+      npu_delivery_mode:
+        description: "NPU 交付方式（仅 include_npu_support=true 时生效）"
+        type: choice
+        required: true
+        default: "separate"
+        options:
+          - "separate"
+          - "bundle"
   push:
     branches:
       - main
@@ -50,6 +62,7 @@ on:
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "scripts/panther-x2-nb/**"
       - "tests/panther-x2-nb/**"
+      - "docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md"
 
 permissions:
   contents: read
@@ -65,6 +78,8 @@ env:
   KERNEL_VERSION_NUMBER: ${{ inputs.kernel_version_number || '' }}
   DTS_CHOICE: ${{ inputs.dts_choice == '使用 Panther X2 DTS A 版' && 'a_version' || 'kernel_default' }}
   UBOOT_VARIANT: ${{ inputs.uboot_choice == '116 U-Boot' && 'uboot_116' || 'jp_tvbox' }}
+  INCLUDE_NPU_SUPPORT: ${{ inputs.include_npu_support || false }}
+  NPU_DELIVERY_MODE: ${{ inputs.npu_delivery_mode || 'separate' }}
   ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
 
 jobs:
@@ -97,6 +112,25 @@ jobs:
             echo "错误：U-Boot 选择无效。" >&2
             exit 2
           }
+          [[ "$INCLUDE_NPU_SUPPORT" == "true" || "$INCLUDE_NPU_SUPPORT" == "false" ]] || {
+            echo "错误：NPU 支持选项无效。" >&2
+            exit 2
+          }
+          [[ "$NPU_DELIVERY_MODE" == "separate" || "$NPU_DELIVERY_MODE" == "bundle" ]] || {
+            echo "错误：NPU 交付方式无效。" >&2
+            exit 2
+          }
+
+      # Fail closed until this exact NB build exports and supplies its kernel ABI inputs.
+      - name: Guard incomplete NPU package pipeline
+        if: env.INCLUDE_NPU_SUPPORT == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "::error::NPU package generation is not integrated with this NB build yet."
+          echo "The standalone RKNPU audit rebuilds a fixed kernel independently."
+          echo "NC will enable this option after exact NB ABI inputs are exported and consumed."
+          exit 2
 
       - name: Run kernel source resolver regression tests
         shell: bash
