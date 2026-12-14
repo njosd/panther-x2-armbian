@@ -44,7 +44,6 @@ HEADER_DEB="${header_packages[0]}"
 PACKAGE_NAME="$(dpkg-deb -f "$HEADER_DEB" Package)"
 PACKAGE_VERSION="$(dpkg-deb -f "$HEADER_DEB" Version)"
 PACKAGE_ARCH="$(dpkg-deb -f "$HEADER_DEB" Architecture)"
-PACKAGE_KERNEL_VERSION="$(dpkg-deb -f "$HEADER_DEB" Armbian-Kernel-Version 2>/dev/null || true)"
 
 [[ "$PACKAGE_NAME" == linux-headers-* ]] || {
   echo "Unexpected Debian package name: $PACKAGE_NAME" >&2
@@ -54,11 +53,6 @@ PACKAGE_KERNEL_VERSION="$(dpkg-deb -f "$HEADER_DEB" Armbian-Kernel-Version 2>/de
   echo "Expected arm64 kernel headers, got: $PACKAGE_ARCH" >&2
   exit 1
 }
-[[ "$PACKAGE_KERNEL_VERSION" == "$EXPECTED_KERNEL_VERSION" ]] || {
-  echo "Headers package kernel version mismatch: expected $EXPECTED_KERNEL_VERSION, got $PACKAGE_KERNEL_VERSION" >&2
-  exit 1
-}
-
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
 dpkg-deb -x "$HEADER_DEB" "$STAGING"
@@ -100,7 +94,7 @@ install -m 0644 "$HEADERS_DIR/Module.symvers" "$OUTPUT_DIR/Module.symvers"
   echo "Debian package: $PACKAGE_NAME"
   echo "Debian package version: $PACKAGE_VERSION"
   echo "Debian package architecture: $PACKAGE_ARCH"
-  echo "Armbian kernel version field: $PACKAGE_KERNEL_VERSION"
+  echo "Kernel version verified from headers directory: $KERNEL_RELEASE"
   echo "Kernel release: $KERNEL_RELEASE"
   echo "Kernel source commit: $KERNEL_SOURCE_COMMIT"
   echo "Armbian framework commit: $ARMBIAN_COMMIT"
