@@ -108,6 +108,10 @@
 5. 不因目录整理删除旧文件；历史路径保留或提供映射。
 6. 大型镜像和构建产物不直接提交 Git；使用 Actions Artifacts/Releases，并记录 Run、Artifact、SHA-256。
 
+## NPU / RKNN 验证进展（2026-12-14）
+
+- [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：Linux 6.1.194 / TF SU08G 上 RKNPU 模块加载、platform binding 和 DRM render node 已验证；当前 CI 构建显式禁用 devfreq。RKNN Runtime、模型兼容性与真实推理仍未验证。专题入口见 [06-npu-rknn](06-npu-rknn/README.md)。
+
 ## Docker 与本地存储（2026-12-13）
 
 - [Panther X2 Docker / TF 数据根目录基线与验收报告](reports/2026-12/PANTHER-X2-DOCKER-TF-DATA-ROOT-BASELINE-20261213.md)：记录 Docker Engine/containerd/runc 版本、eMMC 程序与 TF 数据分离、Docker/containerd 数据目录及 TF 挂载保护。后续已完成 Sun-Panel 2.0.2 正式恢复和 Portainer CE 2.45.5 初始化/本机 Docker 接管；测试容器保留为停止状态。
