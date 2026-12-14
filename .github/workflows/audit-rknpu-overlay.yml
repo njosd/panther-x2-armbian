@@ -122,8 +122,14 @@ jobs:
             echo "::error::Validation overlay unexpectedly adds OPP or assigned clock rate"
             exit 1
           fi
-          if fdtget -l "$merged" /reserved-memory | grep -qx rknpu; then
-            echo "::error::Validation overlay unexpectedly adds an NPU reserved-memory carveout"
+          reserved="/reserved-memory/rknpu"
+          test "$(fdtget -t s "$merged" "$reserved" status)" = "disabled"
+          if fdtget -p "$merged" "$reserved" | grep -qx reg; then
+            echo "::error::Existing rknpu reserved-memory node unexpectedly has a fixed physical region"
+            exit 1
+          fi
+          if fdtget -p "$merged" "$npu" | grep -qx memory-region; then
+            echo "::error::NPU node unexpectedly references reserved memory"
             exit 1
           fi
 
