@@ -89,3 +89,17 @@ Rockchip《RK3566 Hardware Design Guide V1.1.0》§2.1.5 给出普通 BootROM �
 3. 纯 TF 镜像可用于替换/测试 TF 上的 proper、kernel、DTB、initrd、rootfs，但必须保留与当前 eMMC SPL 相容的启动布局。
 4. 新 U-Boot proper 测试应围绕 TF LBA16384 的 FIT 阶段另行构建；先验证 ROCK 3C 候选如何拆分/重打包为 Panther X2 兼容的 FIT，不能直接写入候选整合 `.bin`。
 5. 不更新 eMMC 启动区，除非用户另行明确授权，并且恢复路径、备份校验、板级 DDR/PMIC/存储兼容性已先审查。
+
+
+## 七、U-Boot v2026.10 proper-only 提取进展（2026-12-14）
+
+按此前 SPL 版本对照结论，eMMC 现有 SPL 固定保留，不作为本轮升级对象。已验证的 ROCK 3C RK3566 v2026.10 整合镜像中，proper FIT 位于镜像相对 LBA16320；整合镜像按 LBA64 起写时，恰好对应设备绝对 LBA16384。
+
+已从上游签名与 SLSA 验证通过的候选整合镜像中独立提取 FIT，大小 1,141,248 bytes，SHA-256 为 `178bb13f2ceff58e22d8cade527de14099571d4f8e268ce5f3edfe8b22ba3280`。五个 FIT payload 的内嵌 SHA-256 均通过。候选 FIT control FDT 仍标识 Radxa ROCK 3C，故目前只确认位置与封装结构，不代表 Panther X2 板级兼容。
+
+完整静态分析见：
+- `docs/reports/2026-12/PANTHER-X2-UBOOT-V2026.10-PROPER-FIT-EXTRACTION-20261214.md`
+- GitHub Actions run: https://github.com/njosd/panther-x2-armbian/actions/runs/49203971292
+- Artifact: https://github.com/njosd/panther-x2-armbian/actions/runs/49203971292/artifacts/16713394351
+
+未写 TF/eMMC，未更换 eMMC SPL，未进行实机启动。
