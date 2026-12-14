@@ -1,5 +1,8 @@
 # Panther X2 RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录
 
+> **后续状态更新：** 本报告 §7 的“先核对 Runtime、尚未执行推理”是当时的阶段性状态。2026-12-14 后续已使用 RKNN Runtime 2.3.2 实测：rknn_init()=0、rknn_inputs_set()=0、rknn_run()=-1 / failed submit，随后约 6 秒超时并执行 soft reset。详见 [RKNN inference and reset test report](PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)。
+
+
 日期：2026-12-14
 
 ## 1. 本次实机基线
