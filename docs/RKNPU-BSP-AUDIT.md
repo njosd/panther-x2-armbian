@@ -878,3 +878,16 @@ NPU/GPU 共享的 12 项频率描述表为 100 MHz 至 1.2 GHz。实机 NPU CLOC
 7. `CLK_NPU` 的第二个 parent 名称是 `npu_pvtpll_out`，在该 NB kernel tree 中未找到同名 clock provider；SCMI clock 实际注册名为 `clk_scmi_npu`。当前不能假设两者自动连接，需要只读确认运行时 parent/alias。
 
 **当前下一步：** 先只读检查当前运行系统的 `clk_npu` parent 与 NPU PMU power/status/idle/ack 状态；再离线修复并编译验证 overlay 的 SCMI index 定义和 clock parent 关系。继续不加载模块、不应用 overlay、不发送 NPU RATE_SET / CONFIG_SET。
+
+
+### 13. Panther X2 live CCF / PMU read-only result（2026-12-14）
+
+实机检查记录见 [`PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md`](PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md) 第 9 节。
+
+- `clk_npu` 当前 parent = `clk_npu_pre_ndft`；`clk_npu_pre_ndft` parent = `clk_npu_src`；`clk_npu_src` parent = `npll`。当前报告的核心时钟路径为 NPLL -> `clk_npu_src` -> `clk_npu_pre_ndft` -> `clk_npu`。
+- `clk_npu_pvtpll` 虽出现在 `clk_npu_pre_ndft` 子节点下，但不是当前 `clk_npu` 的 parent。不得据此称当前 NPU 已使用 PVTPLL。
+- `clk_npu` 报告 600 MHz；`clk_scmi_npu` 报告 594 MHz。相关 NPU clock prepare/enable 计数均为 0。
+- PMU debugfs 只找到 `dummy-power-management@0x00000000fdd90000`（name=nodev），没有读到真实 NPU PMU power/status/NIU idle/ACK 寄存器值。
+- 因此尚无实机证据证明 NPU 电源域已上电、NIU 已退出 idle 或 NPU 可执行计算。
+
+下一步只读核对 live DT 的 CRU clock provider 输出/alias 与 candidate overlay 的 `npu_pvtpll_out` parent 引用是否匹配；不加载模块、不应用 overlay、不直接读写 PMU 物理地址，也不发送 SCMI RATE_SET / CONFIG_SET。
