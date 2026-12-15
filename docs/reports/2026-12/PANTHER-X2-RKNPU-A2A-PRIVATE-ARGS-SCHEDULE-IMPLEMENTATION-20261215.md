@@ -23,7 +23,8 @@
 4. **schedule 改为返回 int。** 进入时在 `irq_lock` 下检查 READY 并增加 `schedule_inflight`；IOMMU get 失败直接返回其错误，不进入旧 abort 的无条件 domain_put。
 5. **IOMMU ref 所有权。** 仅当 get 成功且第二次 READY 检查通过、job 真正进入 todo_list 时设置 `iommu_ref_held=true`。若 freeze 在 get 与入队之间发生，则 schedule 自己 put 刚取得的 ref 并返回 `-EBUSY`。
 6. **schedule drain。** 设备增加 `schedule_inflight/schedule_wait`；A3a recovery_begin 发布 FREEZING 后，除等待 dispatch-inflight 外还等待 schedule-inflight 归零。
-7. **AUTO core 选择同步。** 对 `task_num` 的读取纳入 `irq_lock`，避免与 queue insertion/IRQ completion 更新并发读取。入队和触发 job_next 前先保存 core_mask 到局部变量，避免异步 job 在早期 IRQ 完成并触发 cleanup 后，schedule 循环再次解引用 job。
+7. **AUTO core 选择同步。** schedule 在 `irq_lock` 下读取 `task_num`，并在 dispatch 前保存 core_mask 局部副本，避免早期 IRQ cleanup 后再次解引用 job。
+8. **NONBLOCK schedule 生命周期屏障。** 每个 job 初始化 `schedule_done`；异步 `cleanup_work` 先等待该 completion。schedule 在完成 ABI 输出回写、且不再访问 job 后才 `complete_all()`。schedule 另外返回 `queued` 状态，使调用方区分未入队错误（直接释放）与已入队 commit 错误（走 abort）。
 
 ## 仍未解决的边界
 
@@ -32,7 +33,8 @@
 - queued-only 与 active/dispatching timeout 的区分及 device-wide recovery 尚未实现。
 - DMA_HEAP object 的 job lifetime 引用仍未证明；本轮仅以固定 NB GEM 配置作为构建目标，不能据此宣称 DMA_HEAP quarantine 安全。
 - 旧 NONBLOCK timeout-clean 仍有独立 reset/cleanup 行为，后续由 A4 统一。
-- 本补丁只在 CI 通过 apply、静态检查、目标内核构建、模块编译和 strict modpost 后，才能标记为编译通过；编译通过也不代表运行时恢复正确。
+- CI run `49540565373`：patch 0001–0006 apply、两个精确源变换脚本、静态断言均已通过；截至本记录，ARM64 构建依赖安装中，目标内核构建与模块 strict modpost 尚未开始/完成。不能标记为编译通过。
+- 0007 的独立 diff 已不再用于工作流；completion barrier 已合并进 `apply-a2a-schedule.py` 和 job-header 脚本，以固定源码锚点执行。
 
 ## 安全边界
 
