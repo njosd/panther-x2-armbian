@@ -17,15 +17,15 @@ are infrastructure only.
 ---
  src/include/rknpu_drv.h   | 17 +++++++++++++++
  src/include/rknpu_reset.h |  3 +++
- src/rknpu_drv.c           |  6 ++++++
+ src/rknpu_drv.c           | 12 ++++++++++
  src/rknpu_job.c           | 16 ++++++++++----
  src/rknpu_reset.c         | 54 +++++++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 92 insertions(+), 4 deletions(-)
+ 5 files changed, 98 insertions(+), 4 deletions(-)
 
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 --- a/src/include/rknpu_drv.h
 +++ b/src/include/rknpu_drv.h
-@@ -10,6 +10,9 @@
+@@ -10,10 +10,13 @@
  #include <linux/completion.h>
  #include <linux/device.h>
  #include <linux/kref.h>
@@ -81,38 +81,40 @@ diff --git a/src/include/rknpu_reset.h b/src/include/rknpu_reset.h
 diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 --- a/src/rknpu_drv.c
 +++ b/src/rknpu_drv.c
-@@ -1197,6 +1197,8 @@
- 					       IRQF_SHARED, dev_name(dev),
- 					       rknpu_dev);
+@@ -1197,9 +1197,11 @@
+ 				       IRQF_SHARED, dev_name(dev),
+ 				       rknpu_dev);
  			if (ret < 0) {
-@@ -1205,6 +1207,8 @@
+ 				LOG_DEV_ERROR(dev, "request %s failed: %d\n",
+ 					      config->irqs[i].name, ret);
  				return ret;
  			}
 +			rknpu_dev->irq_nums[i] = irq;
 +			rknpu_dev->irq_registered[i] = true;
  		}
  	} else {
-@@ -1215,6 +1219,8 @@
+@@ -1215,9 +1217,11 @@
  				       IRQF_SHARED, dev_name(dev), rknpu_dev);
  		if (ret < 0) {
-@@ -1220,6 +1226,8 @@
+ 			LOG_DEV_ERROR(dev, "request irq failed: %d\n", ret);
  			return ret;
  		}
 +		rknpu_dev->irq_nums[0] = irq;
 +		rknpu_dev->irq_registered[0] = true;
  	}
  #else
-@@ -1235,6 +1243,8 @@
+@@ -1235,9 +1239,11 @@
  				       IRQF_SHARED, dev_name(dev), rknpu_dev);
  		if (ret < 0) {
-@@ -1240,6 +1250,8 @@
+ 			LOG_DEV_ERROR(dev, "request %s failed: %d\n",
+ 				      config->irqs[i].name, ret);
  			return ret;
  		}
 +		rknpu_dev->irq_nums[i] = irq;
 +		rknpu_dev->irq_registered[i] = true;
  	}
  #endif
-@@ -1453,6 +1465,9 @@
+@@ -1453,6 +1459,9 @@
  	spin_lock_init(&rknpu_dev->lock);
  	spin_lock_init(&rknpu_dev->irq_lock);
  	mutex_init(&rknpu_dev->power_lock);
@@ -142,15 +144,18 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
  		return;
  	}
-@@ -459,8 +453,12 @@ static void rknpu_job_next(struct rknpu_device *rknpu_dev, int core_index)
+@@ -457,6 +451,7 @@ static void rknpu_job_next(struct rknpu_device *rknpu_dev, int core_index)
+ 	list_del_init(&job->head[core_index]);
+ 	subcore_data->job = job;
  	job->hw_commit_time = ktime_get();
  	job->hw_recoder_time = job->hw_commit_time;
 +	atomic_inc(&rknpu_dev->dispatch_inflight);
  	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
  
  	if (atomic_dec_and_test(&job->run_count))
+@@ -465,6 +460,9 @@ static void rknpu_job_next(struct rknpu_device *rknpu_dev, int core_index)
  		rknpu_job_commit(job);
-+
+ 
 +	if (atomic_dec_and_test(&rknpu_dev->dispatch_inflight))
 +		wake_up_all(&rknpu_dev->dispatch_wait);
  }
