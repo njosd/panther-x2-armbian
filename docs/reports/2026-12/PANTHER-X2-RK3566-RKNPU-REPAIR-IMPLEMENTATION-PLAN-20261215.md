@@ -444,3 +444,14 @@ Patch 0005 已再次逐段复核：READY 检查、队列摘链、slot 设置和 
 固定源码确认 IOMMU domain get 成功才增加设备级 refcount；失败/超时不增加。job 必须显式记录成功取得的 ref，quarantine 必须保留 ref，直至确认 DMA 停止。IRQ completion 还包含 PC 分段任务在 IRQ handler 内直接续交的路径，因此 terminal ownership 不能以第一次 IRQ 到达为界；需协调 continuation claim 并在 recovery 中 synchronize_irq。实施拆分为 A2a（私有 args、schedule admission/ref ownership/inflight）与 A2b（terminal owner、detach、device-wide recovery/quarantine），详见 A2/A3 lifecycle design 第 11 节。
 
 A2a 参数私有化边界已由固定源码核实：DRM GEM 与 DMA_HEAP 最终均进入共同 submit 层，统一私有 args 可在该层显式回写同步 ABI 输出（task_counter、hw_elapse_time、AUTO core_mask、fence_fd）；NONBLOCK 不得回写已失效的调用方参数指针。详见 A2/A3 lifecycle design 第 12 节。
+
+## 22. A2a 私有参数与 schedule ownership 候选补丁（2026-12-15）
+
+- 实施记录：[A2a 私有参数与 schedule ownership](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，提交 `771406d07f23095c7870d5ca57dbdc637149b10a`。
+- 变更：同步/NONBLOCK args 统一私有快照；仅回写 task_counter、hw_elapse_time、AUTO core_mask、fence_fd；schedule 改为 int 返回；IOMMU get 成功后再次检查 READY 才入队并标记 iommu_ref_held；freeze 等待 schedule_inflight 与 dispatch_inflight。
+- AUTO core 负载选择的 task_num 读取也纳入 irq_lock。
+- 最新候选 CI run `49533727406` pending；较早 run `49533435141` 对应前一版，不作为最新 patch 结论。A3a run `49529088527` 仍需单独确认完成状态。
+- 当前状态：**A2a PATCH CANDIDATE / CI PENDING**，尚无 apply/build/modpost 通过结论。
+- 0006 不改变旧 abort/completion/reset 资源释放路径；`iommu_ref_held` 尚未被终结路径消费。A2b/A3b 完成前不得将其用于实机或宣称 timeout 修复。
+- 实机未操作；未加载/替换模块、未触发推理、timeout、reset 或重启。
