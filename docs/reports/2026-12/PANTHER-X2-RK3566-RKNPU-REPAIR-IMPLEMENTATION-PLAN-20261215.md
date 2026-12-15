@@ -419,3 +419,16 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 - 该补丁刻意没有接入旧 timeout abort 或 `rknpu_soft_reset()`：旧 abort 仍先 put IOMMU ref、忽略 reset 返回值并无条件 free。A2 完成终结权、ref ownership、detach/quarantine 后才能连接 recovery_begin/finish，避免错误宣称 timeout 已修复。
 - 实施报告：[A3a recovery/freeze 基础补丁](PANTHER-X2-RKNPU-A3A-RECOVERY-FREEZE-IMPLEMENTATION-20261215.md)。
 - 实机未操作，未安装/加载模块，未触发推理或 reset。
+
+
+## 19. A2 最后一轮 ioctl/schedule 生命周期核对（2026-12-15）
+
+固定源码核对发现 A2 patch 还必须覆盖三项此前容易遗漏的实际调用语义：
+
+1. 同步 job 当前 `job->args` 指向 ioctl 调用参数，而非私有副本。为使 reset failure quarantine 在 ioctl 返回后仍然安全，A2 将同步/NONBLOCK args 都放进 job 尾部私有副本，并只按 ABI 明确回写 `task_counter`、`hw_elapse_time`、自动选择的 `core_mask`、`fence_fd` 等输出字段。
+2. `rknpu_job_schedule()` 当前返回 void；IOMMU get 失败仍会走 abort 的无条件 domain_put。A2 改为返回 int，并在成功 get 后登记 job 的 one-shot `iommu_ref_held`；freeze 后拒绝入队时由 schedule 自己配对 put。
+3. queued-only timeout 与 active/dispatching timeout 必须区分。只有仍在 todo_list 且没有任何 active slot/dispatch 引用的 job 可在锁内 unlink 后不触发设备 reset；任何已取出队列/占据 slot 的 job 都进入设备级 freeze/reset 流程。
+
+并增加 `schedule_inflight`，recovery begin 在发布 FREEZING 后等待 schedule 与 dispatch 两类事务归零，再同步 IRQ。具体分析已追加至 [A2/A3 recovery lifecycle design](PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。
+
+当前仍未制作 A2 代码补丁；不会用一个未处理旧 abort 生命周期的局部补丁冒充修复完成。
