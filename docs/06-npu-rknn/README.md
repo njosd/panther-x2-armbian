@@ -125,3 +125,5 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 ### A2a/A2b 拆分
 
 源码核实了 IOMMU get 成功才持有 domain ref；IRQ handler 还可能直接续交 PC 分段任务。A2 因此拆为 A2a 参数/schedule/ref ownership 基础和 A2b completion/abort/quarantine，避免把首次 IRQ 错当 job 完成。
+
+A2a 新增核实：统一私有 submit args 应在共同 submit 层显式回写同步 ABI 输出字段（task_counter、hw_elapse_time、AUTO core_mask、fence_fd），NONBLOCK 不保留调用方参数指针。具体依据见 A2/A3 lifecycle design 第 12 节。
