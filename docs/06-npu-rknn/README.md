@@ -115,3 +115,8 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 - 新增 `schedule_inflight` 与现有 `dispatch_inflight` 一起形成 freeze drain。
 - queued-only timeout 可 unlink 后安全终结；active/dispatching timeout 必须进入 device-wide recovery。
 - 详细分析已写入 [A2/A3 recovery lifecycle design](../reports/2026-12/PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。
+
+
+### A3a freeze primitives 静态复核
+
+0005 已完成再次静态复核：dispatch gate/drain、IRQ number 登记、synchronize_irq 和 recovery state gating 的控制顺序符合设计；未发现新增静态阻断项。此结论不代表 A2/A3 完成，0005 仍未接入旧 abort/reset 路径。
