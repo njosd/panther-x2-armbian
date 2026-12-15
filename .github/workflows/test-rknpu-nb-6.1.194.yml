@@ -3,7 +3,7 @@ name: RKNPU NB 6.1.194 real-config modpost check
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, work/rknpu-a3a-recovery-primitives-20261215]
     paths:
       - '.github/workflows/test-rknpu-nb-6.1.194.yml'
       - 'config/panther-x2-6.1.194.config'
@@ -40,15 +40,21 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
+          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
           grep -Fq 'job->irq_entry[core_index] = true;' rknpu/src/rknpu_job.c
+          grep -Fq 'RKNPU_RECOVERY_FREEZING' rknpu/src/rknpu_reset.c
+          grep -Fq 'dispatch_inflight' rknpu/src/rknpu_job.c
+          grep -Fq 'synchronize_irq(rknpu_dev->irq_nums[i])' rknpu/src/rknpu_reset.c
+          grep -Fq 'irq_registered[i] = true' rknpu/src/rknpu_drv.c
           if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
           fi
-          echo "All three RKNPU compatibility patches applied successfully."
+          echo "All five RKNPU patches applied successfully."
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
