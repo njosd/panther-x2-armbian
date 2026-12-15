@@ -4,7 +4,7 @@
 
 ## 当前进度（2026-12-15）
 
-- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1–A4 尚未开始。P0 正在进行，因 patch 0003 与 workflow 内嵌 DMA_BUF 修改双轨、两条 CI 构建路线未统一及工具链未完全锁定而暂时阻塞。实机模块保持不动。
+- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 候选补丁已制作并接入隔离 CI（run 49513600030 pending），尚未取得应用/编译结果；A2–A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
 - [P0 构建基线静态审计（2026-12-15）](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：已固定上游源码、NB kernel commit、Panther config 和两条历史成功 CI；记录补丁应用来源不一致、构建流程差异和可重复构建待闭环事项。
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
 - [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
@@ -38,12 +38,12 @@
 | 工作项 | 内容 | 状态 |
 |---|---|---|
 | P0 | 固定并复核可重复构建基线 | 进行中；当前主 workflow 已应用独立 patch 0003，最新 CI 已通过补丁应用步骤、后续构建仍在运行；模块构建/DEB 打包路线及工具链锁定仍未闭环 |
-| A1 | IRQ 有效性判定与 irq_entry 生命周期 | 未开始 |
+| A1 | IRQ 有效性判定与 irq_entry 生命周期 | 候选 patch 0004 已制作；run 49513600030 pending，待 apply/compile 结果 |
 | A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 未开始 |
 | A3 | soft reset 硬件结果、软件状态与失败回滚 | 未开始 |
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
 
-执行顺序为 P0 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。P0 当前处于进行中并暂时阻塞，详见 [P0 构建基线静态审计](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。下一步仅在仓库中统一兼容补丁应用来源和构建流程；完成静态复核后再决定是否触发 CI。
+执行顺序为 P0 静态接口审计 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。P0 当前处于进行中并暂时阻塞，详见 [P0 构建基线静态审计](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。NC 打包接口静态研究已完成，转入 A1–A4 修复补丁制作；NC workflow/ABI 同次构建集成保留为 P0 生产关闭条件。
 
 
 ## 最终构建与交付入口：NC
@@ -53,3 +53,13 @@ RKNPU 修复补丁最终必须由 NC 唯一正式入口集成，遵循标准 Arm
 当前独立 RKNPU CI 只负责源码补丁应用、编译、modpost 和故障定位；当前 TF 镜像封装流程只作为阶段性验证。两者均不是最终生产打包入口。NC 必须从同一次 Armbian 原生构建导出精确 kernel release、最终 config、Module.symvers、headers 和 provenance，再构建匹配的 RKNPU Debian 包。TF 测试和 eMMC 最终交付使用同一 NC 构建体系，不分叉打包流程。
 
 NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。NC workflow 及 ABI 导出/消费流程尚待实现。
+
+
+## A1 候选补丁（2026-12-15）
+
+- [A1 共享 IRQ 与 irq_entry 修复设计](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
+- Patch：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
+- Patch commit：`fb941522b797bd3197b20e96dc685c610dce1f59`
+- Strict build workflow 已纳入 patch 0004：commit `0339f7992556cf11d65be377f291326eb858ba01`
+- CI run：`49513600030`（pending；未判定应用或编译通过）
+- P0 NC ABI/DEB 接口静态审计补充：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`
