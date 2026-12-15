@@ -41,16 +41,21 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
+          git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
+          git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
           grep -Fq 'job->irq_entry[core_index] = true;' rknpu/src/rknpu_job.c
           grep -Fq 'RKNPU_RECOVERY_FREEZING' rknpu/src/rknpu_reset.c
           grep -Fq 'dispatch_inflight' rknpu/src/rknpu_job.c
-          grep -Fq 'synchronize_irq(rknpu_dev->irq_nums[i])' rknpu/src/rknpu_reset.c
-          grep -Fq 'irq_registered[i] = true' rknpu/src/rknpu_drv.c
+          grep -Fq 'synchronize_irq(rknpu_dev->npu_irq)' rknpu/src/rknpu_reset.c
+          grep -Fq 'npu_irq_registered = true' rknpu/src/rknpu_drv.c
+          grep -Fq 'wake_up_all(&rknpu_dev->subcore_datas[0].job_done_wq)' rknpu/src/rknpu_reset.c
+          if grep -Eq 'irq_nums\\[|irq_registered\\[|RECOVERY_RESTORING_IOMMU' rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_reset.c rknpu/src/rknpu_drv.c; then
+            echo 'RK3566 recovery patch retained multi-IRQ state.'
+            exit 1
+          fi
           if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
