@@ -13,7 +13,7 @@
 - `src/rknpu_drv.c:rknpu_register_irq()` 使用 `IRQF_SHARED` 注册 NPU IRQ。
 - `src/rknpu_iommu.c` Git blob：`3da836cff7e5d2d21c499a61391482dc334f5a68`
 
-这是该项目此前采用的 0.9.8 候选源码快照。当前报告没有独立验证 Panther 上已加载 `rknpu.ko` 与此 commit 的逐字节构建来源一致，因此以下结论严格限定为该固定源码快照的静态行为；不能自动等同于已证明的实机运行路径。
+这是该项目此前采用的 0.9.8 源码快照。第 2 节已通过 CI 构建日志、Debian 包哈希及实机模块哈希闭环确认实机模块来源；以下 job/reset 控制流可映射到实机模块。`rknpu_drv.c` 中仍需考虑构建时记录的 NB 6.1 兼容修改。
 
 没有在设备上运行命令、没有加载/卸载模块、没有写寄存器或执行 reset，也没有修改系统。
 
@@ -98,6 +98,20 @@
 
 **证据边界：** 目前 2026-12-14 失败摘要只保留 timeout 时读到的 status/raw status=0，没有确认同一任务是否实际打印过 `invalid irq status`，也没有证明当时 IRQ 由 IOMMU 侧触发。因此这仍是有源码与共享 IRQ 拓扑支持的条件性风险，不是已确认的实机根因。
 
+**补充核对：** Linux 对共享 IRQ 会调用该 IRQ line 上注册的各个 handler；本驱动在 6.1.194 构建分支同样以 `IRQF_SHARED` 注册。Panther 实机 IRQ 30 同时列出 IOMMU 与 NPU。因此，如果 IOMMU 侧事件使 IRQ 30 触发，而 NPU 当前有活动 job，NPU handler 会进入上述逻辑。该拓扑和注册方式支持这条路径的可达性，但不能证明历史故障时确实发生过 IOMMU IRQ。
+
+### 3.4 同步超时路径为何会留下该风险
+
+- 历史 `flags=0x5` 是 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不含 `RKNPU_JOB_NONBLOCK`，所以走同步提交/等待/abort 分支。
+- `rknpu_job_timeout_clean()` 中会跨所有 core 清除 job slot 和 todo-list 的保护逻辑，只在 NONBLOCK 分支被调用；本次同步失败路径不会经过它。
+- 同步路径的 `rknpu_job_abort()` 只在 `irq_entry[i] == false` 时清除对应 `subcore_data->job`，没有跨 core 的兜底清理。
+- `job` 由 `kzalloc` 分配，故 `irq_entry[]` 初始为 false；在该源码中，IRQ handler 将其置 true，而 invalid-status 分支没有将其恢复为 false。
+- 如果该标志被共享 IRQ 的无关事件置 true，timeout abort 会跳过 slot 清理，却继续释放 job。task count 也不会在该条件下扣减。
+
+因此，`flags=0x5` 与该风险路径相符；但历史摘要没有 invalid-status 日志，仍不能证明触发。
+
+
+
 ## 5. soft reset 实现审查
 
 固定源码 `src/rknpu_reset.c:rknpu_soft_reset()` 的流程：
@@ -113,6 +127,19 @@
 9. 解锁并返回 0。
 
 对 RK356x 配置，`rk356x_rknpu_config.state_init = NULL`。因此该配置在 reset 后不会执行额外的芯片特定 state_init callback。
+
+### 4.2 reset 不负责清理软件 job 状态
+
+在 `rknpu_soft_reset()` 中，reset 成功路径执行硬件 reset control 和 IOMMU detach/attach，但没有清理：
+
+- `subcore_data->job`；
+- 各 core 的 `todo_list`；
+- `subcore_data->task_num`；
+- 当前 job 的 `irq_entry[]`。
+
+所以即使硬件 reset assert/deassert 成功，也不能自动修复 abort 已遗留的悬空 job slot。若 reset assert/deassert 失败，代码还会在 `soft_reseting=true` 时直接返回；后续 `rknpu_job_next()` 会持续因该标志而拒绝派发任务。另一个分支是 reset mutex trylock 失败时返回 0，但没有执行 reset。
+
+这说明“日志出现 soft reset”与“硬件复位成功、IOMMU 重新连接、软件队列恢复”是四个不同层次，不能合并成一个成功结论。
 
 ### 4.1 已确认的静态弱点
 
@@ -136,13 +163,18 @@
 
 因此，成功实验不能证明 soft reset 已修复；历史 timeout 也不能简单归因于 Context destroy/re-init。
 
-## 7. 下一步：先核对失败分支证据，不重复推理
+## 7. 当前证据状态与后续安排
 
-建议按以下顺序推进：
+用户确认 2026-12-14 原始日志是在 `/tmp` 下执行，设备检索 `/opt/panther-npu-test` 与 `/tmp/panther-npu-evidence` 无残留结果。原始失败日志视为不可恢复，不再要求重复检索。
 
-1. **优先找回 2026-12-14 原始完整 dmesg / inference log**，只确认失败任务前后是否出现 `invalid irq status`、`failed to assert/deassert rknpu reset`、`failed to soft reset`、IOMMU attach/fault 等日志。不要仅凭摘要补写。
-2. 模块构建身份已闭环；下一步只读核对历史失败原始日志中是否出现 `invalid irq status`、reset error 或 IOMMU fault。
-3. 若历史原始日志无法恢复，则把 IRQ invalid-status 分支保留为未验证风险，不为它专门复现故障。
-4. 在模块身份和历史日志核对完成前，不进行新的 NPU 推理，不主动触发软复位，不卸载/重载驱动，不改 IOMMU、时钟、电源、DTB 或内核。
+当前结论：
+
+1. 实机模块来源已闭环，源码 job/reset 路径可映射到当前模块。
+2. 共享 IRQ → NPU handler 误入 → `irq_entry=true` → invalid-status return → timeout abort 跳过 job slot 清理 → 释放 job，是源码中可达的条件性 UAF/调度阻塞风险。
+3. reset 路径不清理软件 job slot / todo-list / task count；硬件 reset 本身无法保证修复该软件状态。
+4. 历史 `flags=0x5` 走同步 abort 路径，不会调用 NONBLOCK 专用的 `rknpu_job_timeout_clean()` 跨 core 清理逻辑。
+5. 历史是否实际触发该分支仍未知；不得把源码可达性写成已证实根因。
+
+不为补齐历史日志而复现故障。本阶段不运行推理、不主动触发 reset、不卸载/重载模块、不改 IOMMU、时钟、电源、DTB 或内核。后续若研究驱动修复，先形成最小补丁设计和静态验证，不直接在实机试错。
 
 本阶段不提出新的 NPU 推理测试。后续任何可能触发任务超时的实验都必须有明确假设、停止条件，并另行取得用户授权。
