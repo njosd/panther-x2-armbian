@@ -275,3 +275,21 @@ A2 的 terminal ownership 必须区分“某一段 IRQ 已到达”与“整个 
 - **A2b：completion/abort terminal ownership**。引入 job state 与 per-core completion/accounting masks；IRQ continuation claim；queued-only detach；active job device-wide collection；synchronize IRQ 后执行 reset；成功后 put/free，失败后 quarantine；同步 waiter 与 async cleanup 的单一 owner 交接。
 
 A2a 必须先经静态检查和 NB 真实 config 的模块编译，再叠加 A2b。当前还未创建 A2a 代码补丁。
+
+
+## 12. A2a 参数私有化的 ABI 回写边界（2026-12-15）
+
+固定源码进一步确认：DRM GEM 分支的 `rknpu_submit_ioctl()` 收到的是 DRM core 已复制到内核的 `void *data`，DMA_HEAP 分支的同名入口收到的是内核态 `struct rknpu_submit *`。两者最终都调用 `rknpu_submit()`，因此“job 内私有 args + 返回前显式回写 ABI 输出”可以放在共同 submit 层实现，不应在 job 结构中保留用户态指针。
+
+当前同步 job 的 `job->args` 直接指向 ioctl 参数；异步 job 才在 job 尾部保存副本。统一私有化后，回写字段必须以真实写入点为准：
+
+- `task_counter`：wait 成功时写入 task_number；失败时可能写入硬件 PC task counter，提交失败时可能写 0。
+- `hw_elapse_time`：仅同步 PC wait 成功路径写入；错误路径应保持调用方原值或按 ABI 明确设定，不能无意清零。
+- `core_mask`：AUTO 模式在 schedule 中被解析为实际 core mask，当前同步路径因共享指针会暴露给调用方。
+- `fence_fd`：FENCE_IN 成功取得输入 fence 后会写为 -1；FENCE_OUT 会写入新 fd。需要保留现有 fd 语义，并检查 fence fd 分配失败路径，避免把负值当作成功提交。
+
+建议 A2a 在共同 submit 层使用一个小型 helper，仅复制上述已确认的输出字段；不要整体 memcpy 私有 args 回调用方，因为 flags、task 地址、timeout、subcore_task 等均为输入或内部状态。DMA_HEAP 和 DRM GEM 入口都必须通过同一 helper，且只在内核态结构体之间赋值。
+
+另一个重要边界：同步调用在 wait/abort 返回前可安全复制结果；NONBLOCK 调用返回后调用方结构体已失效，不能回写。NONBLOCK 需要保留现有立即返回语义；其结果应通过既有 fence/异步机制表达，不能靠保存调用方 args 指针。
+
+A2a 尚未动代码。下一步应先补充可执行静态断言，确认同步/异步都不再把调用方 args 指针保存在 job 中，并确认四个输出字段的回写只发生在同步路径；再开始实现 schedule admission 和 IOMMU ref ownership。
