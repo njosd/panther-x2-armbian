@@ -4,25 +4,22 @@
 
 ## 当前进度（2026-12-15）
 
+- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：正式逐项修复计划，包含 P0–P8 阶段门禁，以及 A1 IRQ 有效性、A2 同步 timeout job 生命周期、A3 soft reset 与失败回滚、A4 同步/NONBLOCK 清理统一。当前仅完成计划归档，代码修复尚未开始，实机模块保持不动。
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
-- [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。深入静态审查发现：IRQF_SHARED 共享 IRQ 可在检查状态前置 `irq_entry=true`；invalid-status 返回不恢复该标志；同步 timeout abort 因此可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 只复位硬件/IOMMU，不清理 job slot、todo-list 或 task count。历史日志在 `/tmp` 且已不可恢复，故历史是否触发仍未知；不复现故障、不重复推理。
+- [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
 - [RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 推理、outputs_release、destroy 后 C2 重新 init 并推理成功；两 Context 均正常销毁。测试使用 DRM NULL shim，单次成功不证明历史 timeout 已修复。
-- [RKNN Runtime 初始化、推理提交与复位实机记录（2026-12-14）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：保留早期失败运行的原始历史记录；Runtime 2.3.2 下 rknn_init()=0、rknn_inputs_set()=0；rknn_run()=-1 / failed submit，约 6 秒超时后执行 soft reset。后续 12-15 成功复测见上方新报告，不应再将本报告旧快照当作当前最新状态。
-- [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](../reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：Linux 6.1.194 / TF SU08G 上模块已成功加载、NPU platform device 已绑定、DRM render node 已注册；当前构建因 RKNPU_NO_DEVFREQ 明确禁用 devfreq。
+- [RKNN Runtime 初始化、推理提交与复位实机记录（2026-12-14）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：保留早期失败记录；Runtime 2.3.2 下 rknn_init()=0、rknn_inputs_set()=0；rknn_run()=-1 / failed submit，约 6 秒超时后执行 soft reset。后续成功复测见上方新报告。
+- [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](../reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：Linux 6.1.194 / TF SU08G 上模块已加载、NPU platform device 已绑定、DRM render node 已注册；当前构建明确禁用 devfreq。
 - [NPU 电源域与本地时钟路径静态审计](../PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md)：记录 SCMI clock、本地 CRU、genpd 和 candidate overlay 的静态关系及未决项。
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
-- [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录 Runtime 安装前的检查状态；其中“未安装/未执行”仅适用于该次较早检查，后续实测以 12-15 新报告为准。
+- [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录较早的 Runtime 安装前检查；后续状态以 12-15 新报告为准。
 
 ## 当前判定
 
 | 项目 | 状态 |
 |---|---|
-| RKNPU 内核模块加载 | 已验证 |
-| NPU platform driver binding | 已验证 |
-| NPU DRM render node | 已验证 |
-| IOMMU driver binding | 已验证 |
-| RKNN Runtime 2.3.2 初始化 | 已验证 |
-| INT8 NHWC 输入设置 | 已验证 |
+| RKNPU 模块加载 / platform binding / DRM render node / IOMMU binding | 已验证 |
+| RKNN Runtime 2.3.2 初始化与 INT8 NHWC 输入 | 已验证 |
 | 真实模型推理 | 已验证；12-15 两次独立运行共 4/4 轮成功，另完成 B1 两个 Context 各一轮 |
 | 同一 Context 连续两轮推理 | 已验证；两次独立进程共 4/4 成功 |
 | “第二轮必然失败” | 已被 12-15 结果反证；间歇性故障仍未排除 |
@@ -30,7 +27,19 @@
 | 历史超时/soft reset 根因与恢复完整性 | 未确定 |
 | IOMMU 页表 root 物理地址 | 未测量 |
 | DRM warning 与 NPU timeout 因果关系 | 未证明 |
-| repeat 原始/修正版及历史 npu_test.c 源码比较 | 已完成初步比较；shim 已确认由 LD_PRELOAD 注入，尚未验证无 shim 行为 |
+| 无 DRM NULL shim 的 Runtime 行为 | 未验证 |
 | devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
 
-后续顺序：B1 同进程 Context destroy→init 已完成且成功；详见 Context rebuild 报告。下一步先审查 timeout/soft reset 固定源码与历史失败日志，核实实机加载模块身份。跨进程重新初始化（B2）和多轮 Context 循环（C）暂不执行，只有在前述分析后确有必要时再单独评估。未完成证据核对前不重复推理、不切换驱动、不调整 IOMMU/电源/时钟/DTB。未经明确授权，不安装软件、不替换驱动、不修改系统配置。
+## 修复实施状态
+
+正式实施计划见 [RKNPU 故障修复实施计划](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)。
+
+| 工作项 | 内容 | 状态 |
+|---|---|---|
+| P0 | 固定并复核可重复构建基线 | 待开始 |
+| A1 | IRQ 有效性判定与 irq_entry 生命周期 | 未开始 |
+| A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 未开始 |
+| A3 | soft reset 硬件结果、软件状态与失败回滚 | 未开始 |
+| A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
+
+执行顺序为 P0 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → 补丁包发布候选。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。下一步仅进行 P0 仓库与 CI 材料静态复核。
