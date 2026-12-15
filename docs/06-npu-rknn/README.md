@@ -30,7 +30,7 @@
 | 历史超时/soft reset 根因与恢复完整性 | 未确定 |
 | IOMMU 页表 root 物理地址 | 未测量 |
 | DRM warning 与 NPU timeout 因果关系 | 未证明 |
-| repeat 原始/修正版及历史 npu_test.c 源码比较 | 已完成初步比较；shim 注入环境仍待核实 |
+| repeat 原始/修正版及历史 npu_test.c 源码比较 | 已完成初步比较；shim 已确认由 LD_PRELOAD 注入，尚未验证无 shim 行为 |
 | devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
 
 后续顺序：B1 同进程 Context destroy→init 已完成且成功；详见 Context rebuild 报告。下一步先审查 timeout/soft reset 固定源码与历史失败日志，核实实机加载模块身份。跨进程重新初始化（B2）和多轮 Context 循环（C）暂不执行，只有在前述分析后确有必要时再单独评估。未完成证据核对前不重复推理、不切换驱动、不调整 IOMMU/电源/时钟/DTB。未经明确授权，不安装软件、不替换驱动、不修改系统配置。
