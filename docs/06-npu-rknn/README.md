@@ -4,7 +4,7 @@
 
 ## 当前进度（2026-12-15）
 
-- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：正式逐项修复计划，包含 P0–P8 阶段门禁，以及 A1 IRQ 有效性、A2 同步 timeout job 生命周期、A3 soft reset 与失败回滚、A4 同步/NONBLOCK 清理统一。当前仅完成计划归档，代码修复尚未开始，实机模块保持不动。
+- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：正式逐项修复计划，包含 P0–P9 阶段门禁，以及 A1 IRQ 有效性、A2 同步 timeout job 生命周期、A3 soft reset 与失败回滚、A4 同步/NONBLOCK 清理统一。当前仅完成计划归档，代码修复尚未开始，实机模块保持不动。
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
 - [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
 - [RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 推理、outputs_release、destroy 后 C2 重新 init 并推理成功；两 Context 均正常销毁。测试使用 DRM NULL shim，单次成功不证明历史 timeout 已修复。
@@ -42,4 +42,4 @@
 | A3 | soft reset 硬件结果、软件状态与失败回滚 | 未开始 |
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
 
-执行顺序为 P0 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → 补丁包发布候选。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。下一步仅进行 P0 仓库与 CI 材料静态复核。
+执行顺序为 P0 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。下一步仅进行 P0 仓库与 CI 材料静态复核。
