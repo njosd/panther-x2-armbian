@@ -205,3 +205,18 @@ A2b 与 A4 不能作为互不相关的两个后置补丁。建议按以下依赖
 - rknpu_ioctl()把RKNPU_SUBMIT传给rknpu_submit_ioctl()，而submit的task_obj_addr最终被PC commit当作rknpu_mem_object指针解引用；但submit job分配/释放路径没有对该mem object取得引用。
 - 固定commit的递归文件树只有rknpu_mem.h声明rknpu_mem_create_ioctl()/destroy_ioctl()/sync_ioctl()，没有独立rknpu_mem.c实现文件；当前可见源码不足以还原这些函数的创建/销毁与session list同步语义。因此DMA_HEAP生命周期不是“已证实无引用”，而是“固定快照缺少实现定义，无法证明”。
 - DMA_HEAP若后续纳入，必须先补齐这些函数的实际实现来源/构建输入，再审查submit与file release、MEM_DESTROY并发时如何阻止entry被释放。仅给rknpu_mem_object增加kref也不够，必须让每个job在解引用kv_addr前持有对应对象引用。
+## 10. RK3566 目标范围收敛：单 NPU 核
+
+根据 Panther X2 的目标 SoC RK3566，本适配仅面向 RK3566，不承担 RK3588 等多 NPU core 平台的通用适配责任。后续设计、补丁和验收均以单 NPU core 为前提：
+
+- 固定目标配置：`num_irqs = 1`、`core_mask = 0x1`；只验证 core 0 的 queue、active slot、IRQ 与 reset 生命周期。
+- 不再设计或实现多 core job 的跨 core queue/slot 引用计数、多个 active slot 收集去重、部分 core active 的回收策略，也不把多 core 场景列入验收矩阵。
+- 单核下 queue→slot 仍然是一个必要的所有权转移：job 从唯一 todo_list 摘除并放入唯一 active slot。它必须在 `irq_lock` 临界区内原子完成，不能因为只有一个核而省略。
+- 单核下仍保留必要的短期引用：submitter owner、queue/slot持有的单一发布引用、dispatch-local、IRQ-local、timeout-clean-local、cleanup-work引用。它们分别保护不同执行上下文，不能合并成一个引用。
+- terminal ownership、object memory lifetime、IOMMU ref one-shot、reset成功/失败与quarantine仍然适用；这些是并发执行者与硬件状态问题，不是多核专属问题。
+- 源码结构仍可能保留 `RKNPU_MAX_CORES` 数组和通用循环；RK3566补丁应通过目标配置约束（`num_irqs=1`、`core_mask=0x1`）确保仅访问core 0，不必为其他SoC设计额外抽象。
+- 本文前文提到的“每个core node/slot”“peer queue”“部分多核active”等内容，对RK3566实现不适用；统一按唯一queue node和唯一active slot理解。若未来扩展到其他SoC，另立设计，不纳入本适配。
+
+### RK3566 单核验收范围
+
+只保留：同步正常IRQ完成、同步queued timeout、同步active timeout、NONBLOCK完成/timeout、IRQ已取指针后abort/recovery、IRQ与waiter并发终结、cleanup work pending时其他路径结束、reset失败并quarantine。多核/peer-core测试明确排除。
