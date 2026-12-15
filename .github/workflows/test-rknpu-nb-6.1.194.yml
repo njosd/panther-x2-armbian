@@ -8,6 +8,7 @@ on:
       - '.github/workflows/test-rknpu-nb-6.1.194.yml'
       - 'config/panther-x2-6.1.194.config'
       - 'patches/rknpu/**'
+      - '!patches/rknpu/diagnostics/**'
       - 'scripts/rknpu/**'
       - 'patches/kernel/**'
 
@@ -87,61 +88,12 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
 
-      - name: Check A2a job.c hunk 1
+      - name: Check A2a patch applicability - job schedule and submit
         run: |
           set -euxo pipefail
           exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-01.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 2
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-02.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 3
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-03.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 4
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-04.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 5
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-05.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 6
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-06.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 7
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-07.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a job.c hunk 8
-        run: |
-          set -euxo pipefail
-          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-08.patch"
-          git -C rknpu apply --recount --check "$PATCH"
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_job.c" "$PATCH"
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
