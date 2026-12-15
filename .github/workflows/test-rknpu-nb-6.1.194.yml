@@ -88,17 +88,17 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
 
-      - name: Check A2a schedule transaction hunk
+      - name: Check A2a schedule source anchor
         run: |
           set -euxo pipefail
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-05-split.patch"
-          git -C rknpu apply --unidiff-zero --recount --check "$PATCH"
+          python3 scripts/rknpu/apply-a2a-schedule.py --check rknpu/src/rknpu_job.c
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
           set -euxo pipefail
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount "$PATCH"
+          python3 scripts/rknpu/apply-a2a-schedule.py rknpu/src/rknpu_job.c
           git -C rknpu diff --check
 
       - name: Validate A2a private args and schedule ownership
