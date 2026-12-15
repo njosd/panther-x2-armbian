@@ -318,3 +318,23 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
   - 下一步仅统一补丁应用来源与构建流程，再执行一次新的干净 CI 验证；当前不进入 A1，不操作实机。
 
 完成 P0 后，才开始 A1 的函数级修复设计。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
+
+
+## 11. NC 正式构建入口约束（2026-12-15 补充）
+
+本修复计划的 P0 及后续发布门禁必须服从 NC 目标架构：
+
+1. **NC 是唯一正式入口。** 用户不需要先单独运行 NB 再运行 NC；NB 的成熟 Armbian-native 构建逻辑作为 NC 内部基础能力复用。
+2. **系统构建只走标准 Armbian 生命周期。** Panther X2 board config、kernel/DTS patches、rootfs、kernel packages、image、manifest 和 checksums 由固定版本 Armbian Build Framework 原生流程统一生成。禁止为最终产品另建独立 kernel/image 打包链。
+3. **RKNPU 驱动修复以固定 patch series 交付。** 外部模块在 NC 同次 Armbian kernel build 产出的精确 headers、最终 `.config`、`Module.symvers` 和 kernel release 上编译、modpost 并打成 Debian 包；不得依赖另一条独立 kernel rebuild 作为正式 ABI 来源。
+4. **独立 RKNPU CI 的定位降为验证工具。** 当前 `test-rknpu-nb-6.1.194.yml` 可用于源码补丁应用、编译和静态检查，但其独立 kernel rebuild 不是 NC 最终构建路径，也不能单独关闭 NC 集成验收。
+5. **TF 与 eMMC 是同一交付体系的两种部署/验收目标。** NC 产物需先支持 TF 独立验证，再按授权用于 eMMC 最终交付；不建立不同打包链，不默认运行 `armbian-install` 或写入 eMMC。
+6. **NC 交付开关沿用已确认规格。** `include_npu_support=false` 时保持基础镜像行为；开启时按 `npu_delivery_mode=separate|bundle` 交付基础镜像与独立 NPU Debian 包（整合包只是下载封装，不合并产物）。
+
+### 对 P0 的直接影响
+
+P0 不再以“独立 NB 派生模块 CI 成功”作为最终完成条件。P0 分成两类证据：
+- **源码/补丁验证：** 固定 RKNPU 源码、patch series、GEM 兼容脚本、静态检查和隔离编译证据。
+- **NC 集成基线：** 固定 Armbian framework、NB#44 对应的 kernel source/config/headers/Module.symvers 产物身份，设计同次构建导出与消费闭环；确认 RKNPU 包构建步骤能够插入 NC，而不另起内核构建。
+
+P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料路径可追溯后才可关闭。正式 NPU 包与镜像端到端交付验收仍须在 NC workflow 实现后执行。当前 run `49510408061` 属于独立编译审计，不是 NC 集成验收。
