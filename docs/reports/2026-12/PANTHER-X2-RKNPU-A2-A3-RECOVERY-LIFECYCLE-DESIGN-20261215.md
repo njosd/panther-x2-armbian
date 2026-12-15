@@ -153,3 +153,37 @@ Linux 6.1 的 `iommu_detach_device()` 返回 `void`，没有 detach 返回值可
 ### A3a 实现范围校正（2026-12-15）
 
 Patch 0005 当前只在 `rknpu_job_next()` 中实现 READY gate 和 dispatch-inflight，在 IRQ handler 中实现非 READY 状态的 job-pointer gate，并增加 recovery begin/finish 基础接口及 IRQ 号记录。它尚未在 submit 入口或 schedule 的 IOMMU get 后实现 READY 检查；这两处将与 A2 的 IOMMU ref ownership 一起修改，避免冻结拒绝路径触发旧 abort 的无条件 domain_put。A3a 的具体实现与 CI 状态见 [A3a 实施报告](PANTHER-X2-RKNPU-A3A-RECOVERY-FREEZE-IMPLEMENTATION-20261215.md)。
+
+
+## 9. Schedule-inflight 与全设备 active-job 收敛（2026-12-15）
+
+### 9.1 schedule 也必须纳入 freeze drain
+
+仅统计 `job_next()` 的 dispatch-inflight 不足以建立完整冻结边界。新的 submit 可能在 FREEZING 前通过入口检查，随后进入 `rknpu_iommu_domain_get_and_switch()`；若恢复事务不等待该路径，IOMMU ref 获取/域切换可能与 reset 并发。A2 应增加 `schedule_inflight`（可复用统一 waitqueue）：
+
+1. schedule 入口在 `irq_lock` 下检查 READY 并增加 schedule_inflight；否则直接拒绝。
+2. 锁外执行 IOMMU get。
+3. get 成功后重新在 `irq_lock` 下检查 READY；只有 READY 才登记 ref ownership 并入队。
+4. 若 freeze 已开始，释放本路径刚取得的 domain ref，不入队。
+5. 所有出口都递减 schedule_inflight 并唤醒恢复 waiter。
+6. recovery begin 在同一 `irq_lock` 下发布 FREEZING 后，等待 schedule_inflight 与 dispatch_inflight 都归零，再 synchronize IRQ。
+
+这样关闭“入口通过检查 → freeze → 后续仍切换 IOMMU/入队”的 check-then-act 窗口。当前 patch 0005 尚未实现 schedule_inflight，A2 必须补齐。
+
+### 9.2 Device-wide reset 与 active jobs
+
+reset 是设备级操作，不能只清理触发 timeout 的 job。多核配置下，同一时刻其他 core 也可能有 active job；多核 job 还可能同时占有某 core slot、并在 peer core todo_list 排队。建议 A2 在 FREEZING 后：
+
+- 在 `irq_lock` 下从所有 `subcore_datas[i].job` 收集唯一 active-job 集合；最多不超过 core 数，按 job 指针去重。
+- 对所有 active jobs 认领 ABORTING；对每个 job 的所有 core mask，清除匹配 slot、unlink queue node，并以 accounting bit 确保 task_num 只扣一次。
+- 尚未在任何 slot active 的 queued-only jobs 可保留在 todo_list，待 reset 成功并恢复 READY 后继续调度；但任何部分 active 的多核 job 必须整体 abort/detach。
+- reset 成功后，active jobs 的 IOMMU refs 才可释放；同步 job 唤醒各自 ioctl waiter，由所属线程清理；NONBLOCK job 才能由 cleanup work 释放。
+- reset 失败时，所有 active jobs 进入 quarantine，保留 job、GEM object ref、fence 与 IOMMU ref；设备保持 RECOVERY_REQUIRED。不能只 quarantine timeout 触发者，因为 reset 可能影响所有 core。
+
+对 timeout 目标 job 本身还需区分 QUEUED 与 ACTIVE：若它从未进入任何 slot，通常只需 unlink、释放它自己的 domain ref，无需触发设备级 reset。只有 active job timeout 才进入 device-wide recovery。
+
+### 9.3 Completion 与 abort 的唯一所有权
+
+建议 job 在 `irq_lock` 下维护 lifecycle state 与 per-core completion/accounting masks。IRQ handler 在读取并验证 NPU status 后，只有当 job 仍为 ACTIVE 且 device 为 READY 时才能进入 completion；ABORTING/QUARANTINED 的 IRQ 只清状态，不再更新 job、put domain ref 或唤醒完成路径。completion 只有在所有选中 core 完成后才能认领 COMPLETED 与 domain ref；abort 只有在未 COMPLETED 时才能认领 ABORTING。两者不得各自依赖 `irq_entry[]` 或原子计数推断所有权。
+
+这部分尚未编码；上述是 A2 patch 的设计门禁，不是已验证实现。
