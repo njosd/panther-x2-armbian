@@ -1,0 +1,276 @@
+# Panther X2 RK3566 RKNPU 故障修复实施计划
+
+- 日期：2026-12-15
+- 目标设备：Panther X2 / RK3566
+- 当前测试系统：Armbian Ubuntu 24.04 arm64，Linux 6.1.194-legacy-rockchip64（SU08G TF）
+- 当前驱动：RKNPU 0.9.8
+- Runtime：RKNN Runtime/API 2.3.2
+- 上游驱动快照：`w568w/rknpu-module`，commit `a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- 文档状态：实施计划；尚未开始代码修复，尚无本计划产生的补丁
+- 最高原则：逐项实施、逐项验证、逐项记录；不在当前实机上试错
+
+## 1. 目标与边界
+
+针对 RK3566 单核 RKNPU 在任务 timeout、IRQ 异常分支、abort 清理和 soft reset 后可能遗留软件状态的问题，形成一套可审查、可重复构建、可回退的驱动修复补丁包。
+
+本计划的目标不是证明历史故障一定由某一条路径造成，而是修复已由固定源码确认的生命周期缺陷，并通过离线静态检查、构建和隔离环境测试逐层验收。
+
+### 不在本轮范围
+
+- 不重新调查已归档的 Project B / 6.12.81 GMAC/PHY 网络问题。
+- 不修改 Project A 的 6.18 内核 bring-up 路线。
+- 不恢复当前 NB 6.1 构建中有意禁用的 devfreq。
+- 不在本轮顺带修改 NPU 时钟、SCMI、供电域、DTB、IOMMU 地址宽度或内核配置；除非后续证据表明它们是修复的必要依赖，并先单独评审。
+- 不在实机上制造 timeout、强制 reset、卸载/重载模块或替换当前模块。
+- 不把正常推理成功、Context 重建成功或出现 reset 日志当作 timeout 恢复已通过。
+
+## 2. 当前基线与证据
+
+### 2.1 已验证
+
+1. 当前实机模块身份闭环：
+   - 模块路径：`/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu/rknpu.ko`
+   - 版本：`0.9.8`
+   - SHA256：`3c6b8b749e4cf34f01d25f8cd2ebc2af863109314b1265d3e3974d0430d45f09`
+   - 对应 CI 构建 workflow run `49214553767`，job `151401824581`，源码 commit 为上述固定快照；构建兼容修改和 Debian 包哈希见源码审查报告。
+2. RK3566 配置为单 IRQ / 单 core：
+   - `num_irqs=1`
+   - `core_mask=0x1`
+   - 仅注册 core0 的 NPU IRQ handler
+   - `state_init=NULL)
+3. 驱动通过 `IRQF_SHARED` 注册 NPU IRQ；实机 IRQ 30 同时列出 IOMMU 与 NPU。
+4. IRQ handler 在验证中断状态前设置 `job->irq_entry[0]=true)；invalid-status 分支清中断后返回，没有恢复该标志，也不调用正常 job completion。
+5. 同步 timeout 的 abort 仅在 `irq_entry[0]==false) 时清除当前 job slot；但无论是否清除 slot，后续仍会释放 job 对象。
+6. NONBLOCK 路径的 `rknpu_job_timeout_clean()` 具有额外清理逻辑；历史 `flags=0x5) 是 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不含 NONBLOCK，因此历史路径走同步 wait/abort。
+7. `rknpu_soft_reset()` 不清理 job slot、todo-list、task count 或 job 的 irq_entry 状态。
+8. reset mutex trylock 失败会直接返回 0；assert/deassert 错误路径未恢复 `soft_reseting=false`；IOMMU detach/attach 返回值未检查。
+9. 12-15 两次独立运行共 4/4 轮同 Context 推理成功；另一次 B1 Context destroy→re-init 两轮均成功。测试使用 DRM NULL shim，且没有触发 timeout/reset 路径。
+
+### 2.2 尚未证明 / 必须保留的证据边界
+
+- 历史失败时是否真的发生过 IOMMU 侧共享 IRQ 误入 NPU handler，未知。
+- 历史失败时是否打印过 `invalid irq status`，原始 /tmp 日志不可恢复，未知。
+- 因而“共享 IRQ 误入→irq_entry 被置位→abort 跳过 slot 清理→释放 job”是源码与 IRQ 拓扑支持的可达风险路径，不是已证实的历史故障根因。
+- 正常推理成功不覆盖 timeout、invalid IRQ、abort 或 reset 失败路径。
+- 无 shim 的 RKNN Runtime DRM 初始化行为未验证；本修复计划不把该 Runtime ABI 问题混入 RKNPU timeout 补丁。
+- IOMMU 页表 root 物理地址范围、DRM warning 因果关系、MMIO region warning 因果关系仍未确认。
+
+## 3. 修复总原则
+
+1. **单一状态所有权**：明确 job slot、task count、todo-list、irq_entry 与 job 对象分别由谁、在什么锁下修改。
+2. **一次性终结**：一个 job 只能进入一次终结/释放路径；IRQ completion、timeout abort、reset recovery 不得重复释放或留下悬空引用。
+3. **先阻止错误状态，再做恢复**：IRQ handler 不得因无关共享 IRQ 将当前 job 标记为已进入有效 completion；timeout 清理不得以一个未验证的 IRQ 标志跳过必要清理。
+4. **硬件复位与软件恢复分离**：reset 函数必须明确报告硬件 reset、IOMMU reattach、软件状态重建各自结果；不得以日志或无条件 0 返回伪装成功。
+5. **错误路径闭合**：所有失败出口恢复锁、状态标志、引用计数和等待队列；失败时设备进入明确的不可调度/需重新初始化状态，而不是半恢复状态。
+6. **兼容 RK3566 实际配置**：本轮按单 core / 单 IRQ 实现和验收，不引入 RK3588 多核假设；同时避免写死成无法安全扩展的接口。
+7. **不扩大修复范围**：先处理 A1，再 A2，再 A3，再 A4；每项独立提交、独立构建检查。发现前项必须改变后项设计时，暂停并更新计划。
+
+## 4. 分项修复工作包
+
+### A1 — IRQ handler 有效性判定与 irq_entry 生命周期
+
+**问题：** `rknpu_irq_handler()` 在确认 IRQ status 属于当前 NPU job 之前设置 `irq_entry[core_index]=true`；invalid-status 分支没有清除此标志。
+
+**修复目标：**
+- 只有确认 status 与当前 job 的有效中断掩码匹配后，才允许将当前 job 标记为进入有效 IRQ completion 路径。
+- 对共享 IRQ 的无关中断，应返回正确的 IRQ handled 状态，并保持当前 job 的状态、计数和引用不变。
+- 对有效中断，确保状态标记、锁保护和 job 生命周期之间不存在竞态窗口。
+
+**主要审查位置：**
+- `src/rknpu_drv.c:rknpu_irq_handler()`
+- `src/rknpu_drv.c:rknpu_register_irq()`
+- job 状态结构及 IRQ 锁的定义/使用点
+
+**实施前必须回答：**
+1. status 读取、清除和有效性判断的硬件顺序要求是什么？
+2. 判断期间 job 指针如何保持有效？是否必须在 `irq_lock` 下读取/标记？
+3. 共享 IRQ 返回 `IRQ_NONE` 与设备中断清除之间如何避免误清其他设备状态？
+4. 有效 IRQ 与 timeout 同时发生时，谁赢得 job 终结权？
+
+**验收：**
+- 静态检查：无效/无关 IRQ 不修改当前 job 的 `irq_entry`、job slot 和 task count。
+- 静态检查：有效 IRQ 的状态迁移在锁保护下完整且只有一次。
+- 构建：目标 NB 6.1.194 环境模块编译成功；`git diff --check` 通过。
+- 可用的隔离测试：模拟/注入无关共享 IRQ 不得误完成任务；有效 IRQ 仍可完成任务。
+- 未完成隔离测试前，不得标记 A1 完成。
+
+**状态：** NOT STARTED
+
+### A2 — 同步 timeout abort 的 job slot / task count / job 生命周期清理
+
+**问题：** 同步 `rknpu_job_abort()` 在 `irq_entry[i]==true` 时跳过 job slot 清理，但仍可能释放 job；同步路径没有 NONBLOCK 专用清理函数的跨 core 兜底处理。
+
+**修复目标：**
+- timeout abort 必须与 IRQ completion 竞争同一套 job 终结协议。
+- 在释放 job 前，确保所有可见 job slot、队列节点、task count 和异步引用均已解除或安全转移。
+- 不允许用单一 `irq_entry` 布尔值作为跳过清理的充分条件。
+- 清理动作必须幂等；重复 abort / IRQ race 不会 double free、重复扣减 task count 或遗留 dangling pointer。
+
+**主要审查位置：**
+- `src/rknpu_job.c:rknpu_job_abort()`
+- `src/rknpu_job.c:rknpu_job_timeout_clean()`
+- `src/rknpu_job.c:rknpu_job_done()`
+- job 分配、提交、队列推进和释放函数
+
+**实施前必须回答：**
+1. job 对象是否需要 refcount / completion ownership / 明确状态枚举？
+2. 哪个锁串行化 IRQ completion 与 timeout abort 的终结权？
+3. `todo_list`、`subcore_data->job` 和 `task_num` 是否必须在同一临界区一致更新？
+4. abort 过程中若硬件仍可能访问 job 所引用的 DMA/IOMMU 映射，何时才允许释放？
+5. 现有 NONBLOCK 清理能否抽取为共享 helper，避免两套清理语义漂移？
+
+**验收：**
+- 静态状态表覆盖正常完成、timeout、无效 IRQ 后 timeout、IRQ/timeout 并发、重复 abort。
+- 每条路径均证明 job 仅释放一次、slot 清空、task count 精确归零/递减、队列无悬挂节点。
+- 构建及静态检查通过。
+- 隔离测试覆盖 timeout 与 IRQ race；不得在当前常驻实机上制造故障。
+- 未通过生命周期审查前，不得进入实机模块替换。
+
+**状态：** NOT STARTED
+
+### A3 — soft reset 的硬件结果、软件状态与失败回滚
+
+**问题：** `rknpu_soft_reset()` 可能在未执行 reset 时返回 0；reset assert/deassert 失败后 `soft_reseting` 可能保持 true；IOMMU detach/attach 错误被忽略；reset 不清理软件 job 状态。
+
+**修复目标：**
+- 区分“跳过 reset”“reset mutex 忙”“硬件 assert/deassert 失败”“IOMMU detach/attach 失败”“软件状态恢复失败”。
+- 每个失败出口都必须释放锁并恢复或明确冻结状态；不能让调用者把未执行的 reset 当成功。
+- 只有确认硬件处于安全状态、旧 job 已终结、IOMMU 状态可用后，才允许恢复调度。
+- reset 不应在没有完成 A2 的 job 生命周期清理设计前自行粗暴清空指针；必须与 A2 共用同一状态所有权协议。
+- RK3566 `state_init=NULL` 的含义需要单独判断，不擅自补入未经硬件依据的寄存器重初始化序列。
+
+**主要审查位置：**
+- `src/rknpu_reset.c:rknpu_soft_reset()`
+- reset controls 获取/释放路径
+- `soft_reseting` 所有读写点
+- IOMMU domain detach/attach 与错误回滚路径
+- 调用 reset 的 abort / suspend / remove 等路径
+
+**实施前必须回答：**
+1. reset mutex 忙时应等待、返回明确错误，还是排队执行？如何避免死锁？
+2. assert 成功但 deassert 失败时，设备应进入何种隔离状态？
+3. IOMMU detach 成功而 attach 失败时，如何阻止 DMA 和新 job？
+4. 软件 job 清理由 A2 完成还是 reset recovery 完成？必须只有一个所有者。
+5. reset 失败后用户态 ioctl / Runtime 应收到何种稳定错误？
+
+**验收：**
+- 对每个 reset 失败点建立故障注入矩阵。
+- 每个出口验证 mutex、`soft_reseting`、IOMMU attach 状态和调度门控。
+- 日志分别报告请求、实际执行、硬件结果、IOMMU 结果与恢复结果。
+- 构建和静态检查通过；隔离环境验证各失败出口。
+- 未通过故障回滚审查前，不得在当前实机执行 reset 测试。
+
+**状态：** NOT STARTED
+
+### A4 — 同步 / NONBLOCK timeout 清理统一与跨路径一致性
+
+**问题：** 同步 abort 与 NONBLOCK timeout clean 的清理能力和语义不同，存在一条路径清理不完整、另一条路径清理更全面的维护风险。
+
+**修复目标：**
+- 在 A2 明确 job 终结协议后，抽取共用的安全清理原语。
+- 同步和 NONBLOCK 路径只保留必要的策略差异，不重复实现 job slot、todo-list、task count、引用和 DMA/IOMMU 生命周期清理。
+- 明确调用者上下文（IRQ/worker/process）、可睡眠约束和锁顺序；不能从 hard IRQ 调用可能睡眠的清理。
+- 避免对正在运行的硬件任务过早释放 DMA/IOMMU 资源。
+
+**主要审查位置：**
+- `src/rknpu_job.c:rknpu_job_timeout_clean()`
+- `src/rknpu_job.c:rknpu_job_abort()`
+- `rknpu_job_done()` 与调度/队列推进路径
+
+**实施前必须回答：**
+1. 共用 helper 的调用上下文是否允许睡眠？
+2. hard IRQ 仅记录/标记，实际清理是否应统一延后到 worker/process context？
+3. 两种提交模式在返回值、等待语义和资源持有上有哪些真实差异？
+4. 如何保证 reset recovery 与 timeout cleanup 不重复释放资源？
+
+**验收：**
+- 同步与 NONBLOCK 两套状态迁移表逐项对照。
+- 共享清理原语有明确调用上下文、锁顺序和资源释放条件。
+- 构建、静态检查及隔离路径测试通过。
+- 完成后复核 A1–A3 没有因抽取 helper 引入新的竞态。
+
+**状态：** NOT STARTED
+
+## 5. 推荐实施顺序与阶段门禁
+
+| 阶段 | 内容 | 进入下一阶段的条件 |
+|---|---|---|
+| P0 | 固定上游源码、现有构建补丁、编译配置与模块身份 | 可重复还原当前实机模块构建 |
+| P1 | A1 IRQ 有效性修复 | 静态状态审查 + 目标内核编译通过 |
+| P2 | A2 timeout abort / 生命周期修复 | 状态表闭合 + 并发审查 + 编译通过 |
+| P3 | A3 reset 与失败回滚修复 | 故障注入矩阵闭合 + 编译通过 |
+| P4 | A4 同步/NONBLOCK 清理统一 | 双路径一致性审查 + 编译通过 |
+| P5 | 完整补丁栈复核 | 干净源码可顺序应用，diff/check/build 全通过 |
+| P6 | 隔离环境验证 | 不依赖当前常驻实机，覆盖正常/timeout/IRQ/reset 错误路径 |
+| P7 | 形成发布候选补丁包 | 补丁、构建产物、测试报告、哈希、回退说明齐全 |
+| P8 | 是否在 Panther X2 实机验证 | 另行取得明确授权并评估维护窗口、备份和恢复条件 |
+
+任何阶段失败都先停在当前阶段修正，不跳过门禁，不把“编译成功”当作运行时正确。
+
+## 6. 每一项的标准交付记录
+
+每完成一个工作项，必须在仓库增加或更新对应记录，至少包含：
+
+- 工作项编号与标题；
+- 基线 commit、源文件 blob、当前 patch stack；
+- 修改文件、函数和关键代码差异；
+- 修复前后状态机/调用顺序；
+- 锁、引用计数、job slot、task count、队列与 DMA/IOMMU 生命周期说明；
+- 正常路径与每条错误出口；
+- `git diff --check`、静态审查、构建日志和测试结果；
+- 未覆盖项目与残余风险；
+- patch 文件名、SHA256、适用内核/配置；
+- 本项状态：NOT STARTED / IN DESIGN / IMPLEMENTED / STATIC PASS / BUILD PASS / ISOLATED TEST PASS / BLOCKED。
+
+只有达到该项预先定义的验收条件，才更新为完成状态。
+
+## 7. 最终补丁包结构（目标）
+
+最终发布候选包建议采用独立目录，不覆盖现有已验证的 NB 6.1 兼容补丁：
+
+```text
+patches/rknpu/repair-202612/
+  0001-rknpu-fix-shared-irq-validation.patch
+  0002-rknpu-fix-sync-timeout-job-lifecycle.patch
+  0003-rknpu-fix-soft-reset-state-recovery.patch
+  0004-rknpu-unify-timeout-cleanup.patch
+  series
+  README.md
+  SHA256SUMS
+  build/
+    config-and-toolchain.md
+  tests/
+    static-review.md
+    timeout-irq-race-matrix.md
+    reset-failure-matrix.md
+    isolated-validation.md
+  release/
+    CHANGELOG.md
+    rollback.md
+```
+
+以上是目标结构，不代表文件已经创建或补丁已经存在。实际 patch 名称可在实现后按真实修改调整。
+
+## 8. 与现有构建兼容层的关系
+
+当前模块构建还依赖以下既有适配，不应与本轮修复混淆或意外删除：
+
+- `patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch`
+- `patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch`
+- `MODULE_IMPORT_NS("DMA_BUF")` 的 NB 6.1 兼容修改
+- `scripts/rknpu/apply-nb-6.1-gem-compat.py` 的 5 项 GEM/VMA 兼容替换
+
+每次构建都要记录完整 patch stack、上游 commit、内核配置、工具链和产物哈希。新修复补丁应独立编号、独立审查，并验证与既有兼容修改的应用顺序。
+
+## 9. 当前状态与下一项
+
+- 总计划：APPROVED FOR REPOSITORY TRACKING
+- 代码修复：NOT STARTED
+- A1：NOT STARTED
+- A2：NOT STARTED
+- A3：NOT STARTED
+- A4：NOT STARTED
+- 当前实机模块：保持不动
+- 当前下一项：**P0 — 固定并复核可重复构建基线**。只做仓库源码/CI 构建材料的静态核对，确认精确的上游源码、兼容补丁顺序、构建脚本和产物哈希；不执行实机操作。
+
+完成 P0 后，才开始 A1 的函数级修复设计。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
