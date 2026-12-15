@@ -198,3 +198,53 @@
 5. 因此该 workflow 应继续保留为历史验证/证据，不应迁移成 NC 的最终打包器，也不应把其跨 run artifact 拼装称为 NC 同次构建 ABI 集成。
 
 **补充判定：** 现有历史 TF 封装能证明指定的 NB #44 镜像、headers、DTB 与 RKNPU DEB 曾被严格校验后组合；不能证明 NC 已能在一次原生 Armbian build 中产出并交付这组一致产物。
+
+
+## 11. RKNPU Debian 包构建单元还原（2026-12-15）
+
+本节根据历史成功 run `49214553767` / job `151401824581` 的完整构建日志还原，不是新运行。
+
+### 11.1 已验证的打包输入与过程
+
+历史构建从 NB #44 headers artifact 解包得到：
+
+- headers DEB：`linux-headers-legacy-rockchip64_26.11.0-trunk_arm64__6.1.194-...`
+- headers tree：`/usr/src/linux-headers-6.1.194-legacy-rockchip64`
+- 精确 kernel release：`6.1.194-legacy-rockchip64`
+- 同一 headers tree 中的 `.config` 与 `Module.symvers` 被用于构建 manifest。
+- 构建命令以 kernel source tree 为 Kbuild source、headers tree 为 `O=` 输出目录，`M=` 指向 RKNPU module source；没有重新构建 NB kernel。
+
+历史 DEB 的 payload 与控制信息：
+
+- Package：`panther-x2-rknpu`
+- Version：`0.9.8+nb6.1.194-1`
+- Architecture：`arm64`
+- Module：`/lib/modules/<kernel-release>/updates/rknpu/rknpu.ko`
+- Build provenance：`/usr/share/doc/panther-x2-rknpu/BUILD-MANIFEST.txt`
+- Module hash：`/usr/share/doc/panther-x2-rknpu/rknpu.ko.sha256`
+- Dependency：历史包使用 `linux-image-legacy-rockchip64 (= 26.11.0-trunk), kmod`。
+- `preinst` 检查目标 kernel module directory 存在；`postinst` 执行 `depmod -a <kernel-release>`；`postrm` 在 remove/purge 时尽力执行 depmod。
+- 使用 `dpkg-deb --build --root-owner-group` 生成 DEB，再检查 control metadata、payload 路径和 manifest。
+
+历史 DEB SHA256：`934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7`。这证明旧打包逻辑曾成功生成并验证该包；不能将旧 package version、kernel dependency 或文件名直接硬编码到 NC。
+
+### 11.2 NC 应复用的最小包构建接口
+
+建议将历史 workflow 内联步骤提取为独立脚本（尚未实现）：
+
+- 输入：RKNPU source directory、same-build kernel source/build tree、导出的 kernel release、kernel Debian package name/version、RKNPU package version、output directory、build manifest。
+- 前置检查：ABI manifest 与 headers tree 的 release/config/Module.symvers 哈希一致；补丁序列已按固定顺序应用；模块编译和 strict modpost 成功；vermagic 首字段与实际 kernel release 完全一致。
+- 打包：仅安装 `rknpu.ko`、provenance manifest、module SHA256、GPL license；control 文件中的 Depends 必须从本次 Armbian 实际生成的 kernel image package metadata 获取，不得假设包名/版本永远不变。
+- 验收：`dpkg-deb -f` 检查 Package/Version/Architecture/Depends；解包检查唯一模块路径、manifest、hash；对 DEB 本身生成 SHA256。
+- 不负责：修改 DTB、挂载/重写系统镜像、安装或加载驱动、触碰实机。历史 TF image packager 继续仅作旧证据。
+
+### 11.3 静态接口审计结论
+
+- 同次 Armbian headers DEB 的历史目录结构、Kbuild source + `O=` headers tree 的模块编译方式、DEB payload 和 maintainer scripts：**已由历史成功日志确认**。
+- 当前 `export-kernel-build-inputs.sh`：仍未被 NB/NC workflow 调用；需在 NC 的同一 Armbian build job 完成后调用。
+- 独立 DEB 构建脚本：**尚不存在，需从历史步骤提取并参数化**。
+- NC 生产链：仍未集成，也没有新的 NC end-to-end build evidence。
+
+**P0 静态接口研究阶段判定：** 已足以确定 NC 内部最小步骤顺序和脚本边界，可以停止继续扩展打包框架研究，转入 A1–A4 驱动修复补丁工作。P0 的“生产构建集成通过”仍保持未完成，后续在 NC 实现及隔离构建验证时关闭；不得把静态研究完成等同于 P0 全部通过。
+
+**后续最小 NC 顺序：** Armbian 原生 `./compile.sh build` → 从同次 `output/debs` 导出 ABI 与 manifest → 对固定 RKNPU source 应用 patch series → 使用该次 build 的 kernel source + headers build tree 编译/strict modpost → 生成 DEB → 验证 DEB 与 base image 的 kernel package/release 对应 → 按 separate/bundle 输出。基础镜像和 NPU 关闭路径不应受影响。
