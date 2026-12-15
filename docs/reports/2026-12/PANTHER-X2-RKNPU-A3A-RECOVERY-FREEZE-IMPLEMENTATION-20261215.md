@@ -55,3 +55,16 @@ Continue with A2 against the same patch stack: add terminal ownership and one-ti
 The current dispatch counter covers dequeue-to-`rknpu_job_commit()` initiated through `rknpu_job_next()`. A PC segment resubmitted directly from `rknpu_job_done()` runs inside the IRQ handler; the recovery begin path's subsequent `synchronize_irq()` waits for that handler to finish. A2 must preserve this ordering and must not treat dispatch-inflight alone as complete quiescence. A2 must also add schedule-inflight around IOMMU get and queue insertion; patch 0005 does not yet cover that path.
 
 Successful `rknpu_recovery_finish()` publishes READY and wakes synchronous waiters but does not itself kick preserved queued jobs. The A2/A3b caller must explicitly resume eligible queues only after successful cleanup and before/after READY publication according to the finalized ordering.
+
+
+## 7. Patch 0005 静态复核补充（2026-12-15）
+
+在 A2 接线前再次逐段复核 0005：
+
+- `job_next()` 在同一个 `irq_lock` 临界区内检查 READY、从 todo_list 摘链、设置 active slot 并增加 dispatch_inflight；freeze 发布 FREEZING 后不会再有新的该路径 dispatch 开始。
+- dispatch_inflight 在可能触发 `rknpu_job_commit()` 的调用返回后递减；多核 run_count 未归零的路径也会递减本次 dispatch 计数。
+- recovery begin 在进程上下文持有 reset_lock，发布 FREEZING 后等待 dispatch drain，再对已登记 IRQ 执行 synchronize_irq，之后才推进 RESETTING。
+- IRQ handler 在非 READY 状态下不再读取/写入 job 生命周期字段，只清除 NPU status 并返回 IRQ_HANDLED。
+- IRQ number 仅在 request_irq 成功后登记；RK3566 的单 IRQ 路径同样覆盖。
+
+当前未发现需要在 0005 上立即追加的静态阻断项。它仍然只是 freeze primitives：不等待 schedule_inflight（由 A2 增加）、不管理 job terminal owner/ref/accounting/quarantine，也不调用硬件 reset。故此复核不代表完整 recovery 安全性已建立。
