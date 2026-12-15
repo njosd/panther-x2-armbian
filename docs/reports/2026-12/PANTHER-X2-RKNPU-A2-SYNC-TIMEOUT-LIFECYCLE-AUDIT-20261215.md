@@ -110,3 +110,50 @@ A2 必须将 domain ref release 放到 job 已终结、硬件已安全停止、I
 ### A2-F7：job completion 的 per-core 与 global 终结缺少统一串行化
 
 `rknpu_job_done()` 先在锁外更新 `submit_count`，随后在锁内清当前 core slot / task_num，再在锁外执行 `interrupt_count` 最终递减、domain_put、设置 DONE、唤醒 waiter。abort 可以在这些阶段之间并发进入。修复不能只给 abort 增加一个状态字段；必须将“每 core 完成记账”和“全 job 唯一终结权”放入同一可证明的锁/状态协议，并保留多核任务分段提交语义。
+
+
+## 8. Panther X2 RK3566 适用性复核（2026-12-15）
+
+第一轮报告中的 A2-F1 是通用多核代码缺陷，但必须区分它与本项目目标硬件的关系：
+
+- Panther X2 的 RK3566 NPU 配置为 `num_irqs=1`、`core_mask=0x1`，本机仅使用 core0。
+- 因此 `rknpu_job_wait()` 将 `use_core_num` 作为 core index 上界的错误，在 Panther X2 当前配置下不会走到 core1/core2-only 分支。
+- A2-F1 保留为通用源码缺陷及未来移植风险，不作为本机历史 timeout 的直接原因，也不应成为本轮 A2 patch 的主要改动理由。
+- Panther X2 本机实际要优先处理的是：IOMMU ref 获取失败后的错误 put、IRQ completion 与同步 wait timeout 的竞争、abort 期间调度器可能重新启动排队任务、IRQ handler 对 job 指针的持有，以及 reset 前后的 domain/DMA 生命周期。
+
+## 9. 对 A2 修复边界的进一步收敛
+
+### 9.1 本机一核路径的最小对象状态
+
+在 RK3566 目标配置下，job 只关联 core0。A2 不需要先引入完整多核 per-core 状态机，但必须保证以下转换在 `irq_lock` 下串行化：
+
+- `QUEUED/ACTIVE -> COMPLETED`：IRQ completion 唯一认领正常完成。
+- `QUEUED/ACTIVE -> ABORTING`：同步 timeout 路径唯一认领异常终结。
+- `COMPLETED` 已被 IRQ 路径认领时，waiter 的 timeout 返回不能再次释放 domain ref 或执行 abort reset。
+- `ABORTING` 已被 timeout 路径认领时，后续 IRQ 不得再完成该 job、释放 domain ref 或唤醒另一个终结路径。
+
+建议增加明确的 lifecycle state 和 `iommu_ref_held` 一次性标记，但实现时仍要保持通用多核构建可编译；不应把本机单核假设硬编码成驱动通用逻辑。
+
+### 9.2 abort 必须先阻止新任务被调度
+
+当前 IRQ handler 在发现 `subcore_data->job == NULL` 时会调用 `rknpu_job_next()`。如果 abort 先清空 slot、后调用 `rknpu_soft_reset()`，在 reset gate 生效前到达的 IRQ 可能调度 todo_list 中的下一个 job；之后的 reset 又会影响这个新 job。
+
+因此 A2 不能只做“清 slot → synchronize_irq → reset”。必须与 A3 的 reset gate 配合：在解除 job 引用前先进入全设备调度冻结状态；冻结生效后，IRQ handler 的空 slot 路径不得启动新任务。若 reset 无法确认成功，必须保持 fail-closed，不得自动恢复调度。
+
+### 9.3 IRQ quiescence 的精确边界
+
+`rknpu_register_irq()` 对每个 core IRQ 使用 `devm_request_irq(..., IRQF_SHARED, ..., rknpu_dev)`，当前没有把 IRQ number 保存到 `rknpu_device`。
+
+A2 候选实现需在成功 request 后记录 IRQ number；abort 先将 job 标记为 ABORTING 并解除 slot/list 引用，再在进程上下文对所有已注册的 NPU IRQ 执行 `synchronize_irq()`。不能在 IRQ handler 内调用 synchronize_irq，也不能在持有 irq_lock 时调用。
+
+注意：`synchronize_irq()` 只保证已进入的 handler 退出；它不能阻止之后新的共享 IRQ 进入。因此仍必须先建立调度/硬件恢复 gate，并确保后续 handler 不再取得被释放 job 的指针。
+
+### 9.4 A2 与 A3 的依赖
+
+A2 patch 不应单独重写整个 reset 状态机。其修复需要 A3 提供一个可调用、可检查结果的 reset/freeze 接口，至少区分：
+- freeze 已建立；
+- 所有 NPU IRQ 已 quiesce；
+- reset 成功并完成 IOMMU 恢复；
+- reset 失败且设备保持冻结。
+
+因此 A2 的源码设计已进一步收敛，但**现在不提交一个假设 reset 总能成功的 A2 patch**。下一步先完成 A3 reset gate/失败回滚的函数级设计，再把 A2 abort 生命周期接到这个接口上，最终按依赖顺序提交可独立审查的补丁。
