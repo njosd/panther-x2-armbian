@@ -127,3 +127,37 @@ RK3566 的 `state_init` callback 为 NULL。reset 函数本身没有重建：
 A3 不能只在原函数中补充几个错误码。核心问题是 reset 没有统一设备状态机，返回值不能证明恢复完成，而且 IOMMU 恢复失败仍会解冻。A3 应先建立 fail-closed 的 freeze/reset/restore 接口，再由 A2 接入 job 生命周期清理。
 
 **状态：A3 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 patch，未进行实机测试。**
+
+
+## 8. 并发边界补充：freeze 必须覆盖“已取出队列、尚未提交硬件”的窗口
+
+仅在 `rknpu_job_next()` 开头检查 `soft_reseting` 不足以形成 freeze：
+
+1. `rknpu_job_next()` 先检查 `soft_reseting`。
+2. 随后在 `irq_lock` 下从 todo_list 取出 job、设置 `subcore_data->job`。
+3. 解锁后才执行 `rknpu_job_commit()`。
+4. freeze 若发生在步骤 2 与 3 之间，仍可能在 reset 期间向硬件提交新 job。
+
+建议在同一个 `irq_lock` 临界区内完成状态检查、从队列取 job、增加 dispatch-inflight 计数；提交硬件后再递减计数并唤醒 recovery waiter。freeze 在锁内切换状态后等待 dispatch-inflight 归零，才能证明不存在已取队列但尚未完成提交的执行路径。
+
+此外，`rknpu_job_schedule()` 在 IOMMU get 成功后才进入 irq_lock 并入队。必须在入队临界区再次检查 READY；若 freeze 已先发生，则拒绝入队并配对释放本 job 已取得的 domain ref。仅在 `rknpu_submit()` 开头检查状态会有 check-then-queue race。
+
+## 9. 建议 API 与锁职责进一步明确
+
+建议以 recovery mutex 串行化完整恢复事务，并由状态锁（可沿用 `irq_lock`）保护设备状态：
+
+- `rknpu_recovery_begin()`：获取 recovery mutex；在 irq_lock 下 READY → FREEZING；拒绝新 submit/queue；等待 dispatch-inflight 归零；对保存的所有 NPU IRQ 执行 `synchronize_irq()`；进入 RESETTING。成功后 recovery mutex 保持由当前调用者持有。
+- `rknpu_recovery_reset()`：在调用者持有 recovery mutex 且设备冻结时执行 reset controls 与 IOMMU restore；返回真实错误。
+- `rknpu_recovery_finish(success)`：成功时仅在 A2/A4 已完成 job detach/queue accounting/resource cleanup 后转 READY 并唤醒调度；失败时转 RECOVERY_REQUIRED，保持 soft_reseting/freeze；最后释放 recovery mutex。
+
+此 API 使 A2 timeout abort 与 A4 NONBLOCK cleanup 都能复用相同的 recovery transaction；避免 `rknpu_soft_reset()` 自行恢复 READY 过早。
+
+### reset failure 下的资源策略
+
+如果 assert/deassert 或 IOMMU restore 失败，不能仅仅返回错误后继续 `kfree(job)`。必须证明硬件已停止 DMA 后才释放 task buffer/GEM ref 和 job。若 reset 无法确认停止，候选策略是将相关 job/resource 放入 quarantine（保持引用且设备进入 RECOVERY_REQUIRED），等待显式恢复或重启；不能为避免内存泄漏而冒险释放可能仍被硬件访问的内存。
+
+### bypass 与并发 reset 语义
+
+- `bypass_soft_reset` 不应被报告为 reset 成功；在需要 abort recovery 的场景应返回明确的 unsupported/error，并保持 fail-closed。
+- recovery mutex 应采用可等待的串行化，不再用 trylock 失败后返回 0 的语义。
+- 第二个 recovery 请求获取 mutex 后，必须检查状态；若已是 RECOVERY_REQUIRED，不得把旧失败误判为成功。
