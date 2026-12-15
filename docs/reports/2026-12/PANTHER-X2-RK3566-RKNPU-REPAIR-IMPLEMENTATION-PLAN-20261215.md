@@ -94,7 +94,7 @@
 - 可用的隔离测试：模拟/注入无关共享 IRQ 不得误完成任务；有效 IRQ 仍可完成任务。
 - 未完成隔离测试前，不得标记 A1 完成。
 
-**状态：** PATCH PREPARED — CI PENDING（patch 0004；尚未 STATIC PASS / BUILD PASS）
+**状态：** PATCH APPLY PASS / STRICT BUILD PASS（run 49513911309；artifact digest 见 A1/A2-A3 联合设计报告）。尚未完成隔离运行时与实机 IRQ 行为验证。
 
 ### A2 — 同步 timeout abort 的 job slot / task count / job 生命周期清理
 
@@ -304,7 +304,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
 
 - 总计划：APPROVED FOR REPOSITORY TRACKING
 - 代码修复：A1 候选补丁已制作，等待隔离 CI；A2–A4 尚未开始
-- A1：PATCH APPLY PASS — KERNEL BUILD IN PROGRESS
+- A1：PATCH APPLY PASS / KERNEL BUILD PASS / MODULE + MODPOST PASS（run 49513911309）
 - A2：SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS
 - A3：NOT STARTED
 - A4：NOT STARTED
@@ -393,3 +393,13 @@ P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料�
 - A4：NONBLOCK cleanup 复用相同事务。
 
 A3a/A2/A3b 必须在旧 abort 无条件 free 路径被替换后作为可测试的连续变更集审查，不单独宣称 A3 reset 已修复 timeout 生命周期。
+
+
+## 17. A1 strict build 结果与 A2/A3 联合设计细化（2026-12-15）
+
+- A1 run `49513911309` 已完成，job `152441361901` 结论 success；patch apply、目标 NB kernel build、RKNPU module compile、strict modpost 和 artifact upload 全部完成。
+- A1 artifact：`16868479637`，名称 `rknpu-nb-6.1.194-real-config-modpost`，SHA256 digest：`b555dcdc622afb3fbd7e0b3c9415991c56a1db8e1ccb24616d0312f9b394301c`。
+- Baseline run `49510408061` 同样完成 success，目标 kernel build 与 strict module/modpost 成功。
+- A1 当前只达到应用与编译门禁；没有 IRQ 故障注入/隔离运行时证据，不代表历史 timeout/reset 问题已解决。
+- 新增联合设计报告：[A2/A3 恢复与任务生命周期设计](PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。本轮重新对照固定源码，补充确认同步 job args 生命周期、schedule 获取 domain ref 后二次 gate、job_done 分段提交并发、per-core accounting 和 quarantine 资源持有问题。
+- 当前结论：A3a/A2/A3b 必须按连续依赖实现；尚未提交任何 A2/A3 代码补丁。下一步进入函数级实现设计与 patch 编写，先不做设备测试。
