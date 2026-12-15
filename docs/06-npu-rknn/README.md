@@ -133,9 +133,9 @@ A2a 新增核实：统一私有 submit args 应在共同 submit 层显式回写�
 ## A2a 私有参数与 schedule ownership 候选补丁（2026-12-15）
 
 - [A2a 实施记录](../reports/2026-12/PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)
-- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`（commit `b119ccc3c20c1adc6531205df0f31da7df69c46c`）。
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`（commit `3f6fc94b69b7790a0a5b3830725b7cc447e1eda5`）。
 - 同步与 NONBLOCK job 改用私有 args；共同 submit 层显式回写 task_counter、hw_elapse_time、AUTO core_mask、fence_fd。
 - schedule 返回 int，IOMMU get 成功后在 irq_lock 下复查 READY 才入队；get 失败或 freeze 竞态不进入旧 abort 的无条件 put 路径。
 - 新增 schedule_inflight drain，并保护 AUTO core 的 task_num 读取。
-- 最新 CI run `49534288932` pending；未取得 patch apply/build/modpost 结论。
+- 最新 CI run `49534543364` pending；未取得 patch apply/build/modpost 结论。
 - 当前仅为 A2a 候选补丁。旧 abort/completion/reset 生命周期未修复，A2b/A3b/A4 尚未完成，严禁实机部署。
