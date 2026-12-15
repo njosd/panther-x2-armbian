@@ -10,6 +10,7 @@
 - `src/rknpu_drv.c` Git blob：`81593d703e2aa54b9200adb2b3181c2cc556ca87`
 - `src/rknpu_job.c` Git blob：`7da841c6dbecd29f8d97a91ab6a8b00673844231`
 - `src/rknpu_reset.c` Git blob：`65142368c9fd838b979c19057bda0242a4fd1dad`
+- `src/rknpu_drv.c:rknpu_register_irq()` 使用 `IRQF_SHARED` 注册 NPU IRQ。
 - `src/rknpu_iommu.c` Git blob：`3da836cff7e5d2d21c499a61391482dc334f5a68`
 
 这是该项目此前采用的 0.9.8 候选源码快照。当前报告没有独立验证 Panther 上已加载 `rknpu.ko` 与此 commit 的逐字节构建来源一致，因此以下结论严格限定为该固定源码快照的静态行为；不能自动等同于已证明的实机运行路径。
@@ -67,7 +68,9 @@
 
 这种情况下，后续 `rknpu_job_abort()` 因 `irq_entry=true` 不会清除 `subcore_data->job` 指针，却仍会在末尾释放 job 对象。按静态控制流，这存在留下悬空 job 指针的风险。
 
-**证据边界：** 目前 2026-12-14 失败摘要只保留 timeout 时读到的 status/raw status=0，没有确认同一任务是否实际打印过 `invalid irq status`。此外 IRQ line 30 是 IOMMU/NPU 共享 IRQ，但共享 IRQ 计数不能证明 NPU handler 一定进入。因此这只是一个需要历史原始 dmesg 验证的条件性源码风险，不能认定本次故障已经触发该分支。
+进一步核对 `src/rknpu_drv.c:rknpu_register_irq()`，该驱动通过 `devm_request_irq(..., IRQF_SHARED, ...)` 注册 NPU IRQ。结合 Panther 实机已观察到 IRQ line 30 同时列出 `fde4b000.iommu` 与 `fde40000.npu`，如果共享线由 IOMMU 侧事件触发，NPU handler 也可能被调用；当 NPU 当前任务仍挂在 `subcore_data->job` 时，handler 会先设置 `irq_entry=true`，再读到 NPU status=0 并走 `invalid irq status` 返回分支。随后 timeout abort 就可能不清除该 job 指针。这使“共享 IRQ 误入 NPU handler → invalid status → timeout cleanup 保留 job 指针”的路径成为值得优先核实的具体假设。
+
+**证据边界：** 目前 2026-12-14 失败摘要只保留 timeout 时读到的 status/raw status=0，没有确认同一任务是否实际打印过 `invalid irq status`，也没有证明当时 IRQ 由 IOMMU 侧触发。因此这仍是有源码与共享 IRQ 拓扑支持的条件性风险，不是已确认的实机根因。
 
 ## 4. soft reset 实现审查
 
