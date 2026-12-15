@@ -99,3 +99,14 @@ schedule 对每个选中 core 增加 task_num；job_done 在该 core 最终完�
 ## 7. A1/A2 依赖关系
 
 A1 处理共享 IRQ 归属和 irq_entry 标记时序；A2 处理 job 的最终所有权与回收。A2 不应把 `irq_entry` 当成唯一生命周期锁。即使 A1 CI 通过，也必须独立完成 A2 的状态机与 IRQ quiescence 审查。
+
+
+### A2-F6：abort 在硬件 quiescence 前释放 IOMMU domain ref
+
+`rknpu_job_abort()` 的当前顺序是先 `rknpu_iommu_domain_put()`，然后 sleep 100ms，再做 slot 检查，最后才调用 soft reset。domain refcount 归零后，其他提交可能进入 domain switch；而旧 job 的硬件访问尚未由 reset 证明停止。此顺序使“domain 不再被使用”的记账早于硬件停止，可能造成 IOMMU domain 生命周期与设备 DMA 生命周期脱节。
+
+A2 必须将 domain ref release 放到 job 已终结、硬件已安全停止、IRQ handler 已 quiesce 之后；A3 负责保证 reset 的实际执行结果和失败时的调度冻结。A2 不能把当前 `rknpu_soft_reset()` 无条件视为 reset 成功。
+
+### A2-F7：job completion 的 per-core 与 global 终结缺少统一串行化
+
+`rknpu_job_done()` 先在锁外更新 `submit_count`，随后在锁内清当前 core slot / task_num，再在锁外执行 `interrupt_count` 最终递减、domain_put、设置 DONE、唤醒 waiter。abort 可以在这些阶段之间并发进入。修复不能只给 abort 增加一个状态字段；必须将“每 core 完成记账”和“全 job 唯一终结权”放入同一可证明的锁/状态协议，并保留多核任务分段提交语义。
