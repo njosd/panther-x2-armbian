@@ -132,3 +132,52 @@
 ## 9. 本次采集边界
 
 本报告基于用户提供的两次采集日志、trace 和快照摘要整理。未直接登录设备读取文件；未独立重新计算设备文件哈希；未执行源码 diff。因此程序源码层面的完整差异仍待证据补齐。
+
+
+## 10. 后续源码审查补充（设备只读输出，2026-12-15）
+
+用户从设备导出以下源码及哈希：
+
+| 文件 | SHA256 |
+|---|---|
+| `evidence-kit/npu_repeat.c` | `23cbaab44defea3d277b2e3090de3870a240b41cffc694619f15b3a792e82793` |
+| `evidence-kit/npu_repeat.fixed.c` | `cbf64cd8153fdf51a7fd3211840c0b43619443261d46fe863a7417eb7fcb914f` |
+| `npu_test.c` | `663ce5bec4157db611ad99998a67f4070299c0f2d71d5b93a7fe7b0ebaac77b5` |
+| `drm_version_probe.c` | `0012001d1a7d26652d2c3a81c95a74e4e3e1a9e4e713bf8ee896b76439341cfd` |
+
+### 10.1 原始 repeat 与 fixed repeat
+
+完整 unified diff 只有一处变更：证据工作目录从 `/tmp/panther-npu-evidence` 改为 `/opt/panther-npu-test/evidence-kit`。推理调用、tensor 参数、Context 生命周期和输出释放逻辑均未改变。因此两者的推理行为差异不能解释 12-15 的成功结果；fixed 版本的主要作用是将标记文件写入持久证据目录。
+
+### 10.2 历史 npu_test.c
+
+历史程序检查并设置 `RKNN_TENSOR_UINT8`，而实际模型元数据已确认要求 `RKNN_TENSOR_INT8`、NHWC、`1x224x224x3`、150,528 bytes。历史程序在输入元数据校验处就会退出，不会执行 `rknn_inputs_set()` 或 `rknn_run()`。因此它不是一次有效的 NPU 推理失败样本，也不能与当前 INT8 成功程序作推理结果对照。
+
+### 10.3 DRM version probe
+
+`drm_version_probe.c` 是单独查询 `/dev/dri/renderD129` 的 DRM version/name/date/description 长度与字符串的探针，不执行 RKNN 初始化或 NPU 推理。它可用于确认 DRM version ioctl 返回字段，但本次只读源码内容本身不能替代实际 ioctl 结果，也不能证明 DRM warning 与 NPU 超时存在因果关系。
+
+### 10.4 尚未完成的审查边界
+
+当前展示的源码已覆盖历史单轮探针、连续两轮探针、fixed 路径差异和 DRM 查询探针。仍需核实实际运行时的 `LD_PRELOAD`/shim 注入方式、启动环境、模型文件与二进制对应关系，以及必要时对其余测试源码做逐项比对。不得把“源码中未出现 shim 调用”误解为运行时没有加载 shim；shim 是由进程启动环境注入的。
+
+## 11. Context 重建与稳定性验证计划（尚未执行）
+
+用户要求除同一 Context 连续推理外，还应验证 Context 销毁后重新初始化的结果。此项作为后续独立测试计划记录，不代表已执行或已获执行授权。
+
+| 编号 | 场景 | 目的 | 状态 |
+|---|---|---|---|
+| A | 同一 Context 连续推理 | 观察单 Context 内重复提交 | 已完成；12-15 两次独立进程各 2 轮，共 4/4 成功 |
+| B1 | 同一进程：`rknn_destroy()` 后重新 `rknn_init()`，再推理 | 隔离 Context teardown/re-init 对设备状态的影响 | 计划，未执行 |
+| B2 | 第一进程正常退出，第二个新进程重新 `rknn_init()` 后推理 | 检查进程级资源释放与新进程初始化 | 计划，未执行；这不是系统重启测试 |
+| C | 多轮 Context 创建→推理→销毁循环 | 检查多轮资源管理、内存和设备状态 | 计划，未执行 |
+
+### 执行前置条件与记录项
+
+1. 先完成源码、二进制、模型和运行时 shim 注入方式的静态核对；明确每个测试场景只改变一个变量。
+2. 先做 B1，再做 B2；只有两者结果清晰且无异常，才评估 C 的必要性。每一阶段独立记录，不自动进入下一阶段。
+3. 每个 Context 记录 `rknn_init/run/destroy` 返回值与耗时、Context 序号、输出获取/释放状态；同步采集内核 timeout/soft-reset/error、IOMMU map/unmap/fault、IRQ、时钟引用计数、MemAvailable 与 CMA。
+4. 如发生任务超时或 soft reset，立即停止后续推理，不在失败状态下反复提交；保留现场证据。是否重启必须另行征求用户明确授权。
+5. 不在这些测试中更换驱动、修改内核/DTB/IOMMU/电源/时钟配置或安装软件。所有测试执行前需单独确认，不因计划写入仓库而视为已授权。
+
+当前结论：同一 Context 连续推理已在两次独立进程运行中成功；Context destroy/re-init 的稳定性仍未知。后续验证必须区分“同进程 Context 重建”“新进程重新初始化”和“系统重启”三种不同层次。
