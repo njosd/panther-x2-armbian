@@ -66,3 +66,29 @@
 1. 在 patch 维护层将 0005 改为单 IRQ 语义，并同步调整 workflow 的旧多 IRQ断言。
 2. 在改动后先执行 patch 0001–0007 全序列 apply/static validation；不重复此前未变更代码的成功构建。
 3. 然后完成 B2 生命周期实现设计：所有 queue/slot、IRQ、dispatch、timeout、cleanup-work、submitter 指针发布点一次性配齐引用获取、转移和释放；终结资源所有权与对象内存生命周期分离。
+
+
+## 2026-12-15 后续实施记录：0005 单 IRQ 化
+
+本轮已实际修改 patch 0005 和 CI workflow，并同步调整 patch 0006 的上下文：
+
+- `struct rknpu_device` 的项目新增 IRQ 跟踪从 `irq_nums[] / irq_registered[]` 收敛为 `npu_irq / npu_irq_registered`。
+- recovery begin 只对已登记的 `npu_irq` 调用一次 `synchronize_irq()`。
+- recovery finish 只唤醒 `subcore_datas[0].job_done_wq`。
+- 删除未使用的 `RKNPU_RECOVERY_RESTORING_IOMMU`。
+- workflow 对 patch 0005 使用 `git apply --recount --check` / `git apply --recount`，并增加单 IRQ字段、单次同步、core 0 waiter 及旧多 IRQ状态不存在的断言。
+- patch 0006 的设备头文件与 recovery wait 上下文已同步改为单 IRQ字段及单次同步调用，避免 A2a patch 仍依赖旧数组。
+
+相关提交：
+- `453fd4067f99234929d7f02fd663cd033a0ff2d2` — patch 0005 单 IRQ化。
+- `d91758529169669a517d22711dcd1c9ac27e8e04` — workflow 单 IRQ静态断言。
+- `182e6c412ace432d636395245c88409bfb2c3346` — patch 0005 diff summary 修正。
+- `ddde3f104520fdbe0a387531fe41c2b8645254ea` — patch 0006 上下文同步。
+
+### 验证状态更新
+
+已完成静态内容复核：patch 0005 的新增行不再包含 IRQ 数组或 RESTORING 状态；recovery begin/finish 已是单 IRQ语义；patch 0006 上下文已对齐。
+
+尚未完成真实 patch apply 验证。当前执行环境无法解析 GitHub 主机名，且按上述 workflow commit 查询未返回对应 Actions run。因此不能把 patch 0001–0007 全序列 apply 或 CI 构建标记为通过。workflow 已具备后续验证断言；在拿到实际运行结果前，patch 链兼容性仍标记为未验证。
+
+下一步应优先取得 workflow 对 0001–0007 全序列的实际 apply 结果；若 0006/0007 或 A2a transformation 暴露上下文问题，先修补链，不进入 B2 kref 行为实现。
