@@ -102,7 +102,7 @@ Job 的最终终结权必须在 `irq_lock` 下唯一认领：
 4. 对已注册 NPU IRQ 执行 synchronize_irq。
 5. 在 `irq_lock` 下统一 detach 目标 job 的所有 queue/slot/accounting；若策略需要 drain 其他 queued job，也必须逐个 claim 并明确资源归属，不能仅 unlink 后遗失 domain ref。
 6. 执行真实硬件 reset；检查每个 reset control 的 assert/deassert 结果。
-7. 检查 IOMMU restore 结果。任何失败均进入 RECOVERY_REQUIRED。
+7. 检查 IOMMU restore 结果：Linux 6.1 的 `iommu_detach_device()` 返回 void，不能检查 detach 返回值；`iommu_attach_device()` 返回 int，必须检查其错误，并在可能时核验当前 domain。任何无法证明恢复成功的状态均进入 RECOVERY_REQUIRED。
 8. 只有硬件停止、IOMMU 恢复、job 所有引用解除都得到证明后，才 claim 并 put domain ref、释放 job/task/GEM 资源。
 9. 由唯一 finish 路径转回 READY 并唤醒等待者；失败路径转入 RECOVERY_REQUIRED，保留可能仍被 DMA 使用的资源并禁止新任务。
 
@@ -118,7 +118,7 @@ Quarantine 必须持有 job 本身、task GEM/object 引用、IOMMU domain ref �
 
 - **A3a**：只加入 recovery state/mutex/waitqueue、dispatch-inflight、IRQ number 记录及 submit/schedule/job_next/IRQ gate；与 A2 同一连续补丁栈审查，不能单独宣称 timeout 生命周期已修复。
 - **A2**：加入 job terminal ownership、per-core accounting、domain ref ownership、统一 detach、IRQ quiescence、quarantine；替换旧 abort 的无条件 put/sleep/free。
-- **A3b**：reset controls 与 IOMMU restore 错误传播、RECOVERY_REQUIRED fail-closed、probe reset-control 获取错误传播、成功 finish 才恢复 READY。
+- **A3b**：reset controls 与 IOMMU restore 错误传播（detach 为 void，attach 返回 int）、RECOVERY_REQUIRED fail-closed、probe reset-control 获取错误传播、成功 finish 才恢复 READY。
 - **A4**：NONBLOCK timeout-clean 复用相同 recovery transaction，另行检查其时间单位比较错误。
 
 A3a/A2/A3b 的依赖关系是硬门禁；不能先提交会被旧 abort 忽略返回值的 reset-only patch。
@@ -137,3 +137,8 @@ A3a/A2/A3b 的依赖关系是硬门禁；不能先提交会被旧 abort 忽略�
 - A1 仅达到静态应用与构建通过；尚未完成 IRQ 故障注入/隔离运行时验证，也未在 Panther X2 实机验证。
 - A2/A3：源码复核与联合设计细化完成；**尚无 A2/A3 代码补丁**。
 - 当前实机模块、系统配置和服务未修改。
+
+
+### API 语义校正
+
+Linux 6.1 的 `iommu_detach_device()` 返回 `void`，没有 detach 返回值可供检查；`iommu_attach_device()` 返回 `int`，必须检查。恢复实现应检查 attach 错误，并核验可观察到的当前 domain；若无法证明设备已处于预期 domain，保持 RECOVERY_REQUIRED。不得把 detach 描述为“检查返回值”。
