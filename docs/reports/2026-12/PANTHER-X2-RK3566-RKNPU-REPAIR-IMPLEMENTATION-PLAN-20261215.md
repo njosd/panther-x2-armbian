@@ -37,7 +37,7 @@
    - `num_irqs=1`
    - `core_mask=0x1`
    - 仅注册 core0 的 NPU IRQ handler
-   - `state_init=NULL)
+   - `state_init=NULL`
 3. 驱动通过 `IRQF_SHARED` 注册 NPU IRQ；实机 IRQ 30 同时列出 IOMMU 与 NPU。
 4. IRQ handler 在验证中断状态前设置 `job->irq_entry[0]=true)；invalid-status 分支清中断后返回，没有恢复该标志，也不调用正常 job completion。
 5. 同步 timeout 的 abort 仅在 `irq_entry[0]==false) 时清除当前 job slot；但无论是否清除 slot，后续仍会释放 job 对象。
