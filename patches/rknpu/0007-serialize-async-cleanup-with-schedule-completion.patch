@@ -20,7 +20,7 @@ diff --git a/src/include/rknpu_job.h b/src/include/rknpu_job.h
  #include <linux/dma-fence.h>
  #include <linux/irq.h>
 +#include <linux/completion.h>
-@@ -31,6 +31,7 @@ struct rknpu_job {
+@@ -31,6 +32,7 @@ struct rknpu_job {
  	struct list_head head[RKNPU_MAX_CORES];
  	struct work_struct cleanup_work;
 +	struct completion schedule_done;
