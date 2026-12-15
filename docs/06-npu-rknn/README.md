@@ -120,3 +120,8 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 ### A3a freeze primitives 静态复核
 
 0005 已完成再次静态复核：dispatch gate/drain、IRQ number 登记、synchronize_irq 和 recovery state gating 的控制顺序符合设计；未发现新增静态阻断项。此结论不代表 A2/A3 完成，0005 仍未接入旧 abort/reset 路径。
+
+
+### A2a/A2b 拆分
+
+源码核实了 IOMMU get 成功才持有 domain ref；IRQ handler 还可能直接续交 PC 分段任务。A2 因此拆为 A2a 参数/schedule/ref ownership 基础和 A2b completion/abort/quarantine，避免把首次 IRQ 错当 job 完成。
