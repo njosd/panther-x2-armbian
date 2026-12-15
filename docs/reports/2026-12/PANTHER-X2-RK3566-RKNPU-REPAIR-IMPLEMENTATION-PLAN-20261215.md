@@ -448,10 +448,10 @@ A2a 参数私有化边界已由固定源码核实：DRM GEM 与 DMA_HEAP 最终�
 ## 22. A2a 私有参数与 schedule ownership 候选补丁（2026-12-15）
 
 - 实施记录：[A2a 私有参数与 schedule ownership](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
-- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，提交 `771406d07f23095c7870d5ca57dbdc637149b10a`。
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，提交 `b119ccc3c20c1adc6531205df0f31da7df69c46c`。
 - 变更：同步/NONBLOCK args 统一私有快照；仅回写 task_counter、hw_elapse_time、AUTO core_mask、fence_fd；schedule 改为 int 返回；IOMMU get 成功后再次检查 READY 才入队并标记 iommu_ref_held；freeze 等待 schedule_inflight 与 dispatch_inflight。
 - AUTO core 负载选择的 task_num 读取也纳入 irq_lock。
-- 最新候选 CI run `49533727406` pending；较早 run `49533435141` 对应前一版，不作为最新 patch 结论。A3a run `49529088527` 仍需单独确认完成状态。
+- 最新候选 CI run `49534288932` pending；较早 run `49533435141` 对应前一版，不作为最新 patch 结论。A3a run `49529088527` 仍需单独确认完成状态。
 - 当前状态：**A2a PATCH CANDIDATE / CI PENDING**，尚无 apply/build/modpost 通过结论。
 - 0006 不改变旧 abort/completion/reset 资源释放路径；`iommu_ref_held` 尚未被终结路径消费。A2b/A3b 完成前不得将其用于实机或宣称 timeout 修复。
 - 实机未操作；未加载/替换模块、未触发推理、timeout、reset 或重启。
