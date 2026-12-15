@@ -181,3 +181,29 @@
 5. 不在这些测试中更换驱动、修改内核/DTB/IOMMU/电源/时钟配置或安装软件。所有测试执行前需单独确认，不因计划写入仓库而视为已授权。
 
 当前结论：同一 Context 连续推理已在两次独立进程运行中成功；Context destroy/re-init 的稳定性仍未知。后续验证必须区分“同进程 Context 重建”“新进程重新初始化”和“系统重启”三种不同层次。
+
+
+## 12. 运行时 shim 注入方式确认（设备只读输出，2026-12-15）
+
+用户提供的 `collect_once.sh` 片段确认：采集器启动测试程序时通过环境变量显式注入 shim：
+
+```sh
+LD_PRELOAD="$E/libnull_strdup_shim.so" \
+    "$E/npu_repeat.fixed" > "$OUT/inference.log" 2>&1 &
+```
+
+因此 12-15 两次独立采集中的 4/4 轮成功，均是在 `libnull_strdup_shim.so` 已通过 `LD_PRELOAD` 加载的条件下取得；不能表述为未经兼容处理的原生 Runtime 测试。
+
+用户提供的 shim 源码显示：
+- 通过 constructor 使用 `dlsym(RTLD_NEXT, "__strdup")` 查找原始实现，失败时回退查找 `strdup`。
+- 导出的 `__strdup()` 与 `strdup()` 都进入 `safe_strdup()`。
+- 参数非 NULL 时调用原始复制函数；参数为 NULL 时写出诊断日志，并将字符串替换为 `"unknown"` 后调用原始复制函数。
+- 不修改内核 DRM/NPU 驱动，也不直接操作 NPU 设备。
+
+设备报告的 shim ELF 类型为 AArch64 shared object，BuildID `6d1792bf63e50ab2e0f28118fb5e8a21dcaf25d6`。
+
+### 12.1 证据边界与后续对照
+
+目前已确认 shim 被注入及其源码行为，但尚未进行“无 shim”对照；也尚未证明 DRM NULL 兼容问题与历史 NPU job timeout/soft reset 存在因果关系。不得在未评估风险和获得用户单独授权前，直接移除 shim 后运行推理。若后续确需验证，应先评估单独的初始化探针是否足以回答问题，并明确故障停止条件。
+
+当前 4/4 成功结论应完整表述为：在 RKNN Runtime 2.3.2、RKNPU driver 0.9.8、INT8 NHWC 输入、DRM NULL shim 经 `LD_PRELOAD` 注入的条件下，两次独立进程运行各完成两轮同 Context 推理。
