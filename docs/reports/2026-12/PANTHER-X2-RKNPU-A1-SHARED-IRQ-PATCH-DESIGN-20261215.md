@@ -47,3 +47,13 @@
 - 检查共享 IRQ 上 status 读取、清除寄存器语义是否与 RK3566 NPU INT_STATUS/INT_CLEAR 定义一致。
 
 不进行设备加载、推理、主动中断或 soft reset 测试。A1 候选补丁编译成功也不代表历史根因已证实或实机修复已验证。
+
+
+## 5. 当前仓库与 CI 进度
+
+- A1 patch 文件已提交：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
+- Patch commit：`fb941522b797bd3197b20e96dc685c610dce1f59`
+- 独立编译 workflow 已加入 patch 0004 的顺序应用与关键源码断言：commit `0339f7992556cf11d65be377f291326eb858ba01`
+- 对应 CI run：`49513600030`，截至记录时为 pending，尚未获得 patch apply / compile 结果。
+- P0 静态打包接口审计已补充记录：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`。NC 内部步骤边界已足够明确，生产 workflow/ABI 集成仍未实现。
+- 当前状态因此为：**A1 PATCH PREPARED — CI PENDING**；不得标记 STATIC PASS 或 BUILD PASS。
