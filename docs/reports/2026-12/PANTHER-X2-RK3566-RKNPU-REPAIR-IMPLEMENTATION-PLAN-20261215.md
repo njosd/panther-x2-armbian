@@ -362,3 +362,12 @@ P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料�
 - 进一步确认 abort 清 slot 后、soft_reset gate 生效前，IRQ handler 的空 slot 分支仍可能调用 `rknpu_job_next()` 启动下一个 queued job。A2 必须与 A3 的全设备调度冻结接口配合。
 - A2 不应在未确认 reset 结果的情况下独立提交“清理后直接 free”补丁。先完成 A3 freeze/reset/failure rollback 接口设计，再把 A2 abort 与其接合。
 - 详细修订见 [A2 审计报告](PANTHER-X2-RKNPU-A2-SYNC-TIMEOUT-LIFECYCLE-AUDIT-20261215.md)。
+
+
+## 14. A3 soft reset 状态机审计进展（2026-12-15）
+
+- 报告：[A3 soft reset 状态机与失败回滚审计](PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)
+- 已确认：bypass 和 reset_lock trylock 失败均可能返回 0 而不代表本次 reset 完成；assert/deassert 失败会保留 soft_reseting=true 但没有显式 RECOVERY_REQUIRED 状态；IOMMU detach/attach 返回值未检查且无条件解冻；submit/schedule 入口没有统一 freeze；probe 忽略 rknpu_reset_get() 返回值。
+- A3 方向：READY → FREEZING → RESETTING → RESTORING_IOMMU → READY；任一失败转 RECOVERY_REQUIRED，禁止自动解冻。
+- A2 必须依赖 A3 freeze/reset/restore 接口；A2 不再单独假设 soft_reset 一定成功。
+- 当前：A3 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 patch、未做实机测试。
