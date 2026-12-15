@@ -15,12 +15,12 @@ IOMMU reference ownership, and quarantine. Until then, recovery begin/finish
 are infrastructure only.
 
 ---
- src/include/rknpu_drv.h   | 17 +++++++++++++++
+ src/include/rknpu_drv.h   | 15 +++++++++++++++
  src/include/rknpu_reset.h |  3 +++
- src/rknpu_drv.c           | 12 ++++++++++
- src/rknpu_job.c           | 16 ++++++++++----
- src/rknpu_reset.c         | 54 +++++++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 98 insertions(+), 4 deletions(-)
+ src/rknpu_drv.c           |  9 +++++++++
+ src/rknpu_job.c           | 11 ++++++++++
+ src/rknpu_reset.c         | 52 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 90 insertions(+), 4 deletions(-)
 
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 --- a/src/include/rknpu_drv.h
