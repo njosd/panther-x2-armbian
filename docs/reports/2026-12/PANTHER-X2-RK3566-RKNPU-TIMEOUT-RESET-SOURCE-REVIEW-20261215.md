@@ -100,6 +100,17 @@
 
 **补充核对：** Linux 对共享 IRQ 会调用该 IRQ line 上注册的各个 handler；本驱动在 6.1.194 构建分支同样以 `IRQF_SHARED` 注册。Panther 实机 IRQ 30 同时列出 IOMMU 与 NPU。因此，如果 IOMMU 侧事件使 IRQ 30 触发，而 NPU 当前有活动 job，NPU handler 会进入上述逻辑。该拓扑和注册方式支持这条路径的可达性，但不能证明历史故障时确实发生过 IOMMU IRQ。
 
+### 4.3.1 RK3566 配置缩小了问题范围
+
+固定源码中的 `rk356x_rknpu_config` 明确设置：
+
+- `num_irqs = ARRAY_SIZE(rknpu_irqs) = 1`；
+- `core_mask = 0x1`；
+- 仅注册 `npu_irq` 对应的 core0 handler；
+- `state_init = NULL)。
+
+因此 Panther X2 的 RK3566 不是 RK3588 那种多 NPU core IRQ 场景。本次风险集中在单一 core0 的 `subcore_data->job` 与 `irq_entry[0]`，不需要引入多核 job 同步才能成立。
+
 ### 4.4 同步超时路径为何会留下该风险
 
 - 历史 `flags=0x5` 是 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不含 `RKNPU_JOB_NONBLOCK`，所以走同步提交/等待/abort 分支。
