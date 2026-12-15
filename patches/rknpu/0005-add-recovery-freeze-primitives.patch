@@ -2,7 +2,7 @@ From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 Subject: [PATCH 5/5] drm/rockchip: add RKNPU recovery freeze primitives
 
 Introduce an explicit recovery state, a dispatch-inflight drain point, and
-record the IRQ numbers successfully registered by the platform driver.
+record the single NPU IRQ successfully registered by the platform driver.
 
 The recovery begin/finish API is intentionally not wired into the legacy
 timeout abort in this patch. The current abort still releases the IOMMU
@@ -15,12 +15,12 @@ IOMMU reference ownership, and quarantine. Until then, recovery begin/finish
 are infrastructure only.
 
 ---
- src/include/rknpu_drv.h   | 17 +++++++++++++++
+ src/include/rknpu_drv.h   | 16 ++++++++++++++
  src/include/rknpu_reset.h |  3 +++
  src/rknpu_drv.c           | 12 ++++++++++
  src/rknpu_job.c           | 16 ++++++++++----
- src/rknpu_reset.c         | 54 +++++++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 98 insertions(+), 4 deletions(-)
+ src/rknpu_reset.c         | 51 +++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 93 insertions(+), 7 deletions(-)
 
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 --- a/src/include/rknpu_drv.h
@@ -46,7 +46,6 @@ diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 +	RKNPU_RECOVERY_READY = 0,
 +	RKNPU_RECOVERY_FREEZING,
 +	RKNPU_RECOVERY_RESETTING,
-+	RKNPU_RECOVERY_RESTORING_IOMMU,
 +	RKNPU_RECOVERY_REQUIRED,
 +};
 +
@@ -60,8 +59,8 @@ diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 +	enum rknpu_recovery_state recovery_state;
 +	atomic_t dispatch_inflight;
 +	wait_queue_head_t dispatch_wait;
-+	int irq_nums[RKNPU_MAX_CORES];
-+	bool irq_registered[RKNPU_MAX_CORES];
++	int npu_irq;
++	bool npu_irq_registered;
  	struct mutex domain_lock;
  	struct rknpu_subcore_data subcore_datas[RKNPU_MAX_CORES];
  	const struct rknpu_config *config;
@@ -85,8 +84,8 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
  					      config->irqs[i].name, ret);
  				return ret;
  			}
-+			rknpu_dev->irq_nums[i] = irq;
-+			rknpu_dev->irq_registered[i] = true;
++			rknpu_dev->npu_irq = irq;
++			rknpu_dev->npu_irq_registered = true;
  		}
  	} else {
 @@ -1218,6 +1220,8 @@
@@ -94,8 +93,8 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
  			LOG_DEV_ERROR(dev, "request irq failed: %d\n", ret);
  			return ret;
  		}
-+		rknpu_dev->irq_nums[0] = irq;
-+		rknpu_dev->irq_registered[0] = true;
++		rknpu_dev->npu_irq = irq;
++		rknpu_dev->npu_irq_registered = true;
  	}
  #else
 @@ -1238,7 +1242,9 @@
@@ -104,8 +103,8 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
  				      config->irqs[i].name, ret);
  			return ret;
  		}
-+		rknpu_dev->irq_nums[i] = irq;
-+		rknpu_dev->irq_registered[i] = true;
++		rknpu_dev->npu_irq = irq;
++		rknpu_dev->npu_irq_registered = true;
  	}
  #endif
 @@ -1453,6 +1459,9 @@
@@ -167,7 +166,6 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		REG_WRITE(RKNPU_INT_CLEAR, RKNPU_OFFSET_INT_CLEAR);
 +		return IRQ_HANDLED;
-+	}
  	if (!job) {
 diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 --- a/src/rknpu_reset.c
@@ -192,7 +190,6 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +int rknpu_recovery_begin(struct rknpu_device *rknpu_dev)
 +{
 +	unsigned long flags;
-+	int i;
 +
 +	mutex_lock(&rknpu_dev->reset_lock);
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
@@ -200,7 +197,6 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		mutex_unlock(&rknpu_dev->reset_lock);
 +		return -EBUSY;
-+	}
 +	rknpu_dev->recovery_state = RKNPU_RECOVERY_FREEZING;
 +	rknpu_dev->soft_reseting = true;
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
@@ -209,10 +205,8 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +	wait_event(rknpu_dev->dispatch_wait,
 +		   atomic_read(&rknpu_dev->dispatch_inflight) == 0);
 +
-+	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
-+		if (rknpu_dev->irq_registered[i])
-+			synchronize_irq(rknpu_dev->irq_nums[i]);
-+	}
++	if (rknpu_dev->npu_irq_registered)
++		synchronize_irq(rknpu_dev->npu_irq);
 +
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	rknpu_dev->recovery_state = RKNPU_RECOVERY_RESETTING;
@@ -224,7 +218,6 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +void rknpu_recovery_finish(struct rknpu_device *rknpu_dev, bool success)
 +{
 +	unsigned long flags;
-+	int i;
 +
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	rknpu_dev->recovery_state = success ? RKNPU_RECOVERY_READY :
@@ -233,7 +226,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +
 +	for (i = 0; i < rknpu_dev->config->num_irqs; i++)
-+		wake_up_all(&rknpu_dev->subcore_datas[i].job_done_wq);
++	wake_up_all(&rknpu_dev->subcore_datas[0].job_done_wq);
 +
 +	mutex_unlock(&rknpu_dev->reset_lock);
 +}
