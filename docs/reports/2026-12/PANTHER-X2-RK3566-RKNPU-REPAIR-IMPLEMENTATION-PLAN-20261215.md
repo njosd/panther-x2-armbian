@@ -448,7 +448,7 @@ A2a 参数私有化边界已由固定源码核实：DRM GEM 与 DMA_HEAP 最终�
 ## 22. A2a 私有参数与 schedule ownership 候选补丁（2026-12-15）
 
 - 实施记录：[A2a 私有参数与 schedule ownership](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
-- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`（commit `db61260c1fcc385bfe21c47d985f4126b7177bec`），并由 `scripts/rknpu/apply-a2a-schedule.py`、`scripts/rknpu/apply-a2a-job-header.py` 对固定源码锚点完成其余生命周期变更。
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`（commit `51dac58db89adbac60fe3e7f64220ffe3a17618a`），并由 `scripts/rknpu/apply-a2a-schedule.py`、`scripts/rknpu/apply-a2a-job-header.py` 对固定源码锚点完成其余生命周期变更。
 - 变更：同步/NONBLOCK args 统一私有快照；仅回写 task_counter、hw_elapse_time、AUTO core_mask、fence_fd；schedule 改为 int 返回；IOMMU get 成功后再次检查 READY 才入队并标记 iommu_ref_held；freeze 等待 schedule_inflight 与 dispatch_inflight。
 - AUTO core 负载选择的 task_num 读取也纳入 irq_lock。
 - 最新候选 CI run `49534543364` pending；较早 run `49533435141` 对应前一版，不作为最新 patch 结论。A3a run `49529088527` 仍需单独确认完成状态。
