@@ -245,3 +245,33 @@ schedule_inflight 应在 READY 检查和 IOMMU get 前后包住整个事务；FR
 首个 A2 patch 不直接改写所有多核提交机制。先实现生命周期字段、私有 args、schedule 返回值与 schedule_inflight、单一 ref ownership helper、queued-vs-active 分类和锁内 terminal claim；随后再实现 device-wide active-job collection、IRQ quiescence、reset result 接口及 quarantine。任何无法证明安全的路径保留资源并进入 RECOVERY_REQUIRED，而不是继续旧 cleanup。
 
 这些是基于固定源码的实现核对与设计收敛，尚未形成代码补丁，也未在实机验证。
+
+
+## 11. A2 对 IOMMU 引用与 IRQ 完成路径的源码级核实（2026-12-15）
+
+### 11.1 IOMMU API 的引用语义
+
+固定源码 `rknpu_iommu_domain_get_and_switch()` 在当前 domain 与请求 domain 相同、或成功切换后，都会将设备级 `iommu_domain_refcount` 增加一次；domain switch 失败和 6 秒等待超时则不增加引用。对应 `rknpu_iommu_domain_put()` 只是对设备级计数减一。
+
+因此 job 的 ref ownership 必须在 get 成功之后登记，不能仅根据“schedule 已调用”推断持有引用。该 ref 是 device-wide domain-switch exclusion 的一部分，quarantine 时必须保留，否则其他任务可能切换 domain，而仍在 DMA 的任务会访问错误的 domain。只有确认硬件停止且任务终结 owner 已认领，才能 put。
+
+### 11.2 completion 并非一个简单的 IRQ 末端回调
+
+`rknpu_job_done()` 对每个 core 的 `submit_count` 递增；当 PC 分段任务未全部提交完成时，它会直接从 IRQ handler 调用 `rknpu_job_subcore_commit()` 再次提交下一段，并立即返回。只有某 core 所有分段完成后，才清 active slot 和该 core 的 `task_num`；最后一个 core 完成时才 put IOMMU ref、标记 DONE、signal fence、唤醒同步 waiter 或安排异步 cleanup。
+
+A2 的 terminal ownership 必须区分“某一段 IRQ 已到达”与“整个 job 已完成”。不能在第一次 IRQ 或单核 slot 清除时提前认领 COMPLETED / 释放 domain ref。PC 段直接 resubmit 发生在 IRQ handler 上下文；recovery freeze 的 `synchronize_irq()` 是确保该路径退出的必要屏障。
+
+### 11.3 当前 completion/abort 竞态的具体边界
+
+目前 IRQ handler 在锁内读取 `subcore_data->job` 并设置 `irq_entry`，随后解锁读取/校验 status，再调用 `rknpu_job_done()`。timeout abort 可以在 handler 解锁后与 status 校验/完成逻辑并发。A2 的 ABORTING 状态检查必须覆盖 IRQ handler 取得 job 指针之后的后续路径，并且在调用 `rknpu_job_done()` 前重新验证生命周期；否则仅在 handler 入口检查一次并不足以阻止已认领 abort 的 job 被继续访问。
+
+同理，`rknpu_job_done()` 当前对 `submit_count` 的递增以及多段 PC commit 发生在锁外，A2 需要把“是否仍允许完成/续交”的判定与 ABORTING/QUARANTINED 状态协调起来。不能简单把 MMIO commit 放进 spinlock 临界区；需要锁内 claim 一个正在执行的 IRQ completion/continuation，释放锁后做必要 MMIO，最后由 synchronize_irq drain。
+
+### 11.4 A2 实现顺序进一步收敛
+
+按风险由低到高拆成两个可独立审查的提交：
+
+- **A2a：submit/schedule 生命周期基础**。同步与异步 args 私有化；明确输出字段回写；schedule 返回 int；成功 get 后登记 per-job IOMMU ref；FREEZING/READY 状态下的 schedule admission 与 `schedule_inflight` drain；所有失败路径精确配对 ref。此阶段不改变 timeout reset 行为，也不宣称修复 active-job UAF。
+- **A2b：completion/abort terminal ownership**。引入 job state 与 per-core completion/accounting masks；IRQ continuation claim；queued-only detach；active job device-wide collection；synchronize IRQ 后执行 reset；成功后 put/free，失败后 quarantine；同步 waiter 与 async cleanup 的单一 owner 交接。
+
+A2a 必须先经静态检查和 NB 真实 config 的模块编译，再叠加 A2b。当前还未创建 A2a 代码补丁。
