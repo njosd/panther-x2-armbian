@@ -129,7 +129,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 -	if (subcore_data->job || list_empty(&subcore_data->todo_list)) {
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
 +	    subcore_data->job || list_empty(&subcore_data->todo_list)) {
-@@ -457,4 +455,5 @@
+@@ -455,4 +452,5 @@
  	list_del_init(&job->head[core_index]);
  	subcore_data->job = job;
  	job->hw_commit_time = ktime_get();
@@ -142,7 +142,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +
 +	if (atomic_dec_and_test(&rknpu_dev->dispatch_inflight))
 +		wake_up_all(&rknpu_dev->dispatch_wait);
-@@ -? ,4 +? ,10 @@
+@@ -668,4 +668,10 @@
  	if (!status) {
  		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
  		return IRQ_NONE;
@@ -160,7 +160,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
  #include <linux/delay.h>
  #include <linux/iommu.h>
 +#include <linux/interrupt.h>
-@@ -69,3 +70,55 @@
+@@ -69,3 +70,61 @@
  #endif
  
 +/*
