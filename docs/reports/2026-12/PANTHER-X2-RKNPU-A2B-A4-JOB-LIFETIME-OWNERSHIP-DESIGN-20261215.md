@@ -156,3 +156,45 @@ A2b 与 A4 不能作为互不相关的两个后置补丁。建议按以下依赖
 - **实机状态**：无设备操作；无模块替换或系统配置修改。
 
 在 B1–B5 完成并通过隔离 CI 前，当前分支仍是研究/构建候选，不可部署。
+
+## 6.1 B1 引用来源的逐点源码映射（2026-12-15 追加审计）
+
+固定源码的 struct rknpu_job 没有现成引用计数成员。引用必须按“已发布指针”逐个配对，而不是每个job只持有一个笼统的queue引用。
+
+| 源码位置/行为 | 指针发布或跨锁使用 | 必须的引用动作 | 审计结论 |
+|---|---|---|---|
+| rknpu_job_alloc() | 分配后由 submit 路径持有 | 初始化 1 个 submitter owner ref | 现有路径隐含持有，但没有显式计数 |
+| rknpu_job_schedule() | 同一 job 可分别链入多个 core todo_list | 每个成功链入的 head[i] 取得一个 queue ref | 多核job有多个独立list node，不能只get一次 |
+| rknpu_job_next() | irq_lock下从该core list删除node并发布到subcore_data->job | queue ref在同一临界区转移为slot ref；锁外commit另取dispatch-local ref | 同一多核job可在一个core active、另一个core仍queued |
+| rknpu_job_done() | 清除一个core slot，之后仍继续访问job并可能调用job_next() | 清slot时转出slot ref；IRQ local ref保证handler/job_done后续访问有效 | slot ref不能承担整个IRQ handler生命周期 |
+| rknpu_irq_handler() | 从slot读指针后解锁，再读寄存器、访问job、调用completion | 锁内取得IRQ local ref；每个出口put；completion前重新检查lifecycle | 现有代码无local ref；invalid-status出口也必须释放 |
+| rknpu_job_timeout_clean() active分支 | 当前源码无锁读取subcore_data->job，再读timestamp/args并调用reset | 必须先锁内取指针并取得timeout-local ref | 现有读法本身可与completion/abort并发 |
+| rknpu_job_timeout_clean() queue drain | 锁内取job并unlink多个core node，解锁后调用schedule_work() | detach时保留timeout-local ref；work成功排队后再独立取得work ref | 当前锁外job访问无引用保护 |
+| rknpu_job_cleanup_work() | workqueue持有job指针 | one-shot排队前取得work ref，worker末尾put | 当前worker直接free |
+| rknpu_job_abort() / submit返回路径 | submit线程仍在读写job | submitter owner ref保持到所有copyback、wait/abort和错误返回完成 | timeout worker不能替代submitter释放 |
+
+### B1/B2 的实施边界修正
+
+- 只增加kref字段、初始化和put helper，不构成可独立验收的生命周期修复。若queue/slot/IRQ/dispatch/timeout-clean仍未配对引用，UAF风险仍在。
+- B1可以先做纯准备性结构补丁（不改变任何free/cleanup行为），但只能标记为编译准备，不得声称提高运行时安全性。
+- 第一个真正启用引用计数的行为补丁，必须一次性配齐submitter、每个queue node、slot转移、IRQ local、dispatch local、timeout-clean local及cleanup-work ref。不能把部分引用配对的中间提交视为可运行安全状态。
+- queue→slot转移必须在irq_lock内完成。slot detach和queue unlink在锁内决定所有权转移；kref_put放在锁外执行。
+- kref release callback只负责最终释放job对象内存并检查资源清理状态。GEM object/fence等资源由terminal owner在可睡眠cleanup上下文释放，不能依赖最后一个引用恰好在hard IRQ上下文触发完整析构。
+- IRQ local ref和dispatch local ref独立于slot ref；slot被其他路径detach并put后，当前IRQ/dispatch仍可能继续访问job。
+- timeout-clean对active slot必须改为锁内读取+get；queue node必须锁内摘取并保留本地引用。不能在锁外对已读到的裸指针调用kref_get_unless_zero()。
+
+### DMA_HEAP 与 GEM 的边界
+
+固定源码的rknpu_job_alloc()/rknpu_job_free()仅在CONFIG_ROCKCHIP_RKNPU_DRM_GEM分支对task_obj调用rknpu_gem_object_get/put。CONFIG_ROCKCHIP_RKNPU_DMA_HEAP分支在这里没有对应的对象引用获取/释放；PC commit会把task_obj_addr转成rknpu_mem_object *并解引用kv_addr。因此：
+- 当前NB GEM配置构建通过不能证明DMA_HEAP task object lifetime安全；
+- 在确认DMA_HEAP ioctl、mem object分配/销毁、用户映射及并发提交的完整所有权前，不得把GEM get/put模型套用到DMA_HEAP；
+- DMA_HEAP需单独建立task object引用/锁定契约及对应构建配置检查，暂不纳入第一轮GEM目标补丁的安全结论。
+
+## 9. 本轮 B1 源码映射结论
+
+- 已确认：多核job的每个head[i]节点和每个active slot都需要分别计入所有权；queue→slot是锁内引用转移。
+- 已确认：job_next锁外commit和IRQ handler锁外status/completion都需要local ref，slot ref不能替代。
+- 已确认：timeout-clean当前对active slot的读取在锁外；queue drain虽在锁内摘链，但解锁后仍使用job指针，均需要local ref协议。
+- 已确认：kref最后一个put可能来自IRQ路径；最终release不能直接承担GEM/fence资源清理，资源清理与对象内存释放必须分层。
+- 已确认：DMA_HEAP路径没有与GEM相同的task object get/put，需独立审计。
+- 未做：没有新增驱动代码或CI；没有设备操作。下一步补齐DMA_HEAP对象生命周期调用链，再形成完整B1准备补丁与B2引用配对补丁边界。
