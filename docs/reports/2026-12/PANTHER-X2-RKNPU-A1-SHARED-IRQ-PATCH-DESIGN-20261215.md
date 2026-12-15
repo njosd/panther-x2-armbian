@@ -64,3 +64,8 @@
 - 先前无 A1 patch 的 strict baseline run `49510408061` 已成功完成：固定 NB 6.1.194 kernel + Panther X2 config 编译成功，RKNPU module 编译和 strict modpost 成功，vermagic 为 `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`。Artifact ID `16867071861`，SHA256 `884329c9e6fe7d7ea849fd6a041d26bb7c8656de722cb5e101d4fceb71d4f842`。该结果证明基线构建环境可用，不证明 A1 patch。
 - A1 run `49513911309`：patch application / exact-context checks passed；kernel build in progress；module build/modpost pending。
 - 因此 A1 当前状态：`PATCH APPLY PASS — KERNEL BUILD IN PROGRESS`，不能标记 BUILD PASS。
+
+
+## 6. Strict build result update（2026-12-15）
+
+A1 patch 0004 已在 run `49513911309` 完成 strict patch apply、目标 kernel build、RKNPU module compile 和 modpost；job `152441361901` conclusion=success。Artifact `16868479637` 的 digest 为 `sha256:b555dcdc622afb3fbd7e0b3c9415991c56a1db8e1ccb24616d0312f9b394301c`。因此状态更新为 **PATCH APPLY PASS / STRICT BUILD PASS**；隔离 IRQ 运行时测试和 Panther X2 实机行为仍未验证，不能标记完整 A1 PASS。
