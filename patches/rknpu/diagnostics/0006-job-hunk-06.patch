@@ -1,7 +1,0 @@
-diff --git a/src/rknpu_job.c b/src/rknpu_job.c
---- a/src/rknpu_job.c
-+++ b/src/rknpu_job.c
-@@ -812,1 +834,1 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
--		args->fence_fd = -1;
-+		job->args->fence_fd = -1;
-
