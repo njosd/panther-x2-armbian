@@ -104,31 +104,15 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  
  	return job;
  }
-@@ -776,3 +787,14 @@ static void rknpu_job_timeout_clean(struct rknpu_device *rknpu_dev,
- 	}
- }
- 
-+static void rknpu_submit_copyback(struct rknpu_submit *dst,
-+				  const struct rknpu_submit *src)
-+{
-+	/* Copy only ABI output fields; do not overwrite caller inputs. */
-+	dst->task_counter = src->task_counter;
-+	dst->hw_elapse_time = src->hw_elapse_time;
-+	dst->core_mask = src->core_mask;
-+	dst->fence_fd = src->fence_fd;
-+}
-+
- static int rknpu_submit(struct rknpu_device *rknpu_dev,
- 			struct rknpu_submit *args)
-@@ -812,1 +834,1 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -812,1 +799,1 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
 -		args->fence_fd = -1;
 +		job->args->fence_fd = -1;
-@@ -848,10 +870,9 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -848,10 +835,9 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
  		}
  		job->args->fence_fd = rknpu_fence_get_fd(job);
 -		args->fence_fd = job->args->fence_fd;
  #else
-@@ -857,26 +879,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -857,26 +844,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
  	if (args->flags & RKNPU_JOB_NONBLOCK) {
  		job->flags |= RKNPU_JOB_ASYNC;
  		rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
