@@ -1,0 +1,129 @@
+# RKNPU A3：soft reset 状态机与失败回滚审计
+
+- 日期：2026-12-15
+- 目标源码：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- 主要文件：`src/rknpu_reset.c`、`src/rknpu_drv.c`、`src/rknpu_job.c`、`src/rknpu_iommu.c`
+- 目标设备：Panther X2 / RK3566（单 NPU core、单 IRQ）
+- 当前状态：**A3 源码审计完成；reset/freeze 接口设计中；尚未制作 A3 patch**
+- 约束：仅仓库静态研究，不操作实机、不加载模块、不执行 reset。
+
+## 1. 当前 reset 控制流
+
+`rknpu_soft_reset()` 现有顺序：
+
+1. `bypass_soft_reset` 为真时直接返回 0。
+2. `mutex_trylock(reset_lock)` 失败时直接返回 0。
+3. 设置 `soft_reseting = true`。
+4. 固定 sleep 100ms。
+5. 唤醒各 core 的 `job_done_wq`。
+6. 依次 assert 所有 reset controls，再 deassert。
+7. 任一 reset 操作失败时返回错误，但不清 `soft_reseting`。
+8. 通过 `iommu_get_domain_for_dev()` 取得当前 domain，detach/attach 一次；两个 API 返回值均被忽略。
+9. 无论 IOMMU detach/attach 是否成功，都清除 `soft_reseting`。
+10. 仅当 `config->state_init != NULL` 时执行状态初始化回调；RK3566 配置的 callback 为 NULL。
+
+## 2. 已确认的问题
+
+### A3-F1：返回 0 不等于 reset 已执行成功
+
+- bypass 分支直接返回 0，没有停止硬件，也没有建立调度冻结。
+- reset_lock trylock 失败也直接返回 0；调用方无法区分“另一个 reset 正在进行”与“本次 reset 未执行”。
+- `rknpu_job_abort()` 忽略 reset 返回值，随后继续释放 job。
+- 因此现有返回值语义不能作为 A2 判断 job/DMA 安全回收的依据。
+
+### A3-F2：reset 失败后状态不完整
+
+assert/deassert 任一失败时，函数直接返回，`soft_reseting` 保持 true。这是 fail-closed 的一部分，但：
+- 没有显式记录设备处于 RESET_FAILED / RECOVERY_REQUIRED；
+- 没有记录失败发生在 assert 还是 deassert 阶段；
+- 没有统一阻止后续 submit 在入口处继续排队（当前只在 `rknpu_job_next()` 检查 soft_reseting）；
+- abort 调用方忽略错误并继续清理对象，缺少明确的错误传播协议。
+
+### A3-F3：IOMMU detach/attach 结果被忽略
+
+`iommu_detach_device()` 与 `iommu_attach_device()` 的返回值没有检查。即使 attach 失败，代码仍清除 `soft_reseting` 并允许调度继续。
+
+可能状态包括：
+- reset 已完成，IOMMU 仍未重新 attach；
+- detach 本身失败，随后 attach 的结果也无法证明设备 domain 状态；
+- 设备当前 domain 与驱动记录的 `iommu_domain_id` / `iommu_domains[]` 状态不一致。
+
+这使“reset 函数返回 0”不能证明 DMA/IOMMU 已恢复。
+
+### A3-F4：reset 没有建立前置调度冻结协议
+
+当前 `soft_reseting=true` 在获取 reset_lock 后才设置，且 abort 在清理 job slot 前并未预先 freeze。更重要的是，现有 submit 入口不检查 reset 状态，`rknpu_job_schedule()` 仍可能获取 domain 并把 job 放入队列；只有 `rknpu_job_next()` 会检查 soft_reseting。
+
+因此 reset 期间新任务仍可能进入 todo_list，reset 成功后旧队列可能继续调度；reset 失败时则可能留下长期排队任务。冻结必须在 submit/schedule 入口与 job_next 两处建立，并通过同一状态/锁协议避免 check-then-queue race。
+
+### A3-F5：固定 sleep 不是硬件/IRQ quiescence
+
+`msleep(100)` 不等价于：
+- 停止新的 job submit；
+- 等待所有已运行 IRQ handler 退出；
+- 等待 NPU 硬件停止 DMA；
+- 等待所有 subcore slot / todo_list 引用解除。
+
+IRQ quiescence 由 A2 设计负责；硬件停止必须由 reset 操作成功状态证明，而不是靠延迟推断。
+
+### A3-F6：reset 后软件调度状态没有统一重建
+
+RK3566 的 `state_init` callback 为 NULL。reset 函数本身没有重建：
+- `subcore_datas[i].job`
+- `subcore_datas[i].task_num`
+- `todo_list`
+- `job->irq_entry[]` / completion bookkeeping
+
+这些状态必须由 A2 job-detach helper 在 reset 前后明确管理，不能简单在 reset.c 里清空所有队列，否则可能释放仍被 waiter/IRQ 持有的 job。
+
+### A3-F7：reset control 获取错误未在 probe 中传播
+
+`rknpu_reset_get(rknpu_dev)` 的返回值在 probe 中没有检查。若 reset controls 获取失败或只获取到部分 controls，后续 reset 可能以不完整资源集合执行。应检查返回值并按设备配置确定是否允许无 reset controls 运行；不能默默忽略。
+
+## 3. 建议的 reset/freeze 状态机
+
+状态由统一的设备状态字段表达，并在 `irq_lock` 或专用状态锁保护下转换：
+
+- `READY`：允许 submit 和调度。
+- `FREEZING`：拒绝新 submit；job_next 不取新队列项；等待正在进行的提交/commit 路径退出。
+- `RESETTING`：所有相关 IRQ handler 已 quiesce，执行 reset controls。
+- `RESTORING_IOMMU`：检查 detach/attach 结果并确认驱动记录与实际 domain 一致。
+- `READY`：只有硬件 reset 与 IOMMU 恢复均成功，才恢复调度。
+- `RECOVERY_REQUIRED`：任何 reset / IOMMU 恢复步骤失败，保持冻结并向 submit/waiter 返回明确错误；不自动解冻。
+
+状态转换必须有一个串行化入口（建议 mutex），不能只依靠 `mutex_trylock` 后静默返回。
+
+## 4. 候选 API 设计（未提交）
+
+建议把当前无结果语义的 `rknpu_soft_reset()` 改造成可检查的恢复流程，概念上拆成：
+
+1. `rknpu_device_freeze()`：在设备状态锁下从 READY 转 FREEZING；后续 submit 返回 `-EBUSY` 或 `-EIO`，job_next 不启动新 job。
+2. 等待正在进行的 schedule/commit 临界工作退出；不在 spinlock 内等待。
+3. A2 完成目标 job detach，并对已注册 NPU IRQ 执行 `synchronize_irq()`。
+4. `rknpu_hw_reset()`：执行 assert/deassert，逐个检查结果。失败则保持 RECOVERY_REQUIRED。
+5. `rknpu_iommu_restore()`：检查 detach/attach 返回值；若 attach 失败，尝试恢复原 domain；恢复仍失败则保持 RECOVERY_REQUIRED。
+6. 清理/核对软件队列与 slot 状态，由 A2 helper 负责 job 所有权，不在 reset.c 中盲目清空队列。
+7. 所有步骤成功后由唯一位置转回 READY 并唤醒等待者。
+
+函数必须返回真实结果；不能把 bypass、锁竞争或部分执行映射成成功。
+
+## 5. A2/A3 接口约束
+
+- A3 提供 freeze/reset/restore 的明确成功与失败结果。
+- A2 在 timeout 时先 claim ABORTING，随后请求设备 freeze；freeze 生效后 detach job 并同步 IRQ。
+- A2 只有在 reset/restore 成功，或能够证明该 job 从未提交硬件且无 DMA/IRQ 引用时，才释放 domain ref 和 job。
+- 若 reset/restore 失败，设备保持 RECOVERY_REQUIRED；job 的资源释放策略必须保证不再被硬件访问，不能因调用方忽略错误而无条件 free。
+- A2 不可单独实现一个绕过 A3 的“清 slot → sleep → free”。
+
+## 6. 验证要求
+
+- 静态状态转换矩阵：正常 reset、bypass、reset_lock 并发、assert 失败、deassert 失败、IOMMU detach 失败、attach 失败、恢复原 domain 失败。
+- 并发矩阵：submit 与 freeze 同时发生、job_next 与 freeze 同时发生、IRQ 与 timeout 同时发生、多个 reset 请求同时发生。
+- 对每个失败路径证明：不会错误返回 READY；不会新启动 job；不会释放仍可能被 DMA/IRQ 使用的 job；等待者能得到明确错误。
+- strict build / modpost；不得在本阶段对 Panther X2 实机执行 reset。
+
+## 7. 当前结论
+
+A3 不能只在原函数中补充几个错误码。核心问题是 reset 没有统一设备状态机，返回值不能证明恢复完成，而且 IOMMU 恢复失败仍会解冻。A3 应先建立 fail-closed 的 freeze/reset/restore 接口，再由 A2 接入 job 生命周期清理。
+
+**状态：A3 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 patch，未进行实机测试。**
