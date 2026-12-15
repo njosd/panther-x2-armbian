@@ -125,3 +125,30 @@
 - 这两次失败记录保留为审计轨迹，不删除、不覆盖。失败发生在编译前，不影响实机。
 
 **当前判断：** patch 0003 的应用问题已在最新 CI 中通过前置步骤验证；P0 仍未完成。需要等待 run `49510408061` 完成，并继续处理构建/打包主流程与工具链可复现性。
+
+
+## 8. NC 架构约束对 P0 结论的修订（2026-12-15）
+
+用户已再次明确：全系统最终验收和正式交付必须归结到 **NC 唯一正式入口**，使用标准 Armbian 构建、补丁集成和打包流程。NB 是 NC 内部复用的基础构建能力，不是要求用户先运行的独立前置步骤。
+
+因此，本报告中的独立 RKNPU workflow（包括 run `49510408061`）只能作为驱动源码补丁应用、模块编译、modpost 和构建问题定位的隔离审计工具。即使该 workflow 最终成功，也不等于 NC 生产构建集成通过，更不等于正式系统镜像/驱动包交付通过。
+
+### P0 最终必须闭合的 NC 证据链
+
+1. 固定 Armbian Build Framework commit、Panther board config、kernel source commit、Armbian patch/userpatches 集成清单。
+2. 在 NC 一次原生 `./compile.sh build` 生命周期中构建 kernel、headers 和系统镜像；不得另起第二套内核/镜像构建。
+3. 从同一次构建导出最终 kernel release、`.config`、`Module.symvers`、headers、编译器/工具链版本和 build manifest。
+4. 将 RKNPU 修复 patch series 应用于固定驱动源码，在该次构建导出的 ABI 材料上编译模块、严格 modpost 并生成 Debian 包。
+5. 由 NC 按 `include_npu_support` 与 `npu_delivery_mode` 控制交付：关闭 NPU 时保持基础镜像行为；开启时分离交付基础镜像和 NPU 包，或将二者放入同一下载包但保持内部产物独立。
+6. 对同一 NC 构建产物完成 TF 卡独立验收，再按单独授权完成 eMMC 交付验收；不得因目标介质不同而分叉打包流程。
+
+### 工作流角色重新分类
+
+| 当前 workflow | 正确角色 | 是否为最终 NC 生产入口 |
+|---|---|---|
+| `build-panther-x2-nb.yml` | 已验证的 Armbian-native 基础构建实现，供 NC 复用/整合 | 否（当前是 NB workflow；NC 单一入口尚待实现） |
+| `test-rknpu-nb-6.1.194.yml` | RKNPU 源码/模块独立编译审计 | 否 |
+| `package-panther-x2-npu-tf-image.yml` | 历史 TF 测试镜像封装/验证 | 否 |
+| 目标 NC workflow | 单一正式入口，内部执行 Armbian 原生构建并按需构建 RKNPU 包 | **是，尚待实现** |
+
+**P0 状态修订：** 独立 RKNPU workflow 的补丁应用和编译证据是必要的局部验证，但 P0 不能只以该 workflow 通过作为完成条件。NC 正式入口、Armbian 原生构建 ABI 导出/消费和 NPU Debian 包集成，必须进入 P0 的集成基线门禁。
