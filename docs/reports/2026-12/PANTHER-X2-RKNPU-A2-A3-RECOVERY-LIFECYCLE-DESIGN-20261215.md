@@ -187,3 +187,61 @@ reset 是设备级操作，不能只清理触发 timeout 的 job。多核配置�
 建议 job 在 `irq_lock` 下维护 lifecycle state 与 per-core completion/accounting masks。IRQ handler 在读取并验证 NPU status 后，只有当 job 仍为 ACTIVE 且 device 为 READY 时才能进入 completion；ABORTING/QUARANTINED 的 IRQ 只清状态，不再更新 job、put domain ref 或唤醒完成路径。completion 只有在所有选中 core 完成后才能认领 COMPLETED 与 domain ref；abort 只有在未 COMPLETED 时才能认领 ABORTING。两者不得各自依赖 `irq_entry[]` 或原子计数推断所有权。
 
 这部分尚未编码；上述是 A2 patch 的设计门禁，不是已验证实现。
+
+
+## 10. A2 实现前最后一轮 ioctl / schedule 生命周期核对（2026-12-15）
+
+### 10.1 同步 submit args 必须改为 job 私有快照
+
+固定源码 `rknpu_job_alloc()` 当前只为 NONBLOCK 分配 `sizeof(job)+sizeof(args)`，同步 job 的 `job->args` 直接指向 ioctl 调用者传入的结构体。同步等待期间该地址仍有效，但若 reset 失败后 job 被 quarantine 并在 ioctl 返回后继续持有，原调用栈/用户参数对象不能作为持久化资源。
+
+A2 候选修改：同步与 NONBLOCK 都将 `struct rknpu_submit` 复制到 job allocation tail，job 内部始终只引用私有副本。同步 ioctl 返回前，按 ABI 将输出字段复制回原始 `args`。目前已核对的输出/输入输出字段至少包括：
+
+- `task_counter`：同步 wait 结果写回。
+- `hw_elapse_time`：同步 wait 结果写回。
+- `core_mask`：AUTO core 分配会在 schedule 中改写。
+- `fence_fd`：FENCE_IN 会写为 -1；FENCE_OUT 会返回新 fd。
+
+不能直接整体 memcpy 回写，否则会把内部修改/归一化的输入字段也覆盖用户结构；需明确写回字段列表，并检查 DRM ioctl copy-back 语义。DMA_HEAP ioctl 直接接收内核指针，其 copy-back 契约不同，应在同一个 helper 中显式处理。
+
+### 10.2 schedule 必须返回错误并拥有 ref 归属
+
+当前 `rknpu_job_schedule()` 返回 void；IOMMU get 失败只设置 `job->ret=-EINVAL` 后返回，但调用者随后进入 `rknpu_job_abort()`，而 abort 无条件 `iommu_domain_put()`。这会把“get 失败、没有 ref”的路径也 put 一次。
+
+A2 必须将 schedule 改为返回 int，并且只有成功 get 后才设置 job 的 `iommu_ref_held`。所有错误路径按 ownership 决定释放：
+
+- get 失败：没有 ref，不得 put。
+- get 成功但 freeze 后入队拒绝：由 schedule 路径释放自己刚取得的 ref，并清除/不设置 job ownership。
+- 入队成功：job ownership 置 true；后续只有 completion/abort/quarantine 中一个终结 owner 能认领并释放。
+
+schedule_inflight 应在 READY 检查和 IOMMU get 前后包住整个事务；FREEZING 后 recovery begin 等待它归零，保证无正在执行的 domain switch。
+
+### 10.3 queued timeout 与 active timeout 必须分流
+
+同步 timeout 不一定意味着硬件正在运行该 job：
+
+- **QUEUED**：job 仍在 todo_list、尚未进入任何 active slot。若在 `irq_lock` 下成功从所有 core queue unlink 并 claim ABORTING，且确认无 dispatch-inflight/slot 引用，则不应为此 job 单独 reset 设备；释放该 job 自己的 IOMMU ref 后结束。
+- **ACTIVE / DISPATCHING**：job 已被取出 todo_list 或占据任一 active slot。必须建立设备级 FREEZING，等待 schedule/dispatch drain、synchronize IRQ，再 reset。多核 job 只要一个 core active，整个 job 及 reset 影响到的其他 active jobs 都必须纳入 recovery 集合。
+- **COMPLETED**：若 IRQ 已在锁内先认领完成，timeout waiter 不得再启动 reset，也不得第二次 put/free。
+
+分类、终结状态和队列/slot/accounting 更新必须在同一个 `irq_lock` 协议下完成，不能用 `last_task != NULL` 或 `irq_entry[]` 单独推断是否提交过硬件。
+
+### 10.4 completion 与 timeout 的锁内所有权
+
+当前 `rknpu_job_done()` 的 submit_count 增量、slot/task_num 清理、interrupt_count 最终减计数、domain_put、DONE 标记分散在锁内外。A2 应将生命周期终结改为明确状态：
+
+- `QUEUED`：已排队，未占 slot。
+- `DISPATCHING`：从 queue 取出并准备/正在提交硬件。
+- `ACTIVE`：至少一个 core 已提交硬件。
+- `COMPLETED`：IRQ 路径唯一终结 owner。
+- `ABORTING`：timeout 路径唯一终结 owner。
+- `QUARANTINED`：reset 无法证明 DMA 停止，保留所有潜在硬件引用。
+- `RETIRED`：资源已安全释放。
+
+状态和 per-core accounting masks 受 `irq_lock` 保护。IRQ handler 在确认 status 后调用 completion 时，必须再次在锁内检查 job 仍为 ACTIVE；若 ABORTING/QUARANTINED，则只清 IRQ，不更新 job/accounting。若 completion 先认领 COMPLETED，abort 只能观察结果并退出。每个 job 的 IOMMU ref 也由同一锁内 one-shot claim 保护。
+
+### 10.5 A2 当前实现策略
+
+首个 A2 patch 不直接改写所有多核提交机制。先实现生命周期字段、私有 args、schedule 返回值与 schedule_inflight、单一 ref ownership helper、queued-vs-active 分类和锁内 terminal claim；随后再实现 device-wide active-job collection、IRQ quiescence、reset result 接口及 quarantine。任何无法证明安全的路径保留资源并进入 RECOVERY_REQUIRED，而不是继续旧 cleanup。
+
+这些是基于固定源码的实现核对与设计收敛，尚未形成代码补丁，也未在实机验证。
