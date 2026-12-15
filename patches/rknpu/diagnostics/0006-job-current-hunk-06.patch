@@ -1,9 +1,44 @@
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 --- a/src/rknpu_job.c
 +++ b/src/rknpu_job.c
-@@ -848,10 +870,9 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -872,26 +858,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+ 	if (args->flags & RKNPU_JOB_NONBLOCK) {
+ 		job->flags |= RKNPU_JOB_ASYNC;
+ 		rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
+-		rknpu_job_schedule(job);
+-		ret = job->ret;
++		ret = rknpu_job_schedule(job);
++		if (ret) {
++			rknpu_submit_copyback(args, job->args);
++			rknpu_job_free(job);
++			return ret;
++		}
++		ret = job->ret;
++		rknpu_submit_copyback(args, job->args);
+ 		if (ret) {
+ 			rknpu_job_abort(job);
+ 			return ret;
  		}
- 		job->args->fence_fd = rknpu_fence_get_fd(job);
--		args->fence_fd = job->args->fence_fd;
- #else
+ 	} else {
+-		rknpu_job_schedule(job);
++		ret = rknpu_job_schedule(job);
++		if (ret) {
++			rknpu_submit_copyback(args, job->args);
++			rknpu_job_free(job);
++			return ret;
++		}
+ 		if (args->flags & RKNPU_JOB_PC)
+ 			job->ret = rknpu_job_wait(job);
+ 
+-		args->task_counter = job->args->task_counter;
++		rknpu_submit_copyback(args, job->args);
+ 		ret = job->ret;
+ 		if (!ret)
+ 			rknpu_job_cleanup(job);
+ 		else
+ 			rknpu_job_abort(job);
+ 	}
+ 
+ 	return ret;
+ }
 
