@@ -5,7 +5,7 @@
 ## 当前进度（2026-12-15）
 
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
-- [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：已将实机模块 SHA256 与历史 Debian 包内模块哈希、CI 构建产物闭环对应，确认其来自 `w568w/rknpu-module@a8792fe6` 加 NB 6.1 兼容补丁。静态审查发现 reset trylock/错误恢复/IOMMU reattach 弱点，以及 IRQF_SHARED 进入 invalid-status 分支时的条件性悬空 job 指针风险；尚未证明故障现场触发。下一步只读查找历史失败原始日志，不重复推理。
+- [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。深入静态审查发现：IRQF_SHARED 共享 IRQ 可在检查状态前置 `irq_entry=true`；invalid-status 返回不恢复该标志；同步 timeout abort 因此可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 只复位硬件/IOMMU，不清理 job slot、todo-list 或 task count。历史日志在 `/tmp` 且已不可恢复，故历史是否触发仍未知；不复现故障、不重复推理。
 - [RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 推理、outputs_release、destroy 后 C2 重新 init 并推理成功；两 Context 均正常销毁。测试使用 DRM NULL shim，单次成功不证明历史 timeout 已修复。
 - [RKNN Runtime 初始化、推理提交与复位实机记录（2026-12-14）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：保留早期失败运行的原始历史记录；Runtime 2.3.2 下 rknn_init()=0、rknn_inputs_set()=0；rknn_run()=-1 / failed submit，约 6 秒超时后执行 soft reset。后续 12-15 成功复测见上方新报告，不应再将本报告旧快照当作当前最新状态。
 - [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](../reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：Linux 6.1.194 / TF SU08G 上模块已成功加载、NPU platform device 已绑定、DRM render node 已注册；当前构建因 RKNPU_NO_DEVFREQ 明确禁用 devfreq。
