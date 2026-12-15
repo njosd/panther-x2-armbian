@@ -22,7 +22,7 @@ subsequent repair items.
 
 ---
  src/rknpu_job.c | IRQ ownership validation before job entry
- 1 file changed, 26 insertions(+), 12 deletions(-)
+ 1 file changed, 37 insertions(+), 29 deletions(-)
 
 
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
