@@ -124,3 +124,12 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - [决策] 保留现有配置；不增加 TF Swap、不扩大 ZRAM、不更换算法、不调整 swappiness。待 Immich 实际负载后再观察容器内存、vmstat、zramctl、CPU/I/O 和 OOM。
 - [已验证] 当前 `/dev/rknpu*` 不存在、RKNPU version 文件不可用；DRM 节点存在不等于 NPU 可用。Docker CLI 无 `docker compose` 子命令，Portainer Stacks 可用于 Compose 项目管理。
 - [待验证] Immich 部署后的峰值内存、压缩开销、批量任务与日常备份并行影响；当前空闲内存快照不作为满载能力结论。
+
+
+## NC 唯一正式构建入口（2026-12-15 补充）
+
+NC 是用户唯一正式触发入口；NB 是 NC 内部复用的 Armbian-native 基础构建能力，不要求用户先运行 NB 再运行 NC。NC 应在一次标准 Armbian `./compile.sh build` 生命周期内完成基础系统构建，并在同一次内核构建输出中导出精确 `.config`、`Module.symvers`、headers、kernel release 和 provenance，供可选 RKNPU Debian 包构建消费。
+
+Armbian 内核/DTS/板级补丁通过 Armbian 标准 patch/userpatches 路径集成；RKNPU 外部模块兼容补丁按固定 series 应用在 NC 的模块构建阶段。当前独立 RKNPU CI 是编译审计工具，不是最终生产打包入口；当前 TF 镜像封装 workflow 是阶段性测试流程，不代表最终 NC 交付。TF 独立验证与 eMMC 最终交付应使用同一 NC 构建体系和同一产物身份，不分叉成两套系统打包方案。
+
+**尚未实现：** NC 正式 workflow 入口、NB 内部构建能力复用/重构、同次 Armbian 构建 ABI 材料导出与 RKNPU 包消费、NC 的三种交付形式闭环。
