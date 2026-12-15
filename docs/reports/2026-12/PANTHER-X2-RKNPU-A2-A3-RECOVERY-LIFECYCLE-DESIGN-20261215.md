@@ -110,13 +110,17 @@ Job 的最终终结权必须在 `irq_lock` 下唯一认领：
 
 ## 5. Quarantine 与 args 生命周期
 
-当前同步 job 的 args 指向调用者传入的 ioctl 内存，不能在 ioctl 返回后继续引用该指针。实现 quarantine 前必须解决这一点。优先评估将 submit args 在 job 分配时统一复制到 job 自身分配尾部（同步和 NONBLOCK 统一私有副本）；需要核对结构内指针字段语义以及同步输出字段回写行为。若不采用统一复制，必须提供等价的持久化快照，且证明 quarantine 和后续释放路径不再访问调用者栈/用户缓冲区。
+固定 NB 构建的 Kbuild 定义 `CONFIG_ROCKCHIP_RKNPU_DRM_GEM`。在该目标分支中，`rknpu_job_alloc()` 已对 `task_obj_addr` 对应的 GEM object 执行 `rknpu_gem_object_get()`，`rknpu_job_free()` 对应 put；`first_task/last_task` 指向该 object 的 `kv_addr` 区域，因此只要 job 持有 GEM ref，任务对象本身可随 quarantine 保留。
+
+`struct rknpu_submit` 的字段是标量和固定数组，`task_obj_addr` 是整数编码的对象地址，没有需要深拷贝的用户指针字段。将同步与 NONBLOCK 的 submit args 统一复制到 job 尾部是可行候选；但必须将内核侧修改过的输出字段在 ioctl 返回前回写给调用者，至少逐项审查 `task_counter`、`hw_elapse_time`、自动分配的 `core_mask` 和 `fence_fd`。目前 fence-in 路径还会将 `fence_fd` 改为 -1，也需确认用户 ABI 语义。
+
+注意：`CONFIG_ROCKCHIP_RKNPU_DMA_HEAP` 分支的 `rknpu_mem_object` 当前没有可见的 job 引用计数接口，不能直接套用 GEM quarantine 的安全结论。目标 NB GEM 构建可先实现并验证；DMA_HEAP 若仍需支持，必须单独引入并审查 object lifetime 引用协议。
 
 Quarantine 必须持有 job 本身、task GEM/object 引用、IOMMU domain ref 以及任何仍可能被硬件访问的映射。不得通过“避免泄漏”为理由在 reset 失败后强制 free。Quarantine 的释放时机、设备 remove/unbind 行为和模块卸载语义列为 A3b 实现前置审查项。
 
 ## 6. 分阶段代码实现
 
-- **A3a**：只加入 recovery state/mutex/waitqueue、dispatch-inflight、IRQ number 记录及 submit/schedule/job_next/IRQ gate；与 A2 同一连续补丁栈审查，不能单独宣称 timeout 生命周期已修复。
+- **A3a**：基础补丁已在独立工作分支实现 recovery state/mutex/waitqueue、dispatch-inflight、IRQ number 记录、begin/finish API，以及 job_next/IRQ gate。submit/schedule 的 READY 二次检查尚未加入，需与 A2 的 IOMMU ref ownership 一起实现；A3a 当前不接入旧 abort，不能单独宣称 timeout 生命周期已修复。
 - **A2**：加入 job terminal ownership、per-core accounting、domain ref ownership、统一 detach、IRQ quiescence、quarantine；替换旧 abort 的无条件 put/sleep/free。
 - **A3b**：reset controls 与 IOMMU restore 错误传播（detach 为 void，attach 返回 int）、RECOVERY_REQUIRED fail-closed、probe reset-control 获取错误传播、成功 finish 才恢复 READY。
 - **A4**：NONBLOCK timeout-clean 复用相同 recovery transaction，另行检查其时间单位比较错误。
@@ -125,7 +129,7 @@ A3a/A2/A3b 的依赖关系是硬门禁；不能先提交会被旧 abort 忽略�
 
 ## 7. 尚未解决、不得隐去的实现审查点
 
-1. `rknpu_job_done()` 多核分段提交与 completion accounting 的锁内/锁外边界，需要按 per-core completion mask 重写或严格证明等价。
+1. `rknpu_job_done()` 多核分段提交仍在 IRQ handler 内直接调用 `rknpu_job_subcore_commit()`；A3a 的 dispatch-inflight 仅覆盖 `job_next()` 路径，此类 IRQ 内提交由 `synchronize_irq()` 等待。A2 需把 terminal claim、分段计数、slot/accounting 更新统一到 `irq_lock` 协议，并明确 IRQ handler 在 ABORTING 状态的行为。
 2. reset failure 后 quarantine 的持有结构、设备 remove/unbind 和模块卸载语义需要设计，不能只写一个孤立链表。
 3. `rknpu_submit` 当前同步输出 `task_counter`、fence fd 和 GEM object 指针的复制/回写语义需逐字段核对。
 4. reset controls 数量为零、bypass_soft_reset、共享 IRQ 在 FREEZING/RECOVERY_REQUIRED 到达时的行为必须明确返回错误/处理状态，不能映射成成功。
@@ -135,10 +139,17 @@ A3a/A2/A3b 的依赖关系是硬门禁；不能先提交会被旧 abort 忽略�
 
 - A1 patch 0004：strict patch apply、目标 kernel build、RKNPU module build 和 modpost 已通过（run `49513911309`；artifact `16868479637`；artifact digest `sha256:b555dcdc622afb3fbd7e0b3c9415991c56a1db8e1ccb24616d0312f9b394301c`）。
 - A1 仅达到静态应用与构建通过；尚未完成 IRQ 故障注入/隔离运行时验证，也未在 Panther X2 实机验证。
-- A2/A3：源码复核与联合设计细化完成；**尚无 A2/A3 代码补丁**。
+- A2：源码复核与联合设计细化完成；A2 生命周期补丁尚未制作。
+- A3a：基础补丁 0005 已在工作分支制作，CI run `49529088527` 五补丁应用/静态检查通过，目标 kernel build 尚在进行；未合并 main，也未接入旧 abort。
+- A3b：reset/IOMMU 错误传播补丁尚未制作。
 - 当前实机模块、系统配置和服务未修改。
 
 
 ### API 语义校正
 
 Linux 6.1 的 `iommu_detach_device()` 返回 `void`，没有 detach 返回值可供检查；`iommu_attach_device()` 返回 `int`，必须检查。恢复实现应检查 attach 错误，并核验可观察到的当前 domain；若无法证明设备已处于预期 domain，保持 RECOVERY_REQUIRED。不得把 detach 描述为“检查返回值”。
+
+
+### A3a 实现范围校正（2026-12-15）
+
+Patch 0005 当前只在 `rknpu_job_next()` 中实现 READY gate 和 dispatch-inflight，在 IRQ handler 中实现非 READY 状态的 job-pointer gate，并增加 recovery begin/finish 基础接口及 IRQ 号记录。它尚未在 submit 入口或 schedule 的 IOMMU get 后实现 READY 检查；这两处将与 A2 的 IOMMU ref ownership 一起修改，避免冻结拒绝路径触发旧 abort 的无条件 domain_put。A3a 的具体实现与 CI 状态见 [A3a 实施报告](PANTHER-X2-RKNPU-A3A-RECOVERY-FREEZE-IMPLEMENTATION-20261215.md)。
