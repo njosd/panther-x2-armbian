@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euxo pipefail
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-05-split.patch"
-          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --unidiff-zero --recount --check "$PATCH"
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
