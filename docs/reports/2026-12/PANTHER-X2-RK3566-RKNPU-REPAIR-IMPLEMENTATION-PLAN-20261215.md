@@ -6,7 +6,7 @@
 - 当前驱动：RKNPU 0.9.8
 - Runtime：RKNN Runtime/API 2.3.2
 - 上游驱动快照：`w568w/rknpu-module`，commit `a8792fe6b633f90cf2c6808267cac327537ab4cf`
-- 文档状态：实施计划；A1 候选补丁已制作并接入隔离 CI，仍在等待并发构建；A2 源码审计完成，修复设计待收敛，尚未制作 A2 patch
+- 文档状态：实施计划；A1 候选补丁已制作；run 49513911309 的 patch apply 已通过，kernel build 进行中；A2 源码审计完成，修复设计待收敛，尚未制作 A2 patch
 - 最高原则：逐项实施、逐项验证、逐项记录；不在当前实机上试错
 
 ## 1. 目标与边界
@@ -304,7 +304,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
 
 - 总计划：APPROVED FOR REPOSITORY TRACKING
 - 代码修复：A1 候选补丁已制作，等待隔离 CI；A2–A4 尚未开始
-- A1：PATCH PREPARED — CI PENDING
+- A1：PATCH APPLY PASS — KERNEL BUILD IN PROGRESS
 - A2：SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS
 - A3：NOT STARTED
 - A4：NOT STARTED
@@ -315,7 +315,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
   - 已确认源码 commit、NB kernel commit、目标 kernel release、Panther config 和既有两条成功 CI 证据。
   - 进展：当前主验证 workflow 已改为按顺序应用独立 patch 0001/0002/0003，移除内嵌 DMA_BUF 替换；前两次 CI 在 patch 应用阶段失败后，已修正 patch 0003 的上下文。最新 run 49510408061 已通过补丁应用步骤，正在进行后续构建。历史打包 workflow 作为旧构建记录保留。
   - 剩余阻塞点：NC 生产 workflow 尚未实现；ABI 导出/消费和 DEB builder 尚未接入同次 Armbian build；工具链依赖未完全锁定。独立 run 49510408061 仍在进行，A1 patch 0004 的 run 49513600030 排队等待并发组释放。
-  - P0 静态接口研究已完成；A1 候选补丁已制作并接入隔离 CI。run 49510408061 仍在运行；A1 runs 49513600030 / 49513911309 仍排队，尚无应用/编译结论。A2 源码审计已完成并形成报告，继续收敛修复设计；当前仅做仓库补丁和隔离 CI，不操作实机。
+  - P0 静态接口研究已完成；A1 候选补丁已制作并接入隔离 CI。baseline run 49510408061 已完成 strict kernel + module/modpost 成功；A1 run 49513911309 的 patch apply 已通过，kernel build 进行中，module/modpost 待执行。A2 源码审计已完成并形成报告，继续收敛修复设计；当前仅做仓库补丁和隔离 CI，不操作实机。
 
 P0 静态接口研究已足以确定 NC 打包边界，A1–A4 补丁研究/制作现按计划启动；NC 生产集成仍保留为后续 P0 关闭条件。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
 
