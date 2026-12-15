@@ -6,7 +6,7 @@
 - 当前驱动：RKNPU 0.9.8
 - Runtime：RKNN Runtime/API 2.3.2
 - 上游驱动快照：`w568w/rknpu-module`，commit `a8792fe6b633f90cf2c6808267cac327537ab4cf`
-- 文档状态：实施计划；A1 候选补丁已制作并接入隔离 CI，尚未获得应用/编译结果；A2–A4 未开始
+- 文档状态：实施计划；A1 候选补丁已制作并接入隔离 CI，仍在等待并发构建；A2 源码审计完成，修复设计待收敛，尚未制作 A2 patch
 - 最高原则：逐项实施、逐项验证、逐项记录；不在当前实机上试错
 
 ## 1. 目标与边界
@@ -126,7 +126,7 @@
 - 隔离测试覆盖 timeout 与 IRQ race；不得在当前常驻实机上制造故障。
 - 未通过生命周期审查前，不得进入实机模块替换。
 
-**状态：** NOT STARTED
+**状态：** SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；已确认 core index 遍历错误、todo_list/task_num 清理不完整、IOMMU domain ref acquire/release 不配对风险、100ms sleep 不能代替 IRQ quiescence；详见 A2 审计报告。尚未制作 patch。
 
 ### A3 — soft reset 的硬件结果、软件状态与失败回滚
 
@@ -305,7 +305,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
 - 总计划：APPROVED FOR REPOSITORY TRACKING
 - 代码修复：A1 候选补丁已制作，等待隔离 CI；A2–A4 尚未开始
 - A1：PATCH PREPARED — CI PENDING
-- A2：NOT STARTED
+- A2：SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS
 - A3：NOT STARTED
 - A4：NOT STARTED
 - 当前实机模块：保持不动
@@ -315,7 +315,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
   - 已确认源码 commit、NB kernel commit、目标 kernel release、Panther config 和既有两条成功 CI 证据。
   - 进展：当前主验证 workflow 已改为按顺序应用独立 patch 0001/0002/0003，移除内嵌 DMA_BUF 替换；前两次 CI 在 patch 应用阶段失败后，已修正 patch 0003 的上下文。最新 run 49510408061 已通过补丁应用步骤，正在进行后续构建。历史打包 workflow 作为旧构建记录保留。
   - 剩余阻塞点：NC 生产 workflow 尚未实现；ABI 导出/消费和 DEB builder 尚未接入同次 Armbian build；工具链依赖未完全锁定。独立 run 49510408061 仍在进行，A1 patch 0004 的 run 49513600030 排队等待并发组释放。
-  - P0 静态接口研究已完成；A1 候选补丁已制作并接入隔离 CI。接下来先确认 run 49510408061 与 49513600030 的结果，再继续 A1 的源码/并发审查；当前仅做仓库补丁和隔离 CI，不操作实机。
+  - P0 静态接口研究已完成；A1 候选补丁已制作并接入隔离 CI。run 49510408061 仍在运行；A1 runs 49513600030 / 49513911309 仍排队，尚无应用/编译结论。A2 源码审计已完成并形成报告，继续收敛修复设计；当前仅做仓库补丁和隔离 CI，不操作实机。
 
 P0 静态接口研究已足以确定 NC 打包边界，A1–A4 补丁研究/制作现按计划启动；NC 生产集成仍保留为后续 P0 关闭条件。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
 
@@ -338,3 +338,18 @@ P0 不再以“独立 NB 派生模块 CI 成功”作为最终完成条件。P0 
 - **NC 集成基线：** 固定 Armbian framework、NB#44 对应的 kernel source/config/headers/Module.symvers 产物身份，设计同次构建导出与消费闭环；确认 RKNPU 包构建步骤能够插入 NC，而不另起内核构建。
 
 P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料路径可追溯后才可关闭。正式 NPU 包与镜像端到端交付验收仍须在 NC workflow 实现后执行。当前 run `49510408061` 属于独立编译审计，不是 NC 集成验收。
+
+
+## 12. A2 同步 timeout 生命周期审计进展（2026-12-15）
+
+- 报告：[A2 同步 timeout 与 job 生命周期审计](PANTHER-X2-RKNPU-A2-SYNC-TIMEOUT-LIFECYCLE-AUDIT-20261215.md)
+- 固定审计源码：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`。
+- 已确认的源码问题包括：
+  1. `rknpu_job_wait()` 用 `use_core_num` 当作 core index 上界，core1/core2-only 及部分多核 mask 会漏 unlink todo_list。
+  2. queued job 从 wait 路径移除时没有同步扣减 task_num；abort 本身也没有统一解除所有 core 的 queue/slot 所有权。
+  3. IOMMU domain get 失败后 abort 仍无条件 put；completion 与 timeout abort 并发也可能重复 put。
+  4. 固定 `msleep(100)` 不能证明 IRQ handler 已退出或不会继续访问 job；IRQ number 当前没有保存在 rknpu_device。
+  5. free 前没有一个统一不变量保证所有 slot/list 引用均已解除。
+- A2 修复方向：明确 job 终结状态/唯一 owner、所有 core 按 mask 原子 detach、task_num 精确记账、domain ref 一次性释放、保存 IRQ number 并在进程上下文建立 IRQ quiescence。
+- 当前判定：**A2 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 A2 patch，未进行实机测试。**
+- A1 CI：run 49510408061 仍 in_progress；run 49513600030 与 49513911309 仍排队，尚无 A1 patch apply/build 结论。
