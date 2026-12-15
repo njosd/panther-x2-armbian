@@ -17,7 +17,26 @@
 
 没有在设备上运行命令、没有加载/卸载模块、没有写寄存器或执行 reset，也没有修改系统。
 
-## 2. 历史失败日志与参数含义
+## 2. 实机加载模块身份核对（2026-12-15）
+
+用户在 Panther X2 当前运行系统执行只读 `modinfo` 与 SHA256 检查：
+
+- Module path：`/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu/rknpu.ko`
+- `version=0.9.8`
+- `srcversion=C2AFBB4F27E79FFF3335C28`
+- `vermagic=6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`
+- SHA256：`3c6b8b749e4cf34f01d25f8cd2ebc2af863109314b1265d3e3974d0430d45f09`
+
+### 身份判断
+
+- **已确认：** 实机模块版本为 0.9.8，vermagic 与当前运行内核版本匹配。
+- **尚未确认：** 该二进制是否由本报告审查的 `w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf` 构建而来。
+- `srcversion` 是模块构建产生的源码版本标识，不是 Git commit SHA；没有对应构建的 Module.symvers/build metadata 或同构建样本，不能仅凭它反推出源码 commit。
+- SHA256 唯一标识当前取样二进制，但目前没有仓库构建产物或可信发布校验值可供比对。
+
+因此，本报告中的 reset/IRQ 控制流发现仍属于 **0.9.8 候选源码快照的静态审查结果**，不能无条件外推到实机已加载模块。源码映射尚未闭环。
+
+## 3. 历史失败日志与参数含义
 
 2026-12-14 失败记录包含：
 
@@ -39,7 +58,7 @@
 
 `task counter=0` 与 IRQ status/raw status=0 是超时快照，说明当时没有读到所需的任务计数/完成状态；它们本身不能区分任务未真正启动、硬件停滞、状态寄存器异常或中断路径异常。
 
-## 3. 固定源码中的超时与中止流程
+## 4. 固定源码中的超时与中止流程
 
 ### 3.1 提交与等待
 
@@ -72,7 +91,7 @@
 
 **证据边界：** 目前 2026-12-14 失败摘要只保留 timeout 时读到的 status/raw status=0，没有确认同一任务是否实际打印过 `invalid irq status`，也没有证明当时 IRQ 由 IOMMU 侧触发。因此这仍是有源码与共享 IRQ 拓扑支持的条件性风险，不是已确认的实机根因。
 
-## 4. soft reset 实现审查
+## 5. soft reset 实现审查
 
 固定源码 `src/rknpu_reset.c:rknpu_soft_reset()` 的流程：
 
@@ -99,7 +118,7 @@
 
 日志中的 `soft reset, num: 2` 是进入 reset 流程后、执行 assert/deassert 前打印的 reset-control 数量。该行本身不能证明 assert/deassert 成功，更不能证明 IOMMU detach/attach 成功或 reset 后 NPU 已可重新运行。
 
-## 5. 与 2026-12-15 成功实验的关系
+## 6. 与 2026-12-15 成功实验的关系
 
 12-15 两组成功证据分别验证：
 
@@ -110,12 +129,12 @@
 
 因此，成功实验不能证明 soft reset 已修复；历史 timeout 也不能简单归因于 Context destroy/re-init。
 
-## 6. 下一步：先核对失败分支证据，不重复推理
+## 7. 下一步：先核对失败分支证据，不重复推理
 
 建议按以下顺序推进：
 
 1. **优先找回 2026-12-14 原始完整 dmesg / inference log**，只确认失败任务前后是否出现 `invalid irq status`、`failed to assert/deassert rknpu reset`、`failed to soft reset`、IOMMU attach/fault 等日志。不要仅凭摘要补写。
-2. **核实实机已加载模块的构建身份**：只读获取 `modinfo rknpu` 的 filename、version、srcversion、vermagic，以及模块文件 SHA256；与构建记录核对。该步骤用于确认固定源码审查是否可映射到实机模块。
+2. **若仓库构建记录存在，核对实机模块与构建产物身份**；目前已取得 filename、version、srcversion、vermagic 和 SHA256，但尚无可信构建产物校验值可比。
 3. 若历史原始日志无法恢复，则把 IRQ invalid-status 分支保留为未验证风险，不为它专门复现故障。
 4. 在模块身份和历史日志核对完成前，不进行新的 NPU 推理，不主动触发软复位，不卸载/重载驱动，不改 IOMMU、时钟、电源、DTB 或内核。
 
