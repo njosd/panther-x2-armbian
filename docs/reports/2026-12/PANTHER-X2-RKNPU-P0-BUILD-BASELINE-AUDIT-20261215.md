@@ -248,3 +248,16 @@
 **P0 静态接口研究阶段判定：** 已足以确定 NC 内部最小步骤顺序和脚本边界，可以停止继续扩展打包框架研究，转入 A1–A4 驱动修复补丁工作。P0 的“生产构建集成通过”仍保持未完成，后续在 NC 实现及隔离构建验证时关闭；不得把静态研究完成等同于 P0 全部通过。
 
 **后续最小 NC 顺序：** Armbian 原生 `./compile.sh build` → 从同次 `output/debs` 导出 ABI 与 manifest → 对固定 RKNPU source 应用 patch series → 使用该次 build 的 kernel source + headers build tree 编译/strict modpost → 生成 DEB → 验证 DEB 与 base image 的 kernel package/release 对应 → 按 separate/bundle 输出。基础镜像和 NPU 关闭路径不应受影响。
+
+
+## 12. P0 状态口径更新（2026-12-15）
+
+本节更新第 5、9 节中“下一步仅继续打包静态审计”的旧计划口径；历史审计发现仍保留。
+
+- Armbian headers DEB 目录结构、同次 Kbuild source + O= headers tree 模块编译方式、DEB payload/control/maintainer scripts 已从历史 run 49214553767 完整日志还原。
+- NC 内部构建步骤边界、ABI 输入输出与独立 RKNPU DEB builder 的接口已足以确定；**P0 静态接口研究阶段完成**。
+- P0 生产集成仍未完成：NC workflow 尚未实现；ABI 导出脚本尚未接入同次 Armbian build；DEB builder 尚未从历史 workflow 提取；工具链依赖未完全锁定。
+- 独立编译 run 49510408061 截至本节记录时仍在运行；A1 patch 0004 已加入独立编译 workflow，run 49513600030 等待前一 run 释放并发组。
+- 因此工作重心从“继续扩大打包框架静态研究”切换为“A1–A4 修复补丁研究与制作”。NC 生产集成作为 P0 的后续关闭条件保留，不要求先完成完整 NC workflow 才能制作/验证驱动补丁。
+
+**状态口径：** P0 STATIC INTERFACE AUDIT = COMPLETE；P0 NC PRODUCTION INTEGRATION = NOT IMPLEMENTED。
