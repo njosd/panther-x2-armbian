@@ -41,7 +41,7 @@ assert/deassert 任一失败时，函数直接返回，`soft_reseting` 保持 tr
 
 ### A3-F3：IOMMU detach/attach 结果被忽略
 
-`iommu_detach_device()` 与 `iommu_attach_device()` 的返回值没有检查。即使 attach 失败，代码仍清除 `soft_reseting` 并允许调度继续。
+Linux 6.1 API 中 `iommu_detach_device()` 返回 void，不存在可检查的返回值；`iommu_attach_device()` 返回 int，但当前驱动没有检查。即使 attach 失败，代码仍清除 `soft_reseting` 并允许调度继续。
 
 可能状态包括：
 - reset 已完成，IOMMU 仍未重新 attach；
@@ -101,7 +101,7 @@ RK3566 的 `state_init` callback 为 NULL。reset 函数本身没有重建：
 2. 等待正在进行的 schedule/commit 临界工作退出；不在 spinlock 内等待。
 3. A2 完成目标 job detach，并对已注册 NPU IRQ 执行 `synchronize_irq()`。
 4. `rknpu_hw_reset()`：执行 assert/deassert，逐个检查结果。失败则保持 RECOVERY_REQUIRED。
-5. `rknpu_iommu_restore()`：检查 detach/attach 返回值；若 attach 失败，尝试恢复原 domain；恢复仍失败则保持 RECOVERY_REQUIRED。
+5. `rknpu_iommu_restore()`：detach API 本身无返回值；检查 attach 的 int 返回值，并在 detach/attach 后核验可观察到的 domain 状态；若 attach 失败，尝试恢复原 domain；恢复仍失败则保持 RECOVERY_REQUIRED。
 6. 清理/核对软件队列与 slot 状态，由 A2 helper 负责 job 所有权，不在 reset.c 中盲目清空队列。
 7. 所有步骤成功后由唯一位置转回 READY 并唤醒等待者。
 
@@ -195,3 +195,8 @@ A3 不能只在原函数中补充几个错误码。核心问题是 reset 没有�
 ### 10.2 当前结论
 
 A3 的状态机设计已足够明确，但安全实现必须与 A2 abort 资源所有权一并验证。暂不提交一个会让旧 abort 忽略 reset 错误并继续 free 的 A3-only patch。下一步是把 recovery begin/reset/finish 接口与 A2 terminal ownership 形成同一调用契约，再制作补丁。
+
+
+## 11. Linux 6.1 IOMMU API 返回值语义校正（2026-12-15）
+
+Linux 6.1 IOMMU API 复核修正（2026-12-15）：`iommu_detach_device()` 的原型为 `void`，不存在可检查的返回值；`iommu_attach_device()` 返回 `int`，当前驱动确实忽略了 attach 错误。实现时不能写成“检查 detach 返回值”，而应在 detach/attach 后检查可观察到的当前 domain/attach 状态，并传播 attach 失败；如果 API 无法充分证明 detach 状态，则必须保持 RECOVERY_REQUIRED，不能据此解冻。
