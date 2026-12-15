@@ -313,7 +313,7 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
 - P0：**IN PROGRESS — BLOCKED ON BUILD PIPELINE NORMALIZATION**。
   - 静态审计报告：[P0 构建基线静态审计](PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。
   - 已确认源码 commit、NB kernel commit、目标 kernel release、Panther config 和既有两条成功 CI 证据。
-  - 进展：当前主验证 workflow 已改为按顺序应用独立 patch 0001/0002/0003，移除内嵌 DMA_BUF 替换；静态回读通过，尚未触发 CI 验证。历史打包 workflow 作为旧构建记录保留。
+  - 进展：当前主验证 workflow 已改为按顺序应用独立 patch 0001/0002/0003，移除内嵌 DMA_BUF 替换；前两次 CI 在 patch 应用阶段失败后，已修正 patch 0003 的上下文。最新 run 49510408061 已通过补丁应用步骤，正在进行后续构建。历史打包 workflow 作为旧构建记录保留。
   - 剩余阻塞点：模块构建与 DEB 打包尚未整合为统一主流程；工具链依赖未完全锁定；需新 CI 运行验证 patch 0003 应用和完整构建。
   - 下一步仅统一补丁应用来源与构建流程，再执行一次新的干净 CI 验证；当前不进入 A1，不操作实机。
 
