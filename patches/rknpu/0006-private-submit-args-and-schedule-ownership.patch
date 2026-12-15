@@ -183,6 +183,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	struct rknpu_device *rknpu_dev = job->rknpu_dev;
 +	struct rknpu_subcore_data *subcore_data = NULL;
 +	int i = 0, core_index = 0, ret = 0;
++	uint32_t core_mask = 0;
 +	unsigned long flags;
 +
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
@@ -200,6 +201,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +		atomic_set(&job->run_count, job->use_core_num);
 +		atomic_set(&job->interrupt_count, job->use_core_num);
 +	}
++	core_mask = job->args->core_mask;
 +
 +	ret = rknpu_iommu_domain_get_and_switch(rknpu_dev,
 +						job->iommu_domain_id);
@@ -215,7 +217,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	}
 +	job->iommu_ref_held = true;
 +	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
-+		if (job->args->core_mask & rknpu_core_mask(i)) {
++		if (core_mask & rknpu_core_mask(i)) {
 +			subcore_data = &rknpu_dev->subcore_datas[i];
 +			list_add_tail(&job->head[i], &subcore_data->todo_list);
 +			subcore_data->task_num += rknpu_get_task_number(job, i);
@@ -224,7 +226,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +
 +	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
-+		if (job->args->core_mask & rknpu_core_mask(i))
++		if (core_mask & rknpu_core_mask(i))
 +			rknpu_job_next(rknpu_dev, i);
 +	}
 +	ret = 0;
