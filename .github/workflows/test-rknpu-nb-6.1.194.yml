@@ -38,7 +38,12 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
+          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
+          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
+          grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
+          grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
+          grep -Fq 'job->irq_entry[core_index] = true;' rknpu/src/rknpu_job.c
           if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
