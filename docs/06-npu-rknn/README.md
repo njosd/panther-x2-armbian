@@ -83,3 +83,6 @@ A2 适用性复核：Panther X2 RK3566 为单 NPU core/IRQ（num_irqs=1、core_m
 
 
 A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写硬件寄存器的窗口；schedule 在 IOMMU get 后入队时也要重新检查 READY。恢复接口按 begin/reset/finish 拆分，只有 A2/A4 完成资源清理后才可恢复 READY；失败进入 RECOVERY_REQUIRED 并保持冻结。
+
+
+补丁依赖顺序已进一步明确：当前 abort 在 soft_reset 前先无条件 domain_put，随后忽略 reset 返回值并无条件 free；所以 A3 reset-only patch 不安全。实施序列调整为 A3a recovery/freeze 接口 → A2 abort 生命周期和资源所有权 → A3b reset/IOMMU 错误传播及 fail-closed → A4 NONBLOCK 统一。细节见 A3 审计报告第 10 节。
