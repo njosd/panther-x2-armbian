@@ -59,7 +59,7 @@ NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MOD
 
 - [A1 共享 IRQ 与 irq_entry 修复设计](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
 - Patch：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
-- Patch commit：`fb941522b797bd3197b20e96dc685c610dce1f59`
+- Patch commit：`dd361153f8d3f9248d15d54f048d161628d25eb9`
 - Strict build workflow 已纳入 patch 0004：commit `0339f7992556cf11d65be377f291326eb858ba01`
 - CI run：`49513600030`（pending；未判定应用或编译通过）
 - P0 NC ABI/DEB 接口静态审计补充：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`
