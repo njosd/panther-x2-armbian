@@ -104,7 +104,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  
  	return job;
  }
-@@ -532,37 +519,62 @@
+@@ -532,38 +519,61 @@
  }
  
 -static void rknpu_job_schedule(struct rknpu_job *job)
