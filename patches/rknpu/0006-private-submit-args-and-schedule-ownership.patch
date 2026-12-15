@@ -99,8 +99,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  	job->args_owner = true;
  
 -	INIT_WORK(&job->cleanup_work, rknpu_job_cleanup_work);
-+	if (args->flags & RKNPU_JOB_NONBLOCK)
-+		INIT_WORK(&job->cleanup_work, rknpu_job_cleanup_work);
++	INIT_WORK(&job->cleanup_work, rknpu_job_cleanup_work);
  
  	return job;
  }
