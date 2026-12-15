@@ -94,3 +94,23 @@
 
 
 补充审计：单核化时发现 `rknpu_job_next()` 若只检查 recovery_state，会绕过 legacy `rknpu_soft_reset()` 使用的 `soft_reseting` 门闩。已将两者并列保留，并在 workflow 加入静态断言。对应提交：`bd1f1899320704f827bf2fb83b14249f5965f407`（patch）及 `75257db9c7f29bbbabbf707394a749c94fbf208e`（workflow）。
+
+
+## A2a schedule transformation 单核化
+
+进一步审计发现，A2a 的 `apply-a2a-schedule.py` 仍然在新增 schedule 事务中保留了多核 core selector 与 `config->num_irqs` 循环。已将生成后的 RK3566 schedule 事务收敛为：
+
+- AUTO core mask 固定解析为 `RKNPU_CORE0_MASK`。
+- 唯一队列为 `subcore_datas[0].todo_list`，唯一 queue node 为 `job->head[0]`。
+- 仅更新 core 0 的 task accounting。
+- 仅调用 `rknpu_job_next(rknpu_dev, 0)`。
+- 删除生成结果中不再使用的 `rknpu_schedule_core_index()` 静态 helper。
+- 保留 schedule_inflight admission、IOMMU get 后第二次 READY 检查、one-shot `iommu_ref_held` 及 copyback/completion 语义。
+
+同步在 workflow 的 A2a validation 增加 core 0 queue/dispatch 断言，并检查旧 core selector 不再残留。
+
+提交：
+- `19ee55821a4d0040794940d58f078435959e6308` — A2a schedule transformation 单核化。
+- `4c441d997eebdeb14c2b7c907889d655150a30d8` — workflow 单核 schedule assertions。
+
+该提交已触发 GitHub Actions：Run #119 / ID `49562108520`，当前查询状态为 pending，尚无 job 结果。故单核 transformation 的实际运行、全序列 patch apply 仍未标记通过。
