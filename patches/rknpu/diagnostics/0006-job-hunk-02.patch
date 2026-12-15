@@ -1,0 +1,18 @@
+diff --git a/src/rknpu_job.c b/src/rknpu_job.c
+--- a/src/rknpu_job.c
++++ b/src/rknpu_job.c
+@@ -139,9 +138,2 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
+-	/*
+-	 * For NONBLOCK jobs we need a private copy of args that outlives the
+-	 * caller's stack frame. Fold both allocations into one to save an
+-	 * kmalloc/kfree pair per async submit.
+-	 */
+-	if (need_copy)
+-		job = kzalloc(sizeof(*job) + sizeof(*args), GFP_KERNEL);
+-	else
+-		job = kzalloc(sizeof(*job), GFP_KERNEL);
++	/* Every job owns args so quarantine cannot retain ioctl memory. */
++	job = kzalloc(sizeof(*job) + sizeof(*args), GFP_KERNEL);
+ 	if (!job)
+ 		return NULL;
+
