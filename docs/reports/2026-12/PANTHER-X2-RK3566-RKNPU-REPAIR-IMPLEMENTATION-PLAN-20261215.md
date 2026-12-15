@@ -442,3 +442,5 @@ Patch 0005 已再次逐段复核：READY 检查、队列摘链、slot 设置和 
 ## 21. A2a/A2b 拆分与 IOMMU/IRQ ownership 核实
 
 固定源码确认 IOMMU domain get 成功才增加设备级 refcount；失败/超时不增加。job 必须显式记录成功取得的 ref，quarantine 必须保留 ref，直至确认 DMA 停止。IRQ completion 还包含 PC 分段任务在 IRQ handler 内直接续交的路径，因此 terminal ownership 不能以第一次 IRQ 到达为界；需协调 continuation claim 并在 recovery 中 synchronize_irq。实施拆分为 A2a（私有 args、schedule admission/ref ownership/inflight）与 A2b（terminal owner、detach、device-wide recovery/quarantine），详见 A2/A3 lifecycle design 第 11 节。
+
+A2a 参数私有化边界已由固定源码核实：DRM GEM 与 DMA_HEAP 最终均进入共同 submit 层，统一私有 args 可在该层显式回写同步 ABI 输出（task_counter、hw_elapse_time、AUTO core_mask、fence_fd）；NONBLOCK 不得回写已失效的调用方参数指针。详见 A2/A3 lifecycle design 第 12 节。
