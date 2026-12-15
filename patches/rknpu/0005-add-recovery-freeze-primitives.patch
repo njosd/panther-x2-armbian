@@ -135,7 +135,8 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
  
 -	if (subcore_data->job || list_empty(&subcore_data->todo_list)) {
-+	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
++	if (rknpu_dev->soft_reseting ||
++	    rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
 +	    subcore_data->job || list_empty(&subcore_data->todo_list)) {
  		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
  		return;
