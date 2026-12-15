@@ -67,7 +67,7 @@
 
 ## 4. 固定源码中的超时与中止流程
 
-### 3.1 提交与等待
+### 4.1 提交与等待
 
 `rknpu_job_subcore_commit_pc()` 依次准备任务命令地址、数据量、IRQ mask，清中断状态，写入 PC task control 和 DMA base address，随后对 PC op enable 做一次置 1/清 0 操作。
 
@@ -75,7 +75,7 @@
 
 `job_done_wq` 的唤醒条件为 `RKNPU_JOB_DONE` 或 `soft_reseting`。超时后读取 PC task status 的 task counter 并输出 `failed to wait job`。
 
-### 3.2 超时后的 abort
+### 4.2 超时后的 abort
 
 `rknpu_job_abort()` 的顺序为：
 
@@ -86,7 +86,7 @@
 5. 若 `job->ret == -ETIMEDOUT`，读取 IRQ status/raw status/task counter 并调用 `rknpu_soft_reset()`；
 6. 清理并释放 job 对象。
 
-### 3.3 IRQ 异常分支的条件性风险
+### 4.3 IRQ 异常分支的条件性风险
 
 `rknpu_irq_handler()` 在读取并验证 IRQ status **之前**就将 `job->irq_entry[core_index]` 设为 true。
 
@@ -100,7 +100,7 @@
 
 **补充核对：** Linux 对共享 IRQ 会调用该 IRQ line 上注册的各个 handler；本驱动在 6.1.194 构建分支同样以 `IRQF_SHARED` 注册。Panther 实机 IRQ 30 同时列出 IOMMU 与 NPU。因此，如果 IOMMU 侧事件使 IRQ 30 触发，而 NPU 当前有活动 job，NPU handler 会进入上述逻辑。该拓扑和注册方式支持这条路径的可达性，但不能证明历史故障时确实发生过 IOMMU IRQ。
 
-### 3.4 同步超时路径为何会留下该风险
+### 4.4 同步超时路径为何会留下该风险
 
 - 历史 `flags=0x5` 是 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不含 `RKNPU_JOB_NONBLOCK`，所以走同步提交/等待/abort 分支。
 - `rknpu_job_timeout_clean()` 中会跨所有 core 清除 job slot 和 todo-list 的保护逻辑，只在 NONBLOCK 分支被调用；本次同步失败路径不会经过它。
@@ -128,7 +128,7 @@
 
 对 RK356x 配置，`rk356x_rknpu_config.state_init = NULL`。因此该配置在 reset 后不会执行额外的芯片特定 state_init callback。
 
-### 4.2 reset 不负责清理软件 job 状态
+### 5.1 reset 不负责清理软件 job 状态
 
 在 `rknpu_soft_reset()` 中，reset 成功路径执行硬件 reset control 和 IOMMU detach/attach，但没有清理：
 
@@ -141,7 +141,7 @@
 
 这说明“日志出现 soft reset”与“硬件复位成功、IOMMU 重新连接、软件队列恢复”是四个不同层次，不能合并成一个成功结论。
 
-### 4.1 已确认的静态弱点
+### 5.2 已确认的静态弱点
 
 | 静态行为 | 影响 | 当前证据 |
 |---|---|---|
