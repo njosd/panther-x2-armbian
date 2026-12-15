@@ -42,10 +42,6 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
-          git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
-          git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
@@ -54,22 +50,39 @@ jobs:
           grep -Fq 'dispatch_inflight' rknpu/src/rknpu_job.c
           grep -Fq 'synchronize_irq(rknpu_dev->irq_nums[i])' rknpu/src/rknpu_reset.c
           grep -Fq 'irq_registered[i] = true' rknpu/src/rknpu_drv.c
+          if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
+            echo "Legacy quoted DMA_BUF namespace token remains."
+            exit 1
+          fi
+          echo "All seven RKNPU patches applied successfully."
+          python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
+          git -C rknpu diff --check
+          git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
+
+      - name: Apply A2a private args and schedule ownership patch
+        run: |
+          set -euxo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount "$PATCH"
           grep -Fq 'schedule_inflight' rknpu/src/rknpu_job.c
           grep -Fq 'schedule_wait' rknpu/src/rknpu_reset.c
           grep -Fq 'job->iommu_ref_held = true;' rknpu/src/rknpu_job.c
           grep -Fq 'job->args = (struct rknpu_submit *)(job + 1);' rknpu/src/rknpu_job.c
           grep -Fq 'rknpu_submit_copyback(args, job->args);' rknpu/src/rknpu_job.c
+          git -C rknpu diff --check
+
+      - name: Apply A2a async cleanup schedule-completion barrier
+        run: |
+          set -euxo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
+          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount "$PATCH"
           grep -Fq 'wait_for_completion(&job->schedule_done);' rknpu/src/rknpu_job.c
           grep -Fq 'complete_all(&job->schedule_done);' rknpu/src/rknpu_job.c
+          grep -Fq 'init_completion(&job->schedule_done);' rknpu/src/rknpu_job.c
           grep -Fq 'bool *queued' rknpu/src/rknpu_job.c
-          if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
-            echo "Legacy quoted DMA_BUF namespace token remains."
-            exit 1
-          fi
-          echo "All five RKNPU patches applied successfully."
-          python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
-          git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
 
       - name: Install ARM64 kernel build dependencies
         run: |
