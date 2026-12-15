@@ -88,10 +88,40 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
 
-      - name: Check A2a schedule source anchor
+      - name: Check A2a source anchor - schedule
         run: |
           set -euxo pipefail
-          python3 scripts/rknpu/apply-a2a-schedule.py --check rknpu/src/rknpu_job.c
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor schedule rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - cleanup
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor cleanup rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - alloc
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor alloc rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - fence-in
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor fence-in rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - fence-out
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor fence-out rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - submit-decl
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor submit-decl rknpu/src/rknpu_job.c
+
+      - name: Check A2a source anchor - submit-branch
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/apply-a2a-schedule.py --check-anchor submit-branch rknpu/src/rknpu_job.c
 
       - name: Check A2a job-header completion source anchor
         run: |
