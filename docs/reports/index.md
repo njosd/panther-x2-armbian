@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 RK3566 RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同一进程中 C1 完成推理并成功 destroy，随后 C2 重新 init、完成推理并成功 destroy；两轮均成功，运行前后 dmesg 差异未发现匹配指定 NPU/IOMMU/DRM/timeout/fault/reset/BUG/WARNING 关键词的新增行。测试使用 DRM NULL shim；单次 B1 成功不证明历史 timeout 根因已消失。
+
 - [Panther X2 RK3566 RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：重启后同一启动周期内两次独立运行测试程序，每次同一 Context 连续两轮推理均成功，共 4/4 轮；反证“第二轮必然失败”，但不证明故障根因已消失。记录 DRM NULL shim、INT8 输入修正、IOMMU trace/IRQ 的解释边界；下一步先静态比较测试源码，不重复推理、不先换驱动。
 
 - [Panther X2 RK3566 RKNN Runtime 初始化、推理提交与复位观察（2026-12-14）](2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：归档 Runtime 2.3.2 / RKNPU 0.9.8 实机测试；rknn_init() 与 rknn_inputs_set() 成功，rknn_run() 返回 -1 / failed submit，约 6 秒超时后 soft reset；记录 IRQ status/raw status=0、复位后 power off/load 0% 等观察，并明确区分早期 SIGSEGV 探针与后续实际任务提交失败。首次成功推理保留为用户报告、原始成功日志待补。
