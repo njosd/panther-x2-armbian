@@ -168,6 +168,12 @@ jobs:
           grep -Fq 'complete_all(&job->schedule_done);' rknpu/src/rknpu_job.c
           grep -Fq 'init_completion(&job->schedule_done);' rknpu/src/rknpu_job.c
           grep -Fq 'bool *queued' rknpu/src/rknpu_job.c
+          grep -Fq 'list_add_tail(&job->head[0], &subcore_data->todo_list);' rknpu/src/rknpu_job.c
+          grep -Fq 'rknpu_job_next(rknpu_dev, 0);' rknpu/src/rknpu_job.c
+          if grep -Fq 'rknpu_schedule_core_index(' rknpu/src/rknpu_job.c; then
+            echo 'RK3566 schedule transformation retained multi-core core selection.'
+            exit 1
+          fi
 
       - name: Install ARM64 kernel build dependencies
         run: |
