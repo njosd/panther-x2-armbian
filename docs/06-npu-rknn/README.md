@@ -73,3 +73,10 @@ NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MOD
 
 
 A2 适用性复核：Panther X2 RK3566 为单 NPU core/IRQ（num_irqs=1、core_mask=0x1）；通用多核 core index 缺陷不作为本机故障主因。abort 清 slot 到 reset gate 生效之间存在可能调度新任务的窗口，因此 A2 与 A3 必须共同设计。
+
+
+## A3 soft reset 状态机审计（2026-12-15）
+
+- [A3 源码审计与状态机设计](../reports/2026-12/PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)
+- 已确认 reset 返回值语义不可靠、IOMMU detach/attach 失败被忽略、reset 失败状态不完整、submit 入口未统一冻结、reset controls 获取错误未传播。
+- 修复目标采用 READY → FREEZING → RESETTING → RESTORING_IOMMU → READY；失败保持 RECOVERY_REQUIRED，不自动解冻。
