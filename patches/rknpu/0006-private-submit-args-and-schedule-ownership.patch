@@ -104,7 +104,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  
  	return job;
  }
-@@ -531,21 +521,24 @@
+@@ -515,52 +515,76 @@
 -static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
 -{
 -	int core_num = rknpu_dev->config->num_irqs;
@@ -120,6 +120,42 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 -	}
 -
 -	return core_index;
+-}
+-
+-static void rknpu_job_schedule(struct rknpu_job *job)
+-{
+-	struct rknpu_device *rknpu_dev = job->rknpu_dev;
+-	struct rknpu_subcore_data *subcore_data = NULL;
+-	int i = 0, core_index = 0;
+-	unsigned long flags;
+-
+-	if (job->args->core_mask == RKNPU_CORE_AUTO_MASK) {
+-		core_index = rknpu_schedule_core_index(rknpu_dev);
+-		job->args->core_mask = rknpu_core_mask(core_index);
+-		job->use_core_num = 1;
+-		atomic_set(&job->run_count, job->use_core_num);
+-		atomic_set(&job->interrupt_count, job->use_core_num);
+-	}
+-
+-	if (rknpu_iommu_domain_get_and_switch(rknpu_dev, job->iommu_domain_id)) {
+-		job->ret = -EINVAL;
+-		return;
+-	}
+-
+-	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
+-	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
+-		if (job->args->core_mask & rknpu_core_mask(i)) {
+-			subcore_data = &rknpu_dev->subcore_datas[i];
+-			list_add_tail(&job->head[i], &subcore_data->todo_list);
+-			subcore_data->task_num += rknpu_get_task_number(job, i);
+-		}
+-	}
+-	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
+-
+-	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
+-		if (job->args->core_mask & rknpu_core_mask(i))
+-			rknpu_job_next(rknpu_dev, i);
+-	}
 -}
 +static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
 +{
@@ -141,16 +177,14 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +
 +	return core_index;
 +}
- 
--static void rknpu_job_schedule(struct rknpu_job *job)
++
 +static int rknpu_job_schedule(struct rknpu_job *job)
- {
- 	struct rknpu_device *rknpu_dev = job->rknpu_dev;
- 	struct rknpu_subcore_data *subcore_data = NULL;
--	int i = 0, core_index = 0;
++{
++	struct rknpu_device *rknpu_dev = job->rknpu_dev;
++	struct rknpu_subcore_data *subcore_data = NULL;
 +	int i = 0, core_index = 0, ret = 0;
- 	unsigned long flags;
- 
++	unsigned long flags;
++
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
@@ -159,20 +193,20 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	atomic_inc(&rknpu_dev->schedule_inflight);
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +
- 	if (job->args->core_mask == RKNPU_CORE_AUTO_MASK) {
- 		core_index = rknpu_schedule_core_index(rknpu_dev);
- 		job->args->core_mask = rknpu_core_mask(core_index);
-@@ -548,21 +548,43 @@ static void rknpu_job_schedule(struct rknpu_job *job)
--	if (rknpu_iommu_domain_get_and_switch(rknpu_dev, job->iommu_domain_id)) {
--		job->ret = -EINVAL;
--		return;
--	}
++	if (job->args->core_mask == RKNPU_CORE_AUTO_MASK) {
++		core_index = rknpu_schedule_core_index(rknpu_dev);
++		job->args->core_mask = rknpu_core_mask(core_index);
++		job->use_core_num = 1;
++		atomic_set(&job->run_count, job->use_core_num);
++		atomic_set(&job->interrupt_count, job->use_core_num);
++	}
++
 +	ret = rknpu_iommu_domain_get_and_switch(rknpu_dev,
 +						job->iommu_domain_id);
 +	if (ret)
 +		goto out;
- 
- 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
++
++	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		rknpu_iommu_domain_put(rknpu_dev);
@@ -180,20 +214,27 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +		goto out;
 +	}
 +	job->iommu_ref_held = true;
- 	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
- 		if (job->args->core_mask & rknpu_core_mask(i)) {
- 			subcore_data = &rknpu_dev->subcore_datas[i];
-@@ -577,6 +599,11 @@ static void rknpu_job_schedule(struct rknpu_job *job)
- 		if (job->args->core_mask & rknpu_core_mask(i))
- 			rknpu_job_next(rknpu_dev, i);
- 	}
++	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
++		if (job->args->core_mask & rknpu_core_mask(i)) {
++			subcore_data = &rknpu_dev->subcore_datas[i];
++			list_add_tail(&job->head[i], &subcore_data->todo_list);
++			subcore_data->task_num += rknpu_get_task_number(job, i);
++		}
++	}
++	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
++
++	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
++		if (job->args->core_mask & rknpu_core_mask(i))
++			rknpu_job_next(rknpu_dev, i);
++	}
 +	ret = 0;
 +
 +out:
 +	if (atomic_dec_and_test(&rknpu_dev->schedule_inflight))
 +		wake_up_all(&rknpu_dev->schedule_wait);
 +	return ret;
- }
++}
+ 
 @@ -733,6 +760,17 @@ static void rknpu_job_timeout_clean(struct rknpu_device *rknpu_dev,
  	}
  }
