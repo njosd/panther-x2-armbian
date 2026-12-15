@@ -4,7 +4,7 @@
 
 ## 2026-12
 
-- [Panther X2 RK3566 RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：固定 0.9.8 候选源码中 timeout→abort→soft reset 存在未检查的 IOMMU detach/attach 返回值、reset trylock 失败却返回 0、reset 错误分支未清 soft_reseting 等静态弱点；IRQ invalid-status 分支存在条件性 job 指针生命周期风险，但尚无证据证明 Panther 历史失败触发该分支。下一步只读核对历史日志和实机模块身份，不重复推理。
+- [Panther X2 RK3566 RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：固定 0.9.8 候选源码中 timeout→abort→soft reset 存在未检查的 IOMMU detach/attach 返回值、reset trylock 失败却返回 0、reset 错误分支未清 soft_reseting 等静态弱点；IRQF_SHARED 共享中断可能进入 invalid-status 分支并造成条件性悬空 job 指针风险，但尚无证据证明 Panther 历史失败触发该分支。下一步只读核对历史日志和实机模块身份，不重复推理。
 - [Panther X2 RK3566 RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 完成推理并成功 destroy，随后 C2 重新 init、完成推理并成功 destroy；两轮均成功。测试使用 DRM NULL shim，单次 B1 成功不证明历史 timeout 根因已消失。
 
 - [Panther X2 RK3566 RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同一进程中 C1 完成推理并成功 destroy，随后 C2 重新 init、完成推理并成功 destroy；两轮均成功，运行前后 dmesg 差异未发现匹配指定 NPU/IOMMU/DRM/timeout/fault/reset/BUG/WARNING 关键词的新增行。测试使用 DRM NULL shim；单次 B1 成功不证明历史 timeout 根因已消失。
