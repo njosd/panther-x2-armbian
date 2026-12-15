@@ -52,7 +52,7 @@
 ## 5. 当前仓库与 CI 进度
 
 - A1 patch 文件已提交：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
-- Patch commit：`fb941522b797bd3197b20e96dc685c610dce1f59`
+- Patch commit：`dd361153f8d3f9248d15d54f048d161628d25eb9`
 - 独立编译 workflow 已加入 patch 0004 的顺序应用与关键源码断言：commit `0339f7992556cf11d65be377f291326eb858ba01`
 - 对应 CI run：`49513600030`，截至记录时为 pending，尚未获得 patch apply / compile 结果。
 - P0 静态打包接口审计已补充记录：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`。NC 内部步骤边界已足够明确，生产 workflow/ABI 集成仍未实现。
