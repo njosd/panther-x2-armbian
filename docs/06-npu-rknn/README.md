@@ -4,7 +4,7 @@
 
 ## 当前进度（2026-12-15）
 
-- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 候选补丁已制作并接入隔离 CI（run 49513911309：patch apply passed; kernel build in progress; module/modpost pending），尚未取得应用/编译结果；A2 源码审计完成；已按 RK3566 单核目标收敛范围，并确认需与 A3 reset gate 配合，暂不提交独立 A2 patch；A3/A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
+- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 patch 0004 已通过 strict patch apply、目标 kernel build、RKNPU module compile 与 modpost（run 49513911309）；尚未完成 IRQ 隔离运行时验证；A2 源码审计完成；已按 RK3566 单核目标收敛范围，并确认需与 A3 reset gate 配合，暂不提交独立 A2 patch；A3/A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
 - [P0 构建基线静态审计（2026-12-15）](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：已固定上游源码、NB kernel commit、Panther config 和两条历史成功 CI；记录补丁应用来源不一致、构建流程差异和可重复构建待闭环事项。
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
 - [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
@@ -37,8 +37,8 @@
 
 | 工作项 | 内容 | 状态 |
 |---|---|---|
-| P0 | 固定并复核可重复构建基线 | 静态接口研究完成；NC 生产 workflow、同次 ABI 导出/消费、DEB builder 与工具链锁定仍未实现；独立 run 49510408061 仍在构建 |
-| A1 | IRQ 有效性判定与 irq_entry 生命周期 | patch 0004 apply passed in run 49513911309; kernel build in progress, module/modpost pending |
+| P0 | 固定并复核可重复构建基线 | 静态接口研究完成；NC 生产 workflow、同次 ABI 导出/消费、DEB builder 与工具链锁定仍未实现；独立 baseline run 49510408061 已通过 kernel build 与 strict module/modpost |
+| A1 | IRQ 有效性判定与 irq_entry 生命周期 | patch 0004 apply + kernel build + module/modpost passed in run 49513911309; runtime IRQ validation pending |
 | A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 源码审计完成；RK3566 适用性复核完成，需依赖 A3 reset gate 后制作 patch |
 | A3 | soft reset 硬件结果、软件状态与失败回滚 | 未开始 |
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
@@ -86,3 +86,10 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 
 
 补丁依赖顺序已进一步明确：当前 abort 在 soft_reset 前先无条件 domain_put，随后忽略 reset 返回值并无条件 free；所以 A3 reset-only patch 不安全。实施序列调整为 A3a recovery/freeze 接口 → A2 abort 生命周期和资源所有权 → A3b reset/IOMMU 错误传播及 fail-closed → A4 NONBLOCK 统一。细节见 A3 审计报告第 10 节。
+
+
+## A2/A3 联合恢复与任务生命周期设计（2026-12-15）
+
+- [A2/A3 联合恢复与任务生命周期设计](../reports/2026-12/PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)：固定源码复核后，进一步明确 job terminal owner、per-core task accounting、IOMMU ref 一次性所有权、dispatch-inflight、IRQ quiescence、同步 args 持久化与 reset failure quarantine。
+- A1 strict build 已通过：run 49513911309；artifact digest `sha256:b555dcdc622afb3fbd7e0b3c9415991c56a1db8e1ccb24616d0312f9b394301c`。该结果只证明 patch 应用与编译/modpost，不代表运行时 IRQ 或 timeout 恢复通过。
+- A2/A3 尚未有代码补丁；实机未操作。
