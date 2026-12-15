@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 7/7] drm/rockchip: serialize async cleanup with schedule completion
+
+A NONBLOCK job can complete and queue cleanup_work before the submit thread
+returns from rknpu_job_schedule(). Keep cleanup_work from freeing the job until
+schedule has copied ABI outputs and stopped accessing the job. Return the
+queued state separately so pre-enqueue failures are freed directly while
+post-enqueue commit failures retain the abort path.
+
+---
+ src/include/rknpu_job.h |  2 ++
+ src/rknpu_job.c         | 31 +++++++++++++++++++++++++------
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/src/include/rknpu_job.h b/src/include/rknpu_job.h
+--- a/src/include/rknpu_job.h
++++ b/src/include/rknpu_job.h
+@@ -10,3 +10,4 @@
+ #include <linux/spinlock.h>
+ #include <linux/dma-fence.h>
+ #include <linux/irq.h>
++#include <linux/completion.h>
+@@ -31,6 +31,7 @@ struct rknpu_job {
+ 	struct list_head head[RKNPU_MAX_CORES];
+ 	struct work_struct cleanup_work;
++	struct completion schedule_done;
+ 	bool irq_entry[RKNPU_MAX_CORES];
+diff --git a/src/rknpu_job.c b/src/rknpu_job.c
+--- a/src/rknpu_job.c
++++ b/src/rknpu_job.c
+@@ -121,6 +121,7 @@ static void rknpu_job_cleanup_work(struct work_struct *work)
+ 	struct rknpu_job *job =
+ 		container_of(work, struct rknpu_job, cleanup_work);
+ 
++	wait_for_completion(&job->schedule_done);
+ 	rknpu_job_cleanup(job);
+ }
+@@ -148,6 +149,7 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
+ 	if (!job)
+ 		return NULL;
+ 
++	init_completion(&job->schedule_done);
+ 	job->timestamp = ktime_get();
+@@ -515,6 +517,8 @@ static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
+ 	return core_index;
+ }
+ 
++static void rknpu_submit_copyback(struct rknpu_submit *dst,
++				  const struct rknpu_submit *src);
++
+-static int rknpu_job_schedule(struct rknpu_job *job)
++static int rknpu_job_schedule(struct rknpu_job *job,
++			      struct rknpu_submit *caller_args, bool *queued)
+ {
+ 	struct rknpu_device *rknpu_dev = job->rknpu_dev;
+ 	struct rknpu_subcore_data *subcore_data = NULL;
+@@ -526,6 +530,7 @@ static int rknpu_job_schedule(struct rknpu_job *job)
+ 	uint32_t core_mask = 0;
+ 	unsigned long flags;
+ 
++	*queued = false;
+ 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
+ 	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
+@@ -559,6 +564,7 @@ static int rknpu_job_schedule(struct rknpu_job *job)
+ 			subcore_data->task_num += rknpu_get_task_number(job, i);
+ 		}
+ 	}
++	*queued = true;
+ 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
+@@ -569,7 +575,9 @@ static int rknpu_job_schedule(struct rknpu_job *job)
+ 		if (core_mask & rknpu_core_mask(i))
+ 			rknpu_job_next(rknpu_dev, i);
+ 	}
+-	ret = 0;
++	ret = job->ret;
++	rknpu_submit_copyback(caller_args, job->args);
++	complete_all(&job->schedule_done);
+ 
+ out:
+@@ -781,6 +789,7 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+ 	struct rknpu_job *job = NULL;
+ 	int ret = -EINVAL;
++	bool queued = false;
+ 
+ 	if (args->task_number == 0) {
+@@ -860,14 +869,13 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+ 	if (args->flags & RKNPU_JOB_NONBLOCK) {
+ 		job->flags |= RKNPU_JOB_ASYNC;
+ 		rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
+-		ret = rknpu_job_schedule(job);
+-		if (ret) {
++		ret = rknpu_job_schedule(job, args, &queued);
++		if (!queued) {
+ 			rknpu_submit_copyback(args, job->args);
+ 			rknpu_job_free(job);
+ 			return ret;
+ 		}
+-		ret = job->ret;
+-		rknpu_submit_copyback(args, job->args);
+ 		if (ret) {
+ 			rknpu_job_abort(job);
+ 			return ret;
+@@ -878,10 +886,16 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+ 			return ret;
+ 		}
+ 	} else {
+-		ret = rknpu_job_schedule(job);
+-		if (ret) {
++		ret = rknpu_job_schedule(job, args, &queued);
++		if (!queued) {
+ 			rknpu_submit_copyback(args, job->args);
+ 			rknpu_job_free(job);
+ 			return ret;
+ 		}
++		if (ret) {
++			rknpu_job_abort(job);
++			return ret;
++		}
+ 		if (args->flags & RKNPU_JOB_PC)
