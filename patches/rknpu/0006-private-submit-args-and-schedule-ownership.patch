@@ -63,7 +63,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 --- a/src/rknpu_job.c
 +++ b/src/rknpu_job.c
-@@ -72,7 +72,6 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
+@@ -129,8 +129,7 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
  {
  	struct rknpu_job *job = NULL;
  	int i = 0;
@@ -71,7 +71,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  #ifdef CONFIG_ROCKCHIP_RKNPU_DRM_GEM
  	struct rknpu_gem_object *task_obj = NULL;
  #endif
-@@ -82,12 +81,8 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
+@@ -139,9 +138,2 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
 -	/*
 -	 * For NONBLOCK jobs we need a private copy of args that outlives the
 -	 * caller's stack frame. Fold both allocations into one to save an
@@ -85,7 +85,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	job = kzalloc(sizeof(*job) + sizeof(*args), GFP_KERNEL);
  	if (!job)
  		return NULL;
-@@ -110,20 +105,15 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
+@@ -167,15 +160,10 @@ static inline struct rknpu_job *rknpu_job_alloc(struct rknpu_device *rknpu_dev,
 -	if (!need_copy) {
 -		job->args = args;
 -		job->args_owner = false;
@@ -104,7 +104,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
  
  	return job;
  }
-@@ -515,52 +515,76 @@
+@@ -515,52 +502,76 @@
 -static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
 -{
 -	int core_num = rknpu_dev->config->num_irqs;
@@ -235,7 +235,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +	return ret;
 +}
  
-@@ -733,6 +760,17 @@ static void rknpu_job_timeout_clean(struct rknpu_device *rknpu_dev,
+@@ -776,3 +787,14 @@ static void rknpu_job_timeout_clean(struct rknpu_device *rknpu_dev,
  	}
  }
  
@@ -251,15 +251,15 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +
  static int rknpu_submit(struct rknpu_device *rknpu_dev,
  			struct rknpu_submit *args)
-@@ -762,7 +800,7 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -812,1 +834,1 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
 -		args->fence_fd = -1;
 +		job->args->fence_fd = -1;
-@@ -798,28 +836,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -848,10 +870,9 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
  		}
  		job->args->fence_fd = rknpu_fence_get_fd(job);
 -		args->fence_fd = job->args->fence_fd;
  #else
-@@ -809,26 +846,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
+@@ -857,26 +879,43 @@ static int rknpu_submit(struct rknpu_device *rknpu_dev,
  	if (args->flags & RKNPU_JOB_NONBLOCK) {
  		job->flags |= RKNPU_JOB_ASYNC;
  		rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
