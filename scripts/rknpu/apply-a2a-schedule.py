@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the exact A2a schedule transaction replacement to the pinned RKNPU source."""
+"""Apply exact A2a job lifetime, schedule, and submit transformations to pinned RKNPU source."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ OLD = """static void rknpu_job_schedule(struct rknpu_job *job)
 			subcore_data->task_num += rknpu_get_task_number(job, i);
 		}
 	}
+	*queued = true;
 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 
 	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
@@ -42,7 +43,8 @@ OLD = """static void rknpu_job_schedule(struct rknpu_job *job)
 	}
 }"""
 
-NEW = """static int rknpu_job_schedule(struct rknpu_job *job)
+NEW = """static int rknpu_job_schedule(struct rknpu_job *job,
+				struct rknpu_submit *caller_args, bool *queued)
 {
 	struct rknpu_device *rknpu_dev = job->rknpu_dev;
 	struct rknpu_subcore_data *subcore_data = NULL;
@@ -50,6 +52,7 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job)
 	uint32_t core_mask = 0;
 	unsigned long flags;
 
+	*queued = false;
 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
 		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
@@ -95,7 +98,9 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job)
 		if (core_mask & rknpu_core_mask(i))
 			rknpu_job_next(rknpu_dev, i);
 	}
-	ret = 0;
+	ret = job->ret;
+	rknpu_submit_copyback(caller_args, job->args);
+	complete_all(&job->schedule_done);
 
 out:
 	if (atomic_dec_and_test(&rknpu_dev->schedule_inflight))
@@ -114,6 +119,41 @@ HELPER = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
 }
 
 """
+
+CLEANUP_OLD = """static void rknpu_job_cleanup_work(struct work_struct *work)
+{
+	struct rknpu_job *job =
+		container_of(work, struct rknpu_job, cleanup_work);
+
+	rknpu_job_cleanup(job);
+}"""
+
+CLEANUP_NEW = """static void rknpu_job_cleanup_work(struct work_struct *work)
+{
+	struct rknpu_job *job =
+		container_of(work, struct rknpu_job, cleanup_work);
+
+	wait_for_completion(&job->schedule_done);
+	rknpu_job_cleanup(job);
+}"""
+
+ALLOC_INIT_OLD = """	if (!job)
+		return NULL;
+
+	job->timestamp = ktime_get();"""
+
+ALLOC_INIT_NEW = """	if (!job)
+		return NULL;
+
+	init_completion(&job->schedule_done);
+	job->timestamp = ktime_get();"""
+
+SUBMIT_DECL_OLD = """	struct rknpu_job *job = NULL;
+	int ret = -EINVAL;"""
+
+SUBMIT_DECL_NEW = """	struct rknpu_job *job = NULL;
+	int ret = -EINVAL;
+	bool queued = false;"""
 
 FENCE_IN_OLD = "\t\targs->fence_fd = -1;\n"
 FENCE_IN_NEW = "\t\tjob->args->fence_fd = -1;\n"
@@ -141,38 +181,41 @@ SUBMIT_OLD = """\tif (args->flags & RKNPU_JOB_NONBLOCK) {
 \t\t\trknpu_job_abort(job);
 \t}"""
 
-SUBMIT_NEW = """\tif (args->flags & RKNPU_JOB_NONBLOCK) {
-\t\tjob->flags |= RKNPU_JOB_ASYNC;
-\t\trknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
-\t\tret = rknpu_job_schedule(job);
-\t\tif (ret) {
-\t\t\trknpu_submit_copyback(args, job->args);
-\t\t\trknpu_job_free(job);
-\t\t\treturn ret;
-\t\t}
-\t\tret = job->ret;
-\t\trknpu_submit_copyback(args, job->args);
-\t\tif (ret) {
-\t\t\trknpu_job_abort(job);
-\t\t\treturn ret;
-\t\t}
-\t} else {
-\t\tret = rknpu_job_schedule(job);
-\t\tif (ret) {
-\t\t\trknpu_submit_copyback(args, job->args);
-\t\t\trknpu_job_free(job);
-\t\t\treturn ret;
-\t\t}
-\t\tif (args->flags & RKNPU_JOB_PC)
-\t\t\tjob->ret = rknpu_job_wait(job);
+SUBMIT_NEW = """	if (args->flags & RKNPU_JOB_NONBLOCK) {
+		job->flags |= RKNPU_JOB_ASYNC;
+		rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
+		ret = rknpu_job_schedule(job, args, &queued);
+		if (!queued) {
+			rknpu_submit_copyback(args, job->args);
+			rknpu_job_free(job);
+			return ret;
+		}
+		if (ret) {
+			rknpu_job_abort(job);
+			return ret;
+		}
+	} else {
+		ret = rknpu_job_schedule(job, args, &queued);
+		if (!queued) {
+			rknpu_submit_copyback(args, job->args);
+			rknpu_job_free(job);
+			return ret;
+		}
+		if (ret) {
+			rknpu_job_abort(job);
+			return ret;
+		}
+		if (args->flags & RKNPU_JOB_PC)
+			job->ret = rknpu_job_wait(job);
 
-\t\trknpu_submit_copyback(args, job->args);
-\t\tret = job->ret;
-\t\tif (!ret)
-\t\t\trknpu_job_cleanup(job);
-\t\telse
-\t\t\trknpu_job_abort(job);
-\t}"""
+		rknpu_submit_copyback(args, job->args);
+		ret = job->ret;
+		if (!ret)
+			rknpu_job_cleanup(job);
+		else
+			rknpu_job_abort(job);
+	}"""
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -186,6 +229,10 @@ def main() -> int:
         raise SystemExit(
             f"expected exactly one pinned upstream schedule function; found {count}"
         )
+    if text.count(CLEANUP_OLD) != 1:
+        raise SystemExit("expected exactly one async cleanup work function")
+    if text.count(ALLOC_INIT_OLD) != 1:
+        raise SystemExit("expected exactly one job allocation initialization anchor")
     submit_marker = "static int rknpu_submit(struct rknpu_device *rknpu_dev,"
     if text.count(submit_marker) != 1:
         raise SystemExit("expected exactly one submit function insertion point")
@@ -195,20 +242,25 @@ def main() -> int:
         raise SystemExit("expected exactly one fence-out output assignment")
     if text.count(SUBMIT_OLD) != 1:
         raise SystemExit("expected exactly one pinned upstream submit branch")
+    if text.count(SUBMIT_DECL_OLD) != 1:
+        raise SystemExit("expected exactly one submit local-variable declaration")
     if "static void rknpu_submit_copyback(" in text:
         raise SystemExit("submit copyback helper already exists; refusing duplicate insertion")
 
     if args.check:
-        print("A2a schedule, fence-in/out, and submit source anchors matched exactly once.")
+        print("A2a schedule, async cleanup, allocation, fence, and submit anchors matched exactly once.")
         return 0
 
     updated = text.replace(OLD, NEW, 1)
+    updated = updated.replace(CLEANUP_OLD, CLEANUP_NEW, 1)
+    updated = updated.replace(ALLOC_INIT_OLD, ALLOC_INIT_NEW, 1)
     updated = updated.replace(FENCE_IN_OLD, FENCE_IN_NEW, 1)
     updated = updated.replace(FENCE_OUT_OLD, "", 1)
+    updated = updated.replace(SUBMIT_DECL_OLD, SUBMIT_DECL_NEW, 1)
     updated = updated.replace(SUBMIT_OLD, SUBMIT_NEW, 1)
     updated = updated.replace(submit_marker, HELPER + submit_marker, 1)
     args.source.write_text(updated)
-    print("Applied A2a schedule, fence-in/out, submit, and copyback transformations.")
+    print("Applied A2a schedule, async cleanup, allocation, fence, and submit transformations.")
     return 0
 
 if __name__ == "__main__":
