@@ -34,7 +34,6 @@ OLD = """static void rknpu_job_schedule(struct rknpu_job *job)
 			subcore_data->task_num += rknpu_get_task_number(job, i);
 		}
 	}
-	*queued = true;
 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 
 	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
@@ -92,6 +91,7 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job,
 			subcore_data->task_num += rknpu_get_task_number(job, i);
 		}
 	}
+	*queued = true;
 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 
 	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
