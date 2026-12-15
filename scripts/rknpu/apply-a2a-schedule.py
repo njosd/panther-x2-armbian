@@ -115,6 +115,63 @@ HELPER = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
 
 """
 
+FENCE_OUT_OLD = "\t\targs->fence_fd = job->args->fence_fd;\n"
+
+SUBMIT_OLD = """\tif (args->flags & RKNPU_JOB_NONBLOCK) {
+\t\tjob->flags |= RKNPU_JOB_ASYNC;
+\t\trknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
+\t\trknpu_job_schedule(job);
+\t\tret = job->ret;
+\t\tif (ret) {
+\t\t\trknpu_job_abort(job);
+\t\t\treturn ret;
+\t\t}
+\t} else {
+\t\trknpu_job_schedule(job);
+\t\tif (args->flags & RKNPU_JOB_PC)
+\t\t\tjob->ret = rknpu_job_wait(job);
+
+\t\targs->task_counter = job->args->task_counter;
+\t\tret = job->ret;
+\t\tif (!ret)
+\t\t\trknpu_job_cleanup(job);
+\t\telse
+\t\t\trknpu_job_abort(job);
+\t}"""
+
+SUBMIT_NEW = """\tif (args->flags & RKNPU_JOB_NONBLOCK) {
+\t\tjob->flags |= RKNPU_JOB_ASYNC;
+\t\trknpu_job_timeout_clean(rknpu_dev, job->args->core_mask);
+\t\tret = rknpu_job_schedule(job);
+\t\tif (ret) {
+\t\t\trknpu_submit_copyback(args, job->args);
+\t\t\trknpu_job_free(job);
+\t\t\treturn ret;
+\t\t}
+\t\tret = job->ret;
+\t\trknpu_submit_copyback(args, job->args);
+\t\tif (ret) {
+\t\t\trknpu_job_abort(job);
+\t\t\treturn ret;
+\t\t}
+\t} else {
+\t\tret = rknpu_job_schedule(job);
+\t\tif (ret) {
+\t\t\trknpu_submit_copyback(args, job->args);
+\t\t\trknpu_job_free(job);
+\t\t\treturn ret;
+\t\t}
+\t\tif (args->flags & RKNPU_JOB_PC)
+\t\t\tjob->ret = rknpu_job_wait(job);
+
+\t\trknpu_submit_copyback(args, job->args);
+\t\tret = job->ret;
+\t\tif (!ret)
+\t\t\trknpu_job_cleanup(job);
+\t\telse
+\t\t\trknpu_job_abort(job);
+\t}"""
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -130,17 +187,23 @@ def main() -> int:
     submit_marker = "static int rknpu_submit(struct rknpu_device *rknpu_dev,"
     if text.count(submit_marker) != 1:
         raise SystemExit("expected exactly one submit function insertion point")
+    if text.count(FENCE_OUT_OLD) != 1:
+        raise SystemExit("expected exactly one fence-out output assignment")
+    if text.count(SUBMIT_OLD) != 1:
+        raise SystemExit("expected exactly one pinned upstream submit branch")
     if "static void rknpu_submit_copyback(" in text:
         raise SystemExit("submit copyback helper already exists; refusing duplicate insertion")
 
     if args.check:
-        print("A2a schedule and submit-helper source anchors matched exactly once.")
+        print("A2a schedule, fence-out, and submit source anchors matched exactly once.")
         return 0
 
     updated = text.replace(OLD, NEW, 1)
+    updated = updated.replace(FENCE_OUT_OLD, "", 1)
+    updated = updated.replace(SUBMIT_OLD, SUBMIT_NEW, 1)
     updated = updated.replace(submit_marker, HELPER + submit_marker, 1)
     args.source.write_text(updated)
-    print("Applied A2a schedule transaction and submit copyback helper.")
+    print("Applied A2a schedule, fence-out, submit, and copyback transformations.")
     return 0
 
 if __name__ == "__main__":
