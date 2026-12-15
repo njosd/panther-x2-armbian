@@ -1,0 +1,119 @@
+# Panther X2 RK3566：RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）
+
+## 1. 审查范围
+
+本次只读审查固定的 RKNPU 外置模块源码快照：
+
+- Repository：`w568w/rknpu-module`
+- Commit：`a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- Driver version：项目实机报告记录为 `0.9.8`
+- `src/rknpu_drv.c` Git blob：`81593d703e2aa54b9200adb2b3181c2cc556ca87`
+- `src/rknpu_job.c` Git blob：`7da841c6dbecd29f8d97a91ab6a8b00673844231`
+- `src/rknpu_reset.c` Git blob：`65142368c9fd838b979c19057bda0242a4fd1dad`
+- `src/rknpu_iommu.c` Git blob：`3da836cff7e5d2d21c499a61391482dc334f5a68`
+
+这是该项目此前采用的 0.9.8 候选源码快照。当前报告没有独立验证 Panther 上已加载 `rknpu.ko` 与此 commit 的逐字节构建来源一致，因此以下结论严格限定为该固定源码快照的静态行为；不能自动等同于已证明的实机运行路径。
+
+没有在设备上运行命令、没有加载/卸载模块、没有写寄存器或执行 reset，也没有修改系统。
+
+## 2. 历史失败日志与参数含义
+
+2026-12-14 失败记录包含：
+
+- `rknn_init()=0`
+- `rknn_inputs_set()=0`
+- `rknn_run()=-1` / failed submit
+- 等待约 6.2 秒后超时
+- `failed to wait job` 的参数日志中 `flags=0x5`、`task counter=0`
+- timeout 诊断中 core IRQ status 与 raw status 均为 0，required mask 为 `0x300`
+- 随后出现 `soft reset, num: 2`
+
+在固定源码 `src/include/rknpu_ioctl.h` 中：
+
+- `RKNPU_JOB_PC = 1 << 0`
+- `RKNPU_JOB_NONBLOCK = 1 << 1`
+- `RKNPU_JOB_PINGPONG = 1 << 2`
+
+因此参数 `flags=0x5` 对应 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不是 NONBLOCK。按该源码，任务走同步等待分支：`rknpu_job_schedule()` → `rknpu_job_wait()`；等待失败后进入 `rknpu_job_abort()`。
+
+`task counter=0` 与 IRQ status/raw status=0 是超时快照，说明当时没有读到所需的任务计数/完成状态；它们本身不能区分任务未真正启动、硬件停滞、状态寄存器异常或中断路径异常。
+
+## 3. 固定源码中的超时与中止流程
+
+### 3.1 提交与等待
+
+`rknpu_job_subcore_commit_pc()` 依次准备任务命令地址、数据量、IRQ mask，清中断状态，写入 PC task control 和 DMA base address，随后对 PC op enable 做一次置 1/清 0 操作。
+
+同步路径随后在 `rknpu_job_wait()` 中等待：
+
+`job_done_wq` 的唤醒条件为 `RKNPU_JOB_DONE` 或 `soft_reseting`。超时后读取 PC task status 的 task counter 并输出 `failed to wait job`。
+
+### 3.2 超时后的 abort
+
+`rknpu_job_abort()` 的顺序为：
+
+1. `rknpu_iommu_domain_put()`；
+2. sleep 100 ms；
+3. 在 `irq_lock` 下检查各 subcore 的当前 job；
+4. 仅当 `subcore_data->job == job` 且 `job->irq_entry[i] == false` 时，清除当前 job 指针并扣减 task count；
+5. 若 `job->ret == -ETIMEDOUT`，读取 IRQ status/raw status/task counter 并调用 `rknpu_soft_reset()`；
+6. 清理并释放 job 对象。
+
+### 3.3 IRQ 异常分支的条件性风险
+
+`rknpu_irq_handler()` 在读取并验证 IRQ status **之前**就将 `job->irq_entry[core_index]` 设为 true。
+
+如果 handler 进入后发现 `rknpu_fuzz_status(status) != job->int_mask[core_index]`，它只记录 `invalid irq status`、清中断并返回，不调用 `rknpu_job_done()`。
+
+这种情况下，后续 `rknpu_job_abort()` 因 `irq_entry=true` 不会清除 `subcore_data->job` 指针，却仍会在末尾释放 job 对象。按静态控制流，这存在留下悬空 job 指针的风险。
+
+**证据边界：** 目前 2026-12-14 失败摘要只保留 timeout 时读到的 status/raw status=0，没有确认同一任务是否实际打印过 `invalid irq status`。此外 IRQ line 30 是 IOMMU/NPU 共享 IRQ，但共享 IRQ 计数不能证明 NPU handler 一定进入。因此这只是一个需要历史原始 dmesg 验证的条件性源码风险，不能认定本次故障已经触发该分支。
+
+## 4. soft reset 实现审查
+
+固定源码 `src/rknpu_reset.c:rknpu_soft_reset()` 的流程：
+
+1. 若 `bypass_soft_reset` 为真，直接跳过 reset 并返回 0。
+2. 使用 `mutex_trylock(reset_lock)`；若获取失败，直接返回 0，不等待、不执行 reset。
+3. 设置 `soft_reseting=true`，sleep 100 ms，并唤醒各 subcore 的等待队列。
+4. 逐项 assert reset controls，延迟 10 µs，再逐项 deassert，延迟 10 µs。
+5. 若 assert/deassert 汇总返回错误，记录错误、解锁并返回；此错误分支没有将 `soft_reseting` 恢复为 false。
+6. 若 IOMMU enabled，获取当前 domain，执行 `iommu_detach_device()` 与 `iommu_attach_device()`；两个返回值都未检查。
+7. 将 `soft_reseting=false`。
+8. 若配置提供 `state_init` callback，则调用该 callback。
+9. 解锁并返回 0。
+
+对 RK356x 配置，`rk356x_rknpu_config.state_init = NULL`。因此该配置在 reset 后不会执行额外的芯片特定 state_init callback。
+
+### 4.1 已确认的静态弱点
+
+| 静态行为 | 影响 | 当前证据 |
+|---|---|---|
+| reset mutex trylock 失败即返回 0 | 调用者可能收到“成功”但实际没有执行 reset | 源码已确认；实机是否发生未知 |
+| assert/deassert 失败分支未清 `soft_reseting` | 后续 `rknpu_job_next()` 会因该标志保持 true 而拒绝调度新任务 | 源码已确认；实机是否发生未知 |
+| IOMMU detach/attach 返回值未检查 | reset 函数仍可能报告成功，但 IOMMU 重新连接失败未被上报 | 源码已确认；实机是否发生未知 |
+| RK356x `state_init=NULL` | reset 后没有额外 SoC-specific driver state re-init | 源码已确认；硬件是否需要额外初始化未知 |
+
+日志中的 `soft reset, num: 2` 是进入 reset 流程后、执行 assert/deassert 前打印的 reset-control 数量。该行本身不能证明 assert/deassert 成功，更不能证明 IOMMU detach/attach 成功或 reset 后 NPU 已可重新运行。
+
+## 5. 与 2026-12-15 成功实验的关系
+
+12-15 两组成功证据分别验证：
+
+- 同一 Context 连续推理；
+- C1 正常销毁后，C2 在同一进程重新初始化并推理。
+
+这两组实验都没有触发 timeout/soft reset 分支。它们证明正常任务完成后的 Runtime/Context 生命周期可以工作，但没有覆盖本报告中的 timeout cleanup、IRQ invalid-status 或 soft-reset 错误路径。
+
+因此，成功实验不能证明 soft reset 已修复；历史 timeout 也不能简单归因于 Context destroy/re-init。
+
+## 6. 下一步：先核对失败分支证据，不重复推理
+
+建议按以下顺序推进：
+
+1. **优先找回 2026-12-14 原始完整 dmesg / inference log**，只确认失败任务前后是否出现 `invalid irq status`、`failed to assert/deassert rknpu reset`、`failed to soft reset`、IOMMU attach/fault 等日志。不要仅凭摘要补写。
+2. **核实实机已加载模块的构建身份**：只读获取 `modinfo rknpu` 的 filename、version、srcversion、vermagic，以及模块文件 SHA256；与构建记录核对。该步骤用于确认固定源码审查是否可映射到实机模块。
+3. 若历史原始日志无法恢复，则把 IRQ invalid-status 分支保留为未验证风险，不为它专门复现故障。
+4. 在模块身份和历史日志核对完成前，不进行新的 NPU 推理，不主动触发软复位，不卸载/重载驱动，不改 IOMMU、时钟、电源、DTB 或内核。
+
+本阶段不提出新的 NPU 推理测试。后续任何可能触发任务超时的实验都必须有明确假设、停止条件，并另行取得用户授权。
