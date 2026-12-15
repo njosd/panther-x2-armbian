@@ -60,7 +60,8 @@
 | 每个 active slot | job 被放入 `subcore_data->job` 时；queue 引用可在同一锁内转移 | completion/abort 清除对应 slot 时 | 保证 slot 发布期间 job 存在 |
 | IRQ local ref | IRQ handler 在 `irq_lock` 下读取 slot 指针时，成功 `kref_get_unless_zero()` 后 | handler 不再访问 job 的所有路径退出前 | 覆盖 handler 解锁后校验 status、job_done/continuation 的访问窗口 |
 | Dispatch local ref | `rknpu_job_next()` 在锁内 dequeue/设置 slot 时 | commit 完成且不再访问 job 后 | 覆盖锁外 MMIO commit；dispatch_inflight 仍用于 freeze drain |
-| Cleanup-work ref | 在调用 `schedule_work()` 前成功取得，且 work 尚未排队/运行 | cleanup worker 完成后 | 防止 work_struct 所属 job 在 worker 执行前被释放 |
+| Timeout-clean local ref | timeout-clean 在 `irq_lock` 下读取 active slot / queue job 并准备在锁外处理时取得 | 该 job 的 timeout-clean/recovery 处理不再访问它后 | 防止 detach 后 timeout-clean 自身继续使用已释放对象 |
+| Cleanup-work ref | 通过 one-shot cleanup 调度 helper 先取得引用，再成功排入 work；若排队失败则立即 put | cleanup worker 完成后 | 防止 work_struct 所属 job 在 worker 执行前被释放 |
 | Quarantine ref | job 进入 QUARANTINED 时取得或转移已有 owner ref | 只有后续有证据证明硬件停止且完成恢复/销毁流程时释放 | reset 失败时保留 job、GEM/fence/IOMMU 等潜在 DMA 资源 |
 
 实现时可以合并同一执行者的等价引用，但不能省略“谁持有、何时释放”的可审计记录。queue→slot 的转移必须在同一 `irq_lock` 临界区内完成，不能出现短暂无引用窗口。
