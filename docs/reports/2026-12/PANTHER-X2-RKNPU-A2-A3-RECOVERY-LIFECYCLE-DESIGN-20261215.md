@@ -293,3 +293,35 @@ A2a 必须先经静态检查和 NB 真实 config 的模块编译，再叠加 A2b
 另一个重要边界：同步调用在 wait/abort 返回前可安全复制结果；NONBLOCK 调用返回后调用方结构体已失效，不能回写。NONBLOCK 需要保留现有立即返回语义；其结果应通过既有 fence/异步机制表达，不能靠保存调用方 args 指针。
 
 A2a 尚未动代码。下一步应先补充可执行静态断言，确认同步/异步都不再把调用方 args 指针保存在 job 中，并确认四个输出字段的回写只发生在同步路径；再开始实现 schedule admission 和 IOMMU ref ownership。
+
+
+
+
+## 13. A2a 候选补丁实现（2026-12-15）
+
+已在独立工作分支新增 patch 0006，实施记录见 [A2a 实施报告](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
+
+### 13.1 参数所有权
+
+- 同步与 NONBLOCK job 都在同一 allocation 尾部保存 `struct rknpu_submit` 私有副本。
+- 只在 submit 返回前回写 `task_counter`、`hw_elapse_time`、AUTO 解析后的 `core_mask`、`fence_fd`；不整体覆盖调用者参数。
+- FENCE_IN 对 `fence_fd=-1` 的修改改为落在 job 私有副本，之后由统一输出回写决定是否返回。
+- NONBLOCK fence fd 仍在 ioctl 返回前回写；异步 cleanup 不再引用调用方参数。
+
+### 13.2 Schedule 与 IOMMU ref
+
+- schedule 先在 irq_lock 下确认 READY 并增加 schedule_inflight。
+- IOMMU get 失败返回真实错误，不进入旧 abort。
+- get 成功后再次在 irq_lock 下检查 READY；只有通过后才设置 `iommu_ref_held` 并入队。
+- 若 freeze 在 get 与入队之间开始，schedule 自行 put 新取得的引用并返回 `-EBUSY`。
+- recovery_begin 还需等待 schedule_inflight 归零，再完成 IRQ quiescence。
+- AUTO core 负载选择对 task_num 的读取纳入 irq_lock。
+
+### 13.3 当前验证与限制
+
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，commit `771406d07f23095c7870d5ca57dbdc637149b10a`。
+- 最新候选 CI run：`49533727406` pending；当前没有 apply/build/modpost 通过结论。
+- `iommu_ref_held` 目前仅建立记录，旧 completion/abort 还未改为 one-shot claim/release。
+- 旧 abort 仍先无条件 domain_put、忽略 reset 返回值并 free；因此 0006 不能独立接入 timeout abort。
+- A2b 仍需实现终结权、队列/slot/accounting detach 和 quarantine；A3b 仍需真实 reset/IOMMU 错误传播；A4 统一 NONBLOCK cleanup。
+- 实机未操作；本补丁仅供独立 CI 审核，不得用于部署。
