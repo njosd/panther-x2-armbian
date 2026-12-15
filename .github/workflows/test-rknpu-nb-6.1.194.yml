@@ -42,8 +42,8 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
