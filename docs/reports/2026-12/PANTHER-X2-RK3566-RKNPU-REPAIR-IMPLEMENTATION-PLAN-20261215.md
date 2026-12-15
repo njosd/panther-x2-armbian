@@ -408,3 +408,14 @@ A3a/A2/A3b 必须在旧 abort 无条件 free 路径被替换后作为可测试�
 ### IOMMU API 返回值语义校正（2026-12-15）
 
 Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查；`iommu_attach_device()` 返回 `int`，当前驱动未检查其结果。A3b 的验收应检查 attach 错误并核验可观察到的 domain 状态；不能将 detach 作为可检查返回码的操作描述。
+
+
+## 18. A3a recovery/freeze 基础补丁实现（2026-12-15）
+
+- 工作分支：`work/rknpu-a3a-recovery-primitives-20261215`（尚未合并 main）。
+- 新增 patch：`patches/rknpu/0005-add-recovery-freeze-primitives.patch`。
+- 实现内容：设备 recovery state、dispatch-inflight/waitqueue、成功注册 IRQ number 记录、recovery_begin/finish 接口、job_next 在 irq_lock 下 READY gate 与 commit inflight 计数、非 READY 状态 IRQ handler 不获取 job 指针。
+- CI run `49529088527`（head `77505c03032643d341b3847516fd5668f15628f1`）五补丁连续 apply/static checks 已通过；截至本文记录时 ARM64 dependency setup 完成、kernel checkout 正在进行，kernel/module/modpost 尚未判定。
+- 该补丁刻意没有接入旧 timeout abort 或 `rknpu_soft_reset()`：旧 abort 仍先 put IOMMU ref、忽略 reset 返回值并无条件 free。A2 完成终结权、ref ownership、detach/quarantine 后才能连接 recovery_begin/finish，避免错误宣称 timeout 已修复。
+- 实施报告：[A3a recovery/freeze 基础补丁](PANTHER-X2-RKNPU-A3A-RECOVERY-FREEZE-IMPLEMENTATION-20261215.md)。
+- 实机未操作，未安装/加载模块，未触发推理或 reset。
