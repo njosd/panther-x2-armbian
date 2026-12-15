@@ -100,3 +100,17 @@
 **P0 状态：** `IN PROGRESS — BLOCKED ON BUILD PIPELINE NORMALIZATION`
 
 **下一项允许工作：** 仅在仓库中统一补丁应用来源和构建流程，完成静态复核后再决定是否触发 CI。当前不进入 A1，不操作实机，不安装、不替换驱动。
+
+
+## 6. P0 增量进展：当前主验证 workflow 改用独立 patch 0003
+
+- 日期：2026-12-15
+- 修改文件：`.github/workflows/test-rknpu-nb-6.1.194.yml`
+- workflow commit：`f2e46fca976eb9a1bae0dc5a4b20ecc6c535a363`
+- 新 workflow blob SHA：`99f9713e84865311f0baf57a2e3596e889d1a755`
+- 静态回读确认：当前 workflow 依次执行 patch 0001、0002、0003 的 `git apply --check` 和 `git apply`；原内嵌 Python namespace 替换代码已删除；保留 GEM 兼容脚本及 `git diff --check`。
+- workflow 中的 grep 断言检查新 token 存在，并拒绝遗留的旧 quoted token。
+- 这一步仅修改 GitHub Actions workflow，没有触发新 CI，没有更改驱动源文件，也没有操作实机。
+- 历史 run `49214553767` 对应的旧 workflow commit 仍使用内嵌替换；该记录作为历史成功构建证据保留，不回写历史提交。当前主验证 workflow 已统一为独立 patch 0003，但尚未通过新的 CI run 验证补丁应用和构建结果。
+
+**状态更新：** B0-1 的当前主 workflow 静态规范化已完成；其 CI 验证待执行。P0 仍因主构建流程/打包流程尚未统一、工具链依赖尚未锁定而处于 `IN PROGRESS — BLOCKED`。
