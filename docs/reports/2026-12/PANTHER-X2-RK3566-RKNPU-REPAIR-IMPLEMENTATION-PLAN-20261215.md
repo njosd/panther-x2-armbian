@@ -6,7 +6,7 @@
 - 当前驱动：RKNPU 0.9.8
 - Runtime：RKNN Runtime/API 2.3.2
 - 上游驱动快照：`w568w/rknpu-module`，commit `a8792fe6b633f90cf2c6808267cac327537ab4cf`
-- 文档状态：实施计划；尚未开始代码修复，尚无本计划产生的补丁
+- 文档状态：实施计划；A1 候选补丁已制作并接入隔离 CI，尚未获得应用/编译结果；A2–A4 未开始
 - 最高原则：逐项实施、逐项验证、逐项记录；不在当前实机上试错
 
 ## 1. 目标与边界
@@ -77,7 +77,7 @@
 - 对有效中断，确保状态标记、锁保护和 job 生命周期之间不存在竞态窗口。
 
 **主要审查位置：**
-- `src/rknpu_drv.c:rknpu_irq_handler()`
+- `src/rknpu_job.c:rknpu_irq_handler()`
 - `src/rknpu_drv.c:rknpu_register_irq()`
 - job 状态结构及 IRQ 锁的定义/使用点
 
@@ -94,7 +94,7 @@
 - 可用的隔离测试：模拟/注入无关共享 IRQ 不得误完成任务；有效 IRQ 仍可完成任务。
 - 未完成隔离测试前，不得标记 A1 完成。
 
-**状态：** NOT STARTED
+**状态：** PATCH PREPARED — CI PENDING（patch 0004；尚未 STATIC PASS / BUILD PASS）
 
 ### A2 — 同步 timeout abort 的 job slot / task count / job 生命周期清理
 
@@ -303,21 +303,21 @@ A1–A4 完成不等于项目完成；P9 通过后，才可将补丁栈评为正
 ## 9. 当前状态与下一项
 
 - 总计划：APPROVED FOR REPOSITORY TRACKING
-- 代码修复：NOT STARTED
-- A1：NOT STARTED
+- 代码修复：A1 候选补丁已制作，等待隔离 CI；A2–A4 尚未开始
+- A1：PATCH PREPARED — CI PENDING
 - A2：NOT STARTED
 - A3：NOT STARTED
 - A4：NOT STARTED
 - 当前实机模块：保持不动
 - 最终质量门禁：**P9 — 全流程验证与压力测试**，仅在 A1–A4 与隔离验证完成后执行。
-- P0：**IN PROGRESS — BLOCKED ON BUILD PIPELINE NORMALIZATION**。
+- P0：**STATIC INTERFACE AUDIT COMPLETE / NC INTEGRATION NOT IMPLEMENTED**。独立 RKNPU 构建审计仍在进行；正式 NC 同次 Armbian build → ABI export → RKNPU DEB 消费链尚未实现。
   - 静态审计报告：[P0 构建基线静态审计](PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。
   - 已确认源码 commit、NB kernel commit、目标 kernel release、Panther config 和既有两条成功 CI 证据。
   - 进展：当前主验证 workflow 已改为按顺序应用独立 patch 0001/0002/0003，移除内嵌 DMA_BUF 替换；前两次 CI 在 patch 应用阶段失败后，已修正 patch 0003 的上下文。最新 run 49510408061 已通过补丁应用步骤，正在进行后续构建。历史打包 workflow 作为旧构建记录保留。
   - 剩余阻塞点：模块构建与 DEB 打包尚未整合为统一主流程；工具链依赖未完全锁定；需新 CI 运行验证 patch 0003 应用和完整构建。
-  - 下一步仅统一补丁应用来源与构建流程，再执行一次新的干净 CI 验证；当前不进入 A1，不操作实机。
+  - 下一步仅统一补丁应用来源与构建流程，再执行一次新的干净 CI 验证；A1 候选补丁已开始制作；当前仅做仓库补丁和隔离 CI，不操作实机。
 
-完成 P0 后，才开始 A1 的函数级修复设计。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
+P0 静态接口研究已足以确定 NC 打包边界，A1–A4 补丁研究/制作现按计划启动；NC 生产集成仍保留为后续 P0 关闭条件。每次只推进一个工作项，并在该项完成后更新本计划与主题 README。
 
 
 ## 11. NC 正式构建入口约束（2026-12-15 补充）
