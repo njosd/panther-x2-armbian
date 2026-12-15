@@ -55,7 +55,7 @@ jobs:
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
           fi
-          echo "All seven RKNPU patches applied; A2a schedule context narrowed."
+          echo "All seven RKNPU patches applied; A2a schedule hunk counts corrected."
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
