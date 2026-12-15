@@ -121,11 +121,22 @@ jobs:
           grep -Fq 'job->args = (struct rknpu_submit *)(job + 1);' rknpu/src/rknpu_job.c
           grep -Fq 'rknpu_submit_copyback(args, job->args);' rknpu/src/rknpu_job.c
 
+      - name: Check A2a completion barrier - job header
+        run: |
+          set -euxo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
+          git -C rknpu apply --recount --check --include="src/include/rknpu_job.h" "$PATCH"
+
+      - name: Check A2a completion barrier - job source
+        run: |
+          set -euxo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_job.c" "$PATCH"
+
       - name: Apply A2a async cleanup schedule-completion barrier
         run: |
           set -euxo pipefail
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0007-serialize-async-cleanup-with-schedule-completion.patch"
-          git -C rknpu apply --recount --check "$PATCH"
           git -C rknpu apply --recount "$PATCH"
           grep -Fq 'wait_for_completion(&job->schedule_done);' rknpu/src/rknpu_job.c
           grep -Fq 'complete_all(&job->schedule_done);' rknpu/src/rknpu_job.c
