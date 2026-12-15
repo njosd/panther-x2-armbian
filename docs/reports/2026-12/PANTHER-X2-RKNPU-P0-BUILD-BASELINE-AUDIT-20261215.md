@@ -1,0 +1,102 @@
+# Panther X2 RKNPU P0 构建基线静态审计
+
+- 日期：2026-12-15
+- 阶段：P0 — 固定并复核可重复构建基线
+- 审计范围：GitHub 仓库源码、兼容补丁、构建脚本、既有 GitHub Actions 记录
+- 操作性质：只读静态审计；未触碰 Panther X2 实机，未启动新构建，未安装/修改驱动
+- 结论：**PARTIAL PASS / BLOCKED**。源码与两条成功 CI 的主要版本身份可追溯，但兼容补丁的唯一来源和构建流程尚未统一，暂不能把 P0 标记为完成。
+
+## 1. 已固定的源码身份
+
+| 项目 | 已核实值 | 证据 |
+|---|---|---|
+| RKNPU 上游仓库 | `w568w/rknpu-module` | CI workflow |
+| RKNPU 上游 commit | `a8792fe6b633f90cf2c6808267cac327537ab4cf` | 两条 CI 均显式 checkout 并校验 |
+| NB Linux 源码 | `unifreq/linux-6.1.y` | CI workflow |
+| NB Linux commit | `617de09a01778f2dd32faab2a3dc2630bded7eeb` | 两条 CI / 构建 manifest |
+| 目标 kernel release | `6.1.194-legacy-rockchip64` | workflow、vermagic |
+| Panther kernel config | `config/panther-x2-6.1.194.config` | Git blob SHA `77e7792716233ba7719477a2a7a789e21404380f` |
+| 配置关键项 | DRM=y、DRM_GEM_SHMEM_HELPER=m、IOMMU_SUPPORT=y、ROCKCHIP_IOMMU=y、PM_DEVFREQ=y、PM_OPP=y、MODVERSIONS 未启用 | config 文件静态读取 |
+
+## 2. 仓库中的现有兼容层
+
+以下文件当前存在：
+
+1. `patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch`（Git blob SHA `4d11152b2667fae070df427d0810718acbcbe9fd`）
+   - 从 Kbuild 中移除 `src/rknpu_devfreq.o` 并定义 `RKNPU_NO_DEVFREQ`。
+   - 这是当前已验证构建策略的一部分；P0 不改变它。
+2. `patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch`（Git blob SHA `257b01aa6cd4d6e630e12cf9795b33c2ba7dce5e`）
+   - 将 `hrtimer_setup()` 改为 6.1 可用的 `hrtimer_init()` + function 指针赋值。
+   - 将 platform remove 回调改为 int 并返回 0。
+3. `patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch`（Git blob SHA `2d151624eb117c8062159af526ec7547f33d870c`）
+   - 将 `MODULE_IMPORT_NS("DMA_BUF")` 改为 `MODULE_IMPORT_NS(DMA_BUF)`。
+4. `scripts/rknpu/apply-nb-6.1-gem-compat.py`（Git blob SHA `6f0dd096d95461fc844bb7df0f15164c5305ddaf`）
+   - 对 `src/rknpu_gem.c` 执行 5 项精确计数替换：pfn_t include、版本化 VMA flag helper、两处 VMA flag 调用替换、`vmf_insert_mixed()` 的 pfn_t 转换。
+   - 每项要求原始文本恰好出现一次，否则脚本退出且不写文件。
+
+## 3. 已有成功 CI 证据（不是本次重新运行）
+
+### 3.1 复用既有 NB headers 并打包
+
+- Workflow run：`49214553767`
+- Job：`151401824581`，结论 SUCCESS
+- Repo commit：`b61011b566228233ef7fa6318c7059286338f9e8`
+- NB kernel source：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- RKNPU source：`a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- NB headers package SHA256：`d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861`
+- RKNPU Debian package：`panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb`
+- Debian package SHA256：`934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7`
+- 构建日志确认模块编译、modpost、vermagic 检查和 DEB payload 检查均通过；日志明确说明未在 Panther X2 安装。
+- Artifact zip digest：`ee3dbbea61636e0f7da052add04c4d362df13e2af4ef18f0c829d0e923c58c6a`。
+
+### 3.2 固定源码 + Panther config 的完整 kernel build / strict modpost
+
+- Workflow run：`49270160649`
+- Job：`151586048636`，结论 SUCCESS
+- Repo commit：`9bea49f5b32cdc046d87c26221626845d5c2767c`
+- 重新 checkout 并校验同一 NB kernel commit 与 RKNPU commit。
+- 使用仓库中的 `config/panther-x2-6.1.194.config`，执行 `make olddefconfig`，校验 kernelrelease 为 `6.1.194-legacy-rockchip64)，构建 Image/modules，再编译 RKNPU 并检查 unresolved modpost warnings 和 vermagic。
+- 日志确认模块 `rknpu.ko` 生成且 vermagic 为 `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`。
+- 此 workflow 上传的是构建日志、配置、Module.symvers 和 ko；**它没有执行 Debian 打包步骤**。
+- Artifact zip digest：`3dd237ba4562d1467b5a15272ac8ba54a96ce63a093d476ffc644bc74ac5d5ef`。
+
+## 4. P0 发现的基线不一致
+
+### B0-1：DMA_BUF namespace 修改有两个实现来源
+
+- 仓库中存在独立 patch 0003。
+- 上述两条成功 workflow 都只顺序应用 patch 0001、0002，然后使用内嵌 Python 对 `rknpu_drv.c` 执行 namespace token 替换；没有应用 patch 0003。
+- 因而当前成功 CI 证明的是“0001 + 0002 + workflow 内嵌替换 + GEM 脚本”的组合，而不是仓库目录中三个 patch 按顺序组成的 patch stack。
+- 风险：未来维护者可能误以为 patch 0003 已被 CI 覆盖，或在 workflow 与 patch 之间发生重复/漂移。
+- 建议的统一方向：在后续单独整理中选定一个唯一来源（优先采用独立 patch 0003），让两条 workflow 使用同一套应用顺序；完成前不得声称 patch series 已完全复现。
+
+### B0-2：两条成功 workflow 验证目标不同
+
+- Run 49214553767 使用既有 NB headers artifact，构建外部模块并打包 DEB。
+- Run 49270160649 从精确 kernel source + Panther config 构建 kernel，再编译外部模块并执行 strict modpost。
+- 两者互补，但没有形成同一输入、同一构建入口、同一产物输出的端到端重建流程。
+- 不能把两条成功记录合并描述成同一流水线重复构建成功。
+
+### B0-3：构建环境尚未完全锁定
+
+- workflow 使用 `ubuntu-24.04`、在线 apt 安装依赖、`gcc-14-aarch64-linux-gnu`，没有锁定 runner 镜像 digest 或 apt 包的精确版本。
+- 内核源码和 RKNPU 源码 commit 已固定；工具链/构建容器环境还不是严格不可变输入。
+- Artifact retention 为 30 天；需将正式基线产物和 manifest 持久归档到仓库 release 或长期受控存储，不能依赖短期 Actions artifact 作为唯一长期证据。
+
+## 5. P0 结论与解除阻塞条件
+
+**已通过的部分：**
+- RKNPU 上游源码 commit、NB kernel commit、目标 kernel release 和 Panther config 可追溯。
+- 三个兼容 patch 和 5 项 GEM 脚本修改内容已核对。
+- 已有两次不同构建路线的成功 CI，且成功日志和 artifact digest 可查。
+- 既有模块身份与历史 CI 产物对应关系已记录在实施计划的历史证据中。
+
+**尚未通过的部分：**
+1. 明确并统一 DMA_BUF namespace 修改的唯一来源，消除 patch 0003 与 workflow 内嵌代码的双轨。
+2. 明确“正式基线构建”到底采用既有 NB headers 构建/打包，还是完整源码+config 构建/打包；若保留两条路线，必须明确主路线与交叉验证路线。
+3. 锁定工具链/依赖版本，并生成完整 build manifest（源码 commits、config SHA256、patch stack、脚本 SHA256、编译器版本、构建命令、模块与 DEB SHA256）。
+4. 以统一后的干净流程完成一次新的 CI 构建，并核对产物身份；这属于后续仓库 CI 验证，不涉及实机。
+
+**P0 状态：** `IN PROGRESS — BLOCKED ON BUILD PIPELINE NORMALIZATION`
+
+**下一项允许工作：** 仅在仓库中统一补丁应用来源和构建流程，完成静态复核后再决定是否触发 CI。当前不进入 A1，不操作实机，不安装、不替换驱动。
