@@ -437,3 +437,8 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 ## 20. A3a freeze primitives 静态复核
 
 Patch 0005 已再次逐段复核：READY 检查、队列摘链、slot 设置和 dispatch_inflight 增量位于同一 irq_lock 临界区；freeze 后阻止新的 job_next dispatch；dispatch drain 后 synchronize 已登记 IRQ；非 READY IRQ handler 不再触碰 job 生命周期字段。该复核未发现 0005 本身的新增静态阻断项，但它仍不包含 schedule_inflight、job ownership、accounting、quarantine 或硬件 reset。完整说明见 A3a implementation report。
+
+
+## 21. A2a/A2b 拆分与 IOMMU/IRQ ownership 核实
+
+固定源码确认 IOMMU domain get 成功才增加设备级 refcount；失败/超时不增加。job 必须显式记录成功取得的 ref，quarantine 必须保留 ref，直至确认 DMA 停止。IRQ completion 还包含 PC 分段任务在 IRQ handler 内直接续交的路径，因此 terminal ownership 不能以第一次 IRQ 到达为界；需协调 continuation claim 并在 recovery 中 synchronize_irq。实施拆分为 A2a（私有 args、schedule admission/ref ownership/inflight）与 A2b（terminal owner、detach、device-wide recovery/quarantine），详见 A2/A3 lifecycle design 第 11 节。
