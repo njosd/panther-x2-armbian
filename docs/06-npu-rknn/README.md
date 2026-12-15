@@ -127,3 +127,15 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 源码核实了 IOMMU get 成功才持有 domain ref；IRQ handler 还可能直接续交 PC 分段任务。A2 因此拆为 A2a 参数/schedule/ref ownership 基础和 A2b completion/abort/quarantine，避免把首次 IRQ 错当 job 完成。
 
 A2a 新增核实：统一私有 submit args 应在共同 submit 层显式回写同步 ABI 输出字段（task_counter、hw_elapse_time、AUTO core_mask、fence_fd），NONBLOCK 不保留调用方参数指针。具体依据见 A2/A3 lifecycle design 第 12 节。
+
+
+
+## A2a 私有参数与 schedule ownership 候选补丁（2026-12-15）
+
+- [A2a 实施记录](../reports/2026-12/PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`（commit `771406d07f23095c7870d5ca57dbdc637149b10a`）。
+- 同步与 NONBLOCK job 改用私有 args；共同 submit 层显式回写 task_counter、hw_elapse_time、AUTO core_mask、fence_fd。
+- schedule 返回 int，IOMMU get 成功后在 irq_lock 下复查 READY 才入队；get 失败或 freeze 竞态不进入旧 abort 的无条件 put 路径。
+- 新增 schedule_inflight drain，并保护 AUTO core 的 task_num 读取。
+- 最新 CI run `49533727406` pending；未取得 patch apply/build/modpost 结论。
+- 当前仅为 A2a 候选补丁。旧 abort/completion/reset 生命周期未修复，A2b/A3b/A4 尚未完成，严禁实机部署。
