@@ -87,12 +87,38 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
 
-      - name: Check A2a patch applicability - job schedule and submit
+      - name: Diagnose A2a job.c patch hunks independently
         run: |
           set -euxo pipefail
           exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply --recount --check --include="src/rknpu_job.c" "$PATCH"
+          python3 - <<'PY'
+          import pathlib, re, subprocess, tempfile, sys
+          patch = pathlib.Path("patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch").read_text()
+          lines = patch.splitlines(True)
+          start = next(i for i, line in enumerate(lines) if line.startswith("diff --git a/src/rknpu_job.c "))
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("diff --git ")), len(lines))
+          section = lines[start:end]
+          file_header = "".join(section[:3])
+          body = "".join(section[3:])
+          hunks = re.split(r"(?=^@@ )", body, flags=re.M)
+          hunks = [h for h in hunks if h.startswith("@@ ")]
+          for index, hunk in enumerate(hunks, 1):
+              print(f"===== CHECK JOB.C HUNK {index}/{len(hunks)} =====")
+              with tempfile.NamedTemporaryFile("w", suffix=".patch", delete=False) as f:
+                  f.write(file_header + hunk)
+                  name = f.name
+              result = subprocess.run(
+                  ["git", "-C", "rknpu", "apply", "--recount", "--check", name],
+                  text=True, capture_output=True
+              )
+              pathlib.Path(name).unlink(missing_ok=True)
+              print(result.stdout)
+              print(result.stderr)
+              if result.returncode:
+                  print(f"FAILED JOB.C HUNK {index}")
+                  sys.exit(result.returncode)
+          print("All job.c hunks apply independently.")
+          PY
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
