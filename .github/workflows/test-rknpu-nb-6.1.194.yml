@@ -88,17 +88,12 @@ jobs:
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
           git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
 
-      - name: Check A2a AUTO core selector hunk
+      - name: Check A2a patch applicability - job schedule and submit
         run: |
           set -euxo pipefail
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-04-split.patch"
-          git -C rknpu apply --recount --check "$PATCH"
-
-      - name: Check A2a schedule transaction hunk
-        run: |
-          set -euxo pipefail
-          PATCH="$GITHUB_WORKSPACE/patches/rknpu/diagnostics/0006-job-hunk-05-split.patch"
-          git -C rknpu apply --recount --check "$PATCH"
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_job.c" "$PATCH"
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
