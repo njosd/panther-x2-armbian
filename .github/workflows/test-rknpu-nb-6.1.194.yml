@@ -1,4 +1,4 @@
-name: RKNPU NB 6.1.194 real-config modpost check
+name: RKNPU NB 6.1.194 real-config modpost check # A3a patch-apply/build validation
 
 on:
   workflow_dispatch:
