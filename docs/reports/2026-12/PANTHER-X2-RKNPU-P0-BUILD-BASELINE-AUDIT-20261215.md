@@ -185,3 +185,16 @@
 ### 9.3 下一项工作边界
 
 下一步继续只做静态审计：确认 Armbian 原生构建实际产出的 headers DEB 与其目录布局，核对其中的 kernel release、最终 config、Module.symvers 和 headers 是否确属本次 `compile.sh build`；并检查 RKNPU DEB 现有打包脚本能否直接消费导出目录。完成该接口核对后，再设计 NC 内部步骤顺序。此阶段不新建 NC workflow、不触发新的完整 Armbian 构建、不操作实机。
+
+
+## 10. 历史 TF 镜像封装与 RKNPU 包构建职责核查（2026-12-15）
+
+核查文件：`.github/workflows/package-panther-x2-npu-tf-image.yml`。
+
+1. 该 workflow 不编译内核、不编译 RKNPU 模块，也不生成 RKNPU Debian 包；它从既有 Actions run 下载 NB #44 基础镜像与 headers、从另一个 run 下载已合并 NPU DTB、再从 RKNPU 独立构建 run 下载既有 DEB。
+2. workflow 将 NB #44 的基础镜像与 headers 固定到 run `49060568694`，DTB 固定到 run `49191292280`，RKNPU DEB 固定到 run `49214553767`。它通过 SHA256、kernel config、Module.symvers 和 vermagic 检查这些跨 run 产物的身份一致性；这是一套有价值的历史 artifact 核验，但不是单次 NC 构建的产物链。
+3. 它会解压基础镜像、挂载分区、修改镜像内的 Panther DTB，并把 DEB 暂存到 TF 系统 rootfs；该流程是专用 TF 测试镜像封装，不是 Armbian 原生 `compile.sh build` 的镜像生成路径。
+4. 当前仓库未发现独立的 RKNPU Debian 包构建脚本；已知包构建逻辑位于历史 workflow/其引用的既有构建步骤中，尚未整理成可供 NC 同次构建调用的模块包构建单元。
+5. 因此该 workflow 应继续保留为历史验证/证据，不应迁移成 NC 的最终打包器，也不应把其跨 run artifact 拼装称为 NC 同次构建 ABI 集成。
+
+**补充判定：** 现有历史 TF 封装能证明指定的 NB #44 镜像、headers、DTB 与 RKNPU DEB 曾被严格校验后组合；不能证明 NC 已能在一次原生 Armbian build 中产出并交付这组一致产物。
