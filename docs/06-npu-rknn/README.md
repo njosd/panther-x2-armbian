@@ -28,7 +28,7 @@
 | 历史超时/soft reset 根因与恢复完整性 | 未确定 |
 | IOMMU 页表 root 物理地址 | 未测量 |
 | DRM warning 与 NPU timeout 因果关系 | 未证明 |
-| 测试程序与历史失败程序源码差异 | 待静态比较 |
+| repeat 原始/修正版及历史 npu_test.c 源码比较 | 已完成初步比较；shim 注入环境仍待核实 |
 | devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
 
 后续顺序：当前已确认 `npu_repeat.c` 与 `npu_repeat.fixed.c` 的唯一源码差异是证据目录；历史 `npu_test.c` 使用 UINT8，与模型要求 INT8 不符，会在推理前退出。继续核对其余测试源与 shim 的使用边界后，再设计 Context 重建验证：B1 同进程 destroy→init→推理；B2 进程退出后由新进程 init→推理（不是系统重启）；C 多轮 Context 循环。B1/B2/C 均为计划、尚未执行。未完成方案审查前不重复相同推理、不切换驱动、不调整 IOMMU/电源/时钟/DTB。未经明确授权，不安装软件、不替换驱动、不修改系统配置。
