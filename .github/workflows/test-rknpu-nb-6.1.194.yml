@@ -59,12 +59,40 @@ jobs:
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
 
-      - name: Check A2a private args and schedule patch applicability
+      - name: Check A2a patch applicability - device header
         run: |
           set -euxo pipefail
-          exec > >(tee "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount --check --include="src/include/rknpu_drv.h" "$PATCH"
+
+      - name: Check A2a patch applicability - job header
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/include/rknpu_job.h" "$PATCH"
+
+      - name: Check A2a patch applicability - device init
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_drv.c" "$PATCH"
+
+      - name: Check A2a patch applicability - recovery wait
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_reset.c" "$PATCH"
+
+      - name: Check A2a patch applicability - job schedule and submit
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check --include="src/rknpu_job.c" "$PATCH"
 
       - name: Apply A2a private args and schedule ownership patch
         run: |
