@@ -371,3 +371,12 @@ P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料�
 - A3 方向：READY → FREEZING → RESETTING → RESTORING_IOMMU → READY；任一失败转 RECOVERY_REQUIRED，禁止自动解冻。
 - A2 必须依赖 A3 freeze/reset/restore 接口；A2 不再单独假设 soft_reset 一定成功。
 - 当前：A3 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 patch、未做实机测试。
+
+
+## 15. A3 并发冻结接口收敛（2026-12-15）
+
+- freeze 不能只在 `rknpu_job_next()` 函数入口读取状态；必须在 irq_lock 内将 READY 检查与队列取出/slot 设置原子化，并统计 dispatch-inflight，避免 freeze 与“已取出队列、尚未提交硬件”竞争。
+- `rknpu_job_schedule()` 在 IOMMU get 后入队时必须再次检查 READY，防止 submit 入口检查与实际入队之间的竞态；拒绝入队时需释放该 job 已取得的 domain ref。
+- recovery 事务拟拆为 begin/reset/finish：begin 建立 FREEZING、等待 dispatch-inflight、同步 NPU IRQ；reset 执行硬件和 IOMMU 恢复；finish 仅在 A2/A4 完成对象与队列清理后恢复 READY，失败则保持 RECOVERY_REQUIRED。
+- reset 失败时若不能证明 DMA 已停止，不得释放 job/task buffer；需 quarantine 并 fail-closed。
+- 详细设计见 [A3 审计报告](PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)。
