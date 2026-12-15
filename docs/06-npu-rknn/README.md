@@ -39,8 +39,8 @@
 |---|---|---|
 | P0 | 固定并复核可重复构建基线 | 静态接口研究完成；NC 生产 workflow、同次 ABI 导出/消费、DEB builder 与工具链锁定仍未实现；独立 baseline run 49510408061 已通过 kernel build 与 strict module/modpost |
 | A1 | IRQ 有效性判定与 irq_entry 生命周期 | patch apply + kernel build + module/modpost passed in run 49513911309; runtime IRQ validation pending |
-| A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 源码审计完成；RK3566 适用性复核完成，需依赖 A3 reset gate 后制作 patch |
-| A3 | soft reset 硬件结果、软件状态与失败回滚 | 源码审计及 A2 联合设计完成；实现未开始 |
+| A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 源码审计及联合设计完成；A2 代码未开始，等待 A3a 基础接口 build 验证 |
+| A3 | soft reset 硬件结果、软件状态与失败回滚 | A3a recovery/freeze 基础补丁已制作；CI build pending；未接入旧 abort |
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
 
 执行顺序为 P0 静态接口审计 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。P0 静态接口审计已完成，但生产集成仍未完成，详见 [P0 构建基线静态审计](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。NC 打包接口静态研究已完成，转入 A1–A4 修复补丁制作；NC workflow/ABI 同次构建集成保留为 P0 生产关闭条件。
@@ -96,3 +96,13 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 
 
 > IOMMU API 语义校正：Linux 6.1 的 `iommu_detach_device()` 返回 void，`iommu_attach_device()` 返回 int。A3b 必须检查 attach 错误并核验可观察到的 domain 状态，不能声称 detach 有可检查返回值。
+
+
+## A3a recovery/freeze 基础补丁（2026-12-15）
+
+- 工作分支：`work/rknpu-a3a-recovery-primitives-20261215`（未合并 main）。
+- Patch：`patches/rknpu/0005-add-recovery-freeze-primitives.patch`。
+- [A3a 实施报告](../reports/2026-12/PANTHER-X2-RKNPU-A3A-RECOVERY-FREEZE-IMPLEMENTATION-20261215.md)
+- Run `49529088527` 已通过五补丁 apply/static-check，kernel/module/modpost 正在进行；未取得 build pass。
+- 该补丁只加入恢复状态、dispatch-inflight、IRQ 编号记录及 begin/finish 基础接口；尚未接入旧 timeout abort，不能单独视为 timeout/reset 修复。
+- 实机未操作。
