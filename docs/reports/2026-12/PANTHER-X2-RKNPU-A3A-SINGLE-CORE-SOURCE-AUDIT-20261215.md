@@ -21,15 +21,15 @@
 
 ## A3a patch 0005 的单核化清理点
 
-当前 `patches/rknpu/0005-add-recovery-freeze-primitives.patch` 仍增加了项目自定义多 IRQ 跟踪：
+初始审计发现的项目自定义多 IRQ 跟踪已在 2026-12-15 后续提交中清理：
 
-- `irq_nums[RKNPU_MAX_CORES]`
-- `irq_registered[RKNPU_MAX_CORES]`
-- recovery begin 根据 `config->num_irqs` 循环执行 `synchronize_irq()`
-- recovery finish 根据 `config->num_irqs` 循环唤醒多个 waiter
-- `RKNPU_RECOVERY_RESTORING_IOMMU` 已定义但没有独立状态转换
+- 设备状态现为单一 `npu_irq`、单一 `npu_irq_registered`。
+- recovery begin 仅执行一次 `synchronize_irq(npu_irq)`。
+- recovery finish 仅唤醒 `subcore_datas[0].job_done_wq`。
+- 未使用的 `RKNPU_RECOVERY_RESTORING_IOMMU` 已删除。
+- `rknpu_job_next()` 同时保留 legacy `soft_reseting` gate 与 recovery state gate，避免尚未接入新 recovery API 的旧 reset 路径在 reset 期间重新 dispatch。
 
-项目 C 应改为单一 `npu_irq`、单一 `npu_irq_registered`、单次 `synchronize_irq(npu_irq)`、只唤醒 `subcore_datas[0].job_done_wq`。若最终恢复流程不需要独立 RESTORING 状态，应删除该枚举，把 IOMMU restore 作为 RESETTING 事务中的一步。
+这些是 patch 内容层面的修改；完整 patch apply 和 CI 仍待实际运行结果确认。
 
 保留 upstream 原生 `RKNPU_MAX_CORES`、`subcore_datas[]` 等通用结构；本次只移除项目新增且 RK3566 不需要的多 IRQ 管理抽象，不做全树重构。
 
@@ -63,9 +63,8 @@
 
 ## 下一步
 
-1. 在 patch 维护层将 0005 改为单 IRQ 语义，并同步调整 workflow 的旧多 IRQ断言。
-2. 在改动后先执行 patch 0001–0007 全序列 apply/static validation；不重复此前未变更代码的成功构建。
-3. 然后完成 B2 生命周期实现设计：所有 queue/slot、IRQ、dispatch、timeout、cleanup-work、submitter 指针发布点一次性配齐引用获取、转移和释放；终结资源所有权与对象内存生命周期分离。
+1. 取得 patch 0001–0007 全序列 apply/static validation 的实际运行结果，优先排除 0005/0006/0007 与 A2a transformation 的上下文冲突。
+2. 全序列验证通过后，再完成 B2 生命周期实现：所有 queue/slot、IRQ、dispatch、timeout、cleanup-work、submitter 指针发布点一次性配齐引用获取、转移和释放；终结资源所有权与对象内存生命周期分离。
 
 
 ## 2026-12-15 后续实施记录：0005 单 IRQ 化
@@ -92,3 +91,6 @@
 尚未完成真实 patch apply 验证。当前执行环境无法解析 GitHub 主机名，且按上述 workflow commit 查询未返回对应 Actions run。因此不能把 patch 0001–0007 全序列 apply 或 CI 构建标记为通过。workflow 已具备后续验证断言；在拿到实际运行结果前，patch 链兼容性仍标记为未验证。
 
 下一步应优先取得 workflow 对 0001–0007 全序列的实际 apply 结果；若 0006/0007 或 A2a transformation 暴露上下文问题，先修补链，不进入 B2 kref 行为实现。
+
+
+补充审计：单核化时发现 `rknpu_job_next()` 若只检查 recovery_state，会绕过 legacy `rknpu_soft_reset()` 使用的 `soft_reseting` 门闩。已将两者并列保留，并在 workflow 加入静态断言。对应提交：`bd1f1899320704f827bf2fb83b14249f5965f407`（patch）及 `75257db9c7f29bbbabbf707394a749c94fbf208e`（workflow）。
