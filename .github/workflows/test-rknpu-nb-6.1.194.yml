@@ -52,7 +52,9 @@ jobs:
           grep -Fq 'synchronize_irq(rknpu_dev->npu_irq)' rknpu/src/rknpu_reset.c
           grep -Fq 'npu_irq_registered = true' rknpu/src/rknpu_drv.c
           grep -Fq 'wake_up_all(&rknpu_dev->subcore_datas[0].job_done_wq)' rknpu/src/rknpu_reset.c
-          if grep -Eq 'irq_nums\\[|irq_registered\\[|RECOVERY_RESTORING_IOMMU' rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_reset.c rknpu/src/rknpu_drv.c; then
+          if grep -Fq 'irq_nums[' rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_reset.c rknpu/src/rknpu_drv.c ||
+             grep -Fq 'irq_registered[' rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_reset.c rknpu/src/rknpu_drv.c ||
+             grep -Fq 'RECOVERY_RESTORING_IOMMU' rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_reset.c rknpu/src/rknpu_drv.c; then
             echo 'RK3566 recovery patch retained multi-IRQ state.'
             exit 1
           fi
@@ -60,7 +62,7 @@ jobs:
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
           fi
-          echo "All seven RKNPU patches applied; A2a fence-out hunk start corrected."
+          echo "RKNPU patches 0001-0005 applied; A2a fence-out hunk start corrected."
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
