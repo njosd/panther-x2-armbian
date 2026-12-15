@@ -44,3 +44,12 @@
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
 
 执行顺序为 P0 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。P0 当前处于进行中并暂时阻塞，详见 [P0 构建基线静态审计](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。下一步仅在仓库中统一兼容补丁应用来源和构建流程；完成静态复核后再决定是否触发 CI。
+
+
+## 最终构建与交付入口：NC
+
+RKNPU 修复补丁最终必须由 NC 唯一正式入口集成，遵循标准 Armbian-native 构建、patch/userpatches 集成和 Debian 包生成流程。NB 是 NC 内部复用的基础构建能力，不要求用户先独立运行 NB。
+
+当前独立 RKNPU CI 只负责源码补丁应用、编译、modpost 和故障定位；当前 TF 镜像封装流程只作为阶段性验证。两者均不是最终生产打包入口。NC 必须从同一次 Armbian 原生构建导出精确 kernel release、最终 config、Module.symvers、headers 和 provenance，再构建匹配的 RKNPU Debian 包。TF 测试和 eMMC 最终交付使用同一 NC 构建体系，不分叉打包流程。
+
+NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。NC workflow 及 ABI 导出/消费流程尚待实现。
