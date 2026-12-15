@@ -68,3 +68,16 @@ Successful `rknpu_recovery_finish()` publishes READY and wakes synchronous waite
 - IRQ number 仅在 request_irq 成功后登记；RK3566 的单 IRQ 路径同样覆盖。
 
 当前未发现需要在 0005 上立即追加的静态阻断项。它仍然只是 freeze primitives：不等待 schedule_inflight（由 A2 增加）、不管理 job terminal owner/ref/accounting/quarantine，也不调用硬件 reset。故此复核不代表完整 recovery 安全性已建立。
+
+## RK3566 单核减法审计（2026-12-15）
+
+项目目标已明确收敛为 RK3566 单核。重新审查 patch 0005 后，确认其中仍有两处从通用/多核实现继承的自定义复杂度，不能直接当作最终设计：
+
+- `irq_nums[RKNPU_MAX_CORES]` 与 `irq_registered[RKNPU_MAX_CORES]`：项目 C 只需要一个已注册 NPU IRQ，应在后续重整 patch series 时改为单一 `npu_irq` 与 `npu_irq_registered`，不为多 IRQ 配置保留自定义数组。
+- recovery begin/finish 对 `config->num_irqs` 循环同步 IRQ、唤醒各 core waiter：目标配置只有一个 IRQ 和一个 core，应收敛为单 IRQ 同步及 `subcore_datas[0]` waiter 唤醒。
+
+上游原有的 `subcore_datas[RKNPU_MAX_CORES]` 等结构不在本次自定义补丁中重构；它们属于固定 upstream 数据结构，贸然改动会扩大补丁范围。只移除项目新增、对 RK3566 无用的多核抽象。
+
+另外，patch 0005 的 recovery enum 中 `RESTORING_IOMMU` 当前没有独立状态转换；若后续实现没有实际等待/分支依赖，应删除该状态，把 IOMMU 恢复作为 RESETTING 事务内部步骤。不要为日志阶段而增加状态。
+
+以上是静态审查发现，尚未修改 patch 0005，也没有重新运行 CI。下一步应在统一整理 patch series 时一次性调整并重新检查 patch apply 与真实配置构建，避免直接手改已编号 patch 导致 hunk/series 不一致。
