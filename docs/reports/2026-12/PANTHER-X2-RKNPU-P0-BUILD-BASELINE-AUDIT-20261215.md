@@ -152,3 +152,36 @@
 | 目标 NC workflow | 单一正式入口，内部执行 Armbian 原生构建并按需构建 RKNPU 包 | **是，尚待实现** |
 
 **P0 状态修订：** 独立 RKNPU workflow 的补丁应用和编译证据是必要的局部验证，但 P0 不能只以该 workflow 通过作为完成条件。NC 正式入口、Armbian 原生构建 ABI 导出/消费和 NPU Debian 包集成，必须进入 P0 的集成基线门禁。
+
+
+## 9. NC 同次 Armbian 构建 ABI 导出链静态核查（2026-12-15）
+
+审计对象：
+- `.github/workflows/build-panther-x2-nb.yml`
+- `scripts/panther-x2-nb/export-kernel-build-inputs.sh`
+- `scripts/panther-x2-nb/prepare-armbian-build.sh`
+- 仓库对 `export-kernel-build-inputs.sh`、`KERNEL-BUILD-INPUTS-MANIFEST` 的引用情况
+
+### 9.1 已确认事实
+
+1. NB workflow 固定 Armbian framework commit 为 `3f3849bf50bfadff94d0d488eb968bdaf970dc72`，复制 Panther board config，执行准备脚本，然后由 Armbian 原生 `./compile.sh build` 生成系统镜像和 Debian 包。
+2. workflow 已包含 `include_npu_support` 与 `npu_delivery_mode` 输入；当 NPU 开启时，在 Armbian 构建开始前由 guard 明确 fail-closed。其提示说明当前尚未集成同次构建 ABI 输入，且独立 RKNPU 审计会自行构建固定内核。
+3. `scripts/panther-x2-nb/export-kernel-build-inputs.sh` 已存在。它从 Armbian `output/debs` 中要求恰好一个 `linux-headers*.deb`，解包后检查 headers 目录中的 `.config`、`Module.symvers`、`include/config/auto.conf`、`include/generated/autoconf.h` 和 modpost 构建脚本；随后导出 headers DEB、config、Module.symvers 与 manifest。
+4. 该导出脚本当前只接受 `6.1.x` 版本格式；这是现有 NB 脚本约束，不应直接视为未来 NC 内核版本范围已经确定。
+5. 当前 NB workflow 的完整步骤中没有调用 `export-kernel-build-inputs.sh`；仓库代码搜索也未发现其他调用点。该脚本目前属于未接入的工具，不是已运行的构建阶段。
+6. 导出脚本的 manifest 记录源码 commit、Armbian commit、headers package/config/Module.symvers 哈希，但当前未记录实际编译器版本或完整工具链包版本。
+7. 当前没有 NC workflow 将该导出目录交给 RKNPU 模块/DEB 构建步骤；因此尚无“同一次 Armbian build → 导出 ABI → RKNPU 消费 → DEB 交付”的集成证据。
+
+### 9.2 当前判定
+
+- Armbian 原生系统镜像构建路径：**已存在于 NB，作为 NC 内部基础能力可复用**。
+- 同次构建 ABI 导出脚本：**已存在，静态逻辑具备初步输入检查**。
+- ABI 导出步骤接入 Armbian 构建生命周期：**未实现**。
+- RKNPU 包消费同次构建 ABI：**未实现**。
+- NC 单一正式入口：**未实现**。
+
+因此，NC 集成链目前仍为 **NOT INTEGRATED**。不能因导出脚本已存在、或独立 workflow 可以自行构建内核并编译模块，就宣称 P0 的 NC 集成门禁已通过。
+
+### 9.3 下一项工作边界
+
+下一步继续只做静态审计：确认 Armbian 原生构建实际产出的 headers DEB 与其目录布局，核对其中的 kernel release、最终 config、Module.symvers 和 headers 是否确属本次 `compile.sh build`；并检查 RKNPU DEB 现有打包脚本能否直接消费导出目录。完成该接口核对后，再设计 NC 内部步骤顺序。此阶段不新建 NC workflow、不触发新的完整 Armbian 构建、不操作实机。
