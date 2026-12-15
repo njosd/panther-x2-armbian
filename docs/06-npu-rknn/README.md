@@ -80,3 +80,6 @@ A2 适用性复核：Panther X2 RK3566 为单 NPU core/IRQ（num_irqs=1、core_m
 - [A3 源码审计与状态机设计](../reports/2026-12/PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)
 - 已确认 reset 返回值语义不可靠、IOMMU detach/attach 失败被忽略、reset 失败状态不完整、submit 入口未统一冻结、reset controls 获取错误未传播。
 - 修复目标采用 READY → FREEZING → RESETTING → RESTORING_IOMMU → READY；失败保持 RECOVERY_REQUIRED，不自动解冻。
+
+
+A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写硬件寄存器的窗口；schedule 在 IOMMU get 后入队时也要重新检查 READY。恢复接口按 begin/reset/finish 拆分，只有 A2/A4 完成资源清理后才可恢复 READY；失败进入 RECOVERY_REQUIRED 并保持冻结。
