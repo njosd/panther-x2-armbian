@@ -59,18 +59,28 @@ jobs:
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
 
+      - name: Check A2a private args and schedule patch applicability
+        run: |
+          set -euxo pipefail
+          exec > >(tee "$GITHUB_WORKSPACE/rknpu-a2a-apply.log") 2>&1
+          PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
+          git -C rknpu apply --recount --check "$PATCH"
+
       - name: Apply A2a private args and schedule ownership patch
         run: |
           set -euxo pipefail
           PATCH="$GITHUB_WORKSPACE/patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch"
-          git -C rknpu apply --recount --check "$PATCH"
           git -C rknpu apply --recount "$PATCH"
+          git -C rknpu diff --check
+
+      - name: Validate A2a private args and schedule ownership
+        run: |
+          set -euxo pipefail
           grep -Fq 'schedule_inflight' rknpu/src/rknpu_job.c
           grep -Fq 'schedule_wait' rknpu/src/rknpu_reset.c
           grep -Fq 'job->iommu_ref_held = true;' rknpu/src/rknpu_job.c
           grep -Fq 'job->args = (struct rknpu_submit *)(job + 1);' rknpu/src/rknpu_job.c
           grep -Fq 'rknpu_submit_copyback(args, job->args);' rknpu/src/rknpu_job.c
-          git -C rknpu diff --check
 
       - name: Apply A2a async cleanup schedule-completion barrier
         run: |
@@ -161,6 +171,7 @@ jobs:
           name: rknpu-nb-6.1.194-real-config-modpost
           path: |
             rknpu-nb-6.1.194-build.log
+            rknpu-a2a-apply.log
             nb-6.1.194-real.config
             kernel/Module.symvers
             rknpu/rknpu.ko
