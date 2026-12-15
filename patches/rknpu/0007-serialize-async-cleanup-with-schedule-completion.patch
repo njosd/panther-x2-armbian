@@ -8,23 +8,9 @@ queued state separately so pre-enqueue failures are freed directly while
 post-enqueue commit failures retain the abort path.
 
 ---
- src/include/rknpu_job.h |  2 ++
  src/rknpu_job.c         | 31 +++++++++++++++++++++++++------
- 2 files changed, 27 insertions(+), 6 deletions(-)
+ 1 file changed, 25 insertions(+), 6 deletions(-)
 
-diff --git a/src/include/rknpu_job.h b/src/include/rknpu_job.h
---- a/src/include/rknpu_job.h
-+++ b/src/include/rknpu_job.h
-@@ -10,3 +10,4 @@
- #include <linux/spinlock.h>
- #include <linux/dma-fence.h>
- #include <linux/irq.h>
-+#include <linux/completion.h>
-@@ -31,6 +32,7 @@ struct rknpu_job {
- 	struct list_head head[RKNPU_MAX_CORES];
- 	struct work_struct cleanup_work;
-+	struct completion schedule_done;
- 	bool irq_entry[RKNPU_MAX_CORES];
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 --- a/src/rknpu_job.c
 +++ b/src/rknpu_job.c
