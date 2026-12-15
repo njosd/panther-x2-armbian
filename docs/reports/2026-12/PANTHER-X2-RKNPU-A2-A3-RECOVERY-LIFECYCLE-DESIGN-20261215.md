@@ -299,7 +299,7 @@ A2a 尚未动代码。下一步应先补充可执行静态断言，确认同步/
 
 ## 13. A2a 候选补丁实现（2026-12-15）
 
-已在独立工作分支新增 patch 0006，实施记录见 [A2a 实施报告](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
+已在独立工作分支新增 patch 0006 和两个固定源码变换脚本，实施记录见 [A2a 实施报告](PANTHER-X2-RKNPU-A2A-PRIVATE-ARGS-SCHEDULE-IMPLEMENTATION-20261215.md)。
 
 ### 13.1 参数所有权
 
@@ -307,6 +307,7 @@ A2a 尚未动代码。下一步应先补充可执行静态断言，确认同步/
 - 只在 submit 返回前回写 `task_counter`、`hw_elapse_time`、AUTO 解析后的 `core_mask`、`fence_fd`；不整体覆盖调用者参数。
 - FENCE_IN 对 `fence_fd=-1` 的修改改为落在 job 私有副本，之后由统一输出回写决定是否返回。
 - NONBLOCK fence fd 仍在 ioctl 返回前回写；异步 cleanup 不再引用调用方参数。
+- `schedule_done` 在 job allocation 时初始化；`cleanup_work` 等待该 completion。schedule 在完成 copyback、结束 job 指针访问后才 complete_all，避免早期 IRQ 导致的异步 UAF。
 
 ### 13.2 Schedule 与 IOMMU ref
 
@@ -319,8 +320,8 @@ A2a 尚未动代码。下一步应先补充可执行静态断言，确认同步/
 
 ### 13.3 当前验证与限制
 
-- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，commit `3f6fc94b69b7790a0a5b3830725b7cc447e1eda5`。
-- 最新候选 CI run：`49534543364` pending；当前没有 apply/build/modpost 通过结论。
+- Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`，commit `db61260c1fcc385bfe21c47d985f4126b7177bec`；源码变换脚本：`scripts/rknpu/apply-a2a-schedule.py`、`scripts/rknpu/apply-a2a-job-header.py`。
+- CI run：`49540565373` 已通过 patch apply、锚点检查与静态断言；依赖安装中，内核 build 与 module strict modpost 待完成。
 - `iommu_ref_held` 目前仅建立记录，旧 completion/abort 还未改为 one-shot claim/release。
 - 旧 abort 仍先无条件 domain_put、忽略 reset 返回值并 free；因此 0006 不能独立接入 timeout abort。
 - A2b 仍需实现终结权、队列/slot/accounting detach 和 quarantine；A3b 仍需真实 reset/IOMMU 错误传播；A4 统一 NONBLOCK cleanup。
