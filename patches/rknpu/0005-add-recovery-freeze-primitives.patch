@@ -121,10 +121,15 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 --- a/src/rknpu_job.c
 +++ b/src/rknpu_job.c
-@@ -442,3 +442,0 @@
+@@ -439,8 +439,5 @@
+ 	struct rknpu_job *job = NULL;
+ 	struct rknpu_subcore_data *subcore_data = NULL;
+ 	unsigned long flags;
+ 
 -	if (rknpu_dev->soft_reseting)
 -		return;
 -
+ 	subcore_data = &rknpu_dev->subcore_datas[core_index];
 @@ -449,1 +446,2 @@
 -	if (subcore_data->job || list_empty(&subcore_data->todo_list)) {
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
@@ -156,10 +161,11 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 --- a/src/rknpu_reset.c
 +++ b/src/rknpu_reset.c
-@@ -7,2 +7,3 @@
+@@ -7,3 +7,4 @@
  #include <linux/delay.h>
  #include <linux/iommu.h>
 +#include <linux/interrupt.h>
+ 
 @@ -69,4 +70,62 @@
  #endif
  
