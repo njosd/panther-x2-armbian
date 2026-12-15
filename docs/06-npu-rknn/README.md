@@ -106,3 +106,12 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 - Run `49529088527` 已通过五补丁 apply/static-check，kernel/module/modpost 正在进行；未取得 build pass。
 - 该补丁只加入恢复状态、dispatch-inflight、IRQ 编号记录及 begin/finish 基础接口；尚未接入旧 timeout abort，不能单独视为 timeout/reset 修复。
 - 实机未操作。
+
+
+### A2 实现前的最终生命周期核对
+
+- 同步 job 也必须使用 job 私有 args 快照，避免 quarantine 持有 ioctl 调用者参数指针；按 ABI 明确回写输出字段。
+- `rknpu_job_schedule()` 必须返回错误，并明确记录 IOMMU ref ownership；get 失败不得进入旧 abort 的无条件 put。
+- 新增 `schedule_inflight` 与现有 `dispatch_inflight` 一起形成 freeze drain。
+- queued-only timeout 可 unlink 后安全终结；active/dispatching timeout 必须进入 device-wide recovery。
+- 详细分析已写入 [A2/A3 recovery lifecycle design](../reports/2026-12/PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。
