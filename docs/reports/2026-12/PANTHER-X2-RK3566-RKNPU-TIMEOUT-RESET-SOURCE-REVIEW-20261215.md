@@ -27,15 +27,22 @@
 - `vermagic=6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`
 - SHA256：`3c6b8b749e4cf34f01d25f8cd2ebc2af863109314b1265d3e3974d0430d45f09`
 
-### 身份判断
+### 身份判断：构建来源已闭环
 
-- **已确认：** 实机模块版本为 0.9.8，vermagic 与当前运行内核版本匹配。
-- **尚未确认：** 该二进制是否由本报告审查的 `w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf` 构建而来。
-- `srcversion` 是模块构建产生的源码版本标识，不是 Git commit SHA；没有对应构建的 Module.symvers/build metadata 或同构建样本，不能仅凭它反推出源码 commit。
-- SHA256 唯一标识当前取样二进制，但目前没有仓库构建产物或可信发布校验值可供比对。
+进一步回溯仓库历史构建记录，已找到与实机模块哈希完全对应的构建链：
 
-因此，本报告中的 reset/IRQ 控制流发现仍属于 **0.9.8 候选源码快照的静态审查结果**，不能无条件外推到实机已加载模块。源码映射尚未闭环。
+- 2026-12-14 模块构建 workflow run：`49214553767`，job `151401824581`，成功完成。
+- job 日志明确记录 checkout 到 RKNPU 源码 commit：`a8792fe6b633f90cf2c6808267cac327537ab4cf`。
+- 构建前应用两项仓库补丁：
+  - `patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch`
+  - `patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch`
+- 同一构建步骤还执行 `MODULE_IMPORT_NS("DMA_BUF")` → `MODULE_IMPORT_NS(DMA_BUF)` 的 Linux 6.1 兼容修改，以及 `scripts/rknpu/apply-nb-6.1-gem-compat.py` 中 5 项 GEM/VMA 兼容替换。
+- workflow 构建 Debian 包 `panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb`，SHA256：`934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7`。
+- 2026-12-14 实机报告记录该包内 `rknpu.ko` SHA256：`3c6b8b749e4cf34f01d25f8cd2ebc2af863109314b1265d3e3974d0430d45f09`。
+- 2026-12-15 用户现场重新计算的当前模块 SHA256 与该值完全一致。
+- 后续 TF image packaging workflow run `49214978535` 下载并校验了同一 Debian 包 SHA256；实机安装记录也指向该包。
 
+因此，**实机当前模块已确认来自固定源码 commit 加上述构建兼容修改的构建产物**。`rknpu_job.c` 与 `rknpu_reset.c` 的超时、abort、IRQ 和 reset 控制流审查可映射到实机模块；`rknpu_drv.c` 同时需考虑上述局部兼容修改。 `srcversion=C2AFBB4F27E79FFF3335C28` 作为额外二进制指纹保存，不将其误当作 Git commit SHA。
 ## 3. 历史失败日志与参数含义
 
 2026-12-14 失败记录包含：
@@ -134,7 +141,7 @@
 建议按以下顺序推进：
 
 1. **优先找回 2026-12-14 原始完整 dmesg / inference log**，只确认失败任务前后是否出现 `invalid irq status`、`failed to assert/deassert rknpu reset`、`failed to soft reset`、IOMMU attach/fault 等日志。不要仅凭摘要补写。
-2. **若仓库构建记录存在，核对实机模块与构建产物身份**；目前已取得 filename、version、srcversion、vermagic 和 SHA256，但尚无可信构建产物校验值可比。
+2. 模块构建身份已闭环；下一步只读核对历史失败原始日志中是否出现 `invalid irq status`、reset error 或 IOMMU fault。
 3. 若历史原始日志无法恢复，则把 IRQ invalid-status 分支保留为未验证风险，不为它专门复现故障。
 4. 在模块身份和历史日志核对完成前，不进行新的 NPU 推理，不主动触发软复位，不卸载/重载驱动，不改 IOMMU、时钟、电源、DTB 或内核。
 
