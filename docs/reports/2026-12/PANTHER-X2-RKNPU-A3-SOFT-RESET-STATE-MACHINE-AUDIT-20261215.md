@@ -161,3 +161,37 @@ A3 不能只在原函数中补充几个错误码。核心问题是 reset 没有�
 - `bypass_soft_reset` 不应被报告为 reset 成功；在需要 abort recovery 的场景应返回明确的 unsupported/error，并保持 fail-closed。
 - recovery mutex 应采用可等待的串行化，不再用 trylock 失败后返回 0 的语义。
 - 第二个 recovery 请求获取 mutex 后，必须检查状态；若已是 RECOVERY_REQUIRED，不得把旧失败误判为成功。
+
+
+## 10. 与当前 abort 实现的调用顺序复核（2026-12-15）
+
+进一步对照 `rknpu_job_abort()` 后，确认 A3 不能作为“只改 reset.c”的独立补丁安全落地：
+
+当前 abort 顺序是：
+1. 无条件 `rknpu_iommu_domain_put()`；
+2. `msleep(100)`；
+3. 在 irq_lock 下，仅当 slot 仍指向该 job 且 `irq_entry[i]` 为 false 时清 slot / task_num；
+4. 对 timeout 调用 `rknpu_soft_reset()`，忽略其返回值；
+5. 无条件 `rknpu_job_cleanup(job)`。
+
+这意味着即使 A3 将 reset 改成 RECOVERY_REQUIRED 并正确返回错误，旧 abort 仍会忽略错误并释放 job。若硬件 DMA 尚未被可靠停止，仍存在释放活动 task buffer/job 的风险。
+
+因此 A3/A2 应以一个可审查的依赖序列实现，而不是让 A3 单独上线：
+- A3a：加入设备 recovery 状态、冻结/恢复接口、调度入口 gate、dispatch-inflight 计数及 IRQ number 记录；但不把旧 abort 的错误释放路径误认为已修复。
+- A2：在 timeout 路径先 claim ABORTING，冻结调度，原子 detach queue/slot/accounting，等待 IRQ quiescence，再请求硬件 reset；成功后释放 IOMMU ref 和 job。
+- A3b：完成 reset controls / IOMMU detach-attach 错误传播，reset 失败保持 RECOVERY_REQUIRED；A2 在失败时 quarantine 仍可能被 DMA 引用的 job/resources，不做无条件 free。
+- A4：让 NONBLOCK timeout cleanup 复用相同的 recovery transaction，消除第二套生命周期语义。
+
+### 10.1 dispatch-inflight 的具体覆盖范围
+
+`rknpu_job_next()` 当前先在 irq_lock 外检查 `soft_reseting`，再锁内取队列项、设置 active slot，解锁后才执行 `rknpu_job_commit()`。freeze 若发生在取队列项与 commit 之间，任务仍可能提交到硬件。
+
+修复必须：
+- 在同一 irq_lock 临界区检查设备为 READY、从 todo_list 取 job、设置 active slot，并增加 dispatch-inflight；
+- commit 完成后递减 dispatch-inflight 并唤醒 recovery waiter；
+- freeze 在同一锁下切换状态，之后等待 dispatch-inflight 归零；
+- schedule 在 IOMMU get 后、入队前再次在同一锁下检查 READY；若拒绝入队，必须由明确的 job/domain 引用所有权逻辑配对释放，不可沿用当前无条件 abort put。
+
+### 10.2 当前结论
+
+A3 的状态机设计已足够明确，但安全实现必须与 A2 abort 资源所有权一并验证。暂不提交一个会让旧 abort 忽略 reset 错误并继续 free 的 A3-only patch。下一步是把 recovery begin/reset/finish 接口与 A2 terminal ownership 形成同一调用契约，再制作补丁。
