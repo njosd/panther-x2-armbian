@@ -114,3 +114,14 @@
 - 历史 run `49214553767` 对应的旧 workflow commit 仍使用内嵌替换；该记录作为历史成功构建证据保留，不回写历史提交。当前主验证 workflow 已统一为独立 patch 0003，但尚未通过新的 CI run 验证补丁应用和构建结果。
 
 **状态更新：** B0-1 的当前主 workflow 静态规范化已完成；其 CI 验证待执行。P0 仍因主构建流程/打包流程尚未统一、工具链依赖尚未锁定而处于 `IN PROGRESS — BLOCKED`。
+
+
+## 7. P0 增量进展：patch 0003 修正及 CI 验证
+
+- 第一次尝试将 workflow 改为应用独立 patch 0003 后，run `49510109527` 在 patch application 阶段失败；原因是原补丁为零上下文 hunk，无法由默认 `git apply` 稳定应用。
+- 第二次加入上下文时，run `49510368318` 仍在 patch application 阶段失败；复核固定上游源码后发现上下文缩进必须逐字匹配。
+- 已将 patch 0003 修正为带完整上下文的 hunk，commit `6260fdd1a355607cd61ff682dd8e1bdf3a39afdd`，blob SHA `d46cf80bfcedf0d9701dc7d4c95dba30b460207a`。
+- 新 CI run：`49510408061`，head commit `6260fdd1a355607cd61ff682dd8e1bdf3a39afdd`。截至本记录更新时，job 已通过步骤 3（固定 RKNPU 源码及 0001/0002/0003 + GEM 兼容补丁应用），依赖安装通过，正在 checkout 精确 NB kernel source；完整 kernel build、RKNPU build 和 modpost 尚未完成。
+- 这两次失败记录保留为审计轨迹，不删除、不覆盖。失败发生在编译前，不影响实机。
+
+**当前判断：** patch 0003 的应用问题已在最新 CI 中通过前置步骤验证；P0 仍未完成。需要等待 run `49510408061` 完成，并继续处理构建/打包主流程与工具链可复现性。
