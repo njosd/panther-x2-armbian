@@ -353,3 +353,12 @@ P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料�
 - A2 修复方向：明确 job 终结状态/唯一 owner、所有 core 按 mask 原子 detach、task_num 精确记账、domain ref 一次性释放、保存 IRQ number 并在进程上下文建立 IRQ quiescence。
 - 当前判定：**A2 SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；未制作 A2 patch，未进行实机测试。**
 - A1 CI：run 49510408061 仍 in_progress；run 49513600030 与 49513911309 仍排队，尚无 A1 patch apply/build 结论。
+
+
+## 13. A2 目标硬件适用性与 A2/A3 依赖更新（2026-12-15）
+
+- Panther X2 RK3566 目标配置为 `num_irqs=1`、`core_mask=0x1`，因此通用多核代码中的 core1/core2-only 队列遍历错误不是本机当前 timeout 的直接触发点；保留为通用缺陷，不作为本机修复的主因。
+- 本机 A2 优先处理 IOMMU ref 获取失败后仍 put、completion/timeout 竞争、abort 窗口中的新任务调度、IRQ handler 持有 job 指针及最终释放前的 quiescence。
+- 进一步确认 abort 清 slot 后、soft_reset gate 生效前，IRQ handler 的空 slot 分支仍可能调用 `rknpu_job_next()` 启动下一个 queued job。A2 必须与 A3 的全设备调度冻结接口配合。
+- A2 不应在未确认 reset 结果的情况下独立提交“清理后直接 free”补丁。先完成 A3 freeze/reset/failure rollback 接口设计，再把 A2 abort 与其接合。
+- 详细修订见 [A2 审计报告](PANTHER-X2-RKNPU-A2-SYNC-TIMEOUT-LIFECYCLE-AUDIT-20261215.md)。
