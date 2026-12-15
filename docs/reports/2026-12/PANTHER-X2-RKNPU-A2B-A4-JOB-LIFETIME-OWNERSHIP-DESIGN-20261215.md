@@ -198,3 +198,10 @@ A2b 与 A4 不能作为互不相关的两个后置补丁。建议按以下依赖
 - 已确认：kref最后一个put可能来自IRQ路径；最终release不能直接承担GEM/fence资源清理，资源清理与对象内存释放必须分层。
 - 已确认：DMA_HEAP路径没有与GEM相同的task object get/put，需独立审计。
 - 未做：没有新增驱动代码或CI；没有设备操作。下一步补齐DMA_HEAP对象生命周期调用链，再形成完整B1准备补丁与B2引用配对补丁边界。
+### DMA_HEAP 调用链补充核查
+
+- rknpu_mem_object定义仅含kv_addr、dma_buf/attachment、sg_table、owner及session list node，没有kref/refcount。
+- DMA_HEAP的rknpu_release()在文件关闭时把session list摘下，然后逐项vunmap、unmap_attachment、detach、dma_buf_put并kfree(entry)。源码中没有显示job与session entry之间的引用/锁定关系。
+- rknpu_ioctl()把RKNPU_SUBMIT传给rknpu_submit_ioctl()，而submit的task_obj_addr最终被PC commit当作rknpu_mem_object指针解引用；但submit job分配/释放路径没有对该mem object取得引用。
+- 固定commit的递归文件树只有rknpu_mem.h声明rknpu_mem_create_ioctl()/destroy_ioctl()/sync_ioctl()，没有独立rknpu_mem.c实现文件；当前可见源码不足以还原这些函数的创建/销毁与session list同步语义。因此DMA_HEAP生命周期不是“已证实无引用”，而是“固定快照缺少实现定义，无法证明”。
+- DMA_HEAP若后续纳入，必须先补齐这些函数的实际实现来源/构建输入，再审查submit与file release、MEM_DESTROY并发时如何阻止entry被释放。仅给rknpu_mem_object增加kref也不够，必须让每个job在解引用kv_addr前持有对应对象引用。
