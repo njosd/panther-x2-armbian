@@ -102,3 +102,18 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **待实现：** 从同一次 Armbian-native NB 构建中导出最终 `.config`、`Module.symvers`、kernel release / ABI provenance，并让 RKNPU 包流程消费这些材料；随后实现 NPU Debian 包、分离/整合 artifact 发布。
 - **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
+
+
+## 7. 正式入口与 Armbian 原生构建集成边界（补充决议）
+
+**NC 是唯一正式用户入口；NB 是 NC 内部复用的基础构建能力，不要求用户先独立运行 NB，再运行 NC。**
+
+- NC 应在一个正式 workflow 入口中收集系统构建参数、`include_npu_support` 和 `npu_delivery_mode`。
+- NC 内部只运行一次固定版本的 Armbian Build Framework 原生 `./compile.sh build` 生命周期；不另起一套自定义内核/系统镜像构建流程。
+- 现有 NB workflow 的成熟脚本、板级配置、source resolver、缓存、rootfs、镜像制作和 manifest 能力，应作为 NC 内部基础构建实现复用/整合；不能形成“先 NB、后 NC”的双重正式操作流程。
+- Armbian 内核/DTS/板级补丁应进入 Armbian 标准 patch/userpatches 集成路径，并由同一次 Armbian 构建消费。RKNPU 外部模块的源码兼容补丁按固定 series 应用在该次构建的模块构建阶段；不得用另一条独立内核构建结果冒充 NC 的正式产物。
+- 在同一次 Armbian 构建结束时，导出精确的 kernel release、源码 commit、最终 `.config`、`Module.symvers`、headers、工具链与构建 manifest。RKNPU Debian 包必须消费这些同次构建材料并通过 ABI/vermagic/modpost 校验。
+- NPU 关闭时，NC 应与当前 NB 基础镜像路径及产物行为保持一致；NPU 开启时，追加独立 NPU 功能包。分离/整合交付只改变 artifact 组织，不触发第二次系统或内核构建。
+- TF 卡独立测试与 eMMC 最终交付使用同一套 NC 构建产物和验收流程；存储介质是部署目标/测试维度，不应分叉出两套打包体系。不得默认执行整机迁移或写入 eMMC。
+
+**当前实现状态：** NC 目标规格已确认，但正式 NC workflow 尚未完成。现有 `build-panther-x2-nb.yml` 是 Armbian-native 基础构建实现；现有 `test-rknpu-nb-6.1.194.yml` 是驱动源码/模块编译审计工作流；`package-panther-x2-npu-tf-image.yml` 是历史 TF 测试镜像封装流程。后二者可保留作阶段性验证证据，但都不是 NC 最终生产打包入口。
