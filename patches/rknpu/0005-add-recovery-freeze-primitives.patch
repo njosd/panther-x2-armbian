@@ -15,12 +15,12 @@ IOMMU reference ownership, and quarantine. Until then, recovery begin/finish
 are infrastructure only.
 
 ---
- src/include/rknpu_drv.h   | 16 ++++++++++++++
+ src/include/rknpu_drv.h   | 17 +++++++++++++++
  src/include/rknpu_reset.h |  3 +++
  src/rknpu_drv.c           | 12 ++++++++++
  src/rknpu_job.c           | 16 ++++++++++----
- src/rknpu_reset.c         | 51 +++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 93 insertions(+), 7 deletions(-)
+ src/rknpu_reset.c         | 54 +++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 98 insertions(+), 4 deletions(-)
 
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 --- a/src/include/rknpu_drv.h
@@ -166,6 +166,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		REG_WRITE(RKNPU_INT_CLEAR, RKNPU_OFFSET_INT_CLEAR);
 +		return IRQ_HANDLED;
++	}
  	if (!job) {
 diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 --- a/src/rknpu_reset.c
@@ -190,13 +191,13 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +int rknpu_recovery_begin(struct rknpu_device *rknpu_dev)
 +{
 +	unsigned long flags;
-+
 +	mutex_lock(&rknpu_dev->reset_lock);
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		mutex_unlock(&rknpu_dev->reset_lock);
 +		return -EBUSY;
++	}
 +	rknpu_dev->recovery_state = RKNPU_RECOVERY_FREEZING;
 +	rknpu_dev->soft_reseting = true;
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
@@ -218,14 +219,12 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +void rknpu_recovery_finish(struct rknpu_device *rknpu_dev, bool success)
 +{
 +	unsigned long flags;
-+
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
 +	rknpu_dev->recovery_state = success ? RKNPU_RECOVERY_READY :
 +						 RKNPU_RECOVERY_REQUIRED;
 +	rknpu_dev->soft_reseting = !success;
 +	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +
-+	for (i = 0; i < rknpu_dev->config->num_irqs; i++)
 +	wake_up_all(&rknpu_dev->subcore_datas[0].job_done_wq);
 +
 +	mutex_unlock(&rknpu_dev->reset_lock);
