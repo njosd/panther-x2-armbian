@@ -46,10 +46,10 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job,
 				struct rknpu_submit *caller_args, bool *queued)
 {
 	struct rknpu_device *rknpu_dev = job->rknpu_dev;
-	struct rknpu_subcore_data *subcore_data = NULL;
-	int i = 0, core_index = 0, ret = 0;
-	uint32_t core_mask = 0;
+	struct rknpu_subcore_data *subcore_data =
+		&rknpu_dev->subcore_datas[0];
 	unsigned long flags;
+	int ret = 0;
 
 	*queued = false;
 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
@@ -61,15 +61,11 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job,
 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 
 	if (job->args->core_mask == RKNPU_CORE_AUTO_MASK) {
-		spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
-		core_index = rknpu_schedule_core_index(rknpu_dev);
-		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
-		job->args->core_mask = rknpu_core_mask(core_index);
+		job->args->core_mask = RKNPU_CORE0_MASK;
 		job->use_core_num = 1;
-		atomic_set(&job->run_count, job->use_core_num);
-		atomic_set(&job->interrupt_count, job->use_core_num);
+		atomic_set(&job->run_count, 1);
+		atomic_set(&job->interrupt_count, 1);
 	}
-	core_mask = job->args->core_mask;
 
 	ret = rknpu_iommu_domain_get_and_switch(rknpu_dev,
 						job->iommu_domain_id);
@@ -84,20 +80,12 @@ NEW = """static int rknpu_job_schedule(struct rknpu_job *job,
 		goto out;
 	}
 	job->iommu_ref_held = true;
-	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
-		if (core_mask & rknpu_core_mask(i)) {
-			subcore_data = &rknpu_dev->subcore_datas[i];
-			list_add_tail(&job->head[i], &subcore_data->todo_list);
-			subcore_data->task_num += rknpu_get_task_number(job, i);
-		}
-	}
+	list_add_tail(&job->head[0], &subcore_data->todo_list);
+	subcore_data->task_num += rknpu_get_task_number(job, 0);
 	*queued = true;
 	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 
-	for (i = 0; i < rknpu_dev->config->num_irqs; i++) {
-		if (core_mask & rknpu_core_mask(i))
-			rknpu_job_next(rknpu_dev, i);
-	}
+	rknpu_job_next(rknpu_dev, 0);
 	ret = job->ret;
 	rknpu_submit_copyback(caller_args, job->args);
 	complete_all(&job->schedule_done);
@@ -107,6 +95,25 @@ out:
 		wake_up_all(&rknpu_dev->schedule_wait);
 	return ret;
 }"""
+
+SCHEDULE_CORE_INDEX_OLD = """static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
+{
+	int core_num = rknpu_dev->config->num_irqs;
+	int task_num = rknpu_dev->subcore_datas[0].task_num;
+	int core_index = 0;
+	int i = 0;
+
+	for (i = 1; i < core_num; i++) {
+		if (task_num > rknpu_dev->subcore_datas[i].task_num) {
+			core_index = i;
+			task_num = rknpu_dev->subcore_datas[i].task_num;
+		}
+	}
+
+	return core_index;
+}
+
+"""
 
 FORWARD_DECL = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
 				  const struct rknpu_submit *src);
@@ -235,6 +242,8 @@ def main() -> int:
         raise SystemExit(
             f"expected exactly one pinned upstream schedule function; found {count}"
         )
+    if text.count(SCHEDULE_CORE_INDEX_OLD) != 1:
+        raise SystemExit("expected exactly one upstream multi-core schedule selector")
     if text.count(CLEANUP_OLD) != 1:
         raise SystemExit("expected exactly one async cleanup work function")
     if text.count(ALLOC_INIT_OLD) != 1:
@@ -276,7 +285,8 @@ def main() -> int:
         print("All A2a job source anchors matched exactly once.")
         return 0
 
-    updated = text.replace(OLD, FORWARD_DECL + NEW, 1)
+    updated = text.replace(SCHEDULE_CORE_INDEX_OLD, "", 1)
+    updated = updated.replace(OLD, FORWARD_DECL + NEW, 1)
     updated = updated.replace(CLEANUP_OLD, CLEANUP_NEW, 1)
     updated = updated.replace(ALLOC_INIT_OLD, ALLOC_INIT_NEW, 1)
     updated = updated.replace(FENCE_IN_OLD, FENCE_IN_NEW, 1)
