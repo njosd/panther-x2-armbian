@@ -10,9 +10,9 @@
 
 - 分支：`work/rknpu-a3a-recovery-primitives-20261215`
 - Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`
-- Patch commit：`b119ccc3c20c1adc6531205df0f31da7df69c46c`
+- Patch commit：`3f6fc94b69b7790a0a5b3830725b7cc447e1eda5`
 - CI workflow 已加入 patch 0006 的 apply/static assertions，并对该补丁使用 `git apply --recount`，避免人工维护的 hunk 行数阻止验证。
-- 最新候选 CI run：`49534288932`（截至记录时 pending）；较早 run `49533435141` 对应补丁的前一版，不能代替最新提交的验证。
+- 最新候选 CI run：`49534543364`（截至记录时 pending）；较早 run `49533435141` 对应补丁的前一版，不能代替最新提交的验证。
 - A3a run `49529088527` 此前已通过 0001–0005 apply/static checks，kernel build 第 7 步仍 in_progress；尚无模块/modpost结论。
 
 ## 变更内容
@@ -23,7 +23,7 @@
 4. **schedule 改为返回 int。** 进入时在 `irq_lock` 下检查 READY 并增加 `schedule_inflight`；IOMMU get 失败直接返回其错误，不进入旧 abort 的无条件 domain_put。
 5. **IOMMU ref 所有权。** 仅当 get 成功且第二次 READY 检查通过、job 真正进入 todo_list 时设置 `iommu_ref_held=true`。若 freeze 在 get 与入队之间发生，则 schedule 自己 put 刚取得的 ref 并返回 `-EBUSY`。
 6. **schedule drain。** 设备增加 `schedule_inflight/schedule_wait`；A3a recovery_begin 发布 FREEZING 后，除等待 dispatch-inflight 外还等待 schedule-inflight 归零。
-7. **AUTO core 选择同步。** 对 `task_num` 的读取纳入 `irq_lock`，避免与 queue insertion/IRQ completion 更新并发读取。
+7. **AUTO core 选择同步。** 对 `task_num` 的读取纳入 `irq_lock`，避免与 queue insertion/IRQ completion 更新并发读取。入队和触发 job_next 前先保存 core_mask 到局部变量，避免异步 job 在早期 IRQ 完成并触发 cleanup 后，schedule 循环再次解引用 job。
 
 ## 仍未解决的边界
 
