@@ -432,3 +432,8 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 并增加 `schedule_inflight`，recovery begin 在发布 FREEZING 后等待 schedule 与 dispatch 两类事务归零，再同步 IRQ。具体分析已追加至 [A2/A3 recovery lifecycle design](PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。
 
 当前仍未制作 A2 代码补丁；不会用一个未处理旧 abort 生命周期的局部补丁冒充修复完成。
+
+
+## 20. A3a freeze primitives 静态复核
+
+Patch 0005 已再次逐段复核：READY 检查、队列摘链、slot 设置和 dispatch_inflight 增量位于同一 irq_lock 临界区；freeze 后阻止新的 job_next dispatch；dispatch drain 后 synchronize 已登记 IRQ；非 READY IRQ handler 不再触碰 job 生命周期字段。该复核未发现 0005 本身的新增静态阻断项，但它仍不包含 schedule_inflight、job ownership、accounting、quarantine 或硬件 reset。完整说明见 A3a implementation report。
