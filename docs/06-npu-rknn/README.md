@@ -4,7 +4,7 @@
 
 ## 当前进度（2026-12-15）
 
-- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 候选补丁已制作并接入隔离 CI（run 49513600030 pending），尚未取得应用/编译结果；A2–A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
+- [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 候选补丁已制作并接入隔离 CI（run 49513600030 pending），尚未取得应用/编译结果；A2 源码审计已完成、修复设计收敛中（尚无 A2 patch）；A3/A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
 - [P0 构建基线静态审计（2026-12-15）](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：已固定上游源码、NB kernel commit、Panther config 和两条历史成功 CI；记录补丁应用来源不一致、构建流程差异和可重复构建待闭环事项。
 - [RKNN 连续推理复测与 IOMMU/IRQ 观测（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-REPEAT-INFERENCE-AND-IOMMU-TRACE-20261215.md)：两次独立进程运行共 4/4 轮同 Context 推理成功；成功条件包含 DRM NULL shim 与 INT8 输入修正。源码审查确认 repeat 原始/修正版仅证据目录不同，历史 UINT8 探针未真正执行推理。
 - [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
@@ -39,7 +39,7 @@
 |---|---|---|
 | P0 | 固定并复核可重复构建基线 | 静态接口研究完成；NC 生产 workflow、同次 ABI 导出/消费、DEB builder 与工具链锁定仍未实现；独立 run 49510408061 仍在构建 |
 | A1 | IRQ 有效性判定与 irq_entry 生命周期 | 候选 patch 0004 已制作；run 49513600030 pending，待 apply/compile 结果 |
-| A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 未开始 |
+| A2 | 同步 timeout abort 的 job slot / task count / job 生命周期 | 源码审计完成；设计收敛中，尚未制作 patch |
 | A3 | soft reset 硬件结果、软件状态与失败回滚 | 未开始 |
 | A4 | 同步 / NONBLOCK timeout 清理统一 | 未开始 |
 
@@ -63,3 +63,10 @@ NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MOD
 - Strict build workflow 已纳入 patch 0004：commit `0339f7992556cf11d65be377f291326eb858ba01`
 - CI run：`49513600030`（pending；未判定应用或编译通过）
 - P0 NC ABI/DEB 接口静态审计补充：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`
+
+
+## A2 同步 timeout 生命周期审计（2026-12-15）
+
+- [A2 源码审计与修复设计](../reports/2026-12/PANTHER-X2-RKNPU-A2-SYNC-TIMEOUT-LIFECYCLE-AUDIT-20261215.md)
+- 已确认 queued job 的 core index 遍历缺陷、todo_list/task_num 清理不完整、IOMMU domain refcount acquire/release 不配对风险，以及固定 sleep 不能保证 IRQ/job 生命周期安全。
+- 当前：SOURCE AUDIT COMPLETE — DESIGN IN PROGRESS；尚未提交 A2 patch。
