@@ -108,6 +108,11 @@ out:
 	return ret;
 }"""
 
+FORWARD_DECL = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
+				  const struct rknpu_submit *src);
+
+"""
+
 HELPER = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
 				  const struct rknpu_submit *src)
 {
@@ -251,7 +256,7 @@ def main() -> int:
         print("A2a schedule, async cleanup, allocation, fence, and submit anchors matched exactly once.")
         return 0
 
-    updated = text.replace(OLD, NEW, 1)
+    updated = text.replace(OLD, FORWARD_DECL + NEW, 1)
     updated = updated.replace(CLEANUP_OLD, CLEANUP_NEW, 1)
     updated = updated.replace(ALLOC_INIT_OLD, ALLOC_INIT_NEW, 1)
     updated = updated.replace(FENCE_IN_OLD, FENCE_IN_NEW, 1)
