@@ -103,6 +103,18 @@ out:
 	return ret;
 }"""
 
+HELPER = """static void rknpu_submit_copyback(struct rknpu_submit *dst,
+				  const struct rknpu_submit *src)
+{
+	/* Copy only ABI output fields; do not overwrite caller inputs. */
+	dst->task_counter = src->task_counter;
+	dst->hw_elapse_time = src->hw_elapse_time;
+	dst->core_mask = src->core_mask;
+	dst->fence_fd = src->fence_fd;
+}
+
+"""
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -115,12 +127,20 @@ def main() -> int:
         raise SystemExit(
             f"expected exactly one pinned upstream schedule function; found {count}"
         )
+    submit_marker = "static int rknpu_submit(struct rknpu_device *rknpu_dev,"
+    if text.count(submit_marker) != 1:
+        raise SystemExit("expected exactly one submit function insertion point")
+    if "static void rknpu_submit_copyback(" in text:
+        raise SystemExit("submit copyback helper already exists; refusing duplicate insertion")
+
     if args.check:
-        print("A2a schedule source anchor matched exactly once.")
+        print("A2a schedule and submit-helper source anchors matched exactly once.")
         return 0
 
-    args.source.write_text(text.replace(OLD, NEW, 1))
-    print("Applied A2a schedule transaction replacement.")
+    updated = text.replace(OLD, NEW, 1)
+    updated = updated.replace(submit_marker, HELPER + submit_marker, 1)
+    args.source.write_text(updated)
+    print("Applied A2a schedule transaction and submit copyback helper.")
     return 0
 
 if __name__ == "__main__":
