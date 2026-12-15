@@ -1,7 +1,7 @@
 diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 --- a/src/rknpu_job.c
 +++ b/src/rknpu_job.c
-@@ -515,16 +515,19 @@
+@@ -517,16 +504,20 @@
 -static int rknpu_schedule_core_index(struct rknpu_device *rknpu_dev)
 -{
 -	int core_num = rknpu_dev->config->num_irqs;
