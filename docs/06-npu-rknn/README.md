@@ -78,7 +78,7 @@ A2 适用性复核：Panther X2 RK3566 为单 NPU core/IRQ（num_irqs=1、core_m
 ## A3 soft reset 状态机审计（2026-12-15）
 
 - [A3 源码审计与状态机设计](../reports/2026-12/PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)
-- 已确认 reset 返回值语义不可靠、IOMMU detach/attach 失败被忽略、reset 失败状态不完整、submit 入口未统一冻结、reset controls 获取错误未传播。
+- 已确认 reset 返回值语义不可靠、IOMMU attach 错误被忽略（Linux 6.1 detach API 返回 void；需核验 domain 状态）、reset 失败状态不完整、submit 入口未统一冻结、reset controls 获取错误未传播。
 - 修复目标采用 READY → FREEZING → RESETTING → RESTORING_IOMMU → READY；失败保持 RECOVERY_REQUIRED，不自动解冻。
 
 
@@ -93,3 +93,6 @@ A3 进一步明确 freeze 需要覆盖 job_next 已从队列取出但尚未写�
 - [A2/A3 联合恢复与任务生命周期设计](../reports/2026-12/PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)：固定源码复核后，进一步明确 job terminal owner、per-core task accounting、IOMMU ref 一次性所有权、dispatch-inflight、IRQ quiescence、同步 args 持久化与 reset failure quarantine。
 - A1 strict build 已通过：run 49513911309；artifact digest `sha256:b555dcdc622afb3fbd7e0b3c9415991c56a1db8e1ccb24616d0312f9b394301c`。该结果只证明 patch 应用与编译/modpost，不代表运行时 IRQ 或 timeout 恢复通过。
 - A2/A3 尚未有代码补丁；实机未操作。
+
+
+> IOMMU API 语义校正：Linux 6.1 的 `iommu_detach_device()` 返回 void，`iommu_attach_device()` 返回 int。A3b 必须检查 attach 错误并核验可观察到的 domain 状态，不能声称 detach 有可检查返回值。
