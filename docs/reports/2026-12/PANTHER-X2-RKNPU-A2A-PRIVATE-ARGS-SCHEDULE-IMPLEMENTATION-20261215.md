@@ -32,8 +32,8 @@
 - schedule 成功后发生 commit 失败或 timeout，仍会走旧 abort；旧 abort 仍先无条件 put、调用旧 reset 并无条件 free。A2b/A3b 必须替换该生命周期。
 - queued-only 与 active/dispatching timeout 的区分及 device-wide recovery 尚未实现。
 - DMA_HEAP object 的 job lifetime 引用仍未证明；本轮仅以固定 NB GEM 配置作为构建目标，不能据此宣称 DMA_HEAP quarantine 安全。
-- 旧 NONBLOCK timeout-clean 仍有独立 reset/cleanup 行为，后续由 A4 统一。
-- CI run `49540565373`：patch 0001–0006 apply、两个精确源变换脚本、静态断言均已通过；截至本记录，ARM64 构建依赖安装中，目标内核构建与模块 strict modpost 尚未开始/完成。不能标记为编译通过。
+- `rknpu_job_timeout_clean()` 会对队列中的 job 调用 `schedule_work(&job->cleanup_work)`，并不只筛选 NONBLOCK。当前因此将 cleanup_work 对所有 job 初始化，避免同步 job 的 work_struct 未初始化；但它仍可能在同步 submit waiter 使用 job 时释放该 job。这个 waiter/lifetime 冲突必须在 A4 中处理，不能视为已解决。
+- CI run `49540565373`（基于前一版 cleanup_work 初始化）：patch apply、精确源码变换、静态断言通过，已进入目标内核构建；最新 patch commit `51dac58d` 对应 CI run `49540836286` pending，尚未取得最新版本的 build/modpost 结论。
 - 0007 的独立 diff 已不再用于工作流；completion barrier 已合并进 `apply-a2a-schedule.py` 和 job-header 脚本，以固定源码锚点执行。
 
 ## 安全边界
