@@ -130,7 +130,9 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 -		return;
 -
  	subcore_data = &rknpu_dev->subcore_datas[core_index];
-@@ -449,1 +446,2 @@
+@@ -447,3 +444,4 @@
+ 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
+ 
 -	if (subcore_data->job || list_empty(&subcore_data->todo_list)) {
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
 +	    subcore_data->job || list_empty(&subcore_data->todo_list)) {
