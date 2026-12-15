@@ -225,6 +225,7 @@ SUBMIT_NEW = """	if (args->flags & RKNPU_JOB_NONBLOCK) {
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--check-anchor", choices=["schedule", "cleanup", "alloc", "fence-in", "fence-out", "submit-decl", "submit-branch"])
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
 
@@ -252,8 +253,27 @@ def main() -> int:
     if "static void rknpu_submit_copyback(" in text:
         raise SystemExit("submit copyback helper already exists; refusing duplicate insertion")
 
+    anchors = {
+        "schedule": OLD,
+        "cleanup": CLEANUP_OLD,
+        "alloc": ALLOC_INIT_OLD,
+        "fence-in": FENCE_IN_OLD,
+        "fence-out": FENCE_OUT_OLD,
+        "submit-decl": SUBMIT_DECL_OLD,
+        "submit-branch": SUBMIT_OLD,
+    }
+    if args.check_anchor:
+        anchor = anchors[args.check_anchor]
+        if text.count(anchor) != 1:
+            raise SystemExit(f"{args.check_anchor} anchor count is {text.count(anchor)}, expected 1")
+        print(f"A2a {args.check_anchor} anchor matched exactly once.")
+        return 0
+
     if args.check:
-        print("A2a schedule, async cleanup, allocation, fence, and submit anchors matched exactly once.")
+        for name, anchor in anchors.items():
+            if text.count(anchor) != 1:
+                raise SystemExit(f"{name} anchor count is {text.count(anchor)}, expected 1")
+        print("All A2a job source anchors matched exactly once.")
         return 0
 
     updated = text.replace(OLD, FORWARD_DECL + NEW, 1)
