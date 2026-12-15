@@ -25,7 +25,7 @@ are infrastructure only.
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
 --- a/src/include/rknpu_drv.h
 +++ b/src/include/rknpu_drv.h
-@@ -10,10 +10,13 @@
+@@ -10,9 +10,12 @@
  #include <linux/completion.h>
  #include <linux/device.h>
  #include <linux/kref.h>
@@ -53,7 +53,7 @@ diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
  struct rknpu_subcore_data {
  	struct list_head todo_list;
  	wait_queue_head_t job_done_wq;
-@@ -125,6 +136,12 @@ struct rknpu_device {
+@@ -125,6 +136,11 @@ struct rknpu_device {
  	spinlock_t irq_lock;
  	struct mutex power_lock;
  	struct mutex reset_lock;
@@ -79,7 +79,7 @@ diff --git a/src/include/rknpu_reset.h b/src/include/rknpu_reset.h
 diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 --- a/src/rknpu_drv.c
 +++ b/src/rknpu_drv.c
-@@ -1201,5 +1201,7 @@
+@@ -1201,7 +1201,9 @@
  			if (ret < 0) {
  				LOG_DEV_ERROR(dev, "request %s failed: %d\n",
  					      config->irqs[i].name, ret);
@@ -89,7 +89,7 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 +			rknpu_dev->irq_registered[i] = true;
  		}
  	} else {
-@@ -1218,4 +1220,6 @@
+@@ -1218,6 +1220,8 @@
  		if (ret < 0) {
  			LOG_DEV_ERROR(dev, "request irq failed: %d\n", ret);
  			return ret;
@@ -98,7 +98,7 @@ diff --git a/src/rknpu_drv.c b/src/rknpu_drv.c
 +		rknpu_dev->irq_registered[0] = true;
  	}
  #else
-@@ -1238,5 +1242,7 @@
+@@ -1238,7 +1242,9 @@
  		if (ret < 0) {
  			LOG_DEV_ERROR(dev, "request %s failed: %d\n",
  				      config->irqs[i].name, ret);
@@ -129,7 +129,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 -	if (subcore_data->job || list_empty(&subcore_data->todo_list)) {
 +	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY ||
 +	    subcore_data->job || list_empty(&subcore_data->todo_list)) {
-@@ -455,4 +452,5 @@
+@@ -455,5 +452,6 @@
  	list_del_init(&job->head[core_index]);
  	subcore_data->job = job;
  	job->hw_commit_time = ktime_get();
@@ -142,7 +142,7 @@ diff --git a/src/rknpu_job.c b/src/rknpu_job.c
 +
 +	if (atomic_dec_and_test(&rknpu_dev->dispatch_inflight))
 +		wake_up_all(&rknpu_dev->dispatch_wait);
-@@ -668,4 +668,10 @@
+@@ -668,5 +668,10 @@
  	if (!status) {
  		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
  		return IRQ_NONE;
@@ -160,7 +160,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
  #include <linux/delay.h>
  #include <linux/iommu.h>
 +#include <linux/interrupt.h>
-@@ -69,3 +70,61 @@
+@@ -69,4 +70,62 @@
  #endif
  
 +/*
