@@ -54,6 +54,13 @@
 - A1 patch 文件已提交：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
 - Patch commit：`dd361153f8d3f9248d15d54f048d161628d25eb9`
 - 独立编译 workflow 已加入 patch 0004 的顺序应用与关键源码断言：commit `0339f7992556cf11d65be377f291326eb858ba01`
-- 对应 CI run：`49513600030`，截至记录时为 pending，尚未获得 patch apply / compile 结果。
+- 对应 CI run：`49513600030`，patch apply 与源码断言已通过；kernel build 正在进行，module strict modpost 尚未开始。
 - P0 静态打包接口审计已补充记录：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`。NC 内部步骤边界已足够明确，生产 workflow/ABI 集成仍未实现。
-- 当前状态因此为：**A1 PATCH PREPARED — CI PENDING**；不得标记 STATIC PASS 或 BUILD PASS。
+- 当前状态因此为：**A1 PATCH APPLY PASS — KERNEL BUILD IN PROGRESS**；不得标记 STATIC PASS 或 BUILD PASS。
+
+
+## 6. CI 进展更新（2026-12-15）
+
+- 先前无 A1 patch 的 strict baseline run `49510408061` 已成功完成：固定 NB 6.1.194 kernel + Panther X2 config 编译成功，RKNPU module 编译和 strict modpost 成功，vermagic 为 `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`。Artifact ID `16867071861`，SHA256 `884329c9e6fe7d7ea849fd6a041d26bb7c8656de722cb5e101d4fceb71d4f842`。该结果证明基线构建环境可用，不证明 A1 patch。
+- A1 run `49513911309`：patch application / exact-context checks passed；kernel build in progress；module build/modpost pending。
+- 因此 A1 当前状态：`PATCH APPLY PASS — KERNEL BUILD IN PROGRESS`，不能标记 BUILD PASS。
