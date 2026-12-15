@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 4/4] drm/rockchip: validate shared RKNPU IRQ before pinning job
+
+The RKNPU IRQ is registered with IRQF_SHARED. The handler must not claim
+an unrelated shared interrupt when the NPU interrupt status is zero.
+
+Previously the handler set job->irq_entry before checking INT_STATUS.
+An unrelated interrupt on the shared line could therefore set irq_entry,
+then take the invalid-status return path. The synchronous timeout abort
+uses irq_entry to decide whether it may clear subcore_data->job, so this
+could leave a stale job pointer while the job is freed.
+
+Read and validate the NPU status while holding irq_lock. Return IRQ_NONE
+when the NPU has no pending status. For a non-zero but unexpected NPU
+status, capture diagnostics, leave irq_entry unchanged, clear the NPU
+interrupt, and return. Mark irq_entry only for a status matching the
+active job's expected interrupt mask.
+
+This is limited to IRQ ownership/entry bookkeeping. It does not change
+timeout abort, job lifetime, or reset sequencing; those are handled by
+subsequent repair items.
+
+---
+ src/rknpu_job.c | 38 ++++++++++++++++++++++++++------------
+ 1 file changed, 26 insertions(+), 12 deletions(-)
+
+diff --git a/src/rknpu_job.c b/src/rknpu_job.c
+index 0000000..0000000 100644
+--- a/src/rknpu_job.c
++++ b/src/rknpu_job.c
+@@ -1,4 +1,4 @@
+ static inline irqreturn_t rknpu_irq_handler(int irq, void *data, int core_index)
+ {
+ 	struct rknpu_device *rknpu_dev = data;
+ 	void __iomem *rknpu_core_base = rknpu_dev->base[core_index];
+ 	struct rknpu_subcore_data *subcore_data = NULL;
+ 	struct rknpu_job *job = NULL;
+ 	uint32_t status = 0;
++	uint32_t raw_status = 0;
++	uint32_t task_counter = 0;
++	uint32_t required_mask = 0;
+ 	unsigned long flags;
+ 
+ 	subcore_data = &rknpu_dev->subcore_datas[core_index];
+ 
+ 	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
+ 	job = subcore_data->job;
++	status = REG_READ(RKNPU_OFFSET_INT_STATUS);
++	if (!status) {
++		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
++		return IRQ_NONE;
++	}
+ 	if (!job) {
+ 		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
+ 		REG_WRITE(RKNPU_INT_CLEAR, RKNPU_OFFSET_INT_CLEAR);
+ 		rknpu_job_next(rknpu_dev, core_index);
+ 		return IRQ_HANDLED;
+ 	}
+-	job->irq_entry[core_index] = true;
+-	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
+-
+-	status = REG_READ(RKNPU_OFFSET_INT_STATUS);
+-
+-	job->int_status[core_index] = status;
+-
+-	if (rknpu_fuzz_status(status) != job->int_mask[core_index]) {
++	required_mask = job->int_mask[core_index];
++	if (rknpu_fuzz_status(status) != required_mask) {
++		raw_status = REG_READ(RKNPU_OFFSET_INT_RAW_STATUS);
++		task_counter =
++			(REG_READ(rknpu_dev->config->pc_task_status_offset) &
++			 rknpu_dev->config->pc_task_number_mask);
++		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
+ 		LOG_ERROR(
+ 			"invalid irq status: %#x, raw status: %#x, require mask: %#x, task counter: %#x\\n",
+-			status, REG_READ(RKNPU_OFFSET_INT_RAW_STATUS),
+-			job->int_mask[core_index],
+-			(REG_READ(rknpu_dev->config->pc_task_status_offset) &
+-			 rknpu_dev->config->pc_task_number_mask));
++			status, raw_status, required_mask, task_counter);
+ 		REG_WRITE(RKNPU_INT_CLEAR, RKNPU_OFFSET_INT_CLEAR);
+ 		return IRQ_HANDLED;
+ 	}
+ 
++	job->irq_entry[core_index] = true;
++	job->int_status[core_index] = status;
++	spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
++
+ 	REG_WRITE(RKNPU_INT_CLEAR, RKNPU_OFFSET_INT_CLEAR);
+ 
+ 	rknpu_job_done(job, 0, core_index);
