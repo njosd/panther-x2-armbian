@@ -10,9 +10,9 @@
 
 - 分支：`work/rknpu-a3a-recovery-primitives-20261215`
 - Patch：`patches/rknpu/0006-private-submit-args-and-schedule-ownership.patch`
-- Patch commit：`771406d07f23095c7870d5ca57dbdc637149b10a`
+- Patch commit：`b119ccc3c20c1adc6531205df0f31da7df69c46c`
 - CI workflow 已加入 patch 0006 的 apply/static assertions，并对该补丁使用 `git apply --recount`，避免人工维护的 hunk 行数阻止验证。
-- 最新候选 CI run：`49533727406`（截至记录时 pending）；较早 run `49533435141` 对应补丁的前一版，不能代替最新提交的验证。
+- 最新候选 CI run：`49534288932`（截至记录时 pending）；较早 run `49533435141` 对应补丁的前一版，不能代替最新提交的验证。
 - A3a run `49529088527` 此前已通过 0001–0005 apply/static checks，kernel build 第 7 步仍 in_progress；尚无模块/modpost结论。
 
 ## 变更内容
