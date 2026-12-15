@@ -1,0 +1,68 @@
+# Panther X2 RKNPU A3a 单核源码与补丁链审计
+
+日期：2026-12-15  
+目标：RK3566 / 单 NPU core / 单 IRQ / 单 queue / 单 active slot  
+固定源码：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`  
+目标构建：NB `6.1.194-legacy-rockchip64`，DRM GEM 配置
+
+## 本轮范围
+
+只读回溯固定 upstream、当前分支 patch 0005/0006、以及 GitHub Actions 构建流程。未修改源码、patch 或设备；未运行 CI；未在 Panther X2 实机执行任何操作。
+
+## 已验证的单核执行事实
+
+1. `rknpu_job_next()` 在 `irq_lock` 下从唯一 todo_list 摘除 job 并发布到唯一 active slot，随后解锁并在锁外调用 `rknpu_job_commit()`。因此 slot/queue 引用不能覆盖锁外 commit 的整个生命周期；timeout/recovery 可能在锁外 commit 期间摘除 slot，dispatch 必须有独立 local ref。
+2. RK3566 PC 分段续交由 IRQ 路径中的 `rknpu_job_done()` 调用 `rknpu_job_subcore_commit()` 完成。它仍属于单 core 的同一 active job 生命周期，不代表多核并发。freeze 后的 `synchronize_irq()` 必须等待当前 IRQ handler 内的续交路径完全退出。
+3. `rknpu_job_done()` 的最终完成路径在 `irq_lock` 下清 active slot，随后在锁外更新 job 完成状态、释放 IOMMU 引用、signal fence、唤醒 waiter/安排异步 cleanup，并调用 `rknpu_job_next()`。最终终结必须与 abort/recovery 争夺唯一 terminal ownership，不能依靠单纯的 slot detach。
+4. IRQ handler 在 `irq_lock` 下读取 active slot 指针，解锁后继续读取/写入 job 并调用完成路径。当前 upstream 没有 IRQ-local 对象引用；A3a freeze/synchronize_irq 解决的是 freeze 期间阻止/排空 IRQ，不等同于完整 job memory lifetime 保护。
+5. `rknpu_job_timeout_clean()` 当前在锁外读取 active slot 指针及时间戳；随后 reset，再在锁内摘除 active/queue 节点，最后安排 cleanup work。锁外裸指针读取与后续工作需要 timeout-local 引用；queued job 也需在锁内取得引用后才能解锁使用。
+6. `rknpu_job_wait()` 在等待返回后仍读取 `last_task`、`int_status`、`flags`、`hw_elapse_time` 等字段；同步 submit 之后还读取 `job->ret` 并执行 cleanup/abort。因此 timeout-clean 不能把同步 job 直接交给 cleanup worker 并提前 free。
+7. `rknpu_job_done()` 对 PC 分段任务可能在 IRQ 内再次提交 task。该路径在当前 IRQ handler 返回前结束；单 IRQ 的 `synchronize_irq(npu_irq)` 是 recovery drain 的必要边界，但仍需 IRQ-local ref 保护正常运行期间可能发生的 detach/abort 竞争。
+
+## A3a patch 0005 的单核化清理点
+
+当前 `patches/rknpu/0005-add-recovery-freeze-primitives.patch` 仍增加了项目自定义多 IRQ 跟踪：
+
+- `irq_nums[RKNPU_MAX_CORES]`
+- `irq_registered[RKNPU_MAX_CORES]`
+- recovery begin 根据 `config->num_irqs` 循环执行 `synchronize_irq()`
+- recovery finish 根据 `config->num_irqs` 循环唤醒多个 waiter
+- `RKNPU_RECOVERY_RESTORING_IOMMU` 已定义但没有独立状态转换
+
+项目 C 应改为单一 `npu_irq`、单一 `npu_irq_registered`、单次 `synchronize_irq(npu_irq)`、只唤醒 `subcore_datas[0].job_done_wq`。若最终恢复流程不需要独立 RESTORING 状态，应删除该枚举，把 IOMMU restore 作为 RESETTING 事务中的一步。
+
+保留 upstream 原生 `RKNPU_MAX_CORES`、`subcore_datas[]` 等通用结构；本次只移除项目新增且 RK3566 不需要的多 IRQ 管理抽象，不做全树重构。
+
+## Patch / CI 输入链核查
+
+- 当前 workflow：`.github/workflows/test-rknpu-nb-6.1.194.yml`
+- 固定源码 checkout 后依次 apply patch 0001–0005；之后单独检查并 apply 0006，再运行 A2a source transformations。
+- workflow 对 0005 的静态断言目前直接要求 `synchronize_irq(rknpu_dev->irq_nums[i])` 与 `irq_registered[i] = true`。单核化 patch 后必须同步改为单 IRQ 断言，否则 CI 会因旧断言失败。
+- 0006 的 schedule/header 仍通过独立 Python transformation 完成部分 A2a 修改；这与 0005 的 patch 内容不是同一生成路径。
+- 当前仓库没有发现 0005 的源文件模板生成器；因此修改 0005 应以完整 patch 内容为版本化输入，规范重生成/核对 hunk，并同步更新 workflow 断言。不能只改 workflow 断言而保留多 IRQ patch 代码。
+- workflow 还会应用 0007；后续全链验证必须覆盖 0001–0007 和 A2a transformations，不能只对 0005 做孤立 apply 验证。
+
+## 当前状态
+
+### 已验证
+- 固定 upstream 的 job dispatch、IRQ、PC continuation、completion、timeout-clean、sync wait/submit 路径已完成只读核对。
+- 当前 0005 的多 IRQ 项目扩展与 workflow 中依赖这些扩展的静态断言均已定位。
+- 当前 workflow 的 patch 顺序及 A2a transformation 位置已定位。
+
+### 未验证
+- 单 IRQ patch 改写后的完整 patch stack apply。
+- 单核化后 A3a freeze/drain 与 IRQ handler 的静态检查。
+- 引用计数完整实现及其编译结果。
+- runtime reset / IOMMU restore / timeout recovery 行为。
+
+### 明确不做
+- 不在实机加载模块、运行推理、复位或重启。
+- 不恢复多核/多 SoC 通用支持。
+- 不把 CI 编译通过等同于运行时生命周期安全。
+- 当前只承诺 DRM GEM 路径；DMA_HEAP 继续排除，直到取得完整 mem object 创建/销毁实现。
+
+## 下一步
+
+1. 在 patch 维护层将 0005 改为单 IRQ 语义，并同步调整 workflow 的旧多 IRQ断言。
+2. 在改动后先执行 patch 0001–0007 全序列 apply/static validation；不重复此前未变更代码的成功构建。
+3. 然后完成 B2 生命周期实现设计：所有 queue/slot、IRQ、dispatch、timeout、cleanup-work、submitter 指针发布点一次性配齐引用获取、转移和释放；终结资源所有权与对象内存生命周期分离。
