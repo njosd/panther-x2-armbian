@@ -43,7 +43,7 @@
 5. 同步 timeout 的 abort 仅在 `irq_entry[0]==false) 时清除当前 job slot；但无论是否清除 slot，后续仍会释放 job 对象。
 6. NONBLOCK 路径的 `rknpu_job_timeout_clean()` 具有额外清理逻辑；历史 `flags=0x5) 是 `RKNPU_JOB_PC | RKNPU_JOB_PINGPONG`，不含 NONBLOCK，因此历史路径走同步 wait/abort。
 7. `rknpu_soft_reset()` 不清理 job slot、todo-list、task count 或 job 的 irq_entry 状态。
-8. reset mutex trylock 失败会直接返回 0；assert/deassert 错误路径未恢复 `soft_reseting=false`；IOMMU detach/attach 返回值未检查。
+8. reset mutex trylock 失败会直接返回 0；assert/deassert 错误路径未恢复 `soft_reseting=false`；Linux 6.1 的 iommu_detach_device() 返回 void（无返回值可检查），iommu_attach_device() 返回 int 但当前未检查；恢复时须检查 attach 错误并核验 domain 状态。
 9. 12-15 两次独立运行共 4/4 轮同 Context 推理成功；另一次 B1 Context destroy→re-init 两轮均成功。测试使用 DRM NULL shim，且没有触发 timeout/reset 路径。
 
 ### 2.2 尚未证明 / 必须保留的证据边界
@@ -403,3 +403,8 @@ A3a/A2/A3b 必须在旧 abort 无条件 free 路径被替换后作为可测试�
 - A1 当前只达到应用与编译门禁；没有 IRQ 故障注入/隔离运行时证据，不代表历史 timeout/reset 问题已解决。
 - 新增联合设计报告：[A2/A3 恢复与任务生命周期设计](PANTHER-X2-RKNPU-A2-A3-RECOVERY-LIFECYCLE-DESIGN-20261215.md)。本轮重新对照固定源码，补充确认同步 job args 生命周期、schedule 获取 domain ref 后二次 gate、job_done 分段提交并发、per-core accounting 和 quarantine 资源持有问题。
 - 当前结论：A3a/A2/A3b 必须按连续依赖实现；尚未提交任何 A2/A3 代码补丁。下一步进入函数级实现设计与 patch 编写，先不做设备测试。
+
+
+### IOMMU API 返回值语义校正（2026-12-15）
+
+Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查；`iommu_attach_device()` 返回 `int`，当前驱动未检查其结果。A3b 的验收应检查 attach 错误并核验可观察到的 domain 状态；不能将 detach 作为可检查返回码的操作描述。
