@@ -380,3 +380,16 @@ P0 只有在源码/补丁验证通过，且 NC 集成设计与精确 ABI 材料�
 - recovery 事务拟拆为 begin/reset/finish：begin 建立 FREEZING、等待 dispatch-inflight、同步 NPU IRQ；reset 执行硬件和 IOMMU 恢复；finish 仅在 A2/A4 完成对象与队列清理后恢复 READY，失败则保持 RECOVERY_REQUIRED。
 - reset 失败时若不能证明 DMA 已停止，不得释放 job/task buffer；需 quarantine 并 fail-closed。
 - 详细设计见 [A3 审计报告](PANTHER-X2-RKNPU-A3-SOFT-RESET-STATE-MACHINE-AUDIT-20261215.md)。
+
+
+## 16. A2/A3 补丁依赖顺序进一步确认（2026-12-15）
+
+当前 `rknpu_job_abort()` 的实际顺序是：无条件 domain_put → sleep 100ms → 条件清 slot → 调用 soft_reset（忽略返回值）→ 无条件 cleanup/free。因此 A3 单独改 reset.c 仍不能保证资源安全；reset 失败时旧 abort 仍会释放 job。
+
+补丁应形成一个连续契约：
+- A3a：设备 recovery state、freeze gate、dispatch-inflight、IRQ number 记录和 begin/reset/finish 接口。
+- A2：terminal owner、domain ref 一次性所有权、queue/slot/task_num 原子 detach、IRQ quiescence、成功 reset 后释放 job；失败时保留资源。
+- A3b：真实 reset/IOMMU 错误传播和 RECOVERY_REQUIRED fail-closed。
+- A4：NONBLOCK cleanup 复用相同事务。
+
+A3a/A2/A3b 必须在旧 abort 无条件 free 路径被替换后作为可测试的连续变更集审查，不单独宣称 A3 reset 已修复 timeout 生命周期。
