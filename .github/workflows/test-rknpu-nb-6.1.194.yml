@@ -46,6 +46,9 @@ jobs:
           git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0008-expose-locked-soft-reset-primitive.patch"
           git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0008-expose-locked-soft-reset-primitive.patch"
           grep -Fq 'int rknpu_soft_reset_locked(struct rknpu_device *rknpu_dev)' rknpu/src/rknpu_reset.c
+          grep -Fq 'lockdep_assert_held(&rknpu_dev->reset_lock);' rknpu/src/rknpu_reset.c
+          grep -Fq 'return -EOPNOTSUPP;' rknpu/src/rknpu_reset.c
+          grep -Fq 'ret = iommu_detach_device(domain, rknpu_dev->dev);' rknpu/src/rknpu_reset.c
           grep -Fq 'ret = iommu_attach_device(domain, rknpu_dev->dev);' rknpu/src/rknpu_reset.c
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
