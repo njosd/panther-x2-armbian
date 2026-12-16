@@ -1050,3 +1050,39 @@ timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并�
 - **设计收敛（待实现验证）：** IRQ-local和timeout-local引用可由publication ref + recovery barrier / 锁内重新读取替代。
 - **设计收敛（待实现验证）：** release_work不是默认必需；先证明所有最后put均在可睡眠上下文。
 - **停止条件：** 不得为了形式上“每个线程一个ref”增加重复引用；每一个额外引用必须对应一个无法由现有publication ownership或barrier覆盖的真实裸指针生命周期。
+
+## 29. 固定源码核对后的最小函数修改清单
+
+本节把 A2b 收敛到固定 upstream 函数和 A2a 实际转换后的真实入口，不增加新的子系统。
+
+| 函数 | 必要修改 | 明确保留 |
+|---|---|---|
+| `rknpu_job_alloc/free` | 每个job初始化kref和LIVE状态；初始submitter ref；保留A2a尾随私有args及单次GEM get；free改为最终put入口 | 不增加第二个GEM get；不默认增加release_work |
+| `rknpu_job_schedule` | A2a现有schedule_inflight/READY/IOMMU二次检查保留；在queue发布前取得publication ref；只有实际入队才持有该ref | 保留core0队列与现有schedule_done |
+| `rknpu_job_next` | 在irq_lock内queue→slot转移publication ownership，并取得dispatch-local ref；commit返回后put | 保留现有dispatch_inflight与原寄存器提交 |
+| `rknpu_irq_handler` | 继续由active-slot publication ref保护handler读取的job；invalid status不再设置irq_entry；有效status才进入job_done；终结路径负责publication ref释放/异步handoff | 不增加重复IRQ-local ref；保留共享IRQ status检查和清中断流程 |
+| `rknpu_job_done` | PC段次递增、LIVE检查、最后段terminal claim、slot detach和task_num扣减放入同一irq_lock临界区；只有最后段claim成功才释放IOMMU ref、signal/wake或安排cleanup | 中间PC段仍调用原subcore commit；保留原task分段和fence语义 |
+| `rknpu_job_abort` | timeout路径走A3a recovery_begin → locked reset → detach/terminal resolution → finish；非timeout且确认是提交前错误时走最小锁内claim/detach；所有路径都不得无条件domain_put/free | 非timeout提交失败不为“完美恢复”额外执行硬件reset |
+| `rknpu_job_timeout_clean` | 首次active检查仅在锁内读取；超时后freeze并同步IRQ；freeze后重读active；成功reset后detach active及core0 queue；每个queue job扣task_num；同步job写错误并wake，NONBLOCK才handoff cleanup_work | 不增加timer/thread；保持它只由NONBLOCK submit调用 |
+| `rknpu_job_wait` | wait condition增加明确terminal状态；abort唤醒后先处理job->ret；submitter ref覆盖last_task/GEM访问；commit失败摘queue时统一扣task_num | 保留wait_event_timeout和ioctl ABI |
+| `rknpu_job_cleanup_work` | 保留schedule_done等待；由唯一terminal owner安排；worker只释放异步job持有的publication/work引用，不与同步waiter竞争free | 保留现有workqueue |
+| `rknpu_submit` | 所有早退/成功/失败出口恰好put submitter ref；同步路径由submitter收尾；NONBLOCK返回前完成args copyback并put submitter ref | 保留A2a私有args及字段级copyback |
+| `rknpu_soft_reset` | 提取调用者已持reset_lock的locked主体；recovery路径调用locked主体；attach失败传播；bypass不能在recovery中伪装成功 | reset control顺序、delay、IOMMU detach/attach机制不变 |
+
+### 29.1 已由源码确认的关键细节
+
+- `rknpu_iommu_domain_get_and_switch()` 每个成功调用增加一次 `iommu_domain_refcount`；`rknpu_iommu_domain_put()` 仅执行一次atomic decrement。因此A2b的one-shot claim必须和job的publication/terminal状态同步，不能让abort与IRQ各减一次。
+- `task_num` 同时统计排队与active任务；queue→slot转移不改变计数。job从queue或active slot真正摘除时才扣减一次。
+- 原 `rknpu_job_timeout_clean()` 对drain出来的queued job只unlink，没有扣 `task_num`；原 `rknpu_job_wait()` 的last_task为空分支也只unlink，没有扣计数。这两处必须复用同一detach/accounting规则。
+- 原 `rknpu_job_cleanup()` 只是调用 `rknpu_job_free()`；它没有独立的queue/IOMMU/terminal语义。因此A2b必须先完成terminal detach与资源所有权交接，再允许cleanup worker put引用。
+- A2a cleanup worker已等待 `schedule_done`；此屏障继续保留，但不替代submitter/publication/work引用。
+- `rknpu_job_subcore_commit()` 对非PC任务在提交路径返回 `-EINVAL`；该提交错误与真实运行中的timeout/reset必须区分，不能把每个普通提交失败都升级成硬件reset。
+
+### 29.2 仍需在编码前做的最后一次核对
+
+- 在A2a合成后的 `rknpu_job.c` 中确认所有 `rknpu_job_free()`、`rknpu_job_cleanup()`、`schedule_work(cleanup_work)` 和 `iommu_domain_put()` 调用点，确保没有未列出的出口。
+- 确认RK3566配置下 `num_irqs=1)、core_mask仅core0，且正常路径不依赖其他core slot；不因保留的通用数组而扩展多核实现。
+- 确认submit ioctl在remove期间的既有停止契约；若没有正常运行路径问题，不据此引入全DRM unplug gate。
+- 完成以上核对后直接制作单一完整行为补丁，不再增加新的审计章节或泛化生命周期设计。
+
+**当前状态：** 函数修改边界已收敛到表中范围；行为代码尚未修改，未执行实机测试。
