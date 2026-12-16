@@ -14,6 +14,8 @@ JOB_FUNCTIONS = (
     "rknpu_irq_handler",
 )
 RESET_FUNCTIONS = ("rknpu_recovery_begin", "rknpu_recovery_finish", "rknpu_soft_reset")
+DEVICE_FUNCTIONS = ("rknpu_remove",)
+GEM_FUNCTIONS = ("rknpu_gem_free_object", "rknpu_gem_object_destroy")
 
 def extract_function(source: str, name: str) -> str:
     pattern = r"(?m)^[\w\s*]+\b" + re.escape(name) + r"\s*\([^;]*?\)\s*\{"
@@ -35,16 +37,22 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", type=Path, required=True)
     parser.add_argument("--reset", type=Path, required=True)
+    parser.add_argument("--device", type=Path, required=True)
+    parser.add_argument("--gem", type=Path, required=True)
     parser.add_argument("--job-header", type=Path, required=True)
     parser.add_argument("--device-header", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     job = args.job.read_text()
     reset = args.reset.read_text()
+    device = args.device.read_text()
+    gem = args.gem.read_text()
     sections = [
         "A2a synthesized source snapshot; generated after patches 0001-0006 and A2a transformations.",
         f"job.c sha256: {hashlib.sha256(job.encode()).hexdigest()}",
         f"reset.c sha256: {hashlib.sha256(reset.encode()).hexdigest()}",
+        f"drv.c sha256: {hashlib.sha256(device.encode()).hexdigest()}",
+        f"gem.c sha256: {hashlib.sha256(gem.encode()).hexdigest()}",
         "", "===== JOB HEADER =====", args.job_header.read_text(),
         "===== DEVICE HEADER =====", args.device_header.read_text(),
     ]
@@ -52,6 +60,10 @@ def main() -> int:
         sections.extend(["", f"===== {name} =====", extract_function(job, name)])
     for name in RESET_FUNCTIONS:
         sections.extend(["", f"===== {name} =====", extract_function(reset, name)])
+    for name in DEVICE_FUNCTIONS:
+        sections.extend(["", f"===== {name} =====", extract_function(device, name)])
+    for name in GEM_FUNCTIONS:
+        sections.extend(["", f"===== {name} =====", extract_function(gem, name)])
     args.output.write_text("\n".join(sections) + "\n")
     print(args.output.read_text())
     return 0
