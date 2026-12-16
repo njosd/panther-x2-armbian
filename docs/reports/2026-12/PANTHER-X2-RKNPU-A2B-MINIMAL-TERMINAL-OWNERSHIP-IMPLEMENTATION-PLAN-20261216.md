@@ -1176,3 +1176,16 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 这不是为了理论完美而增加的机制，而是因为现有 `rknpu_job_next()` 的真实调用图允许最后一次put发生在hard IRQ。若实现时能通过更小的所有权转移证明该出口不再可能发生，也可去掉release_work；在此之前不能假定最终put总在进程上下文。
 
 **修正状态：** 第28.4节关于“无需release_work”的设计结论被本节覆盖；第29节job alloc/free及job_next落点需要包含此最小延迟析构。其他范围控制不变。
+
+## 32. 更正第30.3节：invalid-status的早期标记缺陷已由0004修复
+
+重新对照当前CI实际应用顺序后，确认第30.3节把一个**已修复的历史缺陷**误列为A2b待修项，需要更正：
+
+- `patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch` 已将 `INT_STATUS` 读取、零状态 `IRQ_NONE`、expected-mask校验移到 `job->irq_entry[core_index] = true` 之前。
+- 非零但不匹配的status在锁内采集诊断后，解锁、清中断并返回；不会设置 `irq_entry`。
+- 当前workflow明确先应用0004，再应用0005及A2a变换，因此A2a合成源码已经包含这项修复。
+- 所以“invalid IRQ status导致abort因irq_entry而跳过slot detach”不是当前A2b新增待修项；不得重复实现或把它列入A2b验收缺陷。
+
+仍需保留的A2b问题是：有效IRQ与timeout/recovery的终结竞争必须由统一terminal claim处理；不能继续依赖 `irq_entry` 作为job释放/slot detach的所有权判断。0004解决的是共享IRQ有效性与入口标记顺序，不解决完整job生命周期。
+
+**更正后状态：** 第30.3节关于该问题“必须由A2b修复”的结论作废；0004已验证应用成功（当前CI run #124的patch apply及A2a前置检查已通过）。
