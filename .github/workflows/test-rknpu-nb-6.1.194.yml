@@ -180,6 +180,16 @@ jobs:
           set -euxo pipefail
           python3 scripts/rknpu/audit-a2b-lifecycle.py --driver rknpu/src/rknpu_drv.c --gem rknpu/src/rknpu_gem.c rknpu/src/rknpu_job.c
 
+      - name: Export exact A2a synthesized runtime source
+        run: |
+          set -euxo pipefail
+          python3 scripts/rknpu/export-a2a-runtime-source.py \
+            --job rknpu/src/rknpu_job.c \
+            --reset rknpu/src/rknpu_reset.c \
+            --job-header rknpu/src/include/rknpu_job.h \
+            --device-header rknpu/src/include/rknpu_drv.h \
+            --output "$GITHUB_WORKSPACE/a2a-synthesized-runtime-source.txt"
+
       - name: Install ARM64 kernel build dependencies
         run: |
           sudo apt-get update
@@ -261,5 +271,6 @@ jobs:
             nb-6.1.194-real.config
             kernel/Module.symvers
             rknpu/rknpu.ko
+            a2a-synthesized-runtime-source.txt
           if-no-files-found: warn
           retention-days: 30
