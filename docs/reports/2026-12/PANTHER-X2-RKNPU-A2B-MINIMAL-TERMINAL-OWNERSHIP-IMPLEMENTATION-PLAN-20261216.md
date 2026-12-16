@@ -1155,3 +1155,24 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - **未做：** 驱动行为修改、实机操作。
 
 到此停止增加生命周期专题。下一步进入A2b单一行为补丁的函数级实现；只在实现中发现新的必经路径缺陷时才更新设计。
+
+## 31. 修正第28节：dispatch-local ref可能在IRQ上下文成为最后引用
+
+再次沿固定源码调用图核对后，必须修正第28.4节“dispatch-local ref不能成为最后引用”的暂定结论：
+
+- `rknpu_job_done()`在IRQ handler中完成一个job后会调用 `rknpu_job_next()`；
+- `rknpu_job_next()`会在当前IRQ上下文直接调用 `rknpu_job_commit()`，即可能在hard-IRQ上下文dispatch下一个已排队job；
+- 对已经由异步submit返回、submitter ref已归还的NONBLOCK job，若新job的IRQ完成发生在dispatch-local ref仍持有期间，cleanup worker可能先完成并归还work/publication ref；
+- 此时dispatch-local ref可能成为最后一个引用，而它是在IRQ调用栈中归还。job finalizer包含 `rknpu_gem_object_put()` 和 `dma_fence_put()`；GEM最终释放会进入需要切换IOMMU domain及power管理的可睡眠路径，不能在hard IRQ执行。
+
+因此，**延迟最终释放确实是正常单核运行时所需的最小机制**，但不需要建立通用释放框架：
+
+1. job结构只增加一个内嵌 `release_work`。
+2. kref release callback只负责判断执行上下文：若处于中断/原子上下文，安排该job自己的release_work；若处于可睡眠上下文，可直接执行现有GEM/fence/free析构。
+3. release worker执行现有 `rknpu_job_free()` 中的GEM put、fence put和最终kfree；不增加第二个GEM引用。
+4. job只有在kref归零时才进入release callback，release_work因此只会安排一次。
+5. 正常remove等待活动job及其cleanup/release工作排空后，再按原顺序拆IOMMU domain；不扩展为跨open-file的通用DRM生命周期管理。
+
+这不是为了理论完美而增加的机制，而是因为现有 `rknpu_job_next()` 的真实调用图允许最后一次put发生在hard IRQ。若实现时能通过更小的所有权转移证明该出口不再可能发生，也可去掉release_work；在此之前不能假定最终put总在进程上下文。
+
+**修正状态：** 第28.4节关于“无需release_work”的设计结论被本节覆盖；第29节job alloc/free及job_next落点需要包含此最小延迟析构。其他范围控制不变。
