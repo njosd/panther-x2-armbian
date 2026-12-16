@@ -1277,6 +1277,20 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 此计数不能单独解决“已经进入ioctl但尚未执行job alloc”的通用DRM open-file并发remove问题；该问题不在本次范围内，不能声称此计数提供完整open-file生命周期保证。remove入口仍须先按DRM/misc现有注册契约停止新入口，再发布removing并排空已计数job。
 
+### 33.12 A2a timeout-clean存在单位错误及错误计时起点
+
+实际A2a合成的`rknpu_job_timeout_clean()`使用`ktime_us_delta(ktime_get(), job->timestamp) < job->args->timeout`。但`rknpu_job_wait()`把同一ABI timeout传给`msecs_to_jiffies(args->timeout)`，并在硬件提交时间比较中使用`args->timeout * 1000`。因此timeout字段单位是毫秒，而timeout_clean左侧是微秒、右侧却直接使用毫秒数，导致NONBLOCK提交触发的active-job检查可能提前约1000倍触发复位（例如timeout=1000时按约1ms而不是1000ms比较）。
+
+此外，`job->timestamp`在job alloc时设置，包含排队等待时间；wait对硬件运行超时使用的是`hw_commit_time`。timeout-clean应使用同一硬件提交计时起点，并按毫秒→微秒一致比较，且必须在irq_lock下安全读取对应时间戳/状态。
+
+A2b必须修正为`ktime_us_delta(now, job->hw_commit_time) < (int64_t)timeout_ms * 1000`一类一致单位比较；同时先确认slot仍指向该job且已成功dispatch，不能把尚未启动的dispatching job按硬件运行超时处理。该修正只改变NONBLOCK提交前的超时判定，不改ABI timeout单位。
+
+### 33.13 AUTO core mask在timeout-clean前尚未归一化
+
+目标头文件明确`RKNPU_CORE_AUTO_MASK == 0x00`。A2a `rknpu_submit()`在NONBLOCK分支先调用`rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask)`，之后才进入`rknpu_job_schedule()`把AUTO改为`RKNPU_CORE0_MASK`。timeout-clean循环通过`if (!(core_mask & rknpu_core_mask(i))) continue;`过滤core；AUTO=0会跳过所有core，因此AUTO模式的NONBLOCK提交完全不执行旧active job检查。
+
+RK3566目标路径应在timeout-clean前先把AUTO规范化为CORE0（并同步use_core_num/run_count/interrupt_count），或把归一化集中到公共helper供timeout-clean和schedule共同调用；不能只在schedule内部转换。避免对其他core mask路径做不必要改写。
+
 ### 33.11 remove入口的实际DRM/misc边界
 
 固定upstream `rknpu_remove()`把`rknpu_drm_remove()`和`misc_deregister()`放在大量硬件资源释放之后；而`rknpu_drm_remove()`内部调用的是`drm_dev_unregister()`，不是`drm_dev_unplug()`。因此原顺序既没有在拆资源前停止新的DRM/misc入口，也不能把普通unregister误认为等待已进入的ioctl callback完成。
