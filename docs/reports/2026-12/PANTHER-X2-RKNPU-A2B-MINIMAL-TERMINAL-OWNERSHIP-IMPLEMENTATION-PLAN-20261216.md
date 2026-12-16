@@ -487,3 +487,62 @@ A2b/A3b需为PC continuation增加最小必要的inflight保护，或将其纳�
 - freeze等待已获准continuation退出；
 - 最后一段完成时原子terminal claim + slot detach；
 - IRQ-local引用每个出口配对。
+
+
+## 17. Recovery屏障复核：IRQ同步足够覆盖PC continuation，但schedule drain缺失
+
+- 审计日期：2026-12-16
+- 固定对象：A3a `0005-add-recovery-freeze-primitives.patch`、A2a `apply-a2a-schedule.py`、upstream `src/rknpu_job.c@a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- 本节为源码静态审计，不代表补丁已修改或CI/实机验证。
+
+### 17.1 不应额外引入IRQ inflight计数
+
+固定upstream中，PC中间段 continuation由 `rknpu_job_done()` 在hard IRQ调用链内同步执行 `rknpu_job_subcore_commit()`，没有把continuation委托给workqueue或其他异步上下文。0005记录的 `npu_irq` 是成功注册的唯一NPU IRQ，`synchronize_irq(npu_irq)` 会等待该IRQ当前正在执行的handler退出。
+
+因此，当前结构下最小屏障不需要再增加独立IRQ inflight计数。正确性来自以下顺序：
+1. 在 `irq_lock` 下发布FREEZING；此后新进入的handler在检查recovery state后只能ack并退出，不能进入job_done/PC continuation。
+2. 已经在FREEZING发布前通过READY检查的handler，可能继续执行PC continuation；但它仍处于该IRQ handler调用期间。
+3. process-context recovery路径调用 `synchronize_irq(npu_irq)`，等待这些已获准的handler（包括PC寄存器提交）完全退出。
+4. synchronize完成后才进入RESETTING并执行reset。
+
+这避免了把多个MMIO写序列放进spinlock，也避免为同一同步IRQ调用链重复维护计数。若未来把PC continuation移出hard IRQ、委托异步worker，必须重新增加独立continuation lifetime屏障；当前结论不适用于该架构变化。
+
+### 17.2 当前0005的等待顺序仍不完整：缺少schedule_inflight drain
+
+A2a schedule transformation在 `irq_lock` 下通过READY检查后增加 `schedule_inflight`，随后在锁外执行IOMMU domain get/switch；完成后再次在锁内检查READY，才发布job到queue。FREEZING若发生在两次检查之间，schedule会在第二次检查失败后put临时domain ref并退出。
+
+但当前0005 `rknpu_recovery_begin()` 只等待 `dispatch_inflight == 0`，没有等待A2a引入的 `schedule_inflight == 0`。因此recovery可能在某个schedule仍执行domain get/switch或临时ref回滚时进入reset/IOMMU recovery。第二次READY检查可以阻止晚到的queue publication，却不能证明锁外IOMMU操作已结束。
+
+这是当前冻结屏障中真实存在的缺口，优先级高于新增IRQ计数。最小修正是在FREEZING发布后、reset之前，先等待schedule_inflight归零，再等待dispatch_inflight归零，最后synchronize_irq。schedule路径必须保证每个成功增加schedule_inflight的出口都恰好递减并唤醒schedule_wait。建议顺序：
+1. 锁内READY→FREEZING并置 `soft_reseting=true`；
+2. `wait_event(schedule_wait, schedule_inflight == 0)`；
+3. `wait_event(dispatch_wait, dispatch_inflight == 0)`；
+4. `synchronize_irq(npu_irq)`（仅当已成功注册）；
+5. 锁内设置RESETTING。
+
+先等待schedule可确保schedule触发的job_next/dispatch及IOMMU临时ref回滚全部完成；dispatch drain仍保留，因为dispatch也可能由IRQ完成路径触发，不能只依赖schedule计数。
+
+### 17.3 不会形成锁等待死锁的必要条件
+
+- 两个wait_event都必须在释放 `irq_lock` 后执行；当前0005满足这一点。
+- schedule/dispatch退出路径不得等待recovery_finish，也不得持有reset_lock或等待一个由recovery线程释放的资源。
+- schedule的所有出口（IOMMU get失败、二次READY失败、成功发布及后续job_next返回）必须汇入唯一inflight decrement。
+- dispatch计数必须在锁外commit完整返回后递减；当前0005满足这一点。
+- `synchronize_irq()` 必须在process context调用，不能由NPU IRQ handler自身调用；当前recovery_begin契约为process context。
+- handler在FREEZING分支只能ack并return，不能等待schedule/dispatch drain或reset completion。
+
+若任一后续实现让IRQ handler等待recovery线程，或让schedule/dispatch等待reset_lock持有者完成，则上述顺序会形成死锁，必须重新审查。
+
+### 17.4 当前结论与下一步
+
+**已由固定源码确认：**
+- PC continuation完全处于同步NPU IRQ handler调用链中；
+- 因此 `synchronize_irq(npu_irq)` 可覆盖已获准continuation，不需重复增加IRQ inflight计数；
+- A2a确实增加schedule_inflight，而0005 recovery_begin没有等待它。
+
+**尚未验证：**
+- 需要新增CI断言检查FREEZING后等待schedule_inflight、dispatch_inflight，再synchronize_irq，最后进入RESETTING；
+- 需要CI检查schedule所有出口的inflight递减/唤醒配对；
+- 尚无该修正的GitHub Actions结果，更无实机验证。
+
+下一步应先制作一个只修复recovery_begin等待顺序的窄补丁及workflow断言，不同时改job terminal/kref行为。通过CI后，再继续审计同步wait timeout与abort owner交接。
