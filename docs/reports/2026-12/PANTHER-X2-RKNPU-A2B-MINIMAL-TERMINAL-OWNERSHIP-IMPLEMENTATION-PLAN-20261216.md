@@ -1204,6 +1204,10 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - `gem.c` SHA256：`df6665c4ce9da4b16380107fe6ba8ceef65e28cf2131c63233c7ba064c2c9545`
 - Run #126成功生成 `rknpu.ko`，并完成NB 6.1.194真实配置内核构建及strict modpost。该结果验证当前基线可构建，不验证运行时生命周期正确性。
 
+
+
+A2a快照上传步骤拆分后的复验：GitHub Actions Run #130（ID `49749100894`，源码/构建提交 `d29400d1bfdd3a0f3614bb17dd9c24655b51f66a`）已于2026-12-16成功完成。真实NB配置内核release精确匹配`6.1.194-legacy-rockchip64`；RKNPU模块strict modpost成功，artifact ID `16977837258`（`rknpu-nb-6.1.194-real-config-modpost`）。`rknpu.ko` vermagic为`6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`，SHA256 `43ef2d914dd2ce961c8dba7b49627cb7509de1d5d75f61c1fd7deaf76478cf92`。该结果验证A2a合成源码在目标NB配置下可构建及strict modpost，不验证任何运行时行为，也不包含A2b补丁。
+
 ### 33.2 job对象引用与释放出口的实际状态
 
 快照确认：
