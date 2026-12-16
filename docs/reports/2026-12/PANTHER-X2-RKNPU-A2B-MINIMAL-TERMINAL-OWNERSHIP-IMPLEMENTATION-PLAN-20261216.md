@@ -783,3 +783,47 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 行为补丁不再拆成“先加kref、以后再接IRQ/timeout”的多个可独立应用patch。A2b完成后再跑目标6.1.194真实配置build与strict modpost。
 
 **状态：** 函数级落点已静态确认；本节是编码约束。尚未创建行为patch、尚未跑新CI、没有实机结论。
+
+
+## 23. A3a recovery mutex与原版soft_reset的调用契约（新增阻断项）
+
+本轮把 A3a 的 `rknpu_recovery_begin()/finish()` 与固定 upstream 的 `rknpu_soft_reset()` 放在同一调用链中复核，发现一个必须在 A2b 编码前解决的锁契约问题。
+
+### 23.1 已确认的锁冲突
+
+- `rknpu_recovery_begin()` 首先执行 `mutex_lock(&rknpu_dev->reset_lock)`，成功后一直持有该 mutex，直到配对的 `rknpu_recovery_finish()`。
+- 固定 upstream 的 `rknpu_soft_reset()` 自己执行 `mutex_trylock(&rknpu_dev->reset_lock)`。
+- 因此，recovery owner 在 `rknpu_recovery_begin()` 成功后若直接调用 `rknpu_soft_reset()`，`mutex_trylock()` 必然失败，函数会返回 0，却不会执行任何 reset control 或 IOMMU detach/attach。
+- 这会把“没有执行reset”伪装成“reset成功”。不能用该组合实现 A2b recovery。
+
+### 23.2 最小修正方向
+
+保留 A3a begin/finish 对 reset mutex 的所有权，不改变原 reset-control 顺序；将 reset-control及IOMMU detach/attach主体提取为一个明确的“调用者已持有 reset_lock”内部函数，例如 `rknpu_soft_reset_locked()`：
+
+1. 内部函数不再 trylock/unlock `reset_lock`。
+2. 内部函数执行原版 assert/deassert顺序、delay及IOMMU detach/attach。
+3. IOMMU attach错误必须传播，不能忽略。
+4. recovery owner按 `begin → soft_reset_locked → job terminal detach/ownership resolution → finish(success)` 顺序执行。
+5. 原有 `rknpu_soft_reset()` wrapper若仍需保留给非A2b调用者，可继续使用trylock，然后调用同一个locked内部函数并解锁；但A2b路径不得再调用wrapper。
+6. reset或IOMMU恢复失败时，调用 `recovery_finish(false)`，设备保持RECOVERY_REQUIRED；相关job进入QUARANTINED并保留publication/quarantine引用。
+
+该拆分只整理reset函数的锁所有权，不改变 reset control 的硬件顺序，也不引入第二把锁。
+
+### 23.3 timeout queue drain的accounting补充
+
+再次核对固定 upstream `rknpu_job_timeout_clean()` 与 `rknpu_job_schedule()`：
+
+- schedule对每个目标core增加 `subcore_data->task_num`。
+- 正常完成时 `rknpu_job_done()` 在清active slot时扣减对应task数。
+- 旧timeout-clean在移除active/queued job的list/slot后，没有对被摘除的queued job逐core扣减 `task_num`。
+- 因而A2b统一detach helper必须按每个core的实际位置恰好扣减一次：若 `subcore_data->job == job`，清slot并扣减；否则若该job仍在该core todo list，unlink并扣减。queue→active本身不改变task_num。
+- 不得对同一job/core同时按slot和list重复扣减；也不得在已经由正常completion detach的job上再次扣减。
+
+这项accounting修正与terminal claim必须在同一个 `irq_lock` 临界区完成，避免timeout和IRQ完成各自扣减。
+
+### 23.4 状态
+
+- **已确认（源码静态）：** recovery_begin持有reset_lock；原soft_reset使用trylock；二者直接嵌套会跳过真实reset并返回0。
+- **已确认（源码静态）：** timeout-clean移除queued job时缺少task_num扣减。
+- **尚未实现：** locked reset helper、A2b统一detach/accounting、attach错误传播、quarantine。
+- **实施阻断：** 在reset锁契约未修正前，不得把A2b recovery路径接入原 `rknpu_soft_reset()` wrapper。
