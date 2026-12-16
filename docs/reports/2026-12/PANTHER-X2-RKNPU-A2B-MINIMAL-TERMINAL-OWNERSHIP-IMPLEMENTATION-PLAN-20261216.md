@@ -959,3 +959,50 @@ reset/IOMMU恢复失败的QUARANTINED job不能简单地在remove时无条件释
 - **已确认（固定RKNPU源码）：** 当前domain refcount不是per-GEM长期引用。
 - **已确认（目标内核+驱动组合）：** DRM GEM object可以随已有open file存活到platform remove之后，形成晚到finalizer与domain teardown冲突。
 - **实施阻断：** A2b job lifetime patch暂不进入编码；先完成device/GEM/IOMMU orphan lifetime方案，并把它纳入CI源码审计。避免在错误的remove模型上实现一套表面闭合的job kref。
+
+## 27. A2b范围控制：只修正常运行时必经路径（优先级高于第24–26节的扩展建议）
+
+用户已明确要求：**只修改正常 NPU 运行时必经路径上已确认的缺陷，采用最小修改；不得为了通用、完美的卸载语义扩大工程。** 本节是本计划当前有效的范围约束；若前文第24–26节与本节冲突，以本节为准。
+
+### 27.1 A2b必须解决的运行时问题
+
+A2b只围绕实际 submit → queue → dispatch → IRQ/PC continuation → wait/cleanup → reset/recovery 运行链：
+
+1. job terminal ownership 唯一化：正常完成与 timeout/abort 只能有一方完成终结及资源回收。
+2. job内存生命周期闭合：只为实际持有 job 指针的 submitter、queue/slot publication、dispatch、IRQ、timeout、cleanup work 建立必要引用；每个引用必须有明确取得、转移和归还点。
+3. 同步/异步分流：同步 job 由 submitter/waiter 完成收尾；NONBLOCK job 才交给受引用保护的 cleanup worker。timeout queue drain 不得把同步 waiter 的 job 交给异步 worker释放。
+4. queue/active slot detach 与 task accounting 在同一 irq_lock 临界区完成，每个 job/core 只扣减一次。
+5. IOMMU job ref one-shot：只允许唯一 terminal owner 取得并执行一次 put；reset未证明DMA停止时不得释放相关硬件资源。
+6. reset/recovery锁契约正确：recovery持有 reset_lock 时调用 locked reset主体，不能再调用会 trylock 同一 mutex 的 wrapper；reset或IOMMU attach失败必须明确进入恢复失败状态，不得假报成功。
+7. 保留现有单核 IRQ、queue、completion、workqueue、GEM/fence、reset-control及IOMMU detach/attach基本机制；只在上述必经路径的交接点作必要修改。
+
+### 27.2 明确不属于A2b的工作
+
+以下项目不作为A2b前置条件，也不加入本轮实现或CI行为要求：
+
+- 为任意长期持有的 DRM fd/GEM handle 提供跨 platform remove 的延迟销毁保证；
+- 将 devm `rknpu_device` 改造成通用 device-kref/orphan-resource 架构；
+- orphan GEM、延迟整个设备资源销毁、全 DRM ioctl unplug/inflight gate；
+- 为非正常卸载顺序、设备热拔除或任意 open-file 生命周期重写 DRM/GEM/IOMMU teardown；
+- 为了覆盖上述场景而增加全局 DRM 生命周期框架或大规模重构。
+
+第25–26节记录的是固定内核与驱动组合下的**异常/非目标卸载风险边界**，保留作为已知限制，不继续向下设计，也不据此阻止正常运行时 A2b 修复。
+
+### 27.3 remove路径的最小边界
+
+只检查并修复正常驱动停止流程中必需的部分：阻止新的 NPU job 提交，等待已经开始的 dispatch/IRQ/cleanup 工作完成，再按现有驱动契约执行资源拆除。不得仅因第25–26节描述的长期 fd 跨 remove 风险，就引入 device kref、orphan GEM 或全 DRM entry-point gate。
+
+如果源码显示某项 remove 改动并非正常 NPU 推理、超时恢复或既有驱动正常停止流程所必需，则不纳入 A2b。对用户长期持有 fd 后强制卸载的情形，只记录为已知限制，不在本轮解决。
+
+### 27.4 实施顺序与停止条件
+
+1. 先对照固定 upstream 与 CI A2a 合成后的实际源码，逐函数列出最小改动点。
+2. 先证明每个运行时 job 指针发布点及其最后访问点；不引入没有对应实际访问者的引用。
+3. 将 terminal claim、queue/slot detach、task accounting、IOMMU one-shot ownership 收敛到现有锁与现有流程。
+4. 同步 waiter 与 NONBLOCK cleanup 分开处理；保留原 wait/IRQ/PC continuation语义。
+5. 只提取 locked reset helper并修正错误传播，不改变 reset-control 顺序或引入第二套恢复框架。
+6. 形成一个完整的 A2b 行为补丁；CI静态检查只覆盖这些实际运行时不变量，并执行目标 NB 6.1.194真实配置 build 与 strict modpost。
+
+若某个设想只能通过引入通用 DRM/device lifetime 架构才能实现，先判断它是否真是正常 NPU 运行时路径的必要条件；若不是，明确排除，不扩大A2b。不得以“理论上更完整”为理由继续加码。
+
+**当前状态：** 范围已收缩并冻结；A2b行为补丁尚未实现。第24–26节不再构成A2b实施阻断项。
