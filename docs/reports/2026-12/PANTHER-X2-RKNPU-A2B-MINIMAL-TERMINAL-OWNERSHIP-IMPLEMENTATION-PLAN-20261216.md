@@ -819,8 +819,9 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 
 - **已确认（源码静态）：** recovery_begin持有reset_lock；原soft_reset使用trylock；二者直接嵌套会跳过真实reset并返回0。
 - **已确认（源码静态）：** timeout-clean移除queued job时缺少task_num扣减。
-- **尚未实现：** locked reset helper、A2b统一detach/accounting、attach错误传播、quarantine。
-- **实施阻断：** 在reset锁契约未修正前，不得把A2b recovery路径接入原 `rknpu_soft_reset()` wrapper。
+- **已实现、待CI验证：** 补丁`0008-expose-locked-soft-reset-primitive.patch`提取`rknpu_soft_reset_locked()`；要求调用者持有`reset_lock`，recovery路径的bypass/FPGA返回`-EOPNOTSUPP`，并传播IOMMU detach/attach错误；原wrapper保留trylock/bypass旧契约。
+- **尚未实现：** A2b统一detach/accounting、terminal ownership、reset失败quarantine，以及由recovery owner实际调用locked helper。
+- **实施阻断：** 在完整A2b行为补丁接入前，仍不得把timeout/abort路径直接接入原`rknpu_soft_reset()` wrapper。
 
 
 ## 24. GEM finalizer与device remove顺序：quarantine释放边界（新增阻断项）
@@ -1061,7 +1062,7 @@ timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并�
 | `rknpu_job_wait` | wait condition增加明确terminal状态；abort唤醒后先处理job->ret；submitter ref覆盖last_task/GEM访问；commit失败摘queue时统一扣task_num | 保留wait_event_timeout和ioctl ABI |
 | `rknpu_job_cleanup_work` | 保留schedule_done等待；由唯一terminal owner安排；worker只释放异步job持有的publication/work引用，不与同步waiter竞争free | 保留现有workqueue |
 | `rknpu_submit` | 所有早退/成功/失败出口恰好put submitter ref；同步路径由submitter收尾；NONBLOCK返回前完成args copyback并put submitter ref | 保留A2a私有args及字段级copyback |
-| `rknpu_soft_reset` | 提取调用者已持reset_lock的locked主体；recovery路径调用locked主体；attach失败传播；bypass不能在recovery中伪装成功 | reset control顺序、delay、IOMMU detach/attach机制不变 |
+| `rknpu_soft_reset` | 已由0008提供持锁`rknpu_soft_reset_locked()`；recovery路径待A2b接入；IOMMU detach/attach错误传播；bypass/FPGA不能被recovery误认为reset成功 |不能在recovery中伪装成功 | reset control顺序、delay、IOMMU detach/attach机制不变 |
 
 ### 29.1 已由源码确认的关键细节
 
@@ -1235,7 +1236,7 @@ A2a快照上传步骤拆分后的复验：GitHub Actions Run #130（ID `49749100
 3. 将IRQ PC continuation授权与terminal判定纳入同一串行化契约；recovery freeze不能在已授权continuation仍执行时释放其job引用。
 4. 将timeout recovery成功后的active/queued job逐个终结；同步job只设置错误并wake submitter，ASYNC job才转交cleanup_work。reset失败则保留硬件可能仍引用的publication/IOMMU资源，不执行可能UAF的free。
 5. 统一submit早退、schedule未入队、同步wait/abort和NONBLOCK copyback后的submitter put。
-6. 提取locked reset主体；正常remove在停止新提交后等待job finalizer排空，再拆power workqueue与IOMMU资源。
+6. 使用0008已提取的locked reset主体，由A2b唯一recovery owner调用；正常remove在停止新提交后等待job finalizer排空，再拆power workqueue与IOMMU资源。
 
 **范围保持不变：** 只修RK3566正常单核submit/dispatch/IRQ/wait/recovery/cleanup/remove必经路径；不引入通用DRM open-file延迟销毁、全ioctl gate或多核架构重写。
 
