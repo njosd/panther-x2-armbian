@@ -139,3 +139,29 @@ DMA_HEAP 固定源码快照缺少完整 mem object 创建/销毁实现，当前�
 - A3a patch `0005-add-recovery-freeze-primitives.patch` 只提供 recovery freeze 基础，不代表 reset/timeout 已安全。
 - 本文尚未实现新的引用协议或 recovery 行为；没有设备操作。
 - 当前固定目标仍为 RK3566 + DRM GEM + NB 6.1.194；不得把构建通过表述为运行时可靠。
+
+
+## 9. A2b 前置审计补充：timeout_clean 的真实调用边界与同步 job 风险
+
+对固定 upstream 的完整调用点及 A2a/0007 变更再次核对后，补充以下精确事实：
+
+1. `rknpu_job_timeout_clean()` 不是定时器或独立后台清理线程；当前只在新 NONBLOCK submit 路径中、调用该新 job 的 `rknpu_job_schedule()` 之前执行。
+2. 它先读取 core0 active slot 并按 job timestamp 判断是否超时；一旦触发，会执行 soft reset，随后摘除该 active job，并继续 drain core0 todo queue。
+3. drain queue 时，原版逻辑对每个摘下的 job 都调用 `schedule_work(&job->cleanup_work)`，没有检查 `RKNPU_JOB_ASYNC`。因此被清理对象不一定是触发该次 NONBLOCK submit 的 job，也可能是由另一个线程提交、仍在同步 `rknpu_job_wait()` 中的 job。
+4. A2a 将所有 job 的 args 改为私有副本，并初始化 cleanup work；0007 又让 cleanup worker 等待 `schedule_done`。但 `schedule_done` 只保护 schedule/copyback 阶段，不能保护同步 submitter 在 `rknpu_job_wait()`、读取 `last_task/ret/flags` 和返回清理阶段的访问。因此该同步 waiter UAF 风险仍然成立。
+5. timeout_clean 对 active slot 的读取、timestamp/args 检查发生在 `irq_lock` 外；即使后续摘链使用了锁，也不能保证初始裸指针在锁外检查期间仍有效。该读取必须改为在锁内取得受保护的本地 job 引用，再在锁外检查/恢复。
+6. timeout_clean 的 queue drain 是 reset 后清空旧队列的策略，不可简单删除同步 job 的 cleanup_work 调用而不设计其队列归属和 waiter 通知；否则同步 waiter 可能永久等待，或者遗留无主 queue entry。
+
+### 9.1 最小改动方向（尚未实现）
+
+- 保留现有 timeout_clean 入口和单核 reset/drain 框架，不另造一套后台超时子系统。
+- 先在 `irq_lock` 内取得 active job 的安全引用并确认其 slot/状态；后续锁外处理期间持有该引用。
+- 对从 queue/slot 摘下的每个 job，按 `RKNPU_JOB_ASYNC` 区分所有者：
+  - NONBLOCK：在确认唯一终结权后安排 cleanup work，并为 work 保留独立 job 引用。
+  - 同步 job：绝不由 cleanup work 释放；设置明确错误/完成状态并唤醒其 submitter，由 submitter owner 完成最终清理。
+- 对触发 reset 的 active job，必须在 reset/recovery 完成前保留其资源；reset 失败时进入 quarantine，不能因为 job 是 NONBLOCK 就照常 free。
+- 以上规则必须与 IRQ completion 的 terminal claim、`iommu_ref_held` one-shot put 及 queue/accounting detach 在同一状态协议内实现，不能只在 cleanup 分支加一个 if 就宣称修复。
+
+**范围判断：** 这是原版 timeout cleanup 的具体生命周期缺陷，不需要重写正常 submit/wait/IRQ 机制。修复应集中在 timeout_clean、job terminal ownership 和必要的 job 引用点；正常完成路径尽量维持原有行为。
+
+**状态：** 源码控制流已确认；最小修复方向已提出；尚未制作 A2b 行为补丁，也未运行新的 CI。
