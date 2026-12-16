@@ -1086,3 +1086,72 @@ timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并�
 - 完成以上核对后直接制作单一完整行为补丁，不再增加新的审计章节或泛化生命周期设计。
 
 **当前状态：** 函数修改边界已收敛到表中范围；行为代码尚未修改，未执行实机测试。
+
+## 30. 最终调用出口盘点：必须由A2b统一收口的现有路径
+
+本节基于固定 upstream `a8792fe6b633f90cf2c6808267cac327537ab4cf` 的完整函数体及A2a转换脚本逐项核对。A2a合成路径 = upstream + 0001–0006 + `apply-a2a-job-header.py` + `apply-a2a-schedule.py`；不能把原始upstream submit/schedule分支误当成当前合成源码。
+
+### 30.1 原始释放与cleanup调用点
+
+固定upstream `rknpu_job_free()`调用点共7处（含函数定义）：
+- `rknpu_job_cleanup()`内部一次；
+- `rknpu_submit()`中FENCE_IN失败、FENCE等待失败、FENCE_OUT分配失败、FENCE配置不可用四个早退出口；
+- `rknpu_submit()`同步成功路径经 `rknpu_job_cleanup()`间接释放；
+- `rknpu_job_abort()`经 `rknpu_job_cleanup()`间接释放。
+
+A2a转换后还增加两个 `!queued` 直接free出口（同步/异步各一处），并将已入队的schedule错误路径交给abort。所有这些出口都必须改成明确的submitter/publication引用归还；不能保留绕过kref的直接free。
+
+`cleanup_work`原始调度点有三类：
+1. `rknpu_job_done()`：最后一个core完成且job为ASYNC时调度；
+2. `rknpu_job_timeout_clean()`：active超时job；
+3. `rknpu_job_timeout_clean()`：drain出来的queued jobs。
+
+A2a的cleanup worker先等待 `schedule_done` 再调用 `rknpu_job_cleanup()`。A2b必须让每个调度点先赢得唯一terminal claim，并持有/转移恰好一个work/publication引用。同步job绝不能从timeout queue drain路径安排cleanup_work。
+
+### 30.2 IOMMU put出口与唯一owner
+
+固定upstream只有两个job运行期 `rknpu_iommu_domain_put()`出口：
+- `rknpu_job_done()`最后一个core完成时；
+- `rknpu_job_abort()`入口无条件put。
+
+A2a schedule在成功IOMMU get、二次READY检查并实际入队后设置 `iommu_ref_held=true`。因此A2b只允许terminal owner在irq_lock保护下把该布尔ownership从held切为released，再在锁外执行唯一put。正常IRQ完成与timeout/abort竞争时，失败的一方不得put。schedule失败且未入队的临时get仍由schedule本身立即put，不应设置job-held标记。
+
+### 30.3 新确认的IRQ invalid-status悬空slot缺陷
+
+原 `rknpu_irq_handler()`在读取并校验 `RKNPU_INT_STATUS` 之前就设置 `job->irq_entry[core_index]=true`。若 `rknpu_fuzz_status(status)` 不匹配 `job->int_mask[core_index]`，handler清中断后直接返回，但不清该标记，也不完成job。
+
+原 `rknpu_job_abort()`只有在 `job == subcore_data->job && !job->irq_entry[i]` 时才清slot及扣减task_num。因此invalid-status分支会令abort跳过slot detach；之后abort仍cleanup/free job，留下active slot悬空指针。是否曾在用户历史故障中触发尚无证据，但这是固定代码可直接证明的生命周期缺陷，属于正常IRQ/timeout竞争路径，必须修复。
+
+最小修复：把 `irq_entry` 的“handler正在处理该job”语义限制在status有效之后，或更直接地删除其对terminal detach的决定权，统一由irq_lock下的terminal state/claim判断。不能仅在invalid-status出口把flag清零后继续保留旧abort的无锁所有权判断；timeout可能与handler并发。recovery_begin发布FREEZING并synchronize_irq后，timeout/abort再统一claim和detach。
+
+### 30.4 timeout-clean的两类job必须分流
+
+A2a转换后 `rknpu_job_timeout_clean()`仍沿用upstream行为：超时active job后，清空slot及所有queue node，再把active job交给cleanup_work；随后drain该core todo_list，并把每个queued job都交给cleanup_work。该函数只由NONBLOCK submit调用，但queue中可能包含其他submitter提交的同步job。
+
+A2b在freeze + IRQ同步 + reset成功后，必须：
+- active job：terminal claim成功后，按job的ASYNC属性决定异步cleanup handoff还是同步waiter错误唤醒；
+- drain queued jobs：每个job在irq_lock下从core0队列摘除并扣减task_num；同步job写入错误并唤醒其submitter，异步job才安排cleanup_work；
+- 只把实际持有IOMMU job ref的active job执行domain put；纯queued job没有schedule前不持有job IOMMU ref；
+- 每个job从queue/slot detach只能发生一次。
+
+### 30.5 submitter引用出口表
+
+A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
+- alloc失败：无job引用；
+- fence-in/out失败、fence wait中断/失败：只归还初始submitter ref；
+- schedule未入队（IOMMU get失败、recovery冻结）：copyback需要的输出字段后归还submitter ref；
+- schedule已入队、NONBLOCK成功：完成copyback及最后一次submitter侧job访问后归还submitter ref；publication ref留给运行完成/timeout terminal owner；
+- schedule已入队、NONBLOCK失败：abort/recovery负责terminal及publication ownership；submitter在返回前归还自己的ref；
+- 同步成功/失败：wait/copyback/last_task访问及terminal协商结束后，由submitter归还最后的submitter ref；
+- 同步wait被recovery唤醒：submitter只消费错误并归还自身ref，不得再调用旧abort重复清理。
+
+### 30.6 本轮边界与下一步
+
+- **已确认源码缺陷：** invalid IRQ status先设置irq_entry，导致abort跳过slot detach并可能free后留悬空slot。
+- **已确认源码缺陷：** timeout-clean把queue中的同步job也安排cleanup_work。
+- **已确认源码缺陷：** abort与IRQ completion分别无条件/独立执行IOMMU put，缺少唯一terminal owner。
+- **已确认源码缺陷：** timeout-clean和wait的commit-failed queue unlink未一致扣减task_num。
+- **待行为补丁证明：** 所有submitter/publication/dispatch/work引用的取得、转移、put出口完整闭合。
+- **未做：** 驱动行为修改、实机操作。
+
+到此停止增加生命周期专题。下一步进入A2b单一行为补丁的函数级实现；只在实现中发现新的必经路径缺陷时才更新设计。
