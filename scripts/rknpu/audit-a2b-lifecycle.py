@@ -26,7 +26,7 @@ FUNCTIONS = (
 )
 
 def extract_function(source: str, name: str) -> str:
-    match = re.search(r"(?m)^[\\w\\s*]+\\b" + re.escape(name) + r"\\s*\\([^;]*?\\)\\s*\\{", source)
+    match = re.search(r"(?m)^[\w\s*]+\b" + re.escape(name) + r"\s*\([^;]*?\)\s*\{", source)
     if not match:
         raise ValueError(f"required function not found: {name}")
     start = source.find("{", match.start())
@@ -51,11 +51,11 @@ def main() -> int:
     print("A2b lifecycle baseline inventory (NOT a safety pass)")
     for name in FUNCTIONS:
         body = bodies[name]
-        calls = sorted(set(re.findall(r"\\b(?:kfree|rknpu_job_free|rknpu_job_cleanup|schedule_work|cancel_work_sync|iommu_domain_put|wake_up_all|complete_all)\\s*\\(", body)))
+        calls = sorted(set(re.findall(r"\b(?:kfree|rknpu_job_free|rknpu_job_cleanup|schedule_work|cancel_work_sync|iommu_domain_put|wake_up_all|complete_all)\s*\(", body)))
         print(f"{name}: {', '.join(calls) if calls else '(no tracked calls)'}")
 
-    cleanup_calls = len(re.findall(r"schedule_work\\s*\\(\\s*&[^;]*cleanup_work", source))
-    free_calls = len(re.findall(r"\\brknpu_job_free\\s*\\(", source))
+    cleanup_calls = len(re.findall(r"schedule_work\s*\(\s*&[^;]*cleanup_work", source))
+    free_calls = len(re.findall(r"\brknpu_job_free\s*\(", source))
     print(f"source cleanup_work scheduling sites: {cleanup_calls}")
     print(f"source rknpu_job_free call sites: {free_calls}")
     print("A2b strict ownership checks remain intentionally pending the atomic behavior patch.")
