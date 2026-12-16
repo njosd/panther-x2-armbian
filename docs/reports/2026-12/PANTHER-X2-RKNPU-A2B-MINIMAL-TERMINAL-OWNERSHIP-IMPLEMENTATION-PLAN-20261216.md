@@ -1265,7 +1265,7 @@ A2b必须把“是否仍queued / 是否已active / commit是否仍inflight”作
 - 若仍queued，在同一临界区terminal-claim、unlink并扣task_num；锁外one-shot put IOMMU并结束，不reset。
 - 若已active且dispatch仍inflight，不能先清slot或释放publication；等待该job的dispatch提交路径退出，再重新检查提交结果和硬件启动状态。
 - 若确认commit已成功启动硬件，即使wait最初读到NULL，也必须走active timeout recovery；若commit以普通错误返回且硬件未启动，则走轻量终结。
-- `last_task`/启动状态的发布必须与wait的判定使用一致的`irq_lock`同步，避免无锁读取造成过期判断。
+- `rknpu_job_subcore_commit_pc()`必须在写入PC启动寄存器前，在`irq_lock`下发布`first_task`、`last_task`、`int_mask`及dispatch结果；wait不能只读`last_task`。job从queue移入active slot时同时发布per-job dispatching状态；commit返回后在同一锁下发布dispatch结果并清dispatching，再唤醒该job的dispatch waiter。wait若发现job已active但dispatching仍为true，必须等该job的dispatch结果后重新检查；不能因`last_task == NULL`直接abort/free。若dispatch结果为成功但任务仍未完成，已超时的wait进入active recovery；若commit返回普通错误且未启动硬件，则轻量终结。dispatch-local kref覆盖commit锁外执行，active publication ref覆盖可能并发的IRQ handler。
 
 这不是一般性的queued timeout reset问题，而是wait观察与queue→active dispatch之间的窄竞态；不要把所有queued timeout都升级为硬件reset。
 
@@ -1289,5 +1289,5 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 job释放自己的fence引用并不会替sync_file持有者signal fence；用户态持有的sync_file可能永久等待。A2b唯一terminal owner必须对错误终结执行`dma_fence_set_error(fence, negative_errno)`后`dma_fence_signal(fence)`，正常完成继续只signal成功；signal只能发生一次，且必须在irq_lock外执行。尚未发布/入队的schedule失败也要经过同一个one-shot fence terminal helper，而不能直接free。
 
-目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。 此外，`rknpu_fence_get_fd()`在`fd_install()`时已把新fd安装进调用进程；若随后schedule/dispatch失败，submit ioctl返回负值，DRM/misc ioctl wrapper不会copyback输出字段，用户态拿不到该fd，但内核也没有关闭它，形成fd泄漏。A2b应记录该job是否成功创建并安装FENCE_OUT fd，在submit失败且fd尚未成功交付时执行一次`close_fd()`；成功提交时保留fd供用户使用。还需检查`rknpu_fence_get_fd()`的负返回值，不能忽略fd创建失败后继续当作有效FENCE_OUT。
+目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。 此外，`rknpu_fence_get_fd()`在`fd_install()`时已把新fd安装进调用进程；若随后schedule/dispatch失败，submit ioctl返回负值，DRM/misc ioctl wrapper不会copyback输出字段，用户态拿不到该fd，但内核也没有关闭它，形成fd泄漏。A2b应记录该job是否成功创建并安装FENCE_OUT fd，在submit内部失败、ioctl必然不copyback的出口执行一次`close_fd()`；成功提交时保留fd供用户使用。还需检查`rknpu_fence_get_fd()`的负返回值，不能忽略fd创建失败后继续当作有效FENCE_OUT。注意：DRM core在ioctl callback成功后仍可能因最终copy_to_user失败而返回-EFAULT；该用户拷贝失败发生在驱动submit callback返回之后，现有callback没有事后回调可关闭已安装fd。本补丁不得声称已覆盖该通用DRM copyback失败窗口，除非另有不扩大接口范围的可靠方案。
 
