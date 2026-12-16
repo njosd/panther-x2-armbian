@@ -819,7 +819,7 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 
 - **已确认（源码静态）：** recovery_begin持有reset_lock；原soft_reset使用trylock；二者直接嵌套会跳过真实reset并返回0。
 - **已确认（源码静态）：** timeout-clean移除queued job时缺少task_num扣减。
-- **已实现；Run #141已通过补丁应用与静态断言，目标构建仍在进行：** 补丁`0008-expose-locked-soft-reset-primitive.patch`提取`rknpu_soft_reset_locked()`；要求调用者持有`reset_lock`，recovery路径的bypass/FPGA返回`-EOPNOTSUPP`，并传播IOMMU detach/attach错误；原wrapper保留trylock/bypass旧契约。
+- **已实现；Run #141暴露并已修正一个目标API编译错误：** Linux 6.1目标中的`iommu_detach_device()`返回`void`，不能检查其返回值；0008现直接调用detach，并检查/传播`iommu_attach_device()`的返回值。Run #141失败于该API误用；修正提交`6980730`，CI断言同步提交`efcbc1e`，Run #144等待执行。补丁仍要求调用者持有`reset_lock`，recovery路径的bypass/FPGA返回`-EOPNOTSUPP`，原wrapper保留trylock/bypass旧契约。
 - **尚未实现：** A2b统一detach/accounting、terminal ownership、reset失败quarantine，以及由recovery owner实际调用locked helper。
 - **实施阻断：** 在完整A2b行为补丁接入前，仍不得把timeout/abort路径直接接入原`rknpu_soft_reset()` wrapper。
 
