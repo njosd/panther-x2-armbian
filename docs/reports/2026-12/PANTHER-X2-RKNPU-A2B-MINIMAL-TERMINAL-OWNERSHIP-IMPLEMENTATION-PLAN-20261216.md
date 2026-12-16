@@ -226,3 +226,57 @@ GEM/fence 最终 put 延迟到最后一个 job kref 消失后的 release worker�
 因此此前“Run #119 SUCCESS”验证的是 CI 中 0006 + 两个 source transformation 的实际组合，而不是独立 apply 0007 文件。后续 A2b 的验收必须以 CI 真正运行的 patch/script 链为准，并避免把同一逻辑重复应用两次。
 
 另一个重要结论：现有 workflow 只对 A2a transformation 做 anchor/static assertions；尚无 A2b terminal-state、kref配对、deferred finalizer、timeout waiter行为检查。A2b 实现后必须明确新增这些验证步骤，再运行完整构建。
+
+
+## 13. A2b 实现前的固定源码逐函数核对（2026-12-16）
+
+本轮重新读取固定 upstream `a8792fe6b633f90cf2c6808267cac327537ab4cf` 的完整 `src/rknpu_job.c` 与 job header。以下是源码事实，不是补丁已实现的声明。
+
+### 13.1 IRQ terminal claim 必须放在 PC 分段判断之后
+
+`rknpu_job_done()` 的第一段逻辑：
+
+- `submit_count[core]` 尚未达到 `ceil(task_number / max_submit_number)` 时，会调用 `rknpu_job_subcore_commit()` 并立即返回。
+- 只有该 core 最后一段 IRQ 才清除 active slot、扣减 task accounting。
+- 对 RK3566 单 core，`interrupt_count` 最终归零时才释放 IOMMU ref、置 DONE、signal fence、唤醒 waiter。
+
+所以 A2b 不能在 IRQ handler 入口就把 job 标为 COMPLETING。必须先在 IRQ handler 锁内取得 IRQ-local 引用，完成 status 验证，再由 `rknpu_job_done()` 在“本 core 最后一段任务”分支中竞争 terminal claim。中间 PC IRQ只能持有/释放 IRQ-local ref并继续原有 PC commit，不能改变 LIVE 状态。
+
+### 13.2 IRQ handler 的局部引用边界
+
+原 handler 在 `irq_lock` 下读取 `subcore_data->job`，随后锁外读取/写入 job 的 `int_status` 并调用 `rknpu_job_done()`。active-slot 引用可能被 timeout/recovery 路径摘除，因此 A2b 必须在读取 slot 的同一临界区取得 IRQ-local kref；所有出口（无 slot、invalid status、有效 IRQ及错误路径）均需配对 put。
+
+当前固定 upstream 先设置 `irq_entry[core]` 再验证 IRQ status。invalid status 会直接返回，未清除此标记。该点必须与 terminal claim/slot detach 一并处理；不能让旧布尔标记继续决定是否可以 detach。
+
+### 13.3 queue→active slot 的引用转移点
+
+`rknpu_job_next()` 在 `irq_lock` 内从 todo list 摘下 job 并写入 active slot，然后锁外调用 `rknpu_job_commit()`。因此唯一 publication ref 应在 schedule 入队前取得，并由 queue 持有；queue→slot 在同一个锁临界区转移所有权，不额外 get/put。
+
+但锁外 commit 期间还必须有 dispatch-local 引用，不能仅依赖 active-slot ref：IRQ可能在硬件启动后快速到达并 detach slot，而 dispatch 仍可能处于提交函数调用链。现有 `dispatch_inflight` 是 recovery drain 计数，不等同 job kref，不能替代 dispatch-local 引用。
+
+### 13.4 同步 wait 路径的真实访问范围
+
+`rknpu_job_wait()` 在 wait_event 返回后仍会读取：
+- `job->last_task`；
+- `job->int_status[core]` 并写入 `last_task->int_status`；
+- `job->flags`、`job->hw_elapse_time`；
+- job args 的 task counter、timeout 等字段。
+
+当 `last_task == NULL` 时，它还会扫描并从 todo list 移除 job。故 submitter 初始引用必须覆盖完整的 wait、copyback、terminal-result处理与最终 put；terminal claim/slot detach 不能释放 job 或 GEM。
+
+### 13.5 原版 GEM 引用的准确位置
+
+固定源码的 `rknpu_job_alloc()` 已对 `task_obj_addr` 对应 GEM object 执行 `rknpu_gem_object_get()`；`rknpu_job_free()` 执行对应 put。问题不是缺少 GEM get，而是原版 job 可被多个路径直接 free，无法证明 put只发生一次、也无法保证同步 waiter访问 `last_task` 期间 GEM仍存活。
+
+A2b 应保留这对 get/put 的语义，把唯一 GEM put移至最后一个 job kref归零后的可睡眠 release worker；不要再增加第二个 GEM get，避免重复引用。
+
+### 13.6 当前不能直接开始编码的两个未闭合点
+
+1. **NONBLOCK work handoff：** IRQ完成、timeout-clean、submit schedule-error/abort都可能触发清理。必须定义一个在 `irq_lock` 下原子取得 cleanup-work one-shot ownership 的 helper；先取得 cleanup-work kref，再 schedule_work；若 schedule_work 返回 false，必须按状态证明已有 worker持有引用，或撤销本次引用。不能让多个路径各自无条件 schedule同一个 work并重复 terminal cleanup。
+2. **同步 timeout 与 reset失败：** 同步 waiter可能因 `soft_reseting` 被唤醒，但 reset失败时不能释放 queue/slot publication ref或 GEM。必须由唯一 abort owner将 job置 QUARANTINED，保留明确 quarantine ref，并将错误交给 waiter；waiter结束只能释放 submitter ref，不能释放硬件仍可能访问的资源。
+
+### 13.7 实施结论
+
+本轮确认了 terminal claim 的精确位置、IRQ-local/dispatch-local 引用边界、queue→slot转移点、waiter实际访问范围和 GEM 引用原有位置。也确认 A2b 必须同时处理 cleanup-work one-shot handoff 与 reset-failure quarantine。
+
+因此暂不提交不完整的 kref 行为补丁。下一次编码应先把上述两个未闭合点转成明确状态转移表和所有出口引用配对表，再实现一份完整的 A2b 行为补丁；CI需新增逐路径静态断言并执行完整 patch/apply/build/modpost。
