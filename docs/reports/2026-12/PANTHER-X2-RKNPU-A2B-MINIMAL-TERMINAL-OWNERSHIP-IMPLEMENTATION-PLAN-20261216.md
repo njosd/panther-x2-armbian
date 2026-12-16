@@ -1251,7 +1251,25 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - 正常PC continuation发生在IRQ handler调用`rknpu_job_done()`后，由同一个IRQ上下文再次调用`rknpu_job_subcore_commit()`。recovery_begin先发布FREEZING，再执行`synchronize_irq()`；因此当前IRQ中的continuation会在该屏障返回前完成。active-slot publication reference必须持续覆盖整个IRQ handler，不能在FREEZING刚发布时提前释放。
 - continuation提交函数返回值目前未被`rknpu_job_done()`检查，但目标RK3566正常PC路径在首段提交成功后继续使用同一任务对象和PC参数。A2b不应把此处扩展成通用提交引擎重写；只需保证若该必经调用返回错误，不能丢失job的terminal/error通知。该错误分支是否可达仍需通过目标接口约束确认。
 
-### 33.8 remove计数的最小初始化与准入要求
+### 33.8 wait观察到last_task为空时的queue→dispatch竞态
+
+仅凭`last_task == NULL`不能证明job仍在todo_list。RK3566单核下，另一个job的IRQ完成路径会在IRQ上下文调用`rknpu_job_next()`；它可以在同步wait超时附近把该job从queue移入active slot，然后在锁外执行`rknpu_job_subcore_commit_pc()`。该函数在PC寄存器准备过程中才写入`job->last_task`，当前wait在锁外读取该指针。
+
+因此存在以下真实竞态：
+1. waiter在dispatch commit发布`last_task`前读到NULL；
+2. job此时已不在todo_list，wait的NULL分支扫描queue找不到它，返回`-EINVAL`；
+3. submitter进入普通abort；旧abort等待固定100ms后可能清active slot并free job，但该job可能已经启动硬件，而ret不是`-ETIMEDOUT`，故不会执行reset。
+
+A2b必须把“是否仍queued / 是否已active / commit是否仍inflight”作为一个同步决策：
+- 在`irq_lock`下检查queue node与active slot，不能用`last_task == NULL`代替位置判断。
+- 若仍queued，在同一临界区terminal-claim、unlink并扣task_num；锁外one-shot put IOMMU并结束，不reset。
+- 若已active且dispatch仍inflight，不能先清slot或释放publication；等待该job的dispatch提交路径退出，再重新检查提交结果和硬件启动状态。
+- 若确认commit已成功启动硬件，即使wait最初读到NULL，也必须走active timeout recovery；若commit以普通错误返回且硬件未启动，则走轻量终结。
+- `last_task`/启动状态的发布必须与wait的判定使用一致的`irq_lock`同步，避免无锁读取造成过期判断。
+
+这不是一般性的queued timeout reset问题，而是wait观察与queue→active dispatch之间的窄竞态；不要把所有queued timeout都升级为硬件reset。
+
+### 33.9 remove计数的最小初始化与准入要求
 
 upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的todo_list/job_done_wq，但没有job对象计数或remove waitqueue。若A2b采用device级job计数，必须在probe与任何DRM/misc入口注册前初始化计数和waitqueue。
 
