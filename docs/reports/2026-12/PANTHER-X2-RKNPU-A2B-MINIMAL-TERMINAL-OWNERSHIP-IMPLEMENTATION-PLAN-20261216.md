@@ -530,6 +530,8 @@ A2a schedule transformation在 `irq_lock` 下通过READY检查后增加 `schedul
 - dispatch计数必须在锁外commit完整返回后递减；当前0005满足这一点。
 - `synchronize_irq()` 必须在process context调用，不能由NPU IRQ handler自身调用；当前recovery_begin契约为process context。
 - handler在FREEZING分支只能ack并return，不能等待schedule/dispatch drain或reset completion。
+- 需要同时考虑schedule在`rknpu_iommu_domain_get_and_switch()`中的等待：不同domain且`iommu_domain_refcount`非零时，该函数会轮询等待，固定超时为`RKNPU_SWITCH_DOMAIN_WAIT_TIME_MS=6000 ms`。FREEZING期间IRQ不再释放active job的domain ref，因此等待中的schedule可能走满该6秒超时后才退出；这是有界恢复延迟，不是永久死锁。不得把它描述为无限等待。
+- 是否为该IOMMU等待增加recovery-aware提前退出，需先证明不引入`domain_lock`与`irq_lock`的反向嵌套；若不能用无锁/READ_ONCE方式安全实现，则保留现有6秒上限，不为缩短恢复时间扩大锁设计。
 
 若任一后续实现让IRQ handler等待recovery线程，或让schedule/dispatch等待reset_lock持有者完成，则上述顺序会形成死锁，必须重新审查。
 
