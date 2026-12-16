@@ -1277,6 +1277,14 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 此计数不能单独解决“已经进入ioctl但尚未执行job alloc”的通用DRM open-file并发remove问题；该问题不在本次范围内，不能声称此计数提供完整open-file生命周期保证。remove入口仍须先按DRM/misc现有注册契约停止新入口，再发布removing并排空已计数job。
 
+### 33.11 remove入口的实际DRM/misc边界
+
+固定upstream `rknpu_remove()`把`rknpu_drm_remove()`和`misc_deregister()`放在大量硬件资源释放之后；而`rknpu_drm_remove()`内部调用的是`drm_dev_unregister()`，不是`drm_dev_unplug()`。因此原顺序既没有在拆资源前停止新的DRM/misc入口，也不能把普通unregister误认为等待已进入的ioctl callback完成。
+
+A2b的最小正常remove顺序应先停止新的RKNPU submit入口，再发布device removing状态并排空已经计入的submit/job工作；job_count只覆盖已进入job准入点的对象，不自动覆盖尚未进入准入点的ioctl callback。若目标DRM core采用`drm_dev_unplug()`，其同步屏障只覆盖显式使用`drm_dev_enter()/exit()`的临界区；固定`drm_ioctl_kernel()`的unplug检查本身不是覆盖整个driver callback的锁。因此不能声称DRM unplug本身排空所有已进入或即将进入的submit callback。
+
+本项目不扩展为通用DRM open-file跨platform-remove生命周期支持。A2b必须明确正常remove的受支持前提：不允许在仍有旧DRM/misc file descriptor继续发起ioctl的情况下强制解绑设备；如果需要支持该场景，就超出当前最小terminal-ownership修复范围，必须另立设备对象/入口生命周期设计。常规无活跃ioctl的remove路径仍需在资源释放前注销入口、发布removing、排空已接纳job及release_work，再销毁power_off_wq和IOMMU domains。
+
 ### 33.10 FENCE_OUT错误终结必须signal fence
 
 已核实目标模块的 `Kbuild` 明确加入 `-DCONFIG_ROCKCHIP_RKNPU_FENCE`，因此fence代码不是未启用的可选分支，而是当前NB 6.1.194候选模块的实际编译路径。
