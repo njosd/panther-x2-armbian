@@ -1289,6 +1289,12 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 A2b必须修正为`ktime_us_delta(now, job->hw_commit_time) < (int64_t)timeout_ms * 1000`一类一致单位比较；同时先确认slot仍指向该job且已成功dispatch，不能把尚未启动的dispatching job按硬件运行超时处理。该修正只改变NONBLOCK提交前的超时判定，不改ABI timeout单位。
 
+### 33.15 已开始的最小代码实现：REQUIRED recovery retry gate
+
+已将`patches/rknpu/0005-add-recovery-freeze-primitives.patch`中的`rknpu_recovery_begin()`状态准入改为允许`READY`和`REQUIRED`进入`FREEZING`；`FREEZING`与`RESETTING`仍拒绝并发owner。这样reset失败后设备保持quarantine，但后续可由新owner重试，而不会永久卡在无法再次begin的状态。该改动不把普通soft_reset成功直接视为READY，也没有接入现有abort/timeout-clean路径。
+
+实现提交：`ce459ef637f3f7cfcad7c226a2e87990022590ce`；CI断言提交：`a7f23322675291783f4c54e03b139bc4c264dfbd`。对应NB 6.1.194 workflow Run #132（ID `49753866698`）正在排队，Run #131（ID `49753799696`）正在执行。该项目前仅是recovery基础设施的安全准入修正，尚不能宣称A2b terminal ownership已实现。
+
 ### 33.14 abort/timeout-clean不能把soft_reset的“未执行”当作成功
 
 A2a合成的`rknpu_job_abort()`和`rknpu_job_timeout_clean()`都直接调用`rknpu_soft_reset()`，随后不检查硬件是否真的完成reset就继续摘除job并释放/安排释放对象。固定wrapper存在两个返回0但没有执行reset的分支：`bypass_soft_reset`为true时直接返回0；`mutex_trylock(reset_lock)`失败时也直接返回0。若另一个recovery owner正在持有reset_lock，或reset被配置为bypass，调用者仍可能把硬件当作已停止，继续清slot、释放IOMMU ref和GEM对象，造成硬件仍访问已释放任务内存。
