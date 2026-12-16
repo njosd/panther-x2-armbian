@@ -19,7 +19,7 @@ are infrastructure only.
  src/include/rknpu_reset.h |  3 +++
  src/rknpu_drv.c           |  9 +++++++++
  src/rknpu_job.c           | 11 ++++++++++
- src/rknpu_reset.c         | 52 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/rknpu_reset.c         | 59 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
  5 files changed, 90 insertions(+), 4 deletions(-)
 
 diff --git a/src/include/rknpu_drv.h b/src/include/rknpu_drv.h
@@ -194,7 +194,13 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +	unsigned long flags;
 +	mutex_lock(&rknpu_dev->reset_lock);
 +	spin_lock_irqsave(&rknpu_dev->irq_lock, flags);
-+	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY) {
++	/*
++	 * A failed recovery leaves the device quarantined in REQUIRED.
++	 * Permit a later owner to retry; never admit a second concurrent
++	 * owner while FREEZING or RESETTING.
++	 */
++	if (rknpu_dev->recovery_state != RKNPU_RECOVERY_READY &&
++	    rknpu_dev->recovery_state != RKNPU_RECOVERY_REQUIRED) {
 +		spin_unlock_irqrestore(&rknpu_dev->irq_lock, flags);
 +		mutex_unlock(&rknpu_dev->reset_lock);
 +		return -EBUSY;
