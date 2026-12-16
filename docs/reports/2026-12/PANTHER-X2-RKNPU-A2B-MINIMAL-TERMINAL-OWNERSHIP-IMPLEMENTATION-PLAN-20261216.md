@@ -1218,7 +1218,7 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - `rknpu_job_done()`在PC段计数未到最后时，锁外直接继续提交下一段；最后一段先在irq_lock下清active slot并扣task_num，随后在锁外递减interrupt_count。最后一个core才执行IOMMU put、设置DONE/ret、signal fence、异步cleanup handoff和waiter wake。terminal state与slot detach目前不是一个原子动作。
 - `rknpu_job_abort()`入口无条件IOMMU put，随后按`!irq_entry`条件清slot/扣task_num，最后直接cleanup/free。它与IRQ完成没有统一terminal claim。
 - `rknpu_job_timeout_clean()`先在irq_lock外读取active slot和job时间戳；调用soft reset后才锁内摘除active/queue；active job和每个queued job都直接安排cleanup_work，没有区分同步/异步submitter，也没有统一扣减queued task_num。
-- `rknpu_job_wait()`在`last_task == NULL`分支会从todo_list unlink job，但没有扣减task_num；普通wait超时返回后由同步submitter进入abort。 需要精确区分queued-only与active timeout：当`last_task == NULL`时，`rknpu_job_wait()`从todo_list摘除job后返回`-EINVAL`，并不会返回`-ETIMEDOUT`；因此该路径不会按当前`rknpu_job_abort()`的timeout条件触发soft reset。实际缺陷是queue unlink未扣减`task_num`，而随后abort仍会无条件`iommu_domain_put()`并直接free。A2b应让该queue摘除与terminal claim、task_num扣减及IOMMU held标记one-shot claim在同一个irq_lock协议中完成，再由submitter在锁外释放相应资源；不触发硬件reset。只有`last_task`已存在且wait真正返回`-ETIMEDOUT`的active job才进入recovery freeze/reset。若job正从queue转入active，位置判定和detach必须由同一irq_lock协议串行化，并由dispatch_inflight/synchronize_irq屏障保护提交过程。
+- `rknpu_job_wait()`在`last_task == NULL`分支会从todo_list unlink job，但没有扣减task_num；普通wait超时返回后由同步submitter进入abort。 需要精确区分queued-only与active timeout：当`last_task == NULL`时，`rknpu_job_wait()`从todo_list摘除job后返回`-EINVAL`，并不会返回`-ETIMEDOUT`；因此该路径不会按当前`rknpu_job_abort()`的timeout条件触发soft reset。实际缺陷是queue unlink未扣减`task_num`，而随后abort仍会无条件`iommu_domain_put()`并直接free。A2b应让该queue摘除与terminal claim、task_num扣减及IOMMU held标记one-shot claim在同一个irq_lock协议中完成，再由submitter在锁外释放相应资源；不触发硬件reset。不能以`last_task`是否非NULL或`rknpu_job_wait()`返回值单独判定job是否active：wait超时时`last_task == NULL`分支会返回`-EINVAL`，即使job已从queue移入active slot但PC commit尚未发布last_task也是如此。只有在`irq_lock`下确认job仍queued，才能执行queued-only轻量摘除；若确认active，则必须等待该job的dispatch结果，成功启动后走active recovery，普通commit错误则轻量终结。若job正从queue转入active，位置判定和detach必须由同一irq_lock协议串行化，并由dispatch_inflight/synchronize_irq屏障保护提交过程。
 - `rknpu_submit()`的多个早退和完成出口直接调用`rknpu_job_free/cleanup/abort`，尚无submitter ref与publication ref分离。
 
 ### 33.4 IRQ与recovery实际状态
@@ -1256,16 +1256,16 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 仅凭`last_task == NULL`不能证明job仍在todo_list。RK3566单核下，另一个job的IRQ完成路径会在IRQ上下文调用`rknpu_job_next()`；它可以在同步wait超时附近把该job从queue移入active slot，然后在锁外执行`rknpu_job_subcore_commit_pc()`。该函数在PC寄存器准备过程中才写入`job->last_task`，当前wait在锁外读取该指针。
 
 因此存在以下真实竞态：
-1. waiter在dispatch commit发布`last_task`前读到NULL；
-2. job此时已不在todo_list，wait的NULL分支扫描queue找不到它，返回`-EINVAL`；
-3. submitter进入普通abort；旧abort等待固定100ms后可能清active slot并free job，但该job可能已经启动硬件，而ret不是`-ETIMEDOUT`，故不会执行reset。
+1. waiter的`wait_event_timeout()`到期后，在锁外读取`last_task == NULL`；
+2. job此时可能仍在todo_list，也可能已由`rknpu_job_next()`移入active slot并正在锁外执行PC commit；
+3. NULL分支扫描queue时若找到job，会unlink但不扣`task_num`；若没找到则仍返回`-EINVAL`，submitter进入普通abort；旧abort等待固定100ms后可能清active slot并free job，但该job可能已经启动硬件，而ret不是`-ETIMEDOUT`，故不会执行reset。
 
 A2b必须把“是否仍queued / 是否已active / commit是否仍inflight”作为一个同步决策：
 - 在`irq_lock`下检查queue node与active slot，不能用`last_task == NULL`代替位置判断。
 - 若仍queued，在同一临界区terminal-claim、unlink并扣task_num；锁外one-shot put IOMMU并结束，不reset。
 - 若已active且dispatch仍inflight，不能先清slot或释放publication；等待该job的dispatch提交路径退出，再重新检查提交结果和硬件启动状态。
 - 若确认commit已成功启动硬件，即使wait最初读到NULL，也必须走active timeout recovery；若commit以普通错误返回且硬件未启动，则走轻量终结。
-- `rknpu_job_subcore_commit_pc()`必须在写入PC启动寄存器前，在`irq_lock`下发布`first_task`、`last_task`、`int_mask`及dispatch结果；wait不能只读`last_task`。job从queue移入active slot时同时发布per-job dispatching状态；commit返回后在同一锁下发布dispatch结果并清dispatching，再唤醒该job的dispatch waiter。wait若发现job已active但dispatching仍为true，必须等该job的dispatch结果后重新检查；不能因`last_task == NULL`直接abort/free。若dispatch结果为成功但任务仍未完成，已超时的wait进入active recovery；若commit返回普通错误且未启动硬件，则轻量终结。dispatch-local kref覆盖commit锁外执行，active publication ref覆盖可能并发的IRQ handler。
+- job从queue移入active slot时，在同一`irq_lock`临界区发布per-job `DISPATCHING`状态，并取得dispatch-local kref；wait超时后若发现active+DISPATCHING，等待该job专属dispatch completion（commit在锁外执行，不能在irq_lock内等待），随后重新在锁内判定。`rknpu_job_subcore_commit_pc()`应在真正启动PC前准备并发布task指针/中断掩码，启动后由`rknpu_job_next()`在锁内发布`DISPATCHED`或`DISPATCH_FAILED`，完成dispatch completion并唤醒waiter。若commit成功且任务仍未完成，已超时wait进入active recovery；若commit返回普通错误且确认未启动硬件，则轻量终结。不能仅把last_task赋值挪到启动寄存器前就声称解决竞态；必须有明确的per-job dispatch状态和完成通知。dispatch-local kref覆盖commit锁外执行，active publication ref覆盖可能并发的IRQ handler。
 
 这不是一般性的queued timeout reset问题，而是wait观察与queue→active dispatch之间的窄竞态；不要把所有queued timeout都升级为硬件reset。
 
