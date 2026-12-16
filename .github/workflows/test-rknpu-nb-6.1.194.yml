@@ -192,6 +192,14 @@ jobs:
             --device-header rknpu/src/include/rknpu_drv.h \
             --output "$GITHUB_WORKSPACE/a2a-synthesized-runtime-source.txt"
 
+      - name: Upload A2a synthesized source snapshot immediately
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-a2a-synthesized-source
+          path: a2a-synthesized-runtime-source.txt
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Install ARM64 kernel build dependencies
         run: |
           sudo apt-get update
