@@ -3,7 +3,7 @@ name: RKNPU NB 6.1.194 real-config modpost check # A3a patch-apply/build validat
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/rknpu-a3a-recovery-primitives-20261215]
+    branches: [main, work/rknpu-a3a-recovery-primitives-20261215, work/rknpu-a2b-ci-20261216]
     paths:
       - '.github/workflows/test-rknpu-nb-6.1.194.yml'
       - 'config/panther-x2-6.1.194.config'
@@ -184,6 +184,25 @@ jobs:
             echo 'RK3566 schedule transformation retained multi-core core selection.'
             exit 1
           fi
+
+      - name: Apply A2b minimal terminal ownership patch
+        run: |
+          set -euxo pipefail
+          PATCH_B64="$GITHUB_WORKSPACE/patches/rknpu/0009-a2b-minimal-terminal-ownership.patch.xz.b64"
+          PATCH_XZ="$RUNNER_TEMP/0009-a2b-minimal-terminal-ownership.patch.xz"
+          PATCH="$RUNNER_TEMP/0009-a2b-minimal-terminal-ownership.patch"
+          test -s "$PATCH_B64"
+          base64 --decode "$PATCH_B64" > "$PATCH_XZ"
+          python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
+          echo "2f81af8ebe79216772a81b409b596c259570783fa051167c7bf406a39668ba45  $PATCH" | sha256sum --check
+          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount "$PATCH"
+          git -C rknpu diff --check
+          grep -Fq 'enum rknpu_job_state' rknpu/src/include/rknpu_job.h
+          grep -Fq 'rknpu_job_detach_locked' rknpu/src/rknpu_job.c
+          grep -Fq 'rknpu_job_release_work' rknpu/src/rknpu_job.c
+          grep -Fq 'rknpu_job_abort(job, true)' rknpu/src/rknpu_job.c
+          echo "A2b terminal ownership patch applied and source anchors verified."
 
       - name: Inventory A2b lifecycle ownership-sensitive paths
         run: |
