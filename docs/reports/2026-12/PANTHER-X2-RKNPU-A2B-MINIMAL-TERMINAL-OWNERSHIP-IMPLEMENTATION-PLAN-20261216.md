@@ -1243,3 +1243,19 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 
 **范围保持不变：** 只修RK3566正常单核submit/dispatch/IRQ/wait/recovery/cleanup/remove必经路径；不引入通用DRM open-file延迟销毁、全ioctl gate或多核架构重写。
 
+### 33.7 首次dispatch失败与PC continuation的终结边界
+
+进一步按upstream完整函数体核对后，需把两类提交路径分开：
+
+- `rknpu_job_subcore_commit()`先切换PC slave mode，再检查`RKNPU_JOB_PC`；非PC任务会设置`job->ret = -EINVAL`并返回。首次dispatch由`rknpu_job_schedule()`在`rknpu_job_next()`返回后读取`job->ret`，因此该错误会回到submitter。此时job已经从todo_list移到active slot并持有IOMMU引用，但不是硬件运行超时。A2b应通过普通terminal claim、active slot detach、task_num扣减及one-shot IOMMU put收尾；不触发soft reset。
+- 正常PC continuation发生在IRQ handler调用`rknpu_job_done()`后，由同一个IRQ上下文再次调用`rknpu_job_subcore_commit()`。recovery_begin先发布FREEZING，再执行`synchronize_irq()`；因此当前IRQ中的continuation会在该屏障返回前完成。active-slot publication reference必须持续覆盖整个IRQ handler，不能在FREEZING刚发布时提前释放。
+- continuation提交函数返回值目前未被`rknpu_job_done()`检查，但目标RK3566正常PC路径在首段提交成功后继续使用同一任务对象和PC参数。A2b不应把此处扩展成通用提交引擎重写；只需保证若该必经调用返回错误，不能丢失job的terminal/error通知。该错误分支是否可达仍需通过目标接口约束确认。
+
+### 33.8 remove计数的最小初始化与准入要求
+
+upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的todo_list/job_done_wq，但没有job对象计数或remove waitqueue。若A2b采用device级job计数，必须在probe与任何DRM/misc入口注册前初始化计数和waitqueue。
+
+准入与计数需在同一个`irq_lock`协议下闭合：job分配完成后、获得submitter初始引用前，检查device是否已进入removing；允许时增加job计数。remove在同一锁下发布removing，之后不允许新job被计入；此前已计入的job必须通过最终release callback递减并唤醒remove waiter。这样计数覆盖同步submitter、队列/active publication、cleanup及延迟release_work的整个job对象生命期，而不是只统计正在硬件执行的job。
+
+此计数不能单独解决“已经进入ioctl但尚未执行job alloc”的通用DRM open-file并发remove问题；该问题不在本次范围内，不能声称此计数提供完整open-file生命周期保证。remove入口仍须先按DRM/misc现有注册契约停止新入口，再发布removing并排空已计数job。
+
