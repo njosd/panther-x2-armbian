@@ -212,3 +212,17 @@ GEM/fence 最终 put 延迟到最后一个 job kref 消失后的 release worker�
 - 最后一个 kref put 即使发生在 hard IRQ，也只排队 release_work，不睡眠、不直接析构 GEM/fence。
 
 **状态：** 这是对前一版设计文档的必要安全性修订；尚未实现或编译验证。
+
+
+## 12. CI 实际应用链核对
+
+检查当前分支 `.github/workflows/test-rknpu-nb-6.1.194.yml` 与 `scripts/rknpu/apply-a2a-schedule.py` 后，确认：
+
+- CI 依次 apply 0001–0006。
+- 之后运行 `apply-a2a-job-header.py` 与 `apply-a2a-schedule.py`。
+- `apply-a2a-schedule.py` 本身包含 0007 当前所表达的 `schedule_done` 初始化、cleanup worker wait、schedule copyback/complete、queued 状态及 submit 分支转换。
+- CI 当前没有单独 `git apply 0007`；0007 patch 文件是并行保留的 patch 表达，但不是这条 CI 实际验证链的独立输入。
+
+因此此前“Run #119 SUCCESS”验证的是 CI 中 0006 + 两个 source transformation 的实际组合，而不是独立 apply 0007 文件。后续 A2b 的验收必须以 CI 真正运行的 patch/script 链为准，并避免把同一逻辑重复应用两次。
+
+另一个重要结论：现有 workflow 只对 A2a transformation 做 anchor/static assertions；尚无 A2b terminal-state、kref配对、deferred finalizer、timeout waiter行为检查。A2b 实现后必须明确新增这些验证步骤，再运行完整构建。
