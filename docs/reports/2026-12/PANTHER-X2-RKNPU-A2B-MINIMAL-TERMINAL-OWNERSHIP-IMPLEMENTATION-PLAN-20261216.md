@@ -420,3 +420,70 @@ A2b必须增加针对生成后的`rknpu_job.c`与header的静态检查，并增�
 现在已明确当前合成源码并没有任何完整的job对象引用保护；A2a提供的是私有args、schedule/recovery互斥及schedule/cleanup屏障，不是完整生命周期修复。
 
 因此A2b应作为一次完整的`rknpu_job.c`生命周期改造提交，配套job header字段和CI检查；不能拆成“先给job加kref”或“先让cleanup worker refcount化”的半成品。优先保持原有函数与机制，围绕发布、终结和释放点做最小改动。
+
+
+## 16. IRQ completion 与 PC continuation 的关键竞态：实现约束
+
+本轮重新逐行检查固定 upstream 的 `rknpu_job_done()`、`rknpu_job_subcore_commit_pc()`、`rknpu_irq_handler()`，并对照当前0004/0005/0006合成路径。确认以下竞态必须在A2b行为补丁中解决。
+
+### 16.1 PC中间段提交不能只检查一次状态
+
+原版 `rknpu_job_done()` 在锁外递增 `submit_count[core]`。若尚未达到最后一段门槛，就直接调用 `rknpu_job_subcore_commit()`，重新编程PC寄存器并启动下一段任务。
+
+可能的交错：
+1. IRQ handler确认当前段status有效，准备处理job。
+2. timeout-clean开始recovery freeze，并赢得 LIVE→ABORTING。
+3. IRQ路径继续执行中间段分支，调用 `rknpu_job_subcore_commit()`，对已进入ABORTING的job重新写PC寄存器。
+4. reset与新一段硬件提交发生交错，破坏“freeze后不再向硬件派发”的保证。
+
+因此A2b不能在IRQ入口无条件terminal claim（会误杀PC中间段），也不能只在最后一段才检查状态。每次IRQ处理必须在状态/所有权协议下决定“继续PC下一段”还是“终止/忽略”；对中间段，必须在允许寄存器提交的临界协议内确认job仍是LIVE且仍拥有active slot，并保证timeout不能在确认后、实际寄存器提交前完成freeze/reset。由于PC寄存器提交可能需要多个MMIO写，不能简单把整个提交函数搬入spinlock；需要用dispatch/IRQ inflight屏障或专用commit-inflight计数，让recovery freeze先阻止新continuation，再等待已获准的continuation完成，最后再reset。
+
+### 16.2 最后一段完成的slot detach与terminal claim必须原子化
+
+原版在最后一段路径中：
+- 先在 `irq_lock` 下清 `subcore_data->job` 并扣task_num；
+- 解锁后再递减 `interrupt_count`；
+- 归零后才释放IOMMU ref、设置DONE/ret、signal fence和唤醒waiter。
+
+这留下slot已经为空、job尚未完成terminal状态迁移的窗口。此时另一路timeout/recovery可能认为active slot无job，而job仍在IRQ路径继续访问；或者新job被dispatch进slot，而旧job仍在做terminal处理。
+
+A2b应在同一个 `irq_lock` 临界区中：
+- 确认这是最后一个必要core/最后一段；
+- claim LIVE→COMPLETING；
+- detach active slot并扣accounting；
+- test-and-clear IOMMU ownership；
+- 发布completion结果的状态/标记。
+
+随后在锁外执行domain_put、fence signal及waiter wakeup。对于RK3566单核，唯一core使判断更简单，但仍不能把“slot为空”与“job已终结”分成两个可竞争步骤。
+
+### 16.3 IRQ-local引用必须覆盖所有锁外访问
+
+0004把status读取和job字段验证移到 `irq_lock` 内，修复了invalid IRQ提前写 `irq_entry` 的问题；但A2b仍需在锁内取得IRQ-local kref。该引用覆盖：
+- 锁外清中断；
+- `int_status`/PC段处理；
+- `rknpu_job_done()`；
+- 后续dispatch或错误出口。
+
+当status有效但job状态已不是LIVE时，handler只能ack中断并退出，不得调用PC continuation或完成逻辑。无job/invalid status/recovery非READY/有效job等所有分支均须有明确的IRQ-local引用配对（只有成功取得引用的分支才put）。
+
+### 16.4 Recovery freeze屏障应覆盖PC continuation
+
+当前0005的 `dispatch_inflight` 只在 `rknpu_job_next()` 锁外commit期间计数；它不覆盖IRQ触发的PC中间段 continuation。故当前freeze等待dispatch_inflight归零，并不能证明没有IRQ路径正在重新提交PC段。
+
+A2b/A3b需为PC continuation增加最小必要的inflight保护，或将其纳入已有IRQ-local inflight协议。freeze顺序应为：
+1. 在锁内发布FREEZING，拒绝新schedule和新PC continuation；
+2. 等待已获准的dispatch与PC continuation退出；
+3. synchronize唯一NPU IRQ；
+4. 再进入RESETTING并执行硬件reset。
+
+不得以 `synchronize_irq()` 单独替代PC continuation计数：IRQ handler若在调用同步点之前已退出，但把PC提交委托给其他上下文，仍需要独立屏障。当前固定路径是handler内同步调用continuation，故一个准确覆盖handler整个有效处理区间的IRQ inflight计数可满足要求；若实现仍完全在hard IRQ内执行，必须确保计数从取得job引用前后正确建立并在所有出口递减。
+
+### 16.5 本项结论
+
+这是A2b实现的阻断项。若只做terminal state/kref而不收敛“PC中间段继续提交”与“recovery freeze”之间的竞争，仍可能在reset期间向硬件写入新任务。必须在行为补丁和CI中明确覆盖：
+- IRQ有效status与LIVE状态检查；
+- PC中间段不terminal claim；
+- PC continuation获准/拒绝；
+- freeze等待已获准continuation退出；
+- 最后一段完成时原子terminal claim + slot detach；
+- IRQ-local引用每个出口配对。
