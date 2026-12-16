@@ -48,6 +48,8 @@ jobs:
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
           grep -Fq 'job->irq_entry[core_index] = true;' rknpu/src/rknpu_job.c
           grep -Fq 'RKNPU_RECOVERY_FREEZING' rknpu/src/rknpu_reset.c
+          grep -Fq 'rknpu_dev->recovery_state != RKNPU_RECOVERY_REQUIRED' rknpu/src/rknpu_reset.c
+          grep -Fq 'RKNPU_RECOVERY_REQUIRED) {' rknpu/src/rknpu_reset.c
           grep -Fq 'dispatch_inflight' rknpu/src/rknpu_job.c
           grep -Fq 'rknpu_dev->soft_reseting ||' rknpu/src/rknpu_job.c
           grep -Fq 'synchronize_irq(rknpu_dev->npu_irq)' rknpu/src/rknpu_reset.c
