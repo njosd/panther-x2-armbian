@@ -211,13 +211,22 @@ jobs:
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
           aarch64-linux-gnu-gcc --version
 
+      - name: Restore reusable NB 6.1.194 kernel build tree
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: kernel
+          key: rknpu-nb-6.1.194-kernel-617de09a-gcc14-${{ hashFiles('config/panther-x2-6.1.194.config', 'patches/kernel/0001-pcie-mhi-make-qca-nss-integration-explicit.patch') }}
+
       - name: Check out exact NB kernel source
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         run: |
           git clone --filter=blob:none https://github.com/unifreq/linux-6.1.y.git kernel
           git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
           test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
 
       - name: Apply scoped vendor MHI NSS compatibility patch
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         working-directory: kernel
         run: |
           set -euxo pipefail
@@ -234,6 +243,7 @@ jobs:
           echo "Vendor MHI source retained; QSDK NSS callback dependency is opt-in only."
 
       - name: Configure and build the exact NB kernel with Panther X2 config
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         working-directory: kernel
         run: |
           set -euxo pipefail
@@ -257,9 +267,27 @@ jobs:
           test -s Module.symvers
           grep -q 'drm_gem_shmem' Module.symvers
 
+      - name: Validate reusable kernel build tree
+        run: |
+          set -euxo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          test "$(make -s -C kernel ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "6.1.194-legacy-rockchip64"
+          test -s kernel/.config
+          test -s kernel/Module.symvers
+          test -s kernel/include/generated/autoconf.h
+          test -s kernel/arch/arm64/boot/Image
+          test -s kernel/scripts/mod/modpost
+          grep -q 'drm_gem_shmem' kernel/Module.symvers
+          grep -Fq '#ifdef CONFIG_QCA_NSS_DRV' kernel/drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
+          cp kernel/.config nb-6.1.194-real.config
+          if [ "${{ steps.kernel-cache.outputs.cache-hit }}" = "true" ]; then
+            printf 'Reused cached NB kernel build tree; full kernel build skipped.\\n' > rknpu-nb-6.1.194-build.log
+          fi
+
       - name: Compile RKNPU module with strict modpost
         run: |
           set -euxo pipefail
+          exec > >(tee -a "$GITHUB_WORKSPACE/rknpu-nb-6.1.194-build.log") 2>&1
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           export LOCALVERSION=-legacy-rockchip64
