@@ -62,25 +62,24 @@ A2b 不应重写 submit/wait/IRQ/queue/workqueue。应在现有 `rknpu_job.c` �
 job 采用一个初始 submitter 引用和少量实际必要的临时引用：
 - 分配：初始 ref 属于 submitter。
 - queue/active publication：入队前取得一个 publication ref；queue→active 在同一 irq_lock 临界区转移，不增减 ref。
-- IRQ：在锁内从 active slot 取得 job 时执行 `kref_get_unless_zero()`；handler 完全退出前 put。
+- IRQ：不单独增加IRQ-local kref。active-slot publication ref覆盖handler；abort/recovery必须先freeze并`synchronize_irq(npu_irq)`，之后才允许detach并释放publication ref。
 - dispatch：`rknpu_job_next()` 从 queue 取出并在锁外 commit 时持有独立 local ref；commit 路径结束 put。
 - cleanup work：只有 one-shot 成功排队前取得 work ref；worker结束 put。
 - timeout：锁内取得 active/queue job 的 local ref，锁外 reset/处理期间持有。
 - quarantine：保留 publication ref 或显式增加 quarantine ref，直至硬件已停止且资源清理完成。
 - submitter：同步 submit 在 wait/copyback/abort 全部结束后 put；NONBLOCK submit 在 schedule/copyback/最终不再读取 job 后 put。
 
-`kref_put()` 不在持有 spinlock 时执行。kref release callback 只做 `kfree(job)`；GEM object/fence 由 terminal owner 在可睡眠上下文按一次性资源清理流程释放，避免 hard IRQ 中最后一次 put 触发复杂析构。
+`kref_put()` 不在持有spinlock时执行。最后一个put的release callback只排入内嵌`release_work`；worker在可睡眠上下文执行唯一GEM put、fence put及`kfree(job)`，确保task buffer覆盖所有job引用者的生命周期。
 
 ## 4. 三条竞争路径如何汇合
 
 ### 4.1 IRQ 正常完成 vs timeout/abort
-1. IRQ 在锁内取 active job 并取得 IRQ-local ref。
-2. IRQ 读取 status；invalid status 不调用 done。
-3. 对有效 status，IRQ 在锁内尝试 LIVE → COMPLETING，并确认 slot 仍属于该 job。
-4. 若 claim 失败（timeout 已 ABORTING/QUARANTINED），IRQ 只清中断并退出，不调用 done/PC continuation。
-5. 若 claim 成功，按原有完成逻辑更新 task accounting、清 active slot、释放一次 IOMMU ref、signal fence、唤醒 waiter 或安排 NONBLOCK cleanup。
-6. IRQ local ref 在 handler 完全退出时 put。
-7. timeout 若先 claim ABORTING，IRQ 不得再完成；IRQ 若先 claim COMPLETING，timeout 必须观察到并跳过 reset/abort/free。
+1. IRQ在`irq_lock`下读取active slot并验证status/recovery状态；publication ref在handler退出前保持有效。
+2. PC中间段只在锁内确认job仍为LIVE且拥有slot，锁外执行原PC continuation；中间段不做terminal claim。
+3. 最后一段在同一`irq_lock`临界区竞争LIVE→COMPLETING，并原子完成slot detach、accounting扣减及IOMMU ownership test-and-clear。
+4. timeout若先claim ABORTING，IRQ不得完成或继续PC；IRQ最后段若先claim COMPLETING，timeout不得reset/abort/free。
+5. 锁外执行唯一IOMMU put、fence signal及waiter通知。publication ref只有在唯一终结者detach且必要IRQ同步屏障完成后才释放。
+6. 外部abort/recovery必须先FREEZING、drain dispatch/schedule并`synchronize_irq()`，然后才能detach active slot；不需要重复增加IRQ-local kref。
 
 注意：PC 分段任务的中间 IRQ 不应提前 terminal claim。应保留原 `submit_count` 逻辑；只有确认最后一个 task/最后一次中断时才进行 terminal claim。中间段仅持 IRQ-local ref，并在重新验证 job 仍为 LIVE/active 后调用原 PC continuation。
 
@@ -240,11 +239,11 @@ GEM/fence 最终 put 延迟到最后一个 job kref 消失后的 release worker�
 - 只有该 core 最后一段 IRQ 才清除 active slot、扣减 task accounting。
 - 对 RK3566 单 core，`interrupt_count` 最终归零时才释放 IOMMU ref、置 DONE、signal fence、唤醒 waiter。
 
-所以 A2b 不能在 IRQ handler 入口就把 job 标为 COMPLETING。必须先在 IRQ handler 锁内取得 IRQ-local 引用，完成 status 验证，再由 `rknpu_job_done()` 在“本 core 最后一段任务”分支中竞争 terminal claim。中间 PC IRQ只能持有/释放 IRQ-local ref并继续原有 PC commit，不能改变 LIVE 状态。
+所以A2b不能在IRQ入口无条件claim COMPLETING。有效status后由现有`irq_lock`串行化段次判断和terminal claim；active-slot publication ref覆盖handler。中间PC IRQ保持LIVE并继续原PC commit，最后一段才claim COMPLETING。
 
-### 13.2 IRQ handler 的局部引用边界
+### 13.2 IRQ handler 的对象存活边界
 
-原 handler 在 `irq_lock` 下读取 `subcore_data->job`，随后锁外读取/写入 job 的 `int_status` 并调用 `rknpu_job_done()`。active-slot 引用可能被 timeout/recovery 路径摘除，因此 A2b 必须在读取 slot 的同一临界区取得 IRQ-local kref；所有出口（无 slot、invalid status、有效 IRQ及错误路径）均需配对 put。
+原handler在`irq_lock`下读取active slot，随后锁外处理status并调用`rknpu_job_done()`。A2b不另加IRQ-local kref：active slot持有publication ref；任何外部abort/recovery必须先发布FREEZING、drain dispatch/schedule并`synchronize_irq(npu_irq)`，同步完成后才允许detach并释放publication ref。正常IRQ完成由当前handler自身执行slot detach，terminal claim由`irq_lock`串行化。
 
 当前固定 upstream 先设置 `irq_entry[core]` 再验证 IRQ status。invalid status 会直接返回，未清除此标记。该点必须与 terminal claim/slot detach 一并处理；不能让旧布尔标记继续决定是否可以 detach。
 
@@ -308,7 +307,7 @@ A2b 应保留这对 get/put 的语义，把唯一 GEM put移至最后一个 job 
 | Submitter | job_alloc成功，初始ref=1 | sync：wait/copyback/错误处理全部结束；async：ABI copyback与worker handoff完成 | 覆盖submit所有job/args访问 |
 | Queue/publication | LIVE job准备入队且schedule确定可提交时，在发布前get | 正常完成或成功abort时，从queue/slot detach后put；reset失败则转为quarantine ref | queue→slot仅转移，不重复get/put |
 | Dispatch-local | job_next在锁内从queue取出并准备锁外commit时get | commit函数完全返回后put | 不得依赖slot ref覆盖锁外commit |
-| IRQ-local | IRQ在锁内读取active slot且成功get_unless_zero | handler所有出口 | status验证前不得设置可影响detach的旧irq_entry标记 |
+| IRQ-local | 不单独设置 | 由active-slot publication ref覆盖handler；外部detach前必须`synchronize_irq()` | 避免重复引用；若未来出现绕过barrier的detach路径再重新评估 |
 | Timeout-local | timeout-clean在锁内读active slot并get_unless_zero | timeout/reset/复查流程全部结束 | 不允许锁外裸指针后再get |
 | Cleanup-work | 唯一cleanup handoff helper在确认job可异步收尾后get | worker完成后put | 先get再schedule_work；排队失败不能丢引用 |
 | Quarantine | LIVE→ABORTING后、执行可能失败的硬件恢复前，取得/保留独立ref | 只有未来证明硬件已停止且资源可安全回收时 | 当前实现阶段没有自动释放条件；reset失败必须永久保留至受控恢复/设备销毁协议 |
@@ -396,9 +395,8 @@ A2b必须把所有这些出口改为明确的引用释放/terminal handoff，最
 0004已把invalid-status检查移到设置 `irq_entry` 之前，并在status为0时返回 `IRQ_NONE`。这修复了旧handler在无效/共享中断上提前设置irq_entry的特定缺陷。
 
 但A2b仍需：
-- IRQ读取active slot时取得local ref；
-- 对有效status的job在进入锁外完成路径前保持引用；
-- 对slot在status读取期间被abort路径claim的竞争重新验证LIVE/active ownership；
+- active-slot publication ref覆盖handler；外部abort/recovery必须先freeze并`synchronize_irq()`再detach/put；
+- 对有效status的job在进入锁外完成路径前确认LIVE/active ownership；
 - 让`irq_entry`不再作为terminal detach的所有权判据，或确保其语义不与状态claim冲突。
 
 ### 15.6 workflow当前验收能力不足
@@ -456,21 +454,15 @@ A2b应在同一个 `irq_lock` 临界区中：
 
 随后在锁外执行domain_put、fence signal及waiter wakeup。对于RK3566单核，唯一core使判断更简单，但仍不能把“slot为空”与“job已终结”分成两个可竞争步骤。
 
-### 16.3 IRQ-local引用必须覆盖所有锁外访问
+### 16.3 IRQ handler 的存活保障与状态授权
 
-0004把status读取和job字段验证移到 `irq_lock` 内，修复了invalid IRQ提前写 `irq_entry` 的问题；但A2b仍需在锁内取得IRQ-local kref。该引用覆盖：
-- 锁外清中断；
-- `int_status`/PC段处理；
-- `rknpu_job_done()`；
-- 后续dispatch或错误出口。
-
-当status有效但job状态已不是LIVE时，handler只能ack中断并退出，不得调用PC continuation或完成逻辑。无job/invalid status/recovery非READY/有效job等所有分支均须有明确的IRQ-local引用配对（只有成功取得引用的分支才put）。
+0004把status读取和job字段验证移到`irq_lock`内，修复invalid IRQ提前写`irq_entry`的问题。A2b不增加IRQ-local kref：active-slot publication ref在handler退出前保持；任何外部abort/recovery都必须先freeze并`synchronize_irq()`，之后才可detach/put。有效status仍需在`irq_lock`下确认job为LIVE且slot归属匹配；非LIVE、无job、invalid status或recovery非READY时只ack并退出，不得进入PC continuation或完成逻辑。
 
 ### 16.4 Recovery freeze屏障应覆盖PC continuation
 
 当前0005的 `dispatch_inflight` 只在 `rknpu_job_next()` 锁外commit期间计数；它不覆盖IRQ触发的PC中间段 continuation。故当前freeze等待dispatch_inflight归零，并不能证明没有IRQ路径正在重新提交PC段。
 
-A2b/A3b需为PC continuation增加最小必要的inflight保护，或将其纳入已有IRQ-local inflight协议。freeze顺序应为：
+PC continuation保持在同步IRQ handler调用链内，由`synchronize_irq()`覆盖；不增加IRQ-local inflight或独立continuation计数。freeze顺序应为：
 1. 在锁内发布FREEZING，拒绝新schedule和新PC continuation；
 2. 等待已获准的dispatch与PC continuation退出；
 3. synchronize唯一NPU IRQ；
@@ -486,7 +478,7 @@ A2b/A3b需为PC continuation增加最小必要的inflight保护，或将其纳�
 - PC continuation获准/拒绝；
 - freeze等待已获准continuation退出；
 - 最后一段完成时原子terminal claim + slot detach；
-- IRQ-local引用每个出口配对。
+- publication ref持续覆盖handler；外部detach前必须`synchronize_irq()`。
 
 
 ## 17. Recovery屏障复核：IRQ同步足够覆盖PC continuation，但schedule drain缺失
@@ -641,9 +633,9 @@ A2b只需明确以下规则，不另造一套waiter状态机：
 
 有效IRQ处理在持有 `irq_lock` 时，必须完成以下短操作：
 1. 验证当前active job仍是LIVE且recovery仍允许处理；
-2. 取得IRQ-local job引用；
-3. 更新该job的本段完成计数，并判断这是PC中间段还是最后一段；
-4. 中间段：记录“continuation已获准/inflight”，然后释放锁；锁外执行原有 `rknpu_job_subcore_commit()`；完成后递减continuation计数并唤醒recovery waiter；
+2. 依赖active-slot publication ref保持job存活，不另取IRQ-local ref；
+3. 在锁内更新该job的本段完成计数并判断PC中间段或最后一段；
+4. 中间段：在锁内确认LIVE并获准continuation，随后锁外执行原有`rknpu_job_subcore_commit()`；handler保持执行直至该提交返回，由`synchronize_irq()`覆盖该区间；
 5. 最后一段：在锁内claim LIVE→COMPLETING，并同时detach slot、扣task_num、one-shot摘取IOMMU ref ownership；锁外执行domain_put、DONE/ret、fence signal和waiter wake。
 
 这里的continuation计数只覆盖“已获准但尚未完成的PC寄存器提交”，不是通用IRQ inflight。recovery在锁内发布FREEZING后等待该计数归零，再synchronize_irq。若选择让整个有效IRQ handler由synchronize_irq覆盖，也可以省去continuation计数，但必须保证terminal段次判定与FREEZING的授权检查处于同一个irq_lock临界区，且handler在锁外continuation完成前不退出。**两种屏障只能选一种，优先使用现有synchronize_irq覆盖整个handler，避免额外计数。**
@@ -657,7 +649,7 @@ timeout/abort必须在同一 `irq_lock` 下尝试LIVE→ABORTING：
 
 ### 20.4 waiter读取结果的安全边界
 
-IRQ最后段在锁外写DONE/ret并唤醒waiter。submitter object ref必须持续到wait/copyback完成；IRQ-local ref持续到handler退出；发布引用在terminal detach后由唯一owner释放。这样即使IRQ先完成并唤醒waiter，submitter仍可安全读取job args和 `last_task->int_status`。GEM资源最终put仍应在可睡眠release worker执行，不能在hard IRQ最后一个kref_put时析构。
+IRQ最后段在锁外写DONE/ret并唤醒waiter。submitter ref持续到wait/copyback完成；active-slot publication ref覆盖handler；terminal detach后由唯一owner释放publication ref。这样waiter仍可安全读取job args和`last_task->int_status`。GEM资源最终put由最后一个job kref触发release_work执行。
 
 ### 20.5 不扩大范围的实现约束
 
