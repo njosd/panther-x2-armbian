@@ -3,7 +3,7 @@ name: RKNPU NB 6.1.194 real-config modpost check # A3a patch-apply/build validat
 on:
   workflow_dispatch:
   push:
-    branches: [main, work/rknpu-a3a-recovery-primitives-20261215, work/rknpu-a2b-ci-20261216]
+    branches: [main, work/rknpu-a3a-recovery-primitives-20261215, work/rknpu-a2b-ci-20261216, work/rknpu-a2b-combined-ci-20261217]
     paths:
       - '.github/workflows/test-rknpu-nb-6.1.194.yml'
       - 'config/panther-x2-6.1.194.config'
@@ -204,12 +204,32 @@ jobs:
           grep -Fq 'rknpu_job_abort(job, true)' rknpu/src/rknpu_job.c
           echo "A2b terminal ownership patch applied and source anchors verified."
 
+      - name: Apply A2b IRQ and quarantine lifecycle fixes (0010+0011)
+        run: |
+          set -euxo pipefail
+          PATCH_B64="$GITHUB_WORKSPACE/patches/rknpu/0010-0011-a2b-combined-lifecycle-fixes.patch.xz.b64"
+          PATCH_XZ="$RUNNER_TEMP/0010-0011-a2b-combined-lifecycle-fixes.patch.xz"
+          PATCH="$RUNNER_TEMP/0010-0011-a2b-combined-lifecycle-fixes.patch"
+          test -s "$PATCH_B64"
+          base64 --decode "$PATCH_B64" > "$PATCH_XZ"
+          python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
+          echo "a2b0be3ae542c51bbe0181bb3ff5a912412cd03457c9f4fe4b8382e73610e91e  $PATCH" | sha256sum --check
+          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount "$PATCH"
+          git -C rknpu diff --check
+          grep -Fq 'kref_get(&job->refcount);' rknpu/src/rknpu_job.c
+          grep -Fq 'rknpu_job_free(job);' rknpu/src/rknpu_job.c
+          grep -Fq 'LIST_HEAD(quarantined_jobs);' rknpu/src/rknpu_job.c
+          grep -Fq 'rknpu_job_signal_fence(entry, entry->ret);' rknpu/src/rknpu_job.c
+          grep -Fq 'complete_all(&entry->terminal_done);' rknpu/src/rknpu_job.c
+          echo "Combined 0010+0011 patch applied; IRQ reference and quarantine terminal anchors verified."
+
       - name: Inventory A2b lifecycle ownership-sensitive paths
         run: |
           set -euxo pipefail
           python3 scripts/rknpu/audit-a2b-lifecycle.py --driver rknpu/src/rknpu_drv.c --gem rknpu/src/rknpu_gem.c rknpu/src/rknpu_job.c
 
-      - name: Export exact A2a synthesized runtime source
+      - name: Export exact A2b combined synthesized runtime source
         run: |
           set -euxo pipefail
           python3 scripts/rknpu/export-a2a-runtime-source.py \
@@ -221,18 +241,18 @@ jobs:
             --device-header rknpu/src/include/rknpu_drv.h \
             --output "$GITHUB_WORKSPACE/a2a-synthesized-runtime-source.txt"
 
-      - name: Upload A2a synthesized source snapshot immediately
+      - name: Upload A2b combined synthesized source snapshot immediately
         uses: actions/upload-artifact@v4
         with:
-          name: rknpu-a2a-synthesized-source
+          name: rknpu-a2b-combined-synthesized-source
           path: a2a-synthesized-runtime-source.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload exact post-A2a driver source files
+      - name: Upload exact post-A2b-combined driver source files
         uses: actions/upload-artifact@v4
         with:
-          name: rknpu-a2a-exact-driver-sources
+          name: rknpu-a2b-combined-exact-driver-sources
           path: |
             rknpu/src/rknpu_job.c
             rknpu/src/rknpu_reset.c
