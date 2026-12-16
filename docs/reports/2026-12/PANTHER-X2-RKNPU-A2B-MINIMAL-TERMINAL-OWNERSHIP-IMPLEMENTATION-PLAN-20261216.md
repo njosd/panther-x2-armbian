@@ -576,3 +576,47 @@ PC continuation仍由hard IRQ handler同步执行，最后的 `synchronize_irq()
 - **已验证（已有CI基线）：** Run #119通过，commit `4c441d997eebdeb14c2b7c907889d655150a30d8`，但它验证的是当时整条patch/脚本构建链；不是实机运行验证。
 - **未验证：** recovery begin/finish尚未接入实际timeout abort终结路径，故尚未验证真实reset期间的全生命周期行为。
 - **行动：** 不制作重复的schedule drain补丁，不改当前等待顺序。下一步转向同步wait timeout与submit abort的owner交接审计。
+
+
+## 19. 同步wait timeout与submit abort交接审计
+
+固定对象：upstream `src/rknpu_job.c@a8792fe6b633f90cf2c6808267cac327537ab4cf`，结合0006/A2a实际submit变换。静态审计，无行为补丁。
+
+### 19.1 同步submit的实际收尾规则
+
+同步分支仍由submitter持有job并负责最终收尾：
+- schedule未成功入队：copyback后直接释放job；
+- schedule已入队且wait成功：copyback后正常cleanup；
+- schedule已入队但wait或schedule返回错误：copyback后进入 `rknpu_job_abort()`。
+
+因此，同步job不能像NONBLOCK job那样直接交给cleanup_work。waiter仍需要读取job结果、`last_task`、`int_status`及args输出；必须由submitter在wait结束后完成copyback并释放其持有的对象引用。
+
+### 19.2 wait的三个重要返回场景
+
+1. **正常完成：** wait condition因 `RKNPU_JOB_DONE` 满足，检查DONE后返回0；submitter正常cleanup。
+2. **真正等待超时：** `wait_event_timeout()`返回0，经过最多三轮等待后进入超时分支；若存在last_task，读取PC task status并返回 `-ETIMEDOUT`。submitter将 `job->ret` 设为该错误，再调用abort；旧abort因此尝试soft reset。
+3. **被soft_reseting唤醒：** wait condition也包含 `rknpu_dev->soft_reseting`。若因reset唤醒但job尚未DONE，wait函数不会把它当作成功，而是返回 `-EINVAL`。submitter随后进入abort；由于ret不是 `-ETIMEDOUT`，旧abort只做旧清理，不会发起reset。
+
+第三种场景是关键的owner交接点：如果未来recovery_begin设置soft_reseting并唤醒waiter，不能让submitter再独立执行旧abort并释放IOMMU/job资源。recovery owner必须先决定该job的terminal状态；waiter只能在醒来后读取结果、copyback并释放自己的object reference，不能二次终结job。
+
+### 19.3 当前wait本身还有两个不应扩大处理的边界
+
+- `last_task`在wait结束后从job读取，随后访问 `last_task->int_status`；IRQ完成路径可能已唤醒waiter。A2b必须保证waiter的job/GEM对象引用覆盖这段读取，且GEM最后put延后到可睡眠release worker。
+- `job->last_task`和超时状态采样并非一个原子terminal判定。不能仅凭wait返回 `-ETIMEDOUT` 就认定timeout赢得terminal ownership；必须在统一terminal锁内检查当前state并claim LIVE→ABORTING。若IRQ已先claim COMPLETING，timeout只能观察最终结果，不得再detach/put/free。
+
+### 19.4 最小交接规则
+
+A2b只需明确以下规则，不另造一套waiter状态机：
+- 同步submitter始终持有submitter object ref，负责wait、ABI copyback，最后put。
+- IRQ完成或timeout/recovery只有一个terminal owner，负责LIVE→COMPLETING/ABORTING的唯一迁移、queue/slot/accounting detach及IOMMU ref one-shot释放。
+- recovery冻结唤醒同步waiter时，waiter不得因 `-EINVAL` 自动执行旧abort；应观察terminal state，若仍由recovery持有终结权，只返回/等待其结果并完成copyback。
+- 只有terminal owner已成功完成abort且硬件/IOMMU安全后，才允许释放发布引用；reset失败进入QUARANTINED，不能由waiter清理资源。
+- NONBLOCK仍由唯一cleanup worker承担其submitter handoff后的object ref；同步路径不安排cleanup_work。
+
+### 19.5 结论
+
+**已确认：** soft_reseting是wait condition；reset唤醒但未DONE会返回`-EINVAL`，同步submitter随后进入旧abort；旧abort对该错误不会再次reset，却会直接释放IOMMU ref并cleanup job。这与未来recovery owner接管终结权的模型冲突。
+
+**设计要求：** A2b必须把同步submitter的“wait/copyback/object put”与“terminal abort/资源detach”分开。无需增加复杂的waiter状态机，也不能让waiter和recovery各自调用abort。
+
+**未验证：** 目前recovery API尚未接入abort路径，以上是静态调用链推演，不是运行时竞态复现。
