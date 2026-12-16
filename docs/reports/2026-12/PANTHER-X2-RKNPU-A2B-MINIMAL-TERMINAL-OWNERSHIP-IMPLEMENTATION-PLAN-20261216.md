@@ -166,3 +166,49 @@ job 采用一个初始 submitter 引用和少量实际必要的临时引用：
 - 设计判断：用精简 terminal state + kref覆盖实际执行上下文；保留原有控制流和硬件机制。
 - 未验证：新生命周期行为、reset/recovery运行时正确性、实机重复推理与复位可靠性。
 - 尚未实现：本文所有 A2b行为修复。
+
+
+## 11. 关键修订：GEM / fence 资源必须跟随最后一个 job 引用
+
+再次沿固定源码的真实访问点核对后，原第 3.2 节“terminal owner 在可睡眠上下文释放 GEM/fence，kref release callback 只 kfree”还不够严谨，需要修订：
+
+- 同步 waiter 在 IRQ 完成后仍可能通过 `job->last_task` 读取 `last_task->int_status`；`last_task` 指向 GEM task buffer。
+- 同步 submitter 在 `rknpu_job_wait()` 返回后仍可能读取 job args/ret 并完成 ioctl copyback。
+- 因此 IRQ terminal claim 后立即 `rknpu_gem_object_put()`，即使 job 结构体仍由 submitter kref 保活，也可能使 waiter 访问已释放的 GEM backing memory。
+- fence 对象同样应维持 job-owned 引用，直至所有可能访问 job/fence 的执行上下文引用结束；signal 与 final put 是两件事。
+
+### 11.1 推荐的最小安全析构方式
+
+给 job 增加一个专用的 `release_work`（或等价 deferred finalizer）：
+
+1. 所有执行上下文结束后，最后一个 `kref_put()` 调用 release callback。
+2. release callback **不直接释放 GEM/fence，也不直接 kfree**；只把内嵌 `release_work` 排入系统 workqueue。
+3. release worker 在可睡眠上下文中：
+   - 释放 job 持有的 GEM object ref；
+   - 对仍持有的 fence 执行 `dma_fence_put()`；
+   - 最后释放 job allocation（包含尾随私有 args）。
+4. release_work 只能在 kref 到零后排入一次；此时没有其他 job 引用者，worker可安全独占对象。
+
+这样 GEM/fence 的生命周期自然覆盖 IRQ、dispatch、timeout、waiter、cleanup worker 等全部 job 引用者，不需要 terminal owner猜测哪个路径已不再读取 task buffer，也避免 hard IRQ 最后一次 put 执行复杂析构。
+
+### 11.2 Terminal owner 的资源职责重新界定
+
+terminal owner负责的是**硬件/调度资源**，不是立即释放 job 所有对象：
+- 从 queue/active slot detach；
+- accounting 只更新一次；
+- one-shot claim 并释放 IOMMU domain ref（仅在 DMA 已安全停止/完成时）；
+- signal fence（正常完成）或记录错误并唤醒同步 waiter；
+- 选择同步 submitter收尾或 NONBLOCK cleanup worker路径；
+- reset失败时保留 publication/quarantine ref。
+
+GEM/fence 最终 put 延迟到最后一个 job kref 消失后的 release worker。同步 waiter仍可安全访问 `last_task` 所在 GEM buffer。
+
+### 11.3 需要在实现时增加的静态断言
+
+- `rknpu_job_free()` 不再允许被多条路径直接调用；改成 submitter/worker统一 `rknpu_job_put()`。
+- `rknpu_gem_object_put()` 和最终 `dma_fence_put()` 只出现在 release worker。
+- 不允许 IRQ/timeout terminal claim 直接释放 GEM backing object。
+- job 的初始 submitter ref 必须覆盖所有同步 wait/copyback 读取；IRQ/dispatch/timeout/work各自的临时引用覆盖其锁外访问。
+- 最后一个 kref put 即使发生在 hard IRQ，也只排队 release_work，不睡眠、不直接析构 GEM/fence。
+
+**状态：** 这是对前一版设计文档的必要安全性修订；尚未实现或编译验证。
