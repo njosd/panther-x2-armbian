@@ -85,9 +85,8 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
 +	if (rknpu_dev->iommu_en)
 +		domain = iommu_get_domain_for_dev(rknpu_dev->dev);
 +	if (domain) {
-+		ret = iommu_detach_device(domain, rknpu_dev->dev);
-+		if (ret)
-+			return ret;
++		/* iommu_detach_device() is void in the target 6.1 API. */
++		iommu_detach_device(domain, rknpu_dev->dev);
 +		ret = iommu_attach_device(domain, rknpu_dev->dev);
 +		if (ret)
 +			return ret;
