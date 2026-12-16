@@ -1191,3 +1191,55 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 仍需保留的A2b问题是：有效IRQ与timeout/recovery的终结竞争必须由统一terminal claim处理；不能继续依赖 `irq_entry` 作为job释放/slot detach的所有权判断。0004解决的是共享IRQ有效性与入口标记顺序，不解决完整job生命周期。
 
 **更正后状态：** 第30.3节关于该问题“必须由A2b修复”的结论作废；0004已验证应用成功（当前CI run #124的patch apply及A2a前置检查已通过）。
+
+## 33. Run #126 实际A2a合成源码快照审计
+
+本节基于GitHub Actions Run #126（commit `18a170b0da691f9f40793c54a83ff701050ef0c3`）artifact中的 `a2a-synthesized-runtime-source.txt`，不是基于upstream猜测。快照由0001–0006和A2a转换脚本生成，artifact内同时包含目标内核构建日志、真实config、Module.symvers和 `rknpu.ko`。本节为静态源码审计，不代表A2b已实现。
+
+### 33.1 快照身份与构建证据
+
+- `job.c` SHA256：`80f7e04408b95d78aa3e8fbe5f21d2d080062a339c6571af5b54625d2bf4183b`
+- `reset.c` SHA256：`84b10886b63d4c43a58ef5ae339b132d00f8cdbc2be50b45a34bc8864c5cf39b`
+- `drv.c` SHA256：`77b2b1d3f62fbb5e7d73aa3e9563576921792a4ec569cb2a75d3a0679da703ab`
+- `gem.c` SHA256：`df6665c4ce9da4b16380107fe6ba8ceef65e28cf2131c63233c7ba064c2c9545`
+- Run #126成功生成 `rknpu.ko`，并完成NB 6.1.194真实配置内核构建及strict modpost。该结果验证当前基线可构建，不验证运行时生命周期正确性。
+
+### 33.2 job对象引用与释放出口的实际状态
+
+快照确认：
+- `struct rknpu_job`没有`kref`、terminal state、publication/dispatch/work ref或release_work；只有`cleanup_work`和`schedule_done`。
+- `rknpu_job_alloc()`为job及私有args一次分配，保留原有task GEM get；初始化schedule completion、计数和cleanup_work，但没有初始化对象引用计数。
+- `rknpu_job_free()`直接执行task GEM put、fence put和kfree；`rknpu_job_cleanup_work()`等待schedule_done后直接调用cleanup/free。
+- `rknpu_job_next()`在irq_lock内queue→active slot并增加dispatch_inflight；锁外commit，结束后减少dispatch_inflight，但没有job dispatch ref。
+- 因此之前定义的submitter/publication/dispatch/cleanup/release引用仍是待实现设计，不是现有代码能力。
+
+### 33.3 实际终结与计数路径
+
+- `rknpu_job_done()`在PC段计数未到最后时，锁外直接继续提交下一段；最后一段先在irq_lock下清active slot并扣task_num，随后在锁外递减interrupt_count。最后一个core才执行IOMMU put、设置DONE/ret、signal fence、异步cleanup handoff和waiter wake。terminal state与slot detach目前不是一个原子动作。
+- `rknpu_job_abort()`入口无条件IOMMU put，随后按`!irq_entry`条件清slot/扣task_num，最后直接cleanup/free。它与IRQ完成没有统一terminal claim。
+- `rknpu_job_timeout_clean()`先在irq_lock外读取active slot和job时间戳；调用soft reset后才锁内摘除active/queue；active job和每个queued job都直接安排cleanup_work，没有区分同步/异步submitter，也没有统一扣减queued task_num。
+- `rknpu_job_wait()`在`last_task == NULL`分支会从todo_list unlink job，但没有扣减task_num；普通wait超时返回后由同步submitter进入abort。
+- `rknpu_submit()`的多个早退和完成出口直接调用`rknpu_job_free/cleanup/abort`，尚无submitter ref与publication ref分离。
+
+### 33.4 IRQ与recovery实际状态
+
+- IRQ handler在irq_lock下读取status；零status返回IRQ_NONE；recovery state非READY时清中断并返回；有效status才设置`irq_entry`并进入job_done。0004的invalid-status早期标记问题确实已在快照中修复。
+- `rknpu_recovery_begin()`获取reset_lock，发布FREEZING及soft_reseting，等待dispatch_inflight和schedule_inflight归零，再synchronize_irq并转RESETTING。FREEZING期间IRQ不完成job，由recovery owner在reset成功后统一处理其active/queued终结。
+- `rknpu_soft_reset()`仍使用mutex_trylock；当recovery_begin已持有reset_lock时调用它会返回0但不执行reset。reset assert/deassert失败分支自行unlock，也不适合直接作为locked主体复用；IOMMU attach错误被忽略。
+- 所以A2b仍需拆出不获取/释放reset_lock的locked reset主体，由recovery owner调用，并将attach失败传播给recovery结果。
+
+### 33.5 正常remove与GEM final put的真实顺序
+
+快照中的`rknpu_remove()`最先cancel并销毁`power_off_wq`，之后才检查活动job/queue并释放IOMMU domains；DRM remove更靠后。job最终释放task GEM时，`rknpu_gem_free_object()`会调用`rknpu_power_get()`及`rknpu_power_put_delay()`，后者可能向`power_off_wq`排入延迟关机工作。因此job-owned GEM final put必须先于销毁该workqueue，并且必须先于IOMMU domain teardown。A2b的正常remove收敛点应等待job对象finalizer及其release_work排空，再cancel/destroy power_off_wq，随后按原设备资源顺序继续拆除；不据此扩展为通用DRM open-file跨remove支持。
+
+### 33.6 A2b实现顺序（以快照为准）
+
+1. 先加入job terminal state与kref/release_work基础，确保同步submitter、已发布job、dispatch和cleanup worker各自有明确引用；所有final GEM/fence释放只能在可睡眠上下文执行。
+2. 将queue/slot detach、task_num扣减、terminal claim和`iommu_ref_held` one-shot夺取集中到irq_lock保护的单核helper；domain put、fence signal、waiter wake及work handoff在锁外执行。
+3. 将IRQ PC continuation授权与terminal判定纳入同一串行化契约；recovery freeze不能在已授权continuation仍执行时释放其job引用。
+4. 将timeout recovery成功后的active/queued job逐个终结；同步job只设置错误并wake submitter，ASYNC job才转交cleanup_work。reset失败则保留硬件可能仍引用的publication/IOMMU资源，不执行可能UAF的free。
+5. 统一submit早退、schedule未入队、同步wait/abort和NONBLOCK copyback后的submitter put。
+6. 提取locked reset主体；正常remove在停止新提交后等待job finalizer排空，再拆power workqueue与IOMMU资源。
+
+**范围保持不变：** 只修RK3566正常单核submit/dispatch/IRQ/wait/recovery/cleanup/remove必经路径；不引入通用DRM open-file延迟销毁、全ioctl gate或多核架构重写。
+
