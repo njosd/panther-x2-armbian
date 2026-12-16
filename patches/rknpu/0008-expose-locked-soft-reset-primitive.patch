@@ -33,7 +33,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
  
  #include <linux/delay.h>
  #include <linux/iommu.h>
-+#include <linux/interrupt.h>
+ #include <linux/interrupt.h>
 +#include <linux/lockdep.h>
  
  #include "rknpu_reset.h"
