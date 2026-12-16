@@ -1285,6 +1285,12 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 A2b必须修正为`ktime_us_delta(now, job->hw_commit_time) < (int64_t)timeout_ms * 1000`一类一致单位比较；同时先确认slot仍指向该job且已成功dispatch，不能把尚未启动的dispatching job按硬件运行超时处理。该修正只改变NONBLOCK提交前的超时判定，不改ABI timeout单位。
 
+### 33.14 abort/timeout-clean不能把soft_reset的“未执行”当作成功
+
+A2a合成的`rknpu_job_abort()`和`rknpu_job_timeout_clean()`都直接调用`rknpu_soft_reset()`，随后不检查硬件是否真的完成reset就继续摘除job并释放/安排释放对象。固定wrapper存在两个返回0但没有执行reset的分支：`bypass_soft_reset`为true时直接返回0；`mutex_trylock(reset_lock)`失败时也直接返回0。若另一个recovery owner正在持有reset_lock，或reset被配置为bypass，调用者仍可能把硬件当作已停止，继续清slot、释放IOMMU ref和GEM对象，造成硬件仍访问已释放任务内存。
+
+A2b所有需要停止active硬件的路径必须统一使用`recovery_begin()`取得唯一owner，再调用持锁的`rknpu_soft_reset_locked()`；只有reset assert/deassert和IOMMU detach/attach都成功后，才允许active job terminal detach及资源释放。bypass模式在recovery路径必须作为明确失败（不能返回伪成功），reset失败则保留active publication/IOMMU/GEM资源并进入REQUIRED，可由下一次recovery owner重试。queued-only job不需要reset，应独立轻量终结。
+
 ### 33.13 AUTO core mask在timeout-clean前尚未归一化
 
 目标头文件明确`RKNPU_CORE_AUTO_MASK == 0x00`。A2a `rknpu_submit()`在NONBLOCK分支先调用`rknpu_job_timeout_clean(rknpu_dev, job->args->core_mask)`，之后才进入`rknpu_job_schedule()`把AUTO改为`RKNPU_CORE0_MASK`。timeout-clean循环通过`if (!(core_mask & rknpu_core_mask(i))) continue;`过滤core；AUTO=0会跳过所有core，因此AUTO模式的NONBLOCK提交完全不执行旧active job检查。
