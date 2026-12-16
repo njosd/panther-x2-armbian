@@ -186,6 +186,8 @@ jobs:
           python3 scripts/rknpu/export-a2a-runtime-source.py \
             --job rknpu/src/rknpu_job.c \
             --reset rknpu/src/rknpu_reset.c \
+            --device rknpu/src/rknpu_drv.c \
+            --gem rknpu/src/rknpu_gem.c \
             --job-header rknpu/src/include/rknpu_job.h \
             --device-header rknpu/src/include/rknpu_drv.h \
             --output "$GITHUB_WORKSPACE/a2a-synthesized-runtime-source.txt"
