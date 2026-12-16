@@ -43,6 +43,10 @@ jobs:
           git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
           git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
           git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0005-add-recovery-freeze-primitives.patch"
+          git -C rknpu apply --recount --check "$GITHUB_WORKSPACE/patches/rknpu/0008-expose-locked-soft-reset-primitive.patch"
+          git -C rknpu apply --recount "$GITHUB_WORKSPACE/patches/rknpu/0008-expose-locked-soft-reset-primitive.patch"
+          grep -Fq 'int rknpu_soft_reset_locked(struct rknpu_device *rknpu_dev)' rknpu/src/rknpu_reset.c
+          grep -Fq 'ret = iommu_attach_device(domain, rknpu_dev->dev);' rknpu/src/rknpu_reset.c
           grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
           grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
           grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
@@ -65,7 +69,7 @@ jobs:
             echo "Legacy quoted DMA_BUF namespace token remains."
             exit 1
           fi
-          echo "RKNPU patches 0001-0005 applied; A2a fence-out hunk start corrected."
+          echo "RKNPU patches 0001-0005 and locked-reset primitive 0008 applied; A2a fence-out hunk start corrected."
           python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
           git -C rknpu diff --check
           git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
