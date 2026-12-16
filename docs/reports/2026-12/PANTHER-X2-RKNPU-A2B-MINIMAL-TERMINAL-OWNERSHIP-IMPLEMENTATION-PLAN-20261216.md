@@ -1289,5 +1289,5 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 job释放自己的fence引用并不会替sync_file持有者signal fence；用户态持有的sync_file可能永久等待。A2b唯一terminal owner必须对错误终结执行`dma_fence_set_error(fence, negative_errno)`后`dma_fence_signal(fence)`，正常完成继续只signal成功；signal只能发生一次，且必须在irq_lock外执行。尚未发布/入队的schedule失败也要经过同一个one-shot fence terminal helper，而不能直接free。
 
-目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。
+目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。 此外，`rknpu_fence_get_fd()`在`fd_install()`时已把新fd安装进调用进程；若随后schedule/dispatch失败，submit ioctl返回负值，DRM/misc ioctl wrapper不会copyback输出字段，用户态拿不到该fd，但内核也没有关闭它，形成fd泄漏。A2b应记录该job是否成功创建并安装FENCE_OUT fd，在submit失败且fd尚未成功交付时执行一次`close_fd()`；成功提交时保留fd供用户使用。还需检查`rknpu_fence_get_fd()`的负返回值，不能忽略fd创建失败后继续当作有效FENCE_OUT。
 
