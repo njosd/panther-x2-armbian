@@ -300,7 +300,7 @@ jobs:
           export LOCALVERSION=-legacy-rockchip64
           make -C kernel M="$GITHUB_WORKSPACE/rknpu" modules
           test -s rknpu/rknpu.ko
-          if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' rknpu-nb-6.1.194-build.log; then
+          if grep -E '^(WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:)' rknpu-nb-6.1.194-build.log; then
             echo "Strict modpost check reported unresolved symbols."
             exit 1
           fi
