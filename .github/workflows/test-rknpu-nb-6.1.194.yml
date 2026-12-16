@@ -210,6 +210,22 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload exact post-A2a driver source files
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-a2a-exact-driver-sources
+          path: |
+            rknpu/src/rknpu_job.c
+            rknpu/src/rknpu_reset.c
+            rknpu/src/rknpu_drv.c
+            rknpu/src/rknpu_gem.c
+            rknpu/src/rknpu_fence.c
+            rknpu/src/include/rknpu_job.h
+            rknpu/src/include/rknpu_drv.h
+            rknpu/src/include/rknpu_reset.h
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Install ARM64 kernel build dependencies
         run: |
           sudo apt-get update
