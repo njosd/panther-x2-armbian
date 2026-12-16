@@ -741,3 +741,45 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 - CI除strict modpost外，检查上述唯一析构点、one-shot调用点、同步/异步分流和quarantine路径。
 
 **状态：** 这是实现协议冻结，不代表代码已修改或验证。若实际合成源码与上述任一入口不匹配，先修订协议，不得以局部补丁绕过。
+
+
+## 22. A2b 首轮代码落点与不可拆分边界（固定 upstream + A2a 合成链）
+
+本轮重新核对固定 upstream 的完整 `rknpu_job.c`，并结合CI中A2a的真实合成步骤，确定行为补丁必须覆盖的函数边界。避免把旧upstream函数名误当成A2a后的最终源码。
+
+### 22.1 必须在同一行为变更中覆盖的函数
+
+| 函数/位置 | A2b必须完成的事 | 不允许留下的旧行为 |
+|---|---|---|
+| job header | state、kref、release_work、cleanup one-shot、IOMMU ownership字段 | 只有kref字段却仍直接free |
+| alloc | 所有job统一尾随私有args；初始化kref/state/work；保留单次GEM get | 同步job仍指向调用者args栈内存 |
+| free/cleanup | 改成持有者put；唯一release worker做GEM/fence put及kfree | 任意submit/IRQ/abort/work直接kfree |
+| schedule | READY检查后取得publication ref；实际queue发布与ref ownership原子关联 | queue中job没有publication ref |
+| job_next | 锁内queue→slot转移publication ownership；另取dispatch-local ref；锁外commit后put | 仅靠dispatch_inflight保护job内存 |
+| IRQ handler | 锁内从active slot取IRQ-local ref；验证status后才进入job处理；所有出口put | 锁外裸job指针；invalid IRQ污染terminal标记 |
+| job_done | 在锁内更新PC段次；中间段只获准continuation；最后段claim COMPLETING并detach/扣accounting/摘IOMMU ownership | submit_count在锁外与timeout竞争；多个路径重复domain_put |
+| abort/recovery | 唯一claim ABORTING；freeze/drain/synchronize/reset；成功后detach；失败QUARANTINED | reset失败仍清理/free或忽略attach错误 |
+| timeout_clean | 锁内取得active/queue local ref；不再批量无条件cleanup所有queue job；同步job唤醒submitter，async由唯一worker接管 | 对所有drained job一律schedule cleanup_work |
+| wait | submitter ref覆盖wait及last_task访问；明确识别terminal结果；不在输掉terminal claim后再次abort | soft_reseting唤醒后走旧abort重复释放 |
+| submit | 所有失败/成功出口按submitter ref put；同步与NONBLOCK handoff严格分开 | 保留直接job_free/abort多出口 |
+| remove | 先阻止新submit并停止IRQ/dispatch；处理quarantine；flush release work后释放设备资源 | WARN后继续销毁仍被job引用的设备对象 |
+
+### 22.2 两个必须在编码前处理的实现细节
+
+**A. PC段次计数与最后段claim必须同锁。** 当前 `rknpu_job_done()` 在锁外执行 `atomic_inc_return(submit_count)`。A2b应将“增加段次、判断是否最后段、确认state仍LIVE”放入irq_lock。中间段解锁后执行原 `rknpu_job_subcore_commit()`；最后段在锁内claim并detach。因为IRQ handler在PC continuation结束后才返回，已有 `synchronize_irq()` 可以覆盖这个锁外寄存器提交，无需增加另一套IRQ计数。
+
+**B. timeout_clean不能把队列中所有job都当作异步job。** 当前函数仅由NONBLOCK submit触发，但它会drain同一core的整个todo_list，并对每个job调用 `schedule_work(&job->cleanup_work)`。队列中的job可能属于同步submitter。A2b必须对每个摘除job取得明确的terminal claim和local/publication引用：
+- NONBLOCK：唯一owner安排cleanup_work；
+- 同步：设置错误并wake对应waitqueue，submitter完成wait/copyback后put；
+- 任何reset失败：保留quarantine ownership，不得让waiter或worker释放硬件仍可能访问的GEM。
+不得通过“只清理ASYNC job”简单跳过同步job，因为同步job仍须从queue摘除、扣accounting并唤醒。
+
+### 22.3 A2b最小提交组织
+
+虽然A2b必须一次闭合所有job引用路径，但仓库提交可以分成两个可审查提交，不形成不完整行为状态：
+1. **先提交CI测试基础设施**：新增合成源码导出/断言脚本和workflow步骤；此提交不改变驱动行为，CI仍运行旧行为基线。
+2. **再提交单一A2b行为实现**：job header、job.c转换、必要的reset glue和静态断言一起进入；任何引用路径未闭合就不合并此行为提交。
+
+行为补丁不再拆成“先加kref、以后再接IRQ/timeout”的多个可独立应用patch。A2b完成后再跑目标6.1.194真实配置build与strict modpost。
+
+**状态：** 函数级落点已静态确认；本节是编码约束。尚未创建行为patch、尚未跑新CI、没有实机结论。
