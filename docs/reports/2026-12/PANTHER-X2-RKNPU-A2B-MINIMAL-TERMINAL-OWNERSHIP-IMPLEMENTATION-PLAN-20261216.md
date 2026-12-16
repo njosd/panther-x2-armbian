@@ -827,3 +827,50 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 - **已确认（源码静态）：** timeout-clean移除queued job时缺少task_num扣减。
 - **尚未实现：** locked reset helper、A2b统一detach/accounting、attach错误传播、quarantine。
 - **实施阻断：** 在reset锁契约未修正前，不得把A2b recovery路径接入原 `rknpu_soft_reset()` wrapper。
+
+
+## 24. GEM finalizer与device remove顺序：quarantine释放边界（新增阻断项）
+
+本轮继续追踪固定upstream `src/rknpu_gem.c`，确认job最后一次 `rknpu_gem_object_put()` 并不是简单释放一个独立内存对象。
+
+### 24.1 GEM finalizer实际依赖仍存活的RKNPU设备
+
+固定源码中：
+- `rknpu_gem_free_object()` 从 `obj->dev->dev_private` 取回 `rknpu_device`，调用 `rknpu_power_get()`，随后执行 `rknpu_gem_object_destroy()`，最后 `rknpu_power_put_delay()`。
+- `rknpu_gem_object_destroy()` 再次通过 `rknpu_device` 获取/切换IOMMU domain；成功后才释放buffer/pages、GEM资源并执行 `rknpu_iommu_domain_put()`。
+- 因此，job release worker不能在 `rknpu_device`、DRM private data或IOMMU domain已拆除后才释放job持有的最后一个GEM引用。
+
+### 24.2 当前remove顺序存在明确风险窗口
+
+固定 `rknpu_remove()` 的顺序包括：
+1. 检查各core active slot与todo list（当前只是WARN）；
+2. `rknpu_iommu_free_domains()`；
+3. `rknpu_drm_remove()`；
+4. 后续才完成其余设备资源拆除。
+
+若A2b quarantine/job引用仍存活，之后才触发job release worker中的GEM put，就可能让GEM finalizer访问已经释放的IOMMU domain或失效的 `dev_private`。单纯保留job kref并不能解决remove生命周期。
+
+### 24.3 A2b必须明确的remove协议
+
+在进入 `rknpu_iommu_free_domains()` 和 `rknpu_drm_remove()` 前，必须保证：
+- 新submit已被阻止，现存dispatch/IRQ/work均已drain；
+- active slot与todo queue已处理，不能只WARN后继续拆除；
+- 所有可安全终结的job，其publication/submitter/dispatch/IRQ/cleanup引用已归还；
+- job release worker已完成所有job-owned GEM/fence final put；
+- 不存在仍可能在remove后运行、并访问 `rknpu_dev`、DRM private data或IOMMU domain的release worker。
+
+reset/IOMMU恢复失败的QUARANTINED job不能简单地在remove时无条件释放：必须先由remove路径证明设备DMA已停止、IOMMU映射不再被硬件使用，并且GEM finalizer仍能在IOMMU domain有效期间安全完成。若无法证明这些条件，安全策略是阻止正常remove完成/保留资源，而不是释放仍可能被DMA访问的GEM。
+
+### 24.4 实施影响
+
+- A2b的job kref release worker必须纳入per-device outstanding-job计数/等待协议，或提供等价的可证明drain机制。
+- remove在IOMMU domain teardown前等待release worker完成；不能在domain free之后才flush。
+- quarantine不能只是一枚永久kref而不定义remove时如何安全解除；必须给出“硬件停止证明→解除quarantine→GEM finalizer完成→IOMMU/DRM teardown”的顺序。
+- 需要继续检查DRM unregister/open-file与platform remove的调用约束，不能假定remove天然等待所有用户submitter结束。
+
+### 24.5 状态
+
+- **已确认（源码静态）：** GEM finalizer通过DRM `dev_private`访问 `rknpu_device`，并使用电源及IOMMU domain接口。
+- **已确认（源码静态）：** remove在IOMMU domain释放前未显式等待job release worker；当前active/queue检查只是WARN。
+- **尚未确认：** 当前DRM remove/unregister对open file、GEM handle和in-flight ioctl的完整同步语义。
+- **实施阻断：** A2b完整行为补丁必须包含per-device job drain与remove顺序修正；在此之前不能宣称kref/release_work生命周期闭合。
