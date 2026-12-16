@@ -1339,3 +1339,19 @@ GitHub Actions Run #144（ID `49768925525`，head `efcbc1e37b4ab2048e65c246037e9
 
 **结论边界：** 0008的目标API兼容性、补丁应用及模块构建已验证；没有运行时reset验证。A2b terminal ownership、timeout/IRQ竞争、错误fence终结、remove排空仍未实现，不能把本次构建通过等同于驱动行为修复。
 
+### 34.1 Run #145：内核缓存命中及完整A2a源文件留档
+
+为验证缓存复用并便于直接制作A2b补丁，CI增加了独立artifact `rknpu-a2a-exact-driver-sources`，保存A2a变换后的 `rknpu_job.c`、`rknpu_reset.c`、`rknpu_drv.c`、`rknpu_gem.c`、`rknpu_fence.c`及相关头文件。
+
+Run #145（ID `49779021547`，commit `20dec14e53c9d3480e0ae57f2da9de1eee8835e4`）已成功完成：
+- kernel cache restore成功；
+- 内核源码检出、MHI/NSS补丁应用、完整内核编译均明确为 `skipped`；
+- 缓存构建树验证成功；
+- RKNPU模块strict modpost与vermagic检查成功；
+- 两个source/build evidence artifacts均上传成功；
+- post-job cache步骤成功。
+
+完整源文件artifact ID `16988107827`，SHA256 `864efbd5811ea8f8ab25ee7a7993fff023a6eeb434d21509c5c61acee8a33cda`。模块构建artifact ID `16988107828`（以Run #145 artifact列表为准）。
+
+**缓存结论：** Run #144首次成功构建并保存缓存；Run #145已实证命中同一缓存键，跳过完整内核构建，只编译RKNPU模块。后续A2b迭代可复用该构建树，大幅缩短反馈周期。
+
