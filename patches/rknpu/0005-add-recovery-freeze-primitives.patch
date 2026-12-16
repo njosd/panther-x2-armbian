@@ -177,7 +177,7 @@ diff --git a/src/rknpu_reset.c b/src/rknpu_reset.c
  #include <linux/iommu.h>
 +#include <linux/interrupt.h>
  
-@@ -69,4 +70,62 @@
+@@ -69,4 +70,68 @@
  #endif
  
 +/*
