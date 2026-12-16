@@ -672,3 +672,72 @@ IRQ最后段在锁外写DONE/ret并唤醒waiter。submitter object ref必须持�
 **实现决策：** 不增加额外IRQ inflight计数。利用现有 `synchronize_irq()` 覆盖整个有效handler，新增逻辑仅需在irq_lock下完成授权/claim，handler必须在PC continuation完成后才返回。
 
 **待验证：** A2b CI需覆盖中间段不claim、timeout先claim时IRQ不再continuation、IRQ最后段先claim时timeout不reset、FREEZING后新IRQ只ack退出、已获准continuation在synchronize_irq返回前完成。
+
+
+## 21. Cleanup handoff 与全部引用出口：实现冻结协议
+
+重新对照固定 upstream 的 alloc/free/cleanup、A2a 合成 submit/schedule 和 IRQ done 后，将 cleanup one-shot 与 quarantine 收敛为以下可直接编码的规则。这里不引入第二套 worker，也不改变现有 cleanup_work 的用途。
+
+### 21.1 两种 work 的职责必须分开
+
+- `cleanup_work`：只用于 NONBLOCK job 的 terminal resource cleanup。它持有一个明确的 cleanup-work kref，等待 `schedule_done` 后由唯一terminal owner安排；完成终结收尾后 put该引用。
+- `release_work`：只用于 job kref归零后的最终析构。release callback只queue该work；worker执行原版唯一的 `rknpu_gem_object_put()`、`dma_fence_put()`，最后kfree job及尾随args。
+- 同步job不使用cleanup_work；submitter在wait/copyback及terminal结果处理结束后释放自己的引用。
+- 不允许cleanup_work直接调用旧 `rknpu_job_free()`；它只执行terminal owner指定的一次性收尾，再释放自己的job引用。
+
+### 21.2 cleanup one-shot helper
+
+所有NONBLOCK cleanup触发点（IRQ正常完成、timeout-clean/abort、schedule入队后错误）必须统一调用同一个helper，不得直接调用 `schedule_work(&job->cleanup_work)`。
+
+helper的顺序固定为：
+1. 持 `irq_lock` 检查job state及 `cleanup_queued`。
+2. 只有当前terminal owner且 `cleanup_queued == false` 时，置true并取得cleanup-work kref；其他调用者不再排队、不再取得引用。
+3. 解锁后调用 `schedule_work()`。
+4. 如果返回true，work引用归worker。
+5. 如果返回false，视为work已处于pending状态；本次持有的引用仍归该pending worker，不得put。该情况必须记录为静态/运行时异常，因为正常设计下one-shot位应阻止第二次排队。
+6. worker先等待 `schedule_done`，再执行唯一terminal cleanup；结束时put cleanup-work kref。
+
+helper不得在持有spinlock时调用schedule_work、等待completion或执行资源释放。若状态已是COMPLETING/ABORTING，只有记录在状态中的唯一terminal owner可以安排worker；输家不能凭“看到ASYNC”自行排队。
+
+### 21.3 引用配对表（RK3566 DRM GEM）
+
+| 引用类别 | get/取得位置 | put/释放位置 | 覆盖范围 |
+|---|---|---|---|
+| submitter初始ref | job alloc初始化kref=1 | 同步submit所有wait/copyback/结果读取结束；异步submit schedule/copyback及ret处理结束 | submit函数内全部job访问 |
+| publication ref | schedule在irq_lock下准备发布queue前 | 唯一terminal owner完成安全detach后；reset失败则转为quarantine持有 | todo list或active slot，queue→slot只转移不改计数 |
+| dispatch-local ref | job_next在锁内从queue取job并确认发布active时 | 锁外commit路径完全结束 | job_commit及其锁外访问 |
+| IRQ-local ref | IRQ在锁内读取active slot且确认可引用时 | IRQ handler所有出口 | status、段次判断、PC continuation、done |
+| timeout-local ref | timeout-clean在锁内读取active slot并get | timeout判定/terminal竞争/recovery处理结束 | 锁外读取timestamp/args和reset路径 |
+| cleanup-work ref | one-shot helper锁内取得，排队前 | cleanup_work全部访问结束 | schedule_done等待及异步终结收尾 |
+| quarantine ref | reset/IOMMU恢复失败时，由publication ref转移或另行get | 仅在设备销毁/硬件停止已被证明后 | 防止仍可能DMA时job/GEM过早释放 |
+
+同一引用不能同时记作publication和quarantine；失败转换必须在同一锁保护下完成明确的所有权转移。kref_put一律在irq_lock外执行。
+
+### 21.4 terminal资源收尾与object析构的边界
+
+- COMPLETING：IRQ最后段已从slot detach并取得唯一terminal权。锁外释放one-shot IOMMU ref、设置DONE/ret、signal fence、wake waiter；NONBLOCK再调用cleanup one-shot helper。同步submitter自行读取结果并结束。
+- ABORTING成功：recovery owner确认reset及IOMMU attach成功后，完成queue/slot/accounting detach和one-shot IOMMU put；写错误并唤醒同步waiter，或为NONBLOCK安排cleanup_work。
+- QUARANTINED：禁止IOMMU domain put（除非另有独立证明该job不再拥有该ref）、禁止GEM/fence final put、禁止清除最后一个publication/quarantine ref；同步waiter可以收到错误并释放submitter ref，但job及其GEM仍由quarantine ref保活。
+- RETIRED：表示terminal资源收尾已经完成，不表示对象立即free；剩余submitter/IRQ/dispatch/worker refs自然归零后才触发release_work。
+
+### 21.5 alloc/free必须同步改造，不能保留旁路
+
+固定upstream的 `rknpu_job_alloc()` 仅对NONBLOCK分配尾随args，并仅为NONBLOCK初始化cleanup_work；A2a转换后所有job均分配尾随args并初始化schedule_done。A2b应在这一合成alloc路径上：
+- 所有job统一初始化kref、release_work及state=LIVE；
+- cleanup_work仍只初始化/使用于NONBLOCK，或统一初始化但严格禁止同步路径排队；
+- 保留原alloc中一次 `rknpu_gem_object_get()`，不增加第二次get；
+- 删除直接free语义，将所有旧 `rknpu_job_free()` 调用改为对应持有者 `rknpu_job_put()`；
+- release worker成为唯一包含GEM put、fence put和kfree的函数。
+
+### 21.6 本节实现验收条件
+
+- 全源码只有release worker包含GEM put、fence final put及kfree(job)。
+- 所有cleanup_work排队调用都经过one-shot helper。
+- 同步submit路径没有cleanup_work排队，也没有terminal输家执行abort cleanup。
+- queue→slot仅转移publication ref；dispatch/IRQ/timeout/work均有独立局部ref。
+- reset失败时publication ref明确转quarantine，waiter退出不会释放该ref。
+- `schedule_done` 仍只保护schedule transaction，不被误当作submitter/job lifetime ref。
+- 每个kref_get/put出口、每个IOMMU ref get/put路径均有静态配对检查；无spinlock内put。
+- CI除strict modpost外，检查上述唯一析构点、one-shot调用点、同步/异步分流和quarantine路径。
+
+**状态：** 这是实现协议冻结，不代表代码已修改或验证。若实际合成源码与上述任一入口不匹配，先修订协议，不得以局部补丁绕过。
