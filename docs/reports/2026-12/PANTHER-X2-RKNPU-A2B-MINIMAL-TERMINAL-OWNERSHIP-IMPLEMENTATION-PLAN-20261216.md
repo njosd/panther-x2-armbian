@@ -1218,7 +1218,7 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - `rknpu_job_done()`在PC段计数未到最后时，锁外直接继续提交下一段；最后一段先在irq_lock下清active slot并扣task_num，随后在锁外递减interrupt_count。最后一个core才执行IOMMU put、设置DONE/ret、signal fence、异步cleanup handoff和waiter wake。terminal state与slot detach目前不是一个原子动作。
 - `rknpu_job_abort()`入口无条件IOMMU put，随后按`!irq_entry`条件清slot/扣task_num，最后直接cleanup/free。它与IRQ完成没有统一terminal claim。
 - `rknpu_job_timeout_clean()`先在irq_lock外读取active slot和job时间戳；调用soft reset后才锁内摘除active/queue；active job和每个queued job都直接安排cleanup_work，没有区分同步/异步submitter，也没有统一扣减queued task_num。
-- `rknpu_job_wait()`在`last_task == NULL`分支会从todo_list unlink job，但没有扣减task_num；普通wait超时返回后由同步submitter进入abort。
+- `rknpu_job_wait()`在`last_task == NULL`分支会从todo_list unlink job，但没有扣减task_num；普通wait超时返回后由同步submitter进入abort。 进一步确认：同步job可能在仍处于queued状态时就因排队耗时达到timeout；当前`rknpu_job_abort()`仅按`job->ret == -ETIMEDOUT`判断并执行soft reset，即使该job从未进入active slot，也会重置正在运行的其他job。A2b必须在irq_lock下判定job位置：queued-only timeout仅unlink、扣task_num、claim并释放该job IOMMU ref、wake submitter，不reset硬件；active timeout才进入recovery freeze/reset。若job正从queue转入active，位置判定和detach必须由同一irq_lock协议串行化，并由dispatch_inflight/synchronize_irq屏障保护提交过程。
 - `rknpu_submit()`的多个早退和完成出口直接调用`rknpu_job_free/cleanup/abort`，尚无submitter ref与publication ref分离。
 
 ### 33.4 IRQ与recovery实际状态
