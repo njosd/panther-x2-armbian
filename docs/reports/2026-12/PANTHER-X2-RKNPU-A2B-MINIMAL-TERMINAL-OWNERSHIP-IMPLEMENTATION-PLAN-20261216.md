@@ -280,3 +280,70 @@ A2b 应保留这对 get/put 的语义，把唯一 GEM put移至最后一个 job 
 本轮确认了 terminal claim 的精确位置、IRQ-local/dispatch-local 引用边界、queue→slot转移点、waiter实际访问范围和 GEM 引用原有位置。也确认 A2b 必须同时处理 cleanup-work one-shot handoff 与 reset-failure quarantine。
 
 因此暂不提交不完整的 kref 行为补丁。下一次编码应先把上述两个未闭合点转成明确状态转移表和所有出口引用配对表，再实现一份完整的 A2b 行为补丁；CI需新增逐路径静态断言并执行完整 patch/apply/build/modpost。
+
+
+## 14. A2b 状态转移与引用配对表（实现前冻结版）
+
+本节把前述两个未闭合问题收敛为可实现的协议。状态保护的是 terminal/resource ownership；kref保护对象内存及其 GEM/fence 依赖。两者不能混用。
+
+### 14.1 状态定义及唯一合法迁移
+
+| 当前状态 | 事件/竞争者 | 新状态 | 唯一职责 |
+|---|---|---|---|
+| LIVE | 最后一个有效 PC IRQ，IRQ赢得 terminal claim | COMPLETING | 从 active slot detach；扣减 accounting；one-shot 释放 IOMMU ref；记录结果、signal fence、唤醒 waiter；之后不再访问硬件任务 |
+| LIVE | 同步 timeout/submit abort 赢得 claim | ABORTING | 关闭新 dispatch；执行 freeze/drain/synchronize/reset；成功后detach并完成错误收尾 |
+| LIVE | NONBLOCK timeout-clean赢得 claim | ABORTING | 同上；成功后由唯一 cleanup worker接管终结及资源收尾 |
+| ABORTING | reset + IOMMU恢复全部成功 | RETIRED | 清除queue/slot发布；同步job唤醒waiter，异步job交给唯一worker |
+| ABORTING | reset、assert/deassert或IOMMU attach任一步失败 | QUARANTINED | 不释放可能被硬件访问的 GEM/IOMMU资源；保留 quarantine ref；禁止重新调度 |
+| COMPLETING | IRQ重复到达/timeout竞争 | COMPLETING | 不重复扣 accounting、不重复domain_put、不重复signal |
+| QUARANTINED | 尚无经过验证的硬件停止/设备销毁证明 | QUARANTINED | 任何 waiter/cleanup退出均不能释放 quarantine ref |
+| RETIRED | 所有执行上下文释放各自引用 | RETIRED | 最后 kref触发 release_work；worker释放GEM/fence并kfree |
+
+终态claim必须在 `irq_lock` 下以 LIVE→COMPLETING 或 LIVE→ABORTING 的单次比较/赋值完成。若原子状态操作适合在锁内使用，也仍应保持queue/slot/accounting detach与claim同一临界区，避免出现状态与发布位置不一致。
+
+### 14.2 引用持有者与释放点
+
+| 引用 | 取得时机 | 释放时机 | 约束 |
+|---|---|---|---|
+| Submitter | job_alloc成功，初始ref=1 | sync：wait/copyback/错误处理全部结束；async：ABI copyback与worker handoff完成 | 覆盖submit所有job/args访问 |
+| Queue/publication | LIVE job准备入队且schedule确定可提交时，在发布前get | 正常完成或成功abort时，从queue/slot detach后put；reset失败则转为quarantine ref | queue→slot仅转移，不重复get/put |
+| Dispatch-local | job_next在锁内从queue取出并准备锁外commit时get | commit函数完全返回后put | 不得依赖slot ref覆盖锁外commit |
+| IRQ-local | IRQ在锁内读取active slot且成功get_unless_zero | handler所有出口 | status验证前不得设置可影响detach的旧irq_entry标记 |
+| Timeout-local | timeout-clean在锁内读active slot并get_unless_zero | timeout/reset/复查流程全部结束 | 不允许锁外裸指针后再get |
+| Cleanup-work | 唯一cleanup handoff helper在确认job可异步收尾后get | worker完成后put | 先get再schedule_work；排队失败不能丢引用 |
+| Quarantine | LIVE→ABORTING后、执行可能失败的硬件恢复前，取得/保留独立ref | 只有未来证明硬件已停止且资源可安全回收时 | 当前实现阶段没有自动释放条件；reset失败必须永久保留至受控恢复/设备销毁协议 |
+
+### 14.3 Cleanup worker one-shot handoff
+
+不能用 `schedule_work()` 返回值本身作为terminal ownership。采用以下顺序：
+
+1. 调用者先通过 terminal state claim 或在已claim的ABORTING/COMPLETING状态下确认自己是唯一收尾者。
+2. 在 `irq_lock` 下设置独立 `cleanup_queued` 标志；只有从false变true的调用者有权安排worker。
+3. 成功取得one-shot权后get cleanup-work ref，再在锁外调用 `schedule_work()`。
+4. 如果 `schedule_work()` 返回false，视为work已pending/running的异常/重复交接：不得再由当前路径执行第二次cleanup；核实既有worker确实持有其引用。若无法证明，CI/代码审查必须拒绝该路径，不能简单put后继续。
+5. worker只执行一次terminal资源收尾，不再次claim或重复detach；完成后put cleanup-work ref。
+
+更优的实现是让 `cleanup_queued` 与唯一terminal owner绑定，避免多个调用者都能进入handoff helper。同步job永不安排cleanup_work：成功abort后写入ret、置完成条件并唤醒waiter，由submitter在退出wait/copyback后释放初始引用。
+
+### 14.4 IOMMU domain ref one-shot规则
+
+- `iommu_ref_held` 仅在schedule成功取得domain ref、二次READY检查通过且queue publication即将完成时置true。
+- IRQ正常终结或成功abort终结，在terminal claim/detach临界区将其test-and-clear；真正 `rknpu_iommu_domain_put()` 在锁外执行。
+- freeze发生在domain get与publication之间时，由schedule本身put临时取得的ref，不写入job ownership位。
+- reset失败/QUARANTINED时不得把尚未证明安全的job-owned IOMMU ref提前put。
+- 每个job最多一次job-owned put；无ref的job不得put。
+
+### 14.5 仍需明确的实现前置检查
+
+1. `rknpu_job_schedule()` 的所有失败出口必须区分“publication尚未发生”和“已发布后由terminal owner接管”，确保queue ref与submitter ref不重叠释放。
+2. dispatch在`job_next`锁内取得dispatch ref后，若commit前发现recovery冻结，必须走明确取消/put路径；不能留下active slot或漏put。
+3. 正常IRQ完成时，terminal claim发生在PC最后一段判断之后；但在“最后一段判断”与terminal claim之间，timeout可能先赢。此时IRQ必须在重新提交PC continuation前确认仍为LIVE；若ABORTING则不再写硬件寄存器。
+4. `rknpu_job_wait()` 的超时返回不等于terminal owner已完成abort。submitter必须参与或等待唯一abort owner完成；不能直接free/put publication ref。
+5. reset失败时，所有等待者可收到错误并释放自己的local/submitter ref，但quarantine ref与GEM/fence资源必须保留。
+6. release_work需在设备workqueue生命周期内保证可执行；驱动remove必须先停止新提交、处理/保留quarantine、flush release work，再销毁workqueue/设备状态。
+
+### 14.6 实施闸门
+
+本协议已把状态和引用责任列明，但**还不等于实现证明**。编码前必须逐个核实固定版本的 `rknpu_job_schedule()`、`rknpu_job_next()`、`rknpu_job_done()`、`rknpu_job_wait()`、submit及cleanup worker在当前合成源码中的调用关系，特别是wait timeout后谁发起同步abort、recovery freeze期间dispatch如何取消。
+
+若发现上表与现有函数调用约束冲突，先修订协议，不允许为了凑表而引入双terminal owner、锁内sleep或hard IRQ析构。
