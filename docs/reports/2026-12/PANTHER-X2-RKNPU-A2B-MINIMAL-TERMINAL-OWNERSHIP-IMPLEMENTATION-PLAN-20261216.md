@@ -81,7 +81,7 @@ job 采用一个初始 submitter 引用和少量实际必要的临时引用：
 5. 锁外执行唯一IOMMU put、fence signal及waiter通知。publication ref只有在唯一终结者detach且必要IRQ同步屏障完成后才释放。
 6. 外部abort/recovery必须先FREEZING、drain dispatch/schedule并`synchronize_irq()`，然后才能detach active slot；不需要重复增加IRQ-local kref。
 
-注意：PC 分段任务的中间 IRQ 不应提前 terminal claim。应保留原 `submit_count` 逻辑；只有确认最后一个 task/最后一次中断时才进行 terminal claim。中间段仅持 IRQ-local ref，并在重新验证 job 仍为 LIVE/active 后调用原 PC continuation。
+注意：PC分段任务的中间IRQ不应提前terminal claim。保留原`submit_count`语义；中间段在`irq_lock`下确认LIVE/active后调用原PC continuation。active-slot publication ref覆盖整个handler；外部abort/recovery必须先`synchronize_irq()`再detach。
 
 ### 4.2 同步 waiter vs timeout-clean
 - timeout-clean 摘除同步 job 后，不能 schedule cleanup_work。
