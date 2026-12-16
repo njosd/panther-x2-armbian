@@ -992,7 +992,7 @@ A2b只围绕实际 submit → queue → dispatch → IRQ/PC continuation → wai
 
 ### 27.3 remove路径的最小边界
 
-只检查并修复正常驱动停止流程中必需的部分：阻止新的 NPU job 提交，等待已经开始的 dispatch/IRQ/cleanup 工作完成，再按现有驱动契约执行资源拆除。不得仅因第25–26节描述的长期 fd 跨 remove 风险，就引入 device kref、orphan GEM 或全 DRM entry-point gate。
+只检查并修复正常驱动停止流程中必需的部分：阻止新的 NPU job 提交，等待已经开始的 dispatch/IRQ/cleanup/release 工作完成，再按现有驱动契约执行资源拆除。`rknpu_remove()`当前在最前面就销毁`power_off_wq`，但job最终GEM put会经`rknpu_gem_free_object()`调用`rknpu_power_put_delay()`并可能向该workqueue提交延迟关机任务；因此必须先完成job-owned GEM final put并等待job计数归零，再`cancel_delayed_work_sync()`/销毁`power_off_wq`，随后才能释放IOMMU domains和其他硬件资源。不得仅因第25–26节描述的长期 fd 跨 remove 风险，就引入 device kref、orphan GEM 或全 DRM entry-point gate。
 
 如果源码显示某项 remove 改动并非正常 NPU 推理、超时恢复或既有驱动正常停止流程所必需，则不纳入 A2b。对用户长期持有 fd 后强制卸载的情形，只记录为已知限制，不在本轮解决。
 
