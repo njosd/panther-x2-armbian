@@ -16,7 +16,7 @@ JOB_FUNCTIONS = (
 RESET_FUNCTIONS = ("rknpu_recovery_begin", "rknpu_recovery_finish", "rknpu_soft_reset")
 
 def extract_function(source: str, name: str) -> str:
-    pattern = r"(?m)^[\\w\\s*]+\\b" + re.escape(name) + r"\\s*\\([^;]*?\\)\\s*\\{"
+    pattern = r"(?m)^[\w\s*]+\b" + re.escape(name) + r"\s*\([^;]*?\)\s*\{"
     match = re.search(pattern, source)
     if not match:
         raise ValueError(f"required function not found: {name}")
@@ -52,7 +52,7 @@ def main() -> int:
         sections.extend(["", f"===== {name} =====", extract_function(job, name)])
     for name in RESET_FUNCTIONS:
         sections.extend(["", f"===== {name} =====", extract_function(reset, name)])
-    args.output.write_text("\\n".join(sections) + "\\n")
+    args.output.write_text("\n".join(sections) + "\n")
     print(args.output.read_text())
     return 0
 
