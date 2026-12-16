@@ -1226,7 +1226,7 @@ A2b的 `rknpu_submit()`必须用统一出口或等价结构保证：
 - IRQ handler在irq_lock下读取status；零status返回IRQ_NONE；recovery state非READY时清中断并返回；有效status才设置`irq_entry`并进入job_done。0004的invalid-status早期标记问题确实已在快照中修复。
 - `rknpu_recovery_begin()`获取reset_lock，发布FREEZING及soft_reseting，等待dispatch_inflight和schedule_inflight归零，再synchronize_irq并转RESETTING。FREEZING期间IRQ不完成job，由recovery owner在reset成功后统一处理其active/queued终结。
 - `rknpu_soft_reset()`仍使用mutex_trylock；当recovery_begin已持有reset_lock时调用它会返回0但不执行reset。reset assert/deassert失败分支自行unlock，也不适合直接作为locked主体复用；IOMMU attach错误被忽略。
-- 所以A2b仍需拆出不获取/释放reset_lock的locked reset主体，由recovery owner调用，并将attach失败传播给recovery结果。
+- 所以A2b仍需拆出不获取/释放reset_lock的locked reset主体，由recovery owner调用，并将attach失败传播给recovery结果。 另一个必须同时修正的状态机问题：当前`rknpu_recovery_begin()`只接受READY，而`rknpu_recovery_finish(false)`会留下REQUIRED；若下一次begin仍拒绝REQUIRED，则reset失败后没有可重入的recovery owner来安全重试。A2b应允许READY和REQUIRED进入FREEZING（其他并发状态仍拒绝），保持`soft_reseting=true`直到某次reset及detach成功后finish(true)。普通`rknpu_soft_reset()`即使单独成功，也不能擅自把REQUIRED发布为READY，因为它没有完成job quarantine的终结与资源交接。
 
 ### 33.5 正常remove与GEM final put的真实顺序
 
