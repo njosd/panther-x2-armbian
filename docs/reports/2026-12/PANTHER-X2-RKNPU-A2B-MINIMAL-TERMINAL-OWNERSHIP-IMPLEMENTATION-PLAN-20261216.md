@@ -1131,7 +1131,7 @@ A2a转换后 `rknpu_job_timeout_clean()`仍沿用upstream行为：超时active j
 A2b在freeze + IRQ同步 + reset成功后，必须：
 - active job：terminal claim成功后，按job的ASYNC属性决定异步cleanup handoff还是同步waiter错误唤醒；
 - drain queued jobs：每个job在irq_lock下从core0队列摘除并扣减task_num；同步job写入错误并唤醒其submitter，异步job才安排cleanup_work；
-- 只把实际持有IOMMU job ref的active job执行domain put；纯queued job没有schedule前不持有job IOMMU ref；
+- active job和已进入todo_list的queued job都可能持有IOMMU job ref：`rknpu_job_schedule()`先成功执行`rknpu_iommu_domain_get_and_switch()`，随后才设置`iommu_ref_held=true`并入队。因此timeout drain对每个被摘除的active/queued job都必须由唯一terminal owner在锁内one-shot claim该标记，并在锁外执行一次domain put；只有尚未成功入队的临时get由schedule自身put；
 - 每个job从queue/slot detach只能发生一次。
 
 ### 30.5 submitter引用出口表
