@@ -620,3 +620,55 @@ A2b只需明确以下规则，不另造一套waiter状态机：
 **设计要求：** A2b必须把同步submitter的“wait/copyback/object put”与“terminal abort/资源detach”分开。无需增加复杂的waiter状态机，也不能让waiter和recovery各自调用abort。
 
 **未验证：** 目前recovery API尚未接入abort路径，以上是静态调用链推演，不是运行时竞态复现。
+
+
+## 20. IRQ完成与同步timeout竞争：最小串行化点
+
+固定源码逐行核对upstream `rknpu_job_done()`、0004 IRQ校验改动、A2a submit路径。结论是：不需要新锁；现有 `irq_lock` 足以作为terminal claim串行化点，但claim必须覆盖PC分段判断，不能只包住最后的slot清理。
+
+### 20.1 当前竞态的实际窗口
+
+当前有效IRQ路径在 `irq_lock` 下读取active job、验证status并设置 `irq_entry`，随后释放锁；`rknpu_job_done()` 才在锁外递增 `submit_count`，判断是否还有PC分段：
+- 若不是最后一段，锁外直接调用 `rknpu_job_subcore_commit()`，重新写PC寄存器；
+- 若是最后一段，稍后才重新取得 `irq_lock` 清active slot并扣task_num；
+- 最后才递减interrupt_count、释放IOMMU ref、设置DONE、signal fence并唤醒waiter。
+
+同步wait timeout由submitter进入abort；timeout-clean只在NONBLOCK新submit前执行。timeout/abort与IRQ可在上述两个锁区间之间交错。特别是中间PC段已经通过IRQ校验、设置irq_entry后，timeout可能先reset/abort，而IRQ随后仍执行PC continuation。仅在最后一段清slot时claim terminal不够。
+
+### 20.2 最小修复：在同一irq_lock内判定段次并授权continuation
+
+有效IRQ处理在持有 `irq_lock` 时，必须完成以下短操作：
+1. 验证当前active job仍是LIVE且recovery仍允许处理；
+2. 取得IRQ-local job引用；
+3. 更新该job的本段完成计数，并判断这是PC中间段还是最后一段；
+4. 中间段：记录“continuation已获准/inflight”，然后释放锁；锁外执行原有 `rknpu_job_subcore_commit()`；完成后递减continuation计数并唤醒recovery waiter；
+5. 最后一段：在锁内claim LIVE→COMPLETING，并同时detach slot、扣task_num、one-shot摘取IOMMU ref ownership；锁外执行domain_put、DONE/ret、fence signal和waiter wake。
+
+这里的continuation计数只覆盖“已获准但尚未完成的PC寄存器提交”，不是通用IRQ inflight。recovery在锁内发布FREEZING后等待该计数归零，再synchronize_irq。若选择让整个有效IRQ handler由synchronize_irq覆盖，也可以省去continuation计数，但必须保证terminal段次判定与FREEZING的授权检查处于同一个irq_lock临界区，且handler在锁外continuation完成前不退出。**两种屏障只能选一种，优先使用现有synchronize_irq覆盖整个handler，避免额外计数。**
+
+### 20.3 timeout/abort如何与IRQ竞争
+
+timeout/abort必须在同一 `irq_lock` 下尝试LIVE→ABORTING：
+- timeout先claim成功：摘除queue/slot/accounting并取得terminal ownership；随后FREEZING阻止新IRQ有效处理，synchronize_irq等待已经进入的IRQ退出。已被允许的中间段continuation完成后才reset。IRQ若看到非LIVE，只ack并退出，不再done或continuation。
+- IRQ最后段先claim成功：timeout看到COMPLETING，不得reset、domain_put或cleanup；同步submitter等待/观察IRQ发布的完成结果，随后copyback并put自己的submitter ref。
+- IRQ中间段先获准：它尚未terminal claim，但该handler必须在完成PC continuation后才退出；timeout可claim ABORTING并发布FREEZING，随后synchronize_irq等待这段continuation结束，再reset。不能因中间段曾设置 `irq_entry` 就拒绝清slot或放弃abort。
+
+### 20.4 waiter读取结果的安全边界
+
+IRQ最后段在锁外写DONE/ret并唤醒waiter。submitter object ref必须持续到wait/copyback完成；IRQ-local ref持续到handler退出；发布引用在terminal detach后由唯一owner释放。这样即使IRQ先完成并唤醒waiter，submitter仍可安全读取job args和 `last_task->int_status`。GEM资源最终put仍应在可睡眠release worker执行，不能在hard IRQ最后一个kref_put时析构。
+
+### 20.5 不扩大范围的实现约束
+
+- 不增加新mutex，不改变PC分段算法，不改变 `rknpu_job_subcore_commit()` 的寄存器写入序列。
+- 仅把段次计数/continuation授权和terminal claim移动到现有 `irq_lock` 下；MMIO提交仍在锁外。
+- recovery继续使用已有FREEZING + dispatch/schedule drain + `synchronize_irq()`；不另加通用IRQ计数。
+- 同步timeout与NONBLOCK timeout-clean共用同一个terminal claim/abort helper；不同之处仅是同步由submitter收尾、异步由cleanup worker收尾。
+- `irq_entry` 不再作为是否允许detach/cleanup的所有权判据；它只是诊断/历史字段，不能替代terminal state。
+
+### 20.6 本轮结论
+
+**已确认：** 当前段次判断在锁外，PC continuation与timeout/reset存在检查-使用竞态；最后段slot detach也晚于段次判断。现有irq_lock可提供唯一串行化点。
+
+**实现决策：** 不增加额外IRQ inflight计数。利用现有 `synchronize_irq()` 覆盖整个有效handler，新增逻辑仅需在irq_lock下完成授权/claim，handler必须在PC continuation完成后才返回。
+
+**待验证：** A2b CI需覆盖中间段不claim、timeout先claim时IRQ不再continuation、IRQ最后段先claim时timeout不reset、FREEZING后新IRQ只ack退出、已获准continuation在synchronize_irq返回前完成。
