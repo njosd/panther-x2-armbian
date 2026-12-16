@@ -874,3 +874,58 @@ reset/IOMMU恢复失败的QUARANTINED job不能简单地在remove时无条件释
 - **已确认（源码静态）：** remove在IOMMU domain释放前未显式等待job release worker；当前active/queue检查只是WARN。
 - **尚未确认：** 当前DRM remove/unregister对open file、GEM handle和in-flight ioctl的完整同步语义。
 - **实施阻断：** A2b完整行为补丁必须包含per-device job drain与remove顺序修正；在此之前不能宣称kref/release_work生命周期闭合。
+
+
+## 25. DRM open-file lifetime跨越platform remove（固定6.1.194内核源码已确认）
+
+本轮对照目标NB内核固定提交 `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb` 的DRM core实现，进一步确认：第24节的“remove前等待job release worker”还不足以覆盖完整GEM生命周期。DRM文件和GEM handle可以跨越platform remove存活。
+
+### 25.1 已确认的DRM core语义
+
+目标内核 `drivers/gpu/drm/drm_drv.c`：
+- `drm_dev_unregister()` 将device标记为unregistered、注销client/modeset/minor；它不等待所有已经打开的DRM file关闭，也不等待这些file持有的GEM handle全部释放。
+- `drm_dev_put()` 只是减少 `drm_device` 的kref；最终 `drm_dev_release()` 要等该kref归零才运行。
+- `drm_minor_acquire()` 在打开路径取得 `drm_device` 引用；现有file在close时经 `drm_release()` → `drm_file_free()` → `drm_gem_release()` 释放其GEM handles，最后 `drm_minor_release()` 才归还device引用。
+- 因此，platform remove调用 `drm_dev_unregister()` 和 `drm_dev_put()` 后，已有open file仍可能稍后触发GEM object finalizer。
+
+目标RKNPU固定源码：
+- `rknpu_drm_remove()` 调用 `drm_dev_unregister()`，随后 `drm_dev_put()`。
+- `rknpu_device` 由 `devm_kzalloc()` 分配，platform remove返回后其内存随devres释放。
+- `rknpu_gem_free_object()` 从 `obj->dev->dev_private` 取 `rknpu_device`，再访问电源管理及IOMMU domain；GEM destroy还会通过该device执行domain get/switch和put。
+
+因此，现有open file在platform remove之后关闭时，GEM finalizer可能访问已释放的devm `rknpu_device` 或已拆除的IOMMU/power资源。这不是job kref能单独解决的问题。
+
+### 25.2 drm_dev_unplug也不是自动修复
+
+目标内核的 `drm_dev_unplug()` 会先标记unplugged并通过SRCU等待已进入 `drm_dev_enter()/exit()` 的临界区，再执行unregister；但DRM core文档要求驱动自行在访问硬件资源的entry points中使用这对API。
+
+固定RKNPU DRM ioctl/fops路径当前没有建立覆盖所有设备资源访问的统一enter/exit协议。因此不能仅把 `drm_dev_unregister()` 替换成 `drm_dev_unplug()`，就声称已阻止在途ioctl或延迟GEM finalizer访问失效资源。
+
+### 25.3 A2b必须扩展为device lifetime方案
+
+在任何job kref/release_work行为补丁合并前，必须先确定并实现以下所有权边界：
+
+1. **Device object lifetime：** `rknpu_device` 不能继续完全依赖platform devm寿命；至少需要由DRM device、open-file/GEM objects及异步job持有的明确device lifetime reference，确保其内存晚于所有引用者。
+2. **Hardware-resource lifetime：** 单独区分“device结构体仍存活”和“硬件/时钟/电源/IOMMU仍可访问”。platform remove必须先阻止新入口、等待在途硬件访问及job/IRQ/work drain；不能让晚到的GEM finalizer调用已经拆除的power/IOMMU接口。
+3. **Late GEM finalizer：** 必须选择可证明的策略：
+   - remove前等待所有GEM object refs归零（可能被用户长期持有的fd无限期阻塞）；或
+   - 将GEM backing store/IOMMU cleanup改造成可在device unplug后安全完成的orphan finalizer，并在硬件停止后先完成所有依赖硬件的拆卸；或
+   - 保留独立的device-resource object，直到最后一个GEM object释放后再执行最终IOMMU/domain/resource teardown。
+   不能假设unregister会自动关闭用户fd。
+4. **Entry-point serialization：** 对所有可访问硬件/电源/IOMMU的DRM ioctl和相关路径建立统一的unplug gate/inflight drain。单独保护submit不足以覆盖MEM_SYNC、ACTION、GEM create/destroy及其他入口。
+5. **Remove顺序：** 先阻止新用户入口并同步在途操作，再处理active jobs/IRQ/dispatch/work；DRM file/GEM object的延迟释放和device lifetime必须有独立闭环；最后才允许释放IOMMU domain、power/clock和devm资源。
+
+### 25.4 对A2b范围的调整
+
+- A2b job terminal/object lifetime仍然必须实现，但其release worker只能把job自身引用归零；它不能越权决定DRM GEM object及整个device已可销毁。
+- GEM final put可能触发RKNPU GEM finalizer；job release worker执行该put时，必须持有一个仍有效的device/resource lifetime guarantee。
+- 在device lifetime策略确定前，不应把“per-device job count归零”当作DRM/GEM teardown安全的充分条件。
+- 需要先制作独立的DRM/device teardown设计和静态检查，再决定A2b行为补丁是否可在单个提交中安全闭合；若不能，必须明确拆分为前置device-lifetime补丁与后续job-lifetime补丁，不能伪装成一个小改动。
+
+### 25.5 状态
+
+- **已确认（目标6.1.194内核源码）：** `drm_dev_unregister()` 不等待既有open file/GEM handles释放；现有file在close时执行 `drm_gem_release()`。
+- **已确认（固定RKNPU源码）：** `rknpu_device` 是devm分配；GEM finalizer通过DRM `dev_private`访问该对象及其IOMMU/power资源。
+- **已确认（组合推论）：** 既有DRM file/GEM handle可跨platform remove存活，晚到GEM finalizer存在访问已释放device/resource的风险。
+- **尚未实现：** device object kref、hardware-resource orphaning/延迟teardown、全DRM entry-point unplug/inflight gate。
+- **实施阻断：** 先解决device lifetime，再启用job kref与release_work；不能只加remove等待计数。
