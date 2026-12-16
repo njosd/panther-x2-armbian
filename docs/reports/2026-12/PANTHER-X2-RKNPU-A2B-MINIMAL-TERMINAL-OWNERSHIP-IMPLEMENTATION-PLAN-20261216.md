@@ -347,3 +347,76 @@ A2b 应保留这对 get/put 的语义，把唯一 GEM put移至最后一个 job 
 本协议已把状态和引用责任列明，但**还不等于实现证明**。编码前必须逐个核实固定版本的 `rknpu_job_schedule()`、`rknpu_job_next()`、`rknpu_job_done()`、`rknpu_job_wait()`、submit及cleanup worker在当前合成源码中的调用关系，特别是wait timeout后谁发起同步abort、recovery freeze期间dispatch如何取消。
 
 若发现上表与现有函数调用约束冲突，先修订协议，不允许为了凑表而引入双terminal owner、锁内sleep或hard IRQ析构。
+
+
+## 15. 对当前 A2a 合成源码的反向核对：实现前阻断项
+
+本轮直接检查当前分支实际被 CI 执行的两个 transformation 脚本及 workflow。这里发现若干必须在 A2b 中处理的现存缺口；它们不是新发现的 upstream事实，而是 A2a 合成结果仍未提供的保护。
+
+### 15.1 当前 schedule 尚无 publication ref
+
+`apply-a2a-schedule.py` 的 NEW schedule：
+- 通过 recovery READY检查并增加 `schedule_inflight`；
+- IOMMU get成功后设置 `iommu_ref_held=true`；
+- 直接把 job加入 core0 todo list；
+- 没有 `kref_get()` 或等价 publication ref。
+
+因此现阶段queue/slot生命周期仍依赖原版“某一路径最终free”的隐式约定。A2b必须在queue publication前取得唯一publication ref，并为所有发布前失败与发布后终结出口定义对应put。
+
+### 15.2 当前 job_next 没有 dispatch-local ref
+
+现有合成链仅通过0005增加 recovery state gate；`rknpu_job_next()` 从todo list摘job、写active slot后，锁外执行 `rknpu_job_commit()`。没有独立dispatch-local ref。
+
+即使未来active slot持有publication ref，也不能自动覆盖锁外commit：IRQ/recovery可能在commit调用链尚未返回时摘除slot。因此A2b需在锁内queue→slot转移时另取dispatch-local ref，commit所有出口统一put。
+
+### 15.3 当前 cleanup_work 仍直接free
+
+当前 `CLEANUP_NEW` 只等待 `schedule_done`，随后直接调用 `rknpu_job_cleanup(job)`；cleanup最终进入 `rknpu_job_free()`，直接put GEM/fence并kfree。
+
+这只解决schedule仍在访问job时worker不能抢先释放的问题，不提供：
+- cleanup one-shot terminal ownership；
+- cleanup-work自身kref；
+- IRQ/timeout与worker并发时的唯一终结；
+- GEM/fence延迟到最后job引用消失后的release_work。
+
+因此不能把当前0007/schedule_done误认为已具备安全的异步对象生命周期。
+
+### 15.4 当前 submit 仍有直接free与多路径abort
+
+当前 transformation 的 submit：
+- schedule未发布时直接 `rknpu_job_free(job)`；
+- schedule返回错误且已queued时调用 `rknpu_job_abort(job)`；
+- 同步wait结束后成功路径直接cleanup，错误路径直接abort；
+- NONBLOCK正常路径返回后由IRQ/timeout cleanup路径负责后续生命周期。
+
+A2b必须把所有这些出口改为明确的引用释放/terminal handoff，最终不允许任一路径绕过状态协议直接调用free。同步submitter初始ref必须覆盖wait、copyback及错误处理；异步submitter ref必须在ABI copyback与handoff完成后释放。
+
+### 15.5 当前 IRQ patch的局部改善及剩余工作
+
+0004已把invalid-status检查移到设置 `irq_entry` 之前，并在status为0时返回 `IRQ_NONE`。这修复了旧handler在无效/共享中断上提前设置irq_entry的特定缺陷。
+
+但A2b仍需：
+- IRQ读取active slot时取得local ref；
+- 对有效status的job在进入锁外完成路径前保持引用；
+- 对slot在status读取期间被abort路径claim的竞争重新验证LIVE/active ownership；
+- 让`irq_entry`不再作为terminal detach的所有权判据，或确保其语义不与状态claim冲突。
+
+### 15.6 workflow当前验收能力不足
+
+当前workflow静态断言只验证schedule_done、schedule_inflight、单核队列及recovery gate，没有验证：
+- job kref取得/释放配对；
+- 所有job直接free路径消失；
+- dispatch/IRQ/timeout/cleanup local ref；
+- GEM/fence put只在deferred release worker；
+- terminal state单次迁移；
+- cleanup one-shot；
+- quarantine ref保留；
+- PC中间段不terminal claim。
+
+A2b必须增加针对生成后的`rknpu_job.c`与header的静态检查，并增加可在CI runner执行的路径/状态模型测试。单纯grep数量不足以证明所有控制流出口配对，但可作为基础防回归检查；更关键的控制流约束需由小型脚本解析固定函数结构或用可执行模型测试覆盖。
+
+### 15.7 实施结论更新
+
+现在已明确当前合成源码并没有任何完整的job对象引用保护；A2a提供的是私有args、schedule/recovery互斥及schedule/cleanup屏障，不是完整生命周期修复。
+
+因此A2b应作为一次完整的`rknpu_job.c`生命周期改造提交，配套job header字段和CI检查；不能拆成“先给job加kref”或“先让cleanup worker refcount化”的半成品。优先保持原有函数与机制，围绕发布、终结和释放点做最小改动。
