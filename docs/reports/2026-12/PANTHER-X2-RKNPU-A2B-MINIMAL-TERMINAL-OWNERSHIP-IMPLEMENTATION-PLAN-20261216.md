@@ -929,3 +929,33 @@ reset/IOMMU恢复失败的QUARANTINED job不能简单地在remove时无条件释
 - **已确认（组合推论）：** 既有DRM file/GEM handle可跨platform remove存活，晚到GEM finalizer存在访问已释放device/resource的风险。
 - **尚未实现：** device object kref、hardware-resource orphaning/延迟teardown、全DRM entry-point unplug/inflight gate。
 - **实施阻断：** 先解决device lifetime，再启用job kref与release_work；不能只加remove等待计数。
+
+
+## 26. IOMMU domain teardown与晚到GEM finalizer的直接冲突
+
+继续检查目标固定RKNPU `src/rknpu_iommu.c`，确认第25节风险不只是抽象的device pointer问题：
+
+- `rknpu_gem_object_destroy()` 对每个GEM对象调用 `rknpu_iommu_domain_get_and_switch(rknpu_dev, obj->iommu_domain_id)`，成功后才释放该对象的DMA buffer/pages，最后 `rknpu_iommu_domain_put()`。
+- `rknpu_iommu_free_domains()` 自己先切换到domain 0，再遍历并detach/free domain 1..N，随后释放其临时domain ref。
+- `rknpu_iommu_domain_get_and_switch()` 依赖仍有效的 `rknpu_dev->domain_lock`、`iommu_domains[]`、`iommu_domain_id`、设备IOMMU attach状态；目标domain若已被remove释放，晚到的GEM finalizer不能安全完成原版destroy流程。
+- `rknpu_iommu_domain_refcount` 仅保护当前domain切换/使用窗口，不是每个GEM对象持有的长期domain lifetime reference；因此它不能阻止remove释放一个仍被GEM对象记录为 `iommu_domain_id` 的domain。
+- `rknpu_iommu_free_domains()` 若切换domain 0失败只记录错误并return；原版remove随后仍会继续 `iommu_group_put()` 和DRM remove，存在teardown继续推进但domain cleanup未完成的路径。
+
+由此确认：不能简单地在remove时“先drain job worker，再free domains”。用户态仍持有的GEM object本身也需要domain及设备资源支持其最终销毁。
+
+### 26.1 A2b之前必须确定的资源策略
+
+对于DRM GEM配置，设备解绑时至少要满足以下其中一种完整策略：
+
+- **延迟整个RKNPU资源对象销毁：** 将设备状态与资源从devm寿命中分离，保留IOMMU domains、domain lock、必要的DMA设备上下文及GEM finalizer所需资源，直到最后一个GEM object释放。
+- **明确的orphan GEM teardown：** 在硬件停止、用户入口关闭后，为每个存活GEM object建立不再依赖已释放RKNPU domain/clock的安全销毁路径；必须证明DMA映射解除和CPU映射撤销顺序，不得直接跳过domain切换或unmap。
+- **拒绝/延迟remove：** 若平台总线/驱动卸载契约允许，等待所有GEM object与open file释放后再拆除domain和设备资源；需评估长期fd导致remove永久阻塞的代价。
+
+仅增加 `iommu_domain_refcount`、job kref或DRM device kref都不足以替代上述资源策略。
+
+### 26.2 当前结论
+
+- **已确认（固定RKNPU源码）：** GEM object destroy要求切换到对象所属IOMMU domain；remove会释放非零domain。
+- **已确认（固定RKNPU源码）：** 当前domain refcount不是per-GEM长期引用。
+- **已确认（目标内核+驱动组合）：** DRM GEM object可以随已有open file存活到platform remove之后，形成晚到finalizer与domain teardown冲突。
+- **实施阻断：** A2b job lifetime patch暂不进入编码；先完成device/GEM/IOMMU orphan lifetime方案，并把它纳入CI源码审计。避免在错误的remove模型上实现一套表面闭合的job kref。
