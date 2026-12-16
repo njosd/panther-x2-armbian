@@ -1322,3 +1322,20 @@ job释放自己的fence引用并不会替sync_file持有者signal fence；用户
 
 目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。 此外，`rknpu_fence_get_fd()`在`fd_install()`时已把新fd安装进调用进程；若随后schedule/dispatch失败，submit ioctl返回负值，DRM/misc ioctl wrapper不会copyback输出字段，用户态拿不到该fd，但内核也没有关闭它，形成fd泄漏。必须按目标DRM ioctl实际copyback语义处理：固定NB 6.1.194的`drm_ioctl()`在驱动callback返回后无条件执行`copy_to_user()`，即使callback返回负错误码。因此A2a `rknpu_job_schedule()`已将private args copyback给DRM kdata时，错误返回并不意味着用户态拿不到FENCE_OUT fd；此前“错误返回必然不copyback、因此fd必然泄漏”的判断不成立，不能照此增加`close_fd()`。A2b应避免先`fd_install()`再尝试按数字fd回收（同进程其他线程可能关闭并复用该fd）。最小稳妥做法是把当前`rknpu_fence_get_fd()`拆为prepare/publish：prepare阶段创建sync_file、调用`get_unused_fd_flags()`保留fd槽位，并把`struct file *`与保留fd存入job；job最终submit结果确定后，成功才`fd_install()`并把fd写入ABI输出，失败则`put_unused_fd()`并`fput()`未安装的file，输出设为-1。必须检查prepare阶段的负返回值，不能忽略失败后继续当作有效FENCE_OUT。仍存在DRM core最终`copy_to_user()`自身失败时fd已安装但用户态收不到fd的窗口；驱动callback没有copyback后回调，本项目不为此引入通用DRM ioctl重构，应明确保留为边界限制。
 
+## 34. Run #144：locked reset primitive 目标配置构建验证
+
+GitHub Actions Run #144（ID `49768925525`，head `efcbc1e37b4ab2048e65c246037e9c4332f5fc7d`）已于2026-12-16成功完成。全部步骤均成功，包括：
+
+- 固定upstream RKNPU候选版本及0001–0005、0008补丁应用检查；
+- A2a private args/schedule转换、生命周期敏感路径清点及合成源码导出；
+- NB 6.1.194固定内核源码检出、MHI/NSS兼容补丁应用、Panther X2真实配置内核构建；
+- 可复用内核构建树验证；
+- RKNPU模块编译、strict modpost及vermagic检查；
+- 构建证据artifact上传。
+
+构建环境验证的内核release为 `6.1.194-legacy-rockchip64`。artifact `rknpu-nb-6.1.194-real-config-modpost` ID `16987707536`，SHA256 `d74c5235f229b2ce60861b76b0a26a1db78acd937b71837a6a9a6009a45ac840`。A2a源码快照artifact ID `16984674090`，SHA256 `9f9ccf37012c4afcba2809ef790144770b372bed4f21e61cdb41ca4d5afeeea3`。
+
+**缓存状态：** 本次cache restore成功，但检出内核源码及完整内核构建步骤也实际执行成功（不是cache-hit跳过分支）；因此这是首次成功完成并具备保存缓存条件的构建。post-job cache保存步骤成功。尚未有后续同key运行证明cache-hit，故“缓存已保存”可确认，“缓存已命中”仍待验证。
+
+**结论边界：** 0008的目标API兼容性、补丁应用及模块构建已验证；没有运行时reset验证。A2b terminal ownership、timeout/IRQ竞争、错误fence终结、remove排空仍未实现，不能把本次构建通过等同于驱动行为修复。
+
