@@ -1006,3 +1006,47 @@ A2b只围绕实际 submit → queue → dispatch → IRQ/PC continuation → wai
 若某个设想只能通过引入通用 DRM/device lifetime 架构才能实现，先判断它是否真是正常 NPU 运行时路径的必要条件；若不是，明确排除，不扩大A2b。不得以“理论上更完整”为理由继续加码。
 
 **当前状态：** 范围已收缩并冻结；A2b行为补丁尚未实现。第24–26节不再构成A2b实施阻断项。
+
+## 28. 引用计数进一步收敛：不为每个执行上下文机械增加引用
+
+对固定 upstream、A2a合成脚本和A3a freeze原语再次逐条核对后，引用设计继续收敛。第3.2节和第11节中“每个IRQ/timeout都单独取引用”以及专用 `release_work` 的建议不再作为默认实现要求；优先使用现有 publication ownership 与 recovery barrier，只有证明无法覆盖时才增加额外引用。
+
+### 28.1 最小引用候选
+
+- **submitter ref：** alloc时取得，覆盖同步wait/copyback/last_task访问；NONBLOCK submit在schedule返回、ABI copyback及最后一次job访问后put。
+- **queue/active publication ref：** schedule在queue发布前取得；queue→active slot在同一个 `irq_lock` 临界区转移，不额外get/put。terminal detach后由原owner释放，或转交给异步cleanup worker。
+- **dispatch-local ref：** `rknpu_job_next()` 锁内从queue取job时取得；锁外 `rknpu_job_commit()` 返回后put。原因是IRQ可能在commit函数返回前完成并detach active slot；现有 `dispatch_inflight` 只用于recovery drain，不保护job内存。
+- **cleanup-work ref：** 只有NONBLOCK终结路径需要；在成功安排cleanup work前取得，worker结束时put。也可在确认唯一terminal owner后将publication ref直接转移给worker，但必须保证handoff期间引用不断档。
+
+### 28.2 不单独增加IRQ-local ref的条件
+
+RK3566当前只有一个active slot和一个已登记NPU IRQ。active slot持有publication ref。recovery路径先发布FREEZING，再等待dispatch/schedule inflight并执行 `synchronize_irq()`，之后才允许detach slot。因此：
+- IRQ handler从active slot读取job后，publication ref持续有效至handler完成；
+- 正常IRQ完成由handler自身取得terminal ownership，并在handler退出前完成publication ref释放或cleanup handoff；
+- timeout/recovery不能在handler仍运行时摘除slot，因为必须先经过 `synchronize_irq()`。
+
+在以上协议保持不变时，单独IRQ-local kref是重复保护，不纳入最小方案。若实际实现存在绕过recovery barrier的slot detach路径，再针对该路径补引用，而不是预先给所有IRQ增加引用。
+
+### 28.3 不单独增加timeout-local ref的条件
+
+timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并比较timestamp/timeout，不把job指针带到锁外解引用。若初检超时，再执行recovery_begin；freeze完成并同步IRQ后，重新在锁内读取和验证当前active slot及其timestamp。只有此时才detach并接管publication ref。
+
+这样即使初检job在freeze前正常完成，也不会使用已释放的裸指针；freeze后检查的是仍由slot/queue publication ref保护的当前job。若实现必须跨锁保存并解引用初检job，才需要timeout-local ref。
+
+### 28.4 最后一次put的执行上下文
+
+不默认增加专用 `release_work`。先通过所有权安排保证：
+- 同步job最后由submitter在进程上下文put；
+- NONBLOCK正常完成/异步abort的publication ownership转交cleanup_work，最后由worker在进程上下文put；
+- schedule失败和timeout-clean同步job路径由当前submitter/timeout进程上下文put；
+- dispatch-local ref不能成为最后一个引用，因为queue/slot publication仍在；若terminal路径可能提前释放publication ref，则必须证明dispatch-local put不会发生在不可睡眠上下文成为最后引用。
+
+若上述证明成立，保留现有 `rknpu_job_free()` 作为kref release动作即可，避免新增release_work和per-device release-worker计数。若实际调用路径证明最后一次put可能发生在hard IRQ，则只针对该出口引入最小deferred finalizer；不能把它作为无条件架构层。
+
+### 28.5 本节状态
+
+- **已核对（源码/脚本）：** A3a recovery_begin等待dispatch与schedule inflight并synchronize唯一NPU IRQ；A2a schedule已在queue发布前后进行READY检查。
+- **已确认（设计必要性）：** dispatch-local ref不可由dispatch_inflight替代。
+- **设计收敛（待实现验证）：** IRQ-local和timeout-local引用可由publication ref + recovery barrier / 锁内重新读取替代。
+- **设计收敛（待实现验证）：** release_work不是默认必需；先证明所有最后put均在可睡眠上下文。
+- **停止条件：** 不得为了形式上“每个线程一个ref”增加重复引用；每一个额外引用必须对应一个无法由现有publication ownership或barrier覆盖的真实裸指针生命周期。
