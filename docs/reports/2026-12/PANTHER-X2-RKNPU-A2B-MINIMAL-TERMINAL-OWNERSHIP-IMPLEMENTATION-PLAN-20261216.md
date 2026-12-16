@@ -1277,3 +1277,17 @@ upstream probe已初始化`irq_lock`、`reset_lock`、`domain_lock`及各core的
 
 此计数不能单独解决“已经进入ioctl但尚未执行job alloc”的通用DRM open-file并发remove问题；该问题不在本次范围内，不能声称此计数提供完整open-file生命周期保证。remove入口仍须先按DRM/misc现有注册契约停止新入口，再发布removing并排空已计数job。
 
+### 33.10 FENCE_OUT错误终结必须signal fence
+
+已核实目标模块的 `Kbuild` 明确加入 `-DCONFIG_ROCKCHIP_RKNPU_FENCE`，因此fence代码不是未启用的可选分支，而是当前NB 6.1.194候选模块的实际编译路径。
+
+固定源码 `rknpu_fence_alloc()` 为job创建初始引用；`rknpu_fence_get_fd()` 通过`sync_file_create()`把fence引用交给用户fd。正常 `rknpu_job_done()` 会signal fence，但以下失败出口没有signal：
+- FENCE_OUT创建完成后，schedule因recovery非READY/IOMMU切换失败而未入队，A2a submit的`!queued`分支直接free job；
+- 首次dispatch提交失败后进入abort；
+- active job timeout/recovery abort；
+- timeout-clean drain出的异步job。
+
+job释放自己的fence引用并不会替sync_file持有者signal fence；用户态持有的sync_file可能永久等待。A2b唯一terminal owner必须对错误终结执行`dma_fence_set_error(fence, negative_errno)`后`dma_fence_signal(fence)`，正常完成继续只signal成功；signal只能发生一次，且必须在irq_lock外执行。尚未发布/入队的schedule失败也要经过同一个one-shot fence terminal helper，而不能直接free。
+
+目标候选Kbuild的fence宏定义是已验证事实；以上失败出口缺少signal由固定源码静态确认。尚未进行运行时sync_file错误传播测试。
+
