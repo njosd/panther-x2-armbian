@@ -700,7 +700,7 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 | submitter初始ref | job alloc初始化kref=1 | 同步submit所有wait/copyback/结果读取结束；异步submit schedule/copyback及ret处理结束 | submit函数内全部job访问 |
 | publication ref | schedule在irq_lock下准备发布queue前 | 唯一terminal owner完成安全detach后；reset失败则转为quarantine持有 | todo list或active slot，queue→slot只转移不改计数 |
 | dispatch-local ref | job_next在锁内从queue取job并确认发布active时 | 锁外commit路径完全结束 | job_commit及其锁外访问 |
-| IRQ-local ref | IRQ在锁内读取active slot且确认可引用时 | IRQ handler所有出口 | status、段次判断、PC continuation、done |
+| IRQ handler保护 | 不单独get；active-slot publication ref覆盖handler | 外部abort/recovery在`synchronize_irq()`后才detach/put | 避免重复IRQ-local引用 |
 | timeout-local ref | timeout-clean在锁内读取active slot并get | timeout判定/terminal竞争/recovery处理结束 | 锁外读取timestamp/args和reset路径 |
 | cleanup-work ref | one-shot helper锁内取得，排队前 | cleanup_work全部访问结束 | schedule_done等待及异步终结收尾 |
 | quarantine ref | reset/IOMMU恢复失败时，由publication ref转移或另行get | 仅在设备销毁/硬件停止已被证明后 | 防止仍可能DMA时job/GEM过早释放 |
@@ -750,7 +750,7 @@ helper不得在持有spinlock时调用schedule_work、等待completion或执行�
 | free/cleanup | 改成持有者put；唯一release worker做GEM/fence put及kfree | 任意submit/IRQ/abort/work直接kfree |
 | schedule | READY检查后取得publication ref；实际queue发布与ref ownership原子关联 | queue中job没有publication ref |
 | job_next | 锁内queue→slot转移publication ownership；另取dispatch-local ref；锁外commit后put | 仅靠dispatch_inflight保护job内存 |
-| IRQ handler | 锁内从active slot取IRQ-local ref；验证status后才进入job处理；所有出口put | 锁外裸job指针；invalid IRQ污染terminal标记 |
+| IRQ handler | 由active-slot publication ref覆盖handler；有效status后进入job处理；invalid status不污染terminal标记 | 不增加重复IRQ-local ref；外部detach必须先`synchronize_irq()` |
 | job_done | 在锁内更新PC段次；中间段只获准continuation；最后段claim COMPLETING并detach/扣accounting/摘IOMMU ownership | submit_count在锁外与timeout竞争；多个路径重复domain_put |
 | abort/recovery | 唯一claim ABORTING；freeze/drain/synchronize/reset；成功后detach；失败QUARANTINED | reset失败仍清理/free或忽略attach错误 |
 | timeout_clean | 锁内取得active/queue local ref；不再批量无条件cleanup所有queue job；同步job唤醒submitter，async由唯一worker接管 | 对所有drained job一律schedule cleanup_work |
@@ -963,7 +963,7 @@ reset/IOMMU恢复失败的QUARANTINED job不能简单地在remove时无条件释
 A2b只围绕实际 submit → queue → dispatch → IRQ/PC continuation → wait/cleanup → reset/recovery 运行链：
 
 1. job terminal ownership 唯一化：正常完成与 timeout/abort 只能有一方完成终结及资源回收。
-2. job内存生命周期闭合：只为实际持有 job 指针的 submitter、queue/slot publication、dispatch、IRQ、timeout、cleanup work 建立必要引用；每个引用必须有明确取得、转移和归还点。
+2. job内存生命周期闭合：建立submitter、queue/slot publication、dispatch及必要cleanup-work引用；IRQ由publication ref + synchronize_irq屏障覆盖，timeout通过freeze后重新锁内读取slot避免裸指针引用；每个实际引用均有明确取得、转移和归还点。
 3. 同步/异步分流：同步 job 由 submitter/waiter 完成收尾；NONBLOCK job 才交给受引用保护的 cleanup worker。timeout queue drain 不得把同步 waiter 的 job 交给异步 worker释放。
 4. queue/active slot detach 与 task accounting 在同一 irq_lock 临界区完成，每个 job/core 只扣减一次。
 5. IOMMU job ref one-shot：只允许唯一 terminal owner 取得并执行一次 put；reset未证明DMA停止时不得释放相关硬件资源。
@@ -1029,20 +1029,20 @@ timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并�
 
 ### 28.4 最后一次put的执行上下文
 
-不默认增加专用 `release_work`。先通过所有权安排保证：
-- 同步job最后由submitter在进程上下文put；
-- NONBLOCK正常完成/异步abort的publication ownership转交cleanup_work，最后由worker在进程上下文put；
-- schedule失败和timeout-clean同步job路径由当前submitter/timeout进程上下文put；
-- dispatch-local ref不能成为最后一个引用，因为queue/slot publication仍在；若terminal路径可能提前释放publication ref，则必须证明dispatch-local put不会发生在不可睡眠上下文成为最后引用。
+必须增加专用`release_work`，原因是异步job在IRQ上下文完成时会调用`rknpu_job_next()`，后者可在当前hard IRQ链路中启动下一个job并持有dispatch-local ref。若旧异步job的cleanup worker先归还publication/work refs，dispatch-local ref可能成为最后一个引用；不能在hard IRQ中直接释放GEM/fence或执行可能睡眠的析构。因此：
+- kref release callback只排入job内嵌`release_work`，不直接GEM put/fence put/kfree；
+- release worker在可睡眠上下文执行原有GEM put、fence put和kfree；
+- 不增加第二个GEM get，不改变原有GEM引用数量；
+- remove必须等待已接纳job及release_work排空后，才销毁`power_off_wq`和IOMMU资源。
 
-若上述证明成立，保留现有 `rknpu_job_free()` 作为kref release动作即可，避免新增release_work和per-device release-worker计数。若实际调用路径证明最后一次put可能发生在hard IRQ，则只针对该出口引入最小deferred finalizer；不能把它作为无条件架构层。
+这不是通用生命周期框架，而是现有IRQ→job_next→dispatch引用交接的必要延迟析构出口。
 
 ### 28.5 本节状态
 
 - **已核对（源码/脚本）：** A3a recovery_begin等待dispatch与schedule inflight并synchronize唯一NPU IRQ；A2a schedule已在queue发布前后进行READY检查。
 - **已确认（设计必要性）：** dispatch-local ref不可由dispatch_inflight替代。
 - **设计收敛（待实现验证）：** IRQ-local和timeout-local引用可由publication ref + recovery barrier / 锁内重新读取替代。
-- **设计收敛（待实现验证）：** release_work不是默认必需；先证明所有最后put均在可睡眠上下文。
+- **设计收敛（待实现验证）：** release_work是必需的最小延迟析构出口；其唯一职责是让hard IRQ中的最后一次kref_put转为可睡眠GEM/fence finalizer。
 - **停止条件：** 不得为了形式上“每个线程一个ref”增加重复引用；每一个额外引用必须对应一个无法由现有publication ownership或barrier覆盖的真实裸指针生命周期。
 
 ## 29. 固定源码核对后的最小函数修改清单
@@ -1051,7 +1051,7 @@ timeout-clean首次检查active slot时，只在 `irq_lock` 内读取指针并�
 
 | 函数 | 必要修改 | 明确保留 |
 |---|---|---|
-| `rknpu_job_alloc/free` | 每个job初始化kref和LIVE状态；初始submitter ref；保留A2a尾随私有args及单次GEM get；free改为最终put入口 | 不增加第二个GEM get；不默认增加release_work |
+| `rknpu_job_alloc/free` | 每个job初始化kref、LIVE状态及release_work；初始submitter ref；保留A2a尾随私有args及单次GEM get；free改为最终put入口 | 不增加第二个GEM get；release_work只延迟最终析构 |
 | `rknpu_job_schedule` | A2a现有schedule_inflight/READY/IOMMU二次检查保留；在queue发布前取得publication ref；只有实际入队才持有该ref | 保留core0队列与现有schedule_done |
 | `rknpu_job_next` | 在irq_lock内queue→slot转移publication ownership，并取得dispatch-local ref；commit返回后put | 保留现有dispatch_inflight与原寄存器提交 |
 | `rknpu_irq_handler` | 继续由active-slot publication ref保护handler读取的job；invalid status不再设置irq_entry；有效status才进入job_done；终结路径负责publication ref释放/异步handoff | 不增加重复IRQ-local ref；保留共享IRQ status检查和清中断流程 |
