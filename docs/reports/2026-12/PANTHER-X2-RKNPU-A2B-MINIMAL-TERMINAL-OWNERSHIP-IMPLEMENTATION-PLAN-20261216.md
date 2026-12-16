@@ -546,3 +546,33 @@ A2a schedule transformation在 `irq_lock` 下通过READY检查后增加 `schedul
 - 尚无该修正的GitHub Actions结果，更无实机验证。
 
 下一步应先制作一个只修复recovery_begin等待顺序的窄补丁及workflow断言，不同时改job terminal/kref行为。通过CI后，再继续审计同步wait timeout与abort owner交接。
+
+
+## 18. 第17节结论更正：A2a 0006 已经补齐 schedule drain
+
+复核实际提交链后，发现第17节有一处遗漏：不能只看0005原始patch判断最终合成源码。A2a的 `0006-private-submit-args-and-schedule-ownership.patch` 已经增加：
+- `schedule_inflight` / `schedule_wait` 设备字段及probe初始化；
+- `rknpu_recovery_begin()` 中等待 `schedule_inflight == 0`；
+- A2a schedule变换中的统一 `out:` 出口，所有成功增加inflight的路径都递减，并在归零时唤醒waiter。
+
+因此，**当前0005+0006+A2a脚本的实际CI合成源码已经具备schedule drain**。第17节所称“当前recovery_begin遗漏schedule_inflight drain”只适用于单独查看0005，不能作为当前分支最终源码的缺陷结论。无需新增驱动补丁。
+
+### 18.1 当前等待顺序是合理的，不要调整
+
+当前0006的顺序是：
+1. FREEZING发布；
+2. 等待 `dispatch_inflight == 0`；
+3. 等待 `schedule_inflight == 0`；
+4. `synchronize_irq(npu_irq)`；
+5. RESETTING。
+
+这里先等dispatch、再等schedule是有意且安全的：schedule事务在成功发布job后会同步调用 `rknpu_job_next()`，可能在schedule_inflight仍未递减时产生dispatch。先等待dispatch让这些已启动的提交退出；再等待schedule则证明整个schedule事务（包括IOMMU临时引用回滚或成功发布后的收尾）已经退出。反过来先等待schedule也未必有问题，但没有必要改动已验证的顺序。
+
+PC continuation仍由hard IRQ handler同步执行，最后的 `synchronize_irq()` 覆盖其完整执行期。当前没有理由增加IRQ inflight计数，也没有理由增加额外的continuation计数。
+
+### 18.2 实际结论
+
+- **已验证（源码/CI链）：** 0006增加schedule drain；schedule统一出口递减；recovery先drain dispatch再drain schedule，随后同步唯一NPU IRQ。
+- **已验证（已有CI基线）：** Run #119通过，commit `4c441d997eebdeb14c2b7c907889d655150a30d8`，但它验证的是当时整条patch/脚本构建链；不是实机运行验证。
+- **未验证：** recovery begin/finish尚未接入实际timeout abort终结路径，故尚未验证真实reset期间的全生命周期行为。
+- **行动：** 不制作重复的schedule drain补丁，不改当前等待顺序。下一步转向同步wait timeout与submit abort的owner交接审计。
