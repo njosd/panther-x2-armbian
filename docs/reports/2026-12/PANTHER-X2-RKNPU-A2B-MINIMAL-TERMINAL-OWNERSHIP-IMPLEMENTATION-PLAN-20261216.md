@@ -1,0 +1,168 @@
+# Panther X2 RK3566 RKNPU A2b 最小终结权与引用接入计划
+
+- 日期：2026-12-16
+- 固定 upstream：`w568w/rknpu-module@a8792fe6b633f90cf2c6808267cac327537ab4cf`
+- 基础分支：`work/rknpu-a3a-recovery-primitives-20261215`
+- 目标：RK3566 单 NPU core / 单 IRQ / DRM GEM / NB 6.1.194
+- 性质：只读源码审计与实现计划；本文件不表示行为补丁已实现，也不表示运行时验证。
+
+## 1. 结论先行
+
+A2b 不应重写 submit/wait/IRQ/queue/workqueue。应在现有 `rknpu_job.c` 的关键所有权交接点加入一个小型 job 生命周期状态、`kref` 和 one-shot IOMMU ref claim，并修正 timeout-clean 对同步 job 的处理。
+
+真正需要改变的核心函数集中在：
+- `rknpu_job_alloc()` / `rknpu_job_free()`
+- `rknpu_job_schedule()` / `rknpu_job_next()`
+- `rknpu_job_done()` / `rknpu_irq_handler()`
+- `rknpu_job_abort()` / `rknpu_job_timeout_clean()`
+- `rknpu_job_cleanup_work()` / `rknpu_submit()`
+
+不需要修改正常硬件提交寄存器序列、PC task 分段算法、DMA/GEM 映射方式、IRQ status 判断规则（invalid IRQ 标记缺陷另列）、原有等待 API 或 fence ABI。
+
+## 2. 当前基础 patch 的准确边界
+
+### 0006 A2a
+- 所有 job 都持有尾随私有 args 副本，消除同步 job 对 ioctl 调用方 args 指针的依赖。
+- 增加 `iommu_ref_held` 字段，但当前尚未在所有终结路径统一 claim/clear。
+- schedule admission 与 inflight/freeze 协作已存在。
+
+### 0007
+- cleanup worker 等待 `schedule_done`。
+- schedule 成功入队后回写 ABI 输出并 complete schedule_done。
+- 此屏障仅保护 schedule/copyback；不是 submitter 的整个生命周期引用。
+- NONBLOCK 在 schedule 返回后仍读取 `job->ret`，且错误时调用 abort；因此不能把 schedule_done 当作允许 cleanup worker 释放对象的充分条件。
+- 对同步任务，waiter 在 `rknpu_job_wait()` 和 submit 收尾阶段仍访问 job。
+
+### A3a recovery freeze
+- freeze 可等待 schedule/dispatch inflight 并同步 IRQ。
+- 它不自动赋予 job terminal owner，也不处理 queue/slot detach、IOMMU ref one-shot put 或 job memory lifetime。
+
+## 3. 必须区分的两种所有权
+
+### 3.1 Terminal/resource ownership
+每个 job 只能有一个路径赢得终结转换。建议在现有 `irq_lock` 下增加精简状态：
+- `RKNPU_JOB_LIVE`：已分配，允许 schedule/queue/active。
+- `RKNPU_JOB_COMPLETING`：IRQ 正常完成已认领，禁止 abort 再终结。
+- `RKNPU_JOB_ABORTING`：abort/recovery 已认领，禁止 IRQ 再完成。
+- `RKNPU_JOB_QUARANTINED`：reset/IOMMU 恢复失败，资源必须保留。
+- `RKNPU_JOB_RETIRED`：任务资源已释放，不允许再次终结。
+
+不必把 QUEUED、DISPATCHING、ACTIVE 全部重复编码进 job state；它们可由现有 queue/slot 位置与锁内操作体现。仅当实现发现某个锁外阶段无法从现有结构辨认时，再增加一个最小状态，不预先造完整状态机。
+
+在同一个 `irq_lock` 临界区完成：
+- LIVE → COMPLETING 或 LIVE → ABORTING 的唯一 claim；
+- 从 todo queue unlink；
+- 从 active slot detach；
+- accounting 只扣减一次；
+- 对 `iommu_ref_held` 做 test-and-clear，取出“由谁负责 put”的结果。
+
+真正的 `iommu_domain_put()` 放在锁外。只有 claim 成功的终结者能执行它。若 reset 未证明 DMA 停止，不能 put/释放 GEM，必须转 QUARANTINED。
+
+### 3.2 Object memory lifetime
+job 采用一个初始 submitter 引用和少量实际必要的临时引用：
+- 分配：初始 ref 属于 submitter。
+- queue/active publication：入队前取得一个 publication ref；queue→active 在同一 irq_lock 临界区转移，不增减 ref。
+- IRQ：在锁内从 active slot 取得 job 时执行 `kref_get_unless_zero()`；handler 完全退出前 put。
+- dispatch：`rknpu_job_next()` 从 queue 取出并在锁外 commit 时持有独立 local ref；commit 路径结束 put。
+- cleanup work：只有 one-shot 成功排队前取得 work ref；worker结束 put。
+- timeout：锁内取得 active/queue job 的 local ref，锁外 reset/处理期间持有。
+- quarantine：保留 publication ref 或显式增加 quarantine ref，直至硬件已停止且资源清理完成。
+- submitter：同步 submit 在 wait/copyback/abort 全部结束后 put；NONBLOCK submit 在 schedule/copyback/最终不再读取 job 后 put。
+
+`kref_put()` 不在持有 spinlock 时执行。kref release callback 只做 `kfree(job)`；GEM object/fence 由 terminal owner 在可睡眠上下文按一次性资源清理流程释放，避免 hard IRQ 中最后一次 put 触发复杂析构。
+
+## 4. 三条竞争路径如何汇合
+
+### 4.1 IRQ 正常完成 vs timeout/abort
+1. IRQ 在锁内取 active job 并取得 IRQ-local ref。
+2. IRQ 读取 status；invalid status 不调用 done。
+3. 对有效 status，IRQ 在锁内尝试 LIVE → COMPLETING，并确认 slot 仍属于该 job。
+4. 若 claim 失败（timeout 已 ABORTING/QUARANTINED），IRQ 只清中断并退出，不调用 done/PC continuation。
+5. 若 claim 成功，按原有完成逻辑更新 task accounting、清 active slot、释放一次 IOMMU ref、signal fence、唤醒 waiter 或安排 NONBLOCK cleanup。
+6. IRQ local ref 在 handler 完全退出时 put。
+7. timeout 若先 claim ABORTING，IRQ 不得再完成；IRQ 若先 claim COMPLETING，timeout 必须观察到并跳过 reset/abort/free。
+
+注意：PC 分段任务的中间 IRQ 不应提前 terminal claim。应保留原 `submit_count` 逻辑；只有确认最后一个 task/最后一次中断时才进行 terminal claim。中间段仅持 IRQ-local ref，并在重新验证 job 仍为 LIVE/active 后调用原 PC continuation。
+
+### 4.2 同步 waiter vs timeout-clean
+- timeout-clean 摘除同步 job 后，不能 schedule cleanup_work。
+- timeout 终结者写入错误结果并唤醒该 job 的 waiter。
+- 同步 submitter 的初始引用保证 waiter 可继续读取 args/last_task/ret；由 submitter 收尾 GEM/fence/job resource，并最终 put submitter ref。
+- 如果同步 job 只在 queue 中、从未 active，也必须从 queue 摘除、扣减 accounting、写入终止错误并唤醒 waiter，避免永久等待。
+- timeout-clean 对 active slot 的第一次读取必须在 irq_lock 内完成并取得 local ref，不能锁外读取裸指针后再补 get。
+- `rknpu_job_wait()` 的 wait condition 需要识别明确的 abort/terminal error；不能仅依赖 `soft_reseting` 这个设备级临时标志，否则 reset 完成后 waiter 可能再次睡眠或误判。
+
+### 4.3 NONBLOCK submit/schedule vs cleanup worker
+- 0007 的 schedule_done 保留，但不作为 job lifetime 的替代品。
+- 正常 IRQ 完成可在 submit 尚未返回时安排 cleanup work；worker持 work ref，并等待 schedule_done。
+- NONBLOCK submitter 在 schedule 返回、ABI copyback完成、处理 schedule error/abort并且不再访问 job 后释放 submitter ref。
+- 若 schedule失败且未入队，不能有 publication ref/work ref；submitter释放自己的 ref。
+- 若 schedule已入队后 commit失败，abort必须先赢 terminal claim 并完成安全 detach，再决定资源释放；不能让 submitter和cleanup worker各自直接 free。
+
+## 5. timeout-clean 最小修正流程
+
+对 RK3566 单核，只处理 core0：
+
+1. 在锁内读取 active slot；若非空，取得 timeout-local ref。
+2. 锁外读取 timestamp/timeout 前，local ref 必须已持有。
+3. 若确认超时，启动 recovery freeze；新 schedule/dequeue停止，等待 inflight drain 并 synchronize 唯一 NPU IRQ。
+4. freeze 后在锁内重新检查状态和 active slot；若 IRQ 已完成，则不执行 abort/reset。
+5. 若仍是 LIVE active job，唯一 claim ABORTING；detach active slot。
+6. reset 按原版 reset control 顺序执行；检查每个 assert/deassert 返回值。保留原 IOMMU detach/attach机制，但必须检查 attach 错误。
+7. 只有 reset 成功且 IOMMU attach 成功，才将该 active job资源终结；否则 quarantine。
+8. 清理 queue 时逐个在锁内摘除并持有 local ref；每个 job分别按同步/NONBLOCK处理。不能把触发 reset 的 active job与剩余 queued job混为一个 cleanup owner。
+9. 同步 job写错误并唤醒 waiter；NONBLOCK job由唯一终结者安排受引用保护的 cleanup work。
+10. 所有本地引用在不再访问对象时 put；恢复 READY 仅在所有必需恢复步骤成功后进行。
+
+**重要限制：** 目前 `rknpu_job_timeout_clean()` 的原设计是调用原版 `rknpu_soft_reset()` 并清理队列。把它接入 A3a freeze 后，需要确保 reset 只执行一次、freeze owner 唯一，不能在 A3a 外围再套一个并发 reset 状态机。
+
+## 6. 另一个独立的 IRQ 缺陷：invalid status 的 irq_entry
+
+原 IRQ handler 在读取并验证 `INT_STATUS` 之前就设置 `job->irq_entry[core_index] = true`。invalid-status 分支清中断后直接返回，没有清除此标志。原 abort 依赖该标志决定是否清 active slot，因此共享 IRQ 误入可能使 abort 跳过 slot detach。
+
+建议最小处理：将“有效 NPU job IRQ 已进入”的标志设置移到 status 验证成功之后；或更稳妥地取消该标志对 slot detach 的决定权，由统一 terminal claim/slot ownership 决定。不能仅在 invalid 分支清标志而继续保留 abort 中其它不安全的裸指针/free 顺序。
+
+该路径静态可达；历史故障是否触发未知，不据此认定历史故障根因。
+
+## 7. 哪些原版流程明确保留
+
+- 原始 reset-control assert/deassert 顺序。
+- 原 IOMMU detach/attach方式（仅补 attach 错误检查及恢复失败冻结）。
+- 原 PC task分段与寄存器提交序列。
+- 原 IRQ status读写与有效中断判定（只修生命周期 claim 时序）。
+- 原 wait_event_timeout机制和同步 ioctl ABI。
+- 原 fence signal语义。
+- 原 queue、completion、workqueue 基础结构。
+- 原 GEM 引用获取/释放路径（释放时机纳入 terminal owner；DMA_HEAP仍排除）。
+
+## 8. 实施拆分与验收门槛
+
+不要先加一个孤立的 kref 字段。第一个行为补丁必须一次性覆盖所有指针发布、引用转移、临时引用和 put 路径，否则不能称为生命周期保护。
+
+建议 A2b 实施顺序：
+1. 先完成 job state + kref helper + resource-release helper，并同时改 alloc/free。
+2. 同一补丁中接入 queue/slot publication、queue→slot transfer、dispatch-local、IRQ-local引用。
+3. 同一补丁中接入 completion/abort terminal claim、one-shot IOMMU put。
+4. 同一补丁中改 timeout-clean：同步 waiter通知、NONBLOCK work ref、锁内取 active引用。
+5. 更新 submitter最后访问点和 cleanup worker one-shot安排。
+6. 加静态检查：每个 kref get/put配对；没有 spinlock内 kref release；没有 timeout裸指针锁外读取；同步 job不进释放型 cleanup work；只有terminal owner清理 GEM/fence/IOMMU。
+7. 完整 patch series apply、目标 NB 6.1.194 kernel/module strict modpost。
+
+如果任何一个所有权点不能在同一行为补丁中闭合，应先停下并重新设计，不提交半套 kref。
+
+## 9. 明确不在本轮做的事
+
+- 不改 reset control 顺序，不更换 reset 驱动机制。
+- 不重写 job queue / waitqueue / IRQ handler 框架。
+- 不引入通用多核兼容抽象。
+- 不处理 DMA_HEAP；固定快照缺少 mem object创建/销毁实现。
+- 不把 CI build成功表述为 runtime安全。
+- 不操作 Panther X2 实机。
+
+## 10. 当前结论
+
+- 已验证（源码静态）：同步 waiter可能被 timeout-clean安排的 cleanup work提前释放；IRQ/abort共享 job裸指针；dispatch锁外commit持有job；timeout active slot锁外读取；invalid IRQ提前设置 irq_entry。
+- 已有基础：私有 args、schedule_done、schedule/dispatch freeze primitives、RK3566单核 schedule路径。
+- 设计判断：用精简 terminal state + kref覆盖实际执行上下文；保留原有控制流和硬件机制。
+- 未验证：新生命周期行为、reset/recovery运行时正确性、实机重复推理与复位可靠性。
+- 尚未实现：本文所有 A2b行为修复。
