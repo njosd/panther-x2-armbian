@@ -148,7 +148,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 ## 5. 当前结论
 
 1. **构建层：已通过。** NB 6.1.194 的 RKNPU 模块与 candidate overlay 均可构建；stack-protector 配置未被 DTB 构建过程改写。
-2. **平台描述层：部分具备。** NPU 节点、power-domain、SCMI/CRU clocks、reset、regulator、OPP 引用均已进入候选 DTBO；IOMMU 保持禁用。
+2. **平台描述层：源码配置已补齐。** NPU 节点、power-domain、SCMI/CRU clocks、reset、regulator、OPP 引用均已进入候选 overlay；最新源码已启用 NPU IOMMU 并通过 `iommus` 属性关联，尚待 DTBO 构建验证。
 3. **OPP 设计层：策略已收敛，构建待验证。** overlay 源码现已包含 200/297/400/600/700/800/900 MHz 全部启用，以及 1000 MHz 保留但 disabled；Run #177 的旧 DTBO 不包含本次更新，不能当作最终产物。
 4. **动态调频运行层：未验证。** 编译成功、OPP 节点存在、BL31 中有 set_rate 实现，均不能代替实机频率切换和电压联动验证。
 
@@ -191,3 +191,18 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 - overlay 仓库提交：`829f4191d9ce37b35e0288ebd2ea7e814ff84b61`（`work/migrate-panther-rknpu-patches-20261217`）。
 
 该变更只更新 OPP 表；没有修改 NPU 节点的时钟、供电、power-domain 或 IOMMU 配置，没有触发 CI，也没有在 Panther X2 实机应用 overlay 或执行调频。后续如需生成可烧录包，应对最终 overlay 统一构建一次；实机验证仍需单独安排，完整开放频率不等于各档已验证稳定。
+
+
+## NPU IOMMU 启用（2026-12-17）
+
+用户明确要求 NPU IOMMU 必须启用，不能保持关闭。已更新 overlay 源码：
+
+- IOMMU 节点增加标签 `rknpu_mmu`，地址仍为 `0xfde4b000`。
+- compatible 保持 `rockchip,rk3568-iommu`，匹配 Linux 6.1.194 的 RK3568 IOMMU v2 操作集；不改成通用 `rockchip,iommu`（该 compatible 对应 v1 操作集）。
+- IOMMU 节点状态改为 `okay`。
+- NPU 节点新增 `iommus = <&rknpu_mmu>;`，明确建立设备到 IOMMU 的关联。
+- IRQ SPI 151、NPU ACLK/HCLK、NPU power-domain 沿用现有板级定义。
+
+overlay 提交：`4de88612f25a47da954dbdb270aceea513286a8d`（`njosd/rknpu-module`，分支 `work/migrate-panther-rknpu-patches-20261217`）。
+
+本次只修改设备树源码，尚未构建新的 DTBO，也未验证 NB 6.1.194 内核配置中 IOMMU 驱动的最终启用状态、实机 IOMMU probe/attach 或 NPU DMA 映射。旧 Run #177 的 DTBO 是修改前产物，其 IOMMU disabled 状态仅描述该历史产物，不代表当前 overlay 源码。
