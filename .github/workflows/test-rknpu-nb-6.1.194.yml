@@ -189,7 +189,6 @@ jobs:
             sha256sum "$base_dtb" "$base_overlay" "$iommu_overlay" "$opp_overlay" "$combined_dtb"
           } | tee "$RUNNER_TEMP/rknpu-overlay-build.log"
           cp "$base_dtb" "$RUNNER_TEMP/rk3566-panther-x2.base.dtb"
-          cp "$combined_dtb" "$RUNNER_TEMP/rk3566-panther-x2-rknpu-combined.dtb"
           sha256sum "$base_overlay" "$iommu_overlay" "$opp_overlay" "$combined_dtb" \
             > "$RUNNER_TEMP/rknpu-overlay-sha256.txt"
 
@@ -238,7 +237,11 @@ jobs:
             ${{ runner.temp }}/rknpu-overlay-build.log
             ${{ runner.temp }}/rknpu-overlay-sha256.txt
             ${{ runner.temp }}/rk3566-panther-x2.base.dtb
-            ${{ runner.temp }}/rk3566-rknpu.dtbo
+            ${{ runner.temp }}/rk3566-rknpu-overlay.dtbo
+            ${{ runner.temp }}/rk3566-rknpu-iommu-overlay.dtbo
+            ${{ runner.temp }}/rk3566-rknpu-opp-overlay.dtbo
+            ${{ runner.temp }}/rk3566-panther-x2-rknpu-combined.dtb
+            ${{ runner.temp }}/rk3566-panther-x2-rknpu-combined.dts
             rknpu-module/rknpu.ko
           if-no-files-found: ignore
           retention-days: 14
