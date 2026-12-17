@@ -102,12 +102,11 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          # The exact NB headers already contain generated config headers and Module.symvers.
-          # Build only the two host tools needed for external-module compilation; a full
-          # modules_prepare on this packaged header tree recursively rebuilds unrelated
-          # script targets and exceeded the 20-minute job limit.
+          # Use the kernel's own preparation entry point: prepare0 descends into
+          # scripts/mod via Kbuild's $(build)=scripts/mod rule. The output is host tools
+          # only; it does not rebuild the kernel image or RKNPU driver.
           make -C "$KDIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-14 \
-            scripts/basic/fixdep scripts/mod/modpost
+            prepare0
           test -x "$KDIR/scripts/basic/fixdep"
           test -x "$KDIR/scripts/mod/modpost"
 
