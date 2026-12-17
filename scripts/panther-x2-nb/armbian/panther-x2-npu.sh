@@ -61,7 +61,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
 function artifact_kernel_extra_packages__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   declare -g PANTHER_NPU_PACKAGE_NAME="$(panther_x2_npu_package_name)"
-  artifact_map_packages+=([ "${PANTHER_NPU_PACKAGE_ID}" ]="${PANTHER_NPU_PACKAGE_NAME}")
+  artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
 }
 
 function pre_package_kernel_headers__panther_x2_npu() {
