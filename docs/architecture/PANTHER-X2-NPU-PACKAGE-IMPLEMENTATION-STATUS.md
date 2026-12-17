@@ -20,11 +20,11 @@
 | 文件 | 用途 |
 |---|---|
 | `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` | Armbian extension；添加 NPU artifact 版本摘要、附加包登记和 headers 阶段构建 hook |
-| `scripts/panther-x2-nb/armbian/build-npu-package.sh` | 获取固定 RKNPU commit；用同次 kernel tree 编译模块和 DTBO；检查 vermagic；调用 Armbian 原生 `create_kernel_deb` |
+| `scripts/panther-x2-nb/armbian/build-npu-package.sh` | 获取固定 RKNPU commit；用同次 kernel tree 编译模块和 DTBO；检查 vermagic；生成带 ABI provenance 的 deb |
 | `scripts/panther-x2-nb/npu-package/control` | NPU Debian 包控制模板 |
 | `scripts/panther-x2-nb/prepare-npu-extension.sh` | 将 NPU extension、构建脚本和 control 文件注入 Armbian `userpatches`；关闭时只写入 `no` 且不复制 NPU 文件 |
 | `config/armbian/panther-x2.conf` | 根据 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 条件启用 extension |
-| `.github/workflows/build-panther-x2-nb.yml` | 增加准备步骤和 staging regression test；保留 NPU build fail-closed guard |
+| `.github/workflows/build-panther-x2-nb.yml` | 增加 staging regression test 和准备步骤；保留 NPU build fail-closed guard |
 | `tests/panther-x2-nb/test-npu-extension-preparation.sh` | 静态检查 shell 语法，并验证开启/关闭两种 staging 路径 |
 
 ## 构建输入身份与 ABI 边界
@@ -33,12 +33,13 @@
 - Overlay DTS：`dts/rk3566-rknpu-overlay.dts`。
 - Overlay Git blob：`6df72cfbe6216dfa850925aa8f1e82c734e720df`。
 - 独立版本字段：`N`，在 Armbian `artifact_kernel_version_parts` hook 中、缓存查找前生成。
-- 摘要输入包括 RKNPU commit、overlay blob、extension 文件、构建脚本、Debian control、目标架构和编译器身份。
+- 摘要输入包括固定 Armbian framework commit、RKNPU commit、overlay blob、extension 文件、构建脚本、Debian control、目标架构和编译器身份；文件摘要不依赖 runner 工作目录路径。
 - `artifact_kernel_extra_packages` 注册唯一附加包 ID：`panther-x2-npu`。
 - `pre_package_kernel_headers` 要求 `KERNEL_HAS_WORKING_HEADERS=yes`，并检查本次 `kernel_work_dir/.config` 和 `Module.symvers`。
 - GCC 模式显式传入 Armbian `KERNEL_COMPILER`；Clang 模式传入 `CC=clang LLVM=1 CROSS_COMPILE=`。
 - 模块和 DTBO 使用同一内核源码树；模块构建后检查 vermagic 的 release 部分与该内核树的 `kernelrelease` 一致。
 - NPU 包通过 Armbian `create_kernel_deb` 生成，不另建 Debian 打包体系。
+- 包内 `NPU-BUILD-PROVENANCE.txt` 记录 Armbian framework commit、kernel source commit/release、架构、编译器、最终 `.config` SHA-256、`Module.symvers` SHA-256、RKNPU commit、overlay blob 和模块 vermagic。
 
 ## 基础镜像隔离
 
