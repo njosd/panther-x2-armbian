@@ -1,0 +1,35 @@
+# Panther X2 NC implementation update — 2026-12-17
+
+本文是 PANTHER-X2-NC-OUTPUT-MODEL.md 的实现状态补充。若原规格第 7、8 节中的“待实现 / 尚未实现”描述与本文冲突，以本文和 PANTHER-X2-NPU-PACKAGE-IMPLEMENTATION-STATUS.md 的当前状态为准。
+
+## 当前结论
+
+- NC 仍是最终唯一正式用户入口的目标；正式 NC workflow 尚未完成。
+- 现有 NB workflow 已具备 NPU opt-in 输入、staging 准备步骤和 fail-closed guard。
+- 单文件 Armbian extension 已提交，使用 userpatches/extensions/panther-x2-npu.sh 浮动文件模式；不是原规格第 8.1 节曾建议的目录式 extension。
+- extension 已实现三个 hook：artifact_kernel_version_parts、artifact_kernel_extra_packages、pre_package_kernel_headers。
+- NPU artifact 独立版本字段 N 在缓存查找前加入；输入摘要包含固定 Armbian commit、RKNPU commit、overlay blob、extension、构建脚本、Debian control、架构、编译器身份和 make/cpp/dtc 版本。
+- Armbian 固定版本只要求 artifact_map_packages[id]=package-name；框架随后自动生成 artifact_map_debs 与 reversioned map。无需手工写第二张 deb 映射表。
+- NPU 模块和 DTBO 由同一次 Armbian kernel tree 构建，生成独立 NPU deb；包内带 .config、Module.symvers、源码和工具链 provenance。
+- NPU deb 不自动安装进基础 rootfs，不自动加载模块，也不自动应用 DT overlay。
+- NPU 开启仍被 workflow guard 拦截。未完成 CI 包构建、缓存 hit/miss、分离/整合交付验证前，不移除 guard。
+
+## 本轮静态复核新增结论
+
+- 固定 Armbian create_kernel_deb 的 package directory、DEBIAN directory、package name 和 kernel release 通过 Bash 函数动态作用域供 callback 使用；当前嵌套创建 NPU deb 的调用结构与接口相符，工作目录在内层调用后显式恢复。
+- 每次 NPU 构建前先执行 RKNPU Makefile 的 clean，避免复用 source cache 中残留的模块或 DTBO。
+- 除模块 vermagic 外，还要求 kernel tree 的 kernelrelease 与 Armbian 的 kernel_version_family 完全一致，避免模块安装目录和实际 vermagic 不一致。
+- RKNPU repo、commit、overlay 路径和 blob 身份统一由 extension 常量提供，构建脚本不再维护重复的硬编码副本。
+
+## 未验证事项
+
+1. staging regression test 已扩展到 opt-in package ID 注册，但尚未由 Actions 执行。
+2. 尚无 NPU-enabled Armbian kernel artifact 的实际构建结果。
+3. 尚未验证 NPU deb 的生成、包内容、依赖、安装/卸载和 cache hit/miss。
+4. separate / bundle 交付尚未实现。
+5. RKNN Runtime 不包含在当前 NPU deb；BL31/SCMI PVTPLL 配置也不在本次包内。
+6. 尚未进行 Panther X2 实机模块加载、overlay 应用、OPP/PVTPLL 或推理验证。
+
+## 操作边界
+
+本轮仅修改 GitHub 仓库代码与文档。未触发 Actions，未构建内核，未操作 Panther X2 实机，未更改设备配置。
