@@ -66,18 +66,19 @@ jobs:
           import re
           from pathlib import Path
 
-          p = Path("work/report/rk3566-panther-x2.npu-candidate.decompiled.dts")
-          dts = p.read_text()
+          dts = Path("work/report/rk3566-panther-x2.npu-candidate.decompiled.dts").read_text()
 
           def node(name):
-              m = re.search(r"(?m)^\\s*" + re.escape(name) + r"\\s*\\{(.*?)^\\s*\\};", dts, re.S)
-              if not m:
+              pattern = r"(?m)^\s*" + re.escape(name) + r"\s*\{(.*?)^\s*\};"
+              match = re.search(pattern, dts, re.S)
+              if not match:
                   raise SystemExit(f"FAIL: missing node {name}")
-              return m.group(1)
+              return match.group(1)
 
           npu = node("npu@fde40000")
           power = node("power-domain@6")
           opp = node("npu-opp-table")
+          qos = node("qos@fe180000")
 
           required_npu = [
               'compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";',
@@ -96,9 +97,12 @@ jobs:
               if item not in power:
                   raise SystemExit(f"FAIL: NPU power-domain missing {item}")
 
-          if "qos_npu" not in dts:
-              raise SystemExit("FAIL: qos_npu reference not present in compiled DTB")
-          if "RK3568_PD_NPU" not in dts and "reg = <0x06>" not in power and "reg = <0x6>" not in power:
+          qos_phandle = re.search(r"phandle = <(0x[0-9a-fA-F]+|[0-9]+)>;", qos)
+          pm_qos = re.search(r"pm_qos = <(0x[0-9a-fA-F]+|[0-9]+)>;", power)
+          if not qos_phandle or not pm_qos or int(qos_phandle.group(1), 0) != int(pm_qos.group(1), 0):
+              raise SystemExit("FAIL: power-domain pm_qos does not reference qos@fe180000")
+
+          if not re.search(r"reg = <(?:0x0*6|6)>;", power):
               raise SystemExit("FAIL: NPU power-domain ID 6 not found")
           if "opp-hz" in opp or "opp-microvolt" in opp:
               raise SystemExit("FAIL: unverified OPP data was added")
@@ -107,11 +111,11 @@ jobs:
           if "iommu@fde4b000" in dts or "bus-npu" in dts:
               raise SystemExit("FAIL: out-of-scope IOMMU or bus-npu node found")
 
-          print("PASS: NPU device node and resource links are present")
-          print("PASS: NPU power-domain uses PRE clocks and qos_npu")
-          print("PASS: OPP table exists but contains no unverified frequency/voltage data")
-          print("PASS: no assigned-clock-rates, NPU IOMMU, or bus-npu expansion")
-          print("NOTE: SCMI clock provider index 2 remains provisional and requires firmware inventory confirmation before runtime use")
+          print("PASS: NPU device node and resource properties are present")
+          print("PASS: power-domain PRE clocks and QoS phandle resolve correctly")
+          print("PASS: OPP table exists without unverified frequency/voltage data")
+          print("PASS: no fixed clock rate, NPU IOMMU, or bus-npu expansion")
+          print("NOTE: SCMI clock provider index 2 remains provisional; confirm firmware clock inventory before runtime use")
           PY
 
       - name: Upload offline DTB verification artifacts
