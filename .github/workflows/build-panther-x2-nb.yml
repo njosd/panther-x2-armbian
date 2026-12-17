@@ -42,7 +42,7 @@ on:
           - "JP-TvBox U-Boot"
           - "116 U-Boot"
       include_npu_support:
-        description: "是否额外构建 NPU 功能安装包（当前仅开放输入；包流程完成前选择是会安全停止）"
+        description: "是否额外构建 NPU 功能安装包（包流程验证完成前选择是会安全停止）"
         type: boolean
         required: true
         default: false
@@ -122,15 +122,15 @@ jobs:
             exit 2
           }
 
-      # Fail closed until this exact NB build exports and supplies its kernel ABI inputs.
+      # Keep the NPU opt-in path fail-closed until the package pipeline is
+      # validated by a dedicated NC build. The extension is staged below.
       - name: Guard incomplete NPU package pipeline
         if: env.INCLUDE_NPU_SUPPORT == 'true'
         shell: bash
         run: |
           set -Eeuo pipefail
-          echo "::error::NPU package generation is not integrated with this NB build yet."
-          echo "The standalone RKNPU audit rebuilds a fixed kernel independently."
-          echo "NC will enable this option after exact NB ABI inputs are exported and consumed."
+          echo "::error::NPU package generation is not yet cleared for a production build."
+          echo "The extension is staged for static validation; the guard remains until NC closure."
           exit 2
 
       - name: Run kernel source resolver regression tests
@@ -175,6 +175,14 @@ jobs:
             "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/nb-manifest/BUILD-MANIFEST.txt"
 
+      - name: Prepare optional Panther X2 NPU extension
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nb/prepare-npu-extension.sh \
+            "$GITHUB_WORKSPACE/armbian-build" \
+            "$INCLUDE_NPU_SUPPORT"
+
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
         shell: bash
@@ -204,6 +212,8 @@ jobs:
             echo "Selected kernel commit: $PANTHER_KERNEL_COMMIT"
             echo "Selected DTS: $PANTHER_DTS_CHOICE"
             echo "Selected U-Boot: $PANTHER_UBOOT_VARIANT"
+            echo "NPU support requested: $INCLUDE_NPU_SUPPORT"
+            echo "NPU delivery mode: $NPU_DELIVERY_MODE"
             echo
             echo "Build output SHA256:"
             find output/images output/debs -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
