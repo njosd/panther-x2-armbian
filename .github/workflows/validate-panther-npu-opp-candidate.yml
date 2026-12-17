@@ -88,26 +88,21 @@ jobs:
         run: |
           set -euo pipefail
           dts=work-panther-npu-opp-candidate.merged.dts
-          echo "=== merged DTB relevant properties ==="
-          grep -nE 'npu@|npu-opp-table|power-domain@|opp-hz|clock-names|rknpu-supply|assigned-clock' "$dts" || true
-          check() {
-            if eval "$2"; then
-              echo "PASS: $1"
-            else
-              echo "FAIL: $1"
-              return 1
-            fi
-          }
-          check "NPU node" "grep -q 'npu@fde40000' \"$dts\""
-          check "OPP table" "grep -q 'npu-opp-table' \"$dts\""
-          check "NPU power domain" "grep -q 'power-domain@6' \"$dts\""
-          check "200 MHz OPP" "grep -q 'opp-hz = /bits/ 64 <0x0 0xbebc200>' \"$dts\""
-          check "400 MHz OPP" "grep -q 'opp-hz = /bits/ 64 <0x0 0x17d78400>' \"$dts\""
-          check "600 MHz OPP" "grep -q 'opp-hz = /bits/ 64 <0x0 0x23c34600>' \"$dts\""
-          check "clock names" "grep -q 'clock-names = \"scmi_clk\", \"clk\", \"aclk\", \"hclk\"' \"$dts\""
-          check "NPU regulator supply" "grep -q 'rknpu-supply' \"$dts\""
-          check "no assigned-clock-rates" "! grep -q 'assigned-clock-rates' \"$dts\""
-          echo "Merged DTB checks completed."
+          echo "=== merged DTB NPU and OPP properties ==="
+          grep -nE 'npu@fde40000|npu-opp-table|power-domain@6|opp-hz|rknpu-supply' "$dts"
+          npu=$(awk '/npu@fde40000[[:space:]]*\{/ {show=1} show {print} show && /^\s*};/ {exit}' "$dts")
+          printf '%s\n' "$npu"
+          test -n "$npu"
+          grep -q 'npu-opp-table' "$dts"
+          grep -q 'power-domain@6' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0xbebc200>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x17d78400>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x23c34600>' "$dts"
+          grep -q 'clock-names = "scmi_clk", "clk", "aclk", "hclk"' <<< "$npu"
+          grep -q 'rknpu-supply' <<< "$npu"
+          ! grep -q 'assigned-clock-rates' <<< "$npu"
+          echo "PASS: merged NPU node, regulator, SCMI clock names and three OPP frequencies"
+          echo "PASS: no assigned-clock-rates added to the NPU node"
 
       - name: Upload compiled and merged candidate
         uses: actions/upload-artifact@v4
