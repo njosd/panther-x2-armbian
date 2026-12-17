@@ -1,8 +1,20 @@
 # NPU 与 RKNN
 
+## 当前迁移与验证状态（2026-12-17）
+
+- RKNPU driver-local 兼容修改已迁移至 [`njosd/rknpu-module`](https://github.com/njosd/rknpu-module)；迁移台账：[Panther RKNPU patch migration](https://github.com/njosd/rknpu-module/blob/work/migrate-panther-rknpu-patches-20261217/docs/development/panther-rknpu-patch-migration.md)。
+- NB #44 / Linux `6.1.194-legacy-rockchip64` 目标构建已通过：[CI run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206)。复用了现有 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
+- 已编译并链接 `rknpu.ko`；`modinfo`、AArch64 ELF 与 vermagic 检查通过。SHA-256：`fe1c8df252b78139b290872e744374a9f1d4bb79ea7185ae55b92bdad2a6a617`。
+- NB 构建实际编译了 `rknpu_devfreq.o`，因此旧 `0001-disable-devfreq` 补丁不是模块编译所必需；devfreq 运行时行为仍未验证，不据此宣称已安全启用。
+- A3b 已包含在本次目标内核模块构建中并通过编译/链接验证；实机加载、NPU probe、推理、timeout 与 soft-reset 恢复仍未验证。
+- 旧 patch/script 文件及其历史报告暂时保留；只在完成引用检查后退役重复的 driver-local 资产。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
+- 当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
+
+历史进度快照见下节，不作为当前状态。
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
-## 当前进度（2026-12-15）
+## 历史进度快照（2026-12-15）
 
 - [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 patch 0004 已通过 strict patch apply、目标 kernel build、RKNPU module compile 与 modpost（run 49513911309）；尚未完成 IRQ 隔离运行时验证；A2 源码审计完成；已按 RK3566 单核目标收敛范围，并确认需与 A3 reset gate 配合，暂不提交独立 A2 patch；A3 源码审计与 A2 联合设计已完成，尚未制作代码补丁；A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
 - [P0 构建基线静态审计（2026-12-15）](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：已固定上游源码、NB kernel commit、Panther config 和两条历史成功 CI；记录补丁应用来源不一致、构建流程差异和可重复构建待闭环事项。
