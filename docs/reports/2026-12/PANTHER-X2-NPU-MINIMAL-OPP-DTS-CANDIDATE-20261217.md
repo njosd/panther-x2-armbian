@@ -11,10 +11,11 @@
 
 ## 2. OPP 表决策
 
-按用户确认，将 BL31 NPU 频率表中存在的七档全部纳入候选 OPP：
+按用户确认，将固件支持的频点纳入审查候选。此前候选 DTS 纳入了 200–900 MHz 七档；本轮重新核对完整 BL31 payload 后，发现该 rate table 实际还有 1000 MHz 项（0xb3）。由于目前没有可直接用于 Panther X2 的 1000 MHz NPU 电压依据，先将其列为待补证频点，不臆造电压、不写入可运行 OPP。当前 DTS 仍保持已有七档，不代表固件表只有七档：
 
 | 频率 | BL31 配置值 | 普通 opp-microvolt 目标值 | 电压依据 |
 |---:|---:|---:|---|
+| 1000 MHz | 0xb3 | 暂不填写 | 固件表存在；缺少 Panther X2/RK356x 可直接采用的同档 NPU 电压依据，待核实 |
 | 200 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
 | 300 MHz | 0x00 | 850 mV | 暂按官方 297 MHz 及相邻档 850 mV 推定，待核实 |
 | 400 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
@@ -27,7 +28,7 @@ DTS 三元组暂采用目标/最小值相同、最大值 1000 mV 的形式；具
 
 300 MHz 是 BL31 firmware rate table 中的明确频点，但 Rockchip 官方 RK356x DTS 使用 297 MHz 而非 300 MHz。当前 850 mV 是依据官方 297 MHz 及相邻 200/400/600 MHz 档位的普通电压作出的候选推定，不是官方 300 MHz OPP 直接数据，必须单独标注并在启用前核实。
 
-七档均先作为候选表项纳入；这不代表七档已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
+当前七档均先作为候选表项纳入；1000 MHz 仅登记为固件表频点，暂不写入 OPP。以上不代表任何档位已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
 ## 3. 时钟与供电连接
 
 NPU node 时钟顺序：
@@ -130,14 +131,15 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 
 ## 9. 七档 OPP 候选修订（2026-12-17）
 
-根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。固件表记录为：900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。
+根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。该表实际记录八个频点：1000 MHz/0xb3、900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。1000 MHz 由于缺少可直接采用的同档 NPU 电压依据，暂不进入 DTS OPP 节点。
 
 电压采用 Rockchip 官方 RK356x NPU OPP 普通/L0 列：200/400/600 MHz 为 850 mV，700 MHz 为 875 mV，800 MHz 为 925 mV，900 MHz 为 975 mV。300 MHz 固件档在官方 DTS 中没有同频 OPP，暂按 850 mV 候选值处理（参考官方 297 MHz 及相邻频点），不得标记为已验证官方电压值。
 
 状态边界：
-- 已静态发现：BL31 rate table 含七档频率及对应原始配置值。
+- 已静态发现：BL31 rate table 含八档频率及对应原始配置值。
 - 已有来源：Rockchip 官方 RK356x OPP 的 200/400/600/700/800/900 MHz 普通/L0 电压列。
 - 推定候选：300 MHz 使用 850 mV。
+- 待补证：1000 MHz NPU OPP 的 Panther X2 适用电压及其是否作为正常 DVFS 档位开放。
 - 未验证：Panther X2 各档真实 NPU rail 电压、PMIC 瞬态能力、SCMI RATE_SET 后的真实输出频率、GRF 配置字段含义及负载稳定性。
 - 本次仅更新审查候选 DTS/文档，不应用 overlay、不恢复实机 devfreq、不发送 SCMI 写操作。
 ## 10. GRF_NPUPVTPLL_CON0 手册核对（2026-12-17）
@@ -160,3 +162,24 @@ Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SY
 因此本轮只增加一项已验证静态证据：NPU PVTPLL register offset 与字段定义已从 Rockchip TRM 找到；BL31 flag 到寄存器字段的精确映射仍未闭环。参考：Rockchip RK3568 TRM Part 1 Rev 1.1，§3.7.2，GRF_NPUPVTPLL_CON0，PDF page 403（文档印刷页码）。https://dl.radxa.com/rock3/docs/hw/datasheet/Rockchip%20RK3568%20TRM%20Part1%20V1.1-20210301.pdf
 
 本轮未向实机读取或写入 GRF，也未执行 SCMI RATE_SET。
+## 11. BL31 rate table 完整性复核（2026-12-17）
+
+重新直接读取 FIT 提取的 `atf-2.bin`（SHA256 `0965dc802219fc88189a8b9c30a76866e21b5b6078a1fd768b385b0c9278f7bd`，大小 19019 bytes）。FIT 描述该 payload 的加载地址为 `0x68000`；NPU rate-like table 起始文件偏移 `0x48c0`，对应加载地址 `0x6c8c0`。按 0x20-byte 记录解析，八个频点及尾部零终止记录如下：
+
+| 文件偏移 | 加载地址 | 频率 | 原始配置值（记录 +0x1c） |
+|---:|---:|---:|---:|
+| 0x48c0 | 0x6c8c0 | 1000 MHz | 0xb3 |
+| 0x48e0 | 0x6c8e0 | 900 MHz | 0xb3 |
+| 0x4900 | 0x6c900 | 800 MHz | 0xb3 |
+| 0x4920 | 0x6c920 | 700 MHz | 0xdb |
+| 0x4940 | 0x6c940 | 600 MHz | 0xfb |
+| 0x4960 | 0x6c960 | 400 MHz | 0x00 |
+| 0x4980 | 0x6c980 | 300 MHz | 0x00 |
+| 0x49a0 | 0x6c9a0 | 200 MHz | 0x00 |
+| 0x49c0 | 0x6c9c0 | 终止记录 | 0x00（整条记录为零） |
+
+因此，之前把该表概括为七档是遗漏了 1000 MHz 项；当前七档 DTS 是“已有电压依据的候选子集”，不能再称为完整固件频率表。1000 MHz 的 flag 与 900/800 MHz 同为 0xb3，但这并不构成电压依据，也不能单凭相同 flag 推断电压相同。
+
+在其前方 `0x47e0–0x48a0` 还存在另一组 0x20-byte rate-like 记录，频率为 800/700/600/400/300/200 MHz，其中前三档记录尾字段为 0x1cb。由于尚未确认引用这组记录的代码路径，本报告不将其归属到 NPU rate table，也不据此推导任何 OPP。
+
+当前处理：只修正固件表完整性记录和候选边界；不添加 1000 MHz OPP，不猜测电压，不应用 overlay，不执行实机 SCMI 写操作。BL31 代码如何遍历这组表、如何把 flag 转换成 GRF 写入值，仍需继续完成可靠的指令/数据引用闭环。
