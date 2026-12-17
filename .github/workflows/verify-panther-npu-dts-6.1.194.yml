@@ -105,11 +105,10 @@ jobs:
           if '&cru SRST_A_NPU' not in source or '&cru SRST_H_NPU' not in source:
               raise SystemExit("FAIL: source is missing the NPU reset references")
 
-          qos_phandle = re.search(r"phandle = <(0x[0-9a-fA-F]+|[0-9]+)>;", qos)
-          pm_qos = re.search(r"pm_qos = <(0x[0-9a-fA-F]+|[0-9]+)>;", power)
-          if not qos_phandle or not pm_qos or int(qos_phandle.group(1), 0) != int(pm_qos.group(1), 0):
-              raise SystemExit("FAIL: power-domain pm_qos does not reference qos@fe180000")
-
+          if "reg =" not in qos:
+              raise SystemExit("FAIL: existing qos_npu hardware node is missing")
+          if "pm_qos =" in power or "&qos_npu" in source:
+              raise SystemExit("FAIL: unsafe qos_npu power-domain association found")
           if not re.search(r"reg = <(?:0x0*6|6)>;", power):
               raise SystemExit("FAIL: NPU power-domain ID 6 not found")
           if "opp-hz" in opp or "opp-microvolt" in opp:
@@ -120,7 +119,7 @@ jobs:
               raise SystemExit("FAIL: out-of-scope IOMMU or bus-npu node found")
 
           print("PASS: NPU device node and resource properties are present")
-          print("PASS: power-domain PRE clocks and QoS phandle resolve correctly")
+          print("PASS: power-domain PRE clocks resolve; existing qos_npu is deliberately not attached")
           print("PASS: OPP table exists without unverified frequency/voltage data")
           print("PASS: no fixed clock rate, NPU IOMMU, or bus-npu expansion")
           print("NOTE: SCMI clock provider index 2 remains provisional; confirm firmware clock inventory before runtime use")
