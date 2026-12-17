@@ -104,4 +104,6 @@ jobs:
           RKNPU_EVIDENCE_ROOT: ${{ runner.temp }}/rknpu-evidence
           BASE_DTB: ${{ env.BASE_DTB }}
           COMBINED_DTB: ${{ env.COMBINED_DTB }}
-        run: bash project-main/tests/panther-x2-nb/test-npu-package-callback.sh
+        run: |
+          echo "Checking package metadata, overlay order, provenance, and payload hashes"
+          bash project-main/tests/panther-x2-nb/test-npu-package-callback.sh
