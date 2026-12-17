@@ -160,7 +160,7 @@ jobs:
           # per-task stack-canary register flags during stack_protector_prepare.
           make V=1 -C "$source_tree" O="$KDIR" \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
-            M="$GITHUB_WORKSPACE/rknpu-module" prepare modules -j"$(nproc)" \
+            M="$GITHUB_WORKSPACE/rknpu-module" prepare modules -j1 \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
 
           grep -Fq -- '-mstack-protector-guard=sysreg' "$RUNNER_TEMP/rknpu-build.log"
