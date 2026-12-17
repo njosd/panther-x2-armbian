@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: @ARCH@
 Section: kernel
 Priority: optional
-Maintainer: Panther X2 project
+Maintainer: @MAINTAINER@ <@MAINTAINER_MAIL@>
 Depends: @IMAGE_PACKAGE@ (= @VERSION@)
 Description: Panther X2 Rockchip NPU kernel module and device-tree overlay
  This package contains the RKNPU kernel module built against the exact
