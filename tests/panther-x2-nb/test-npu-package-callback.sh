@@ -34,6 +34,7 @@ cp "$module_source" "$SRC/cache/sources/panther-x2-rknpu-module/rknpu.ko"
 cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
 cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-iommu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
 cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-opp-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
+cp "$COMBINED_DTB" "$SRC/cache/sources/panther-x2-rknpu-module/dts/rk3566-panther-x2-npu.dtb"
 
 # Recreate the relevant Armbian package callback scope without running a
 # kernel build or installing anything on a target device.
@@ -89,6 +90,7 @@ grep -Fq "usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" <<<"$conten
 grep -Fq "usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" <<<"$contents"
 grep -Fq "usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" <<<"$contents"
 grep -Fq "usr/lib/panther-x2-npu/overlays/OVERLAY-ORDER.txt" <<<"$contents"
+grep -Fq "usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" <<<"$contents"
 grep -Fq "NPU-BUILD-PROVENANCE.txt" <<<"$contents"
 grep -Fq "NPU-OVERLAY-NOTES.txt" <<<"$contents"
 ! grep -Eq '/boot/|librknnrt\.so|rknn_server' <<<"$contents"
@@ -113,7 +115,8 @@ grep -Fq "RKNPU Base Resource overlay DTS blob SHA1: $npu_base_overlay_blob" "$p
 grep -Fq "RKNPU IOMMU overlay DTS blob SHA1: $npu_iommu_overlay_blob" "$provenance_file"
 grep -Fq "RKNPU OPP/Devfreq overlay DTS blob SHA1: $npu_opp_overlay_blob" "$provenance_file"
 grep -Fq "Base DTB SHA256: $npu_base_dtb_sha256" "$provenance_file"
-grep -Fq "Merged validation DTB SHA256: $npu_validation_dtb_sha256" "$provenance_file"
+grep -Fq "Merged alternative DTB SHA256: $npu_validation_dtb_sha256" "$provenance_file"
+[[ "$(sha256sum "$work_dir/extracted/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" | cut -d' ' -f1)" == "$npu_validation_dtb_sha256" ]]
 grep -Fq 'Package installation does NOT apply overlays' "$notes_file"
 grep -Fq '1000 MHz disabled' "$notes_file"
 [[ "$(modinfo -F version "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko")" == "0.9.8" ]]
