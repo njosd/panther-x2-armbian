@@ -54,6 +54,19 @@ jobs:
           grep -Fx '6.1.194-legacy-rockchip64' "$kdir/include/config/kernel.release"
           echo "KDIR=$kdir" >> "$GITHUB_ENV"
 
+      - name: Restore omitted arm64 host generator
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # The NB headers package omits this source helper. Restore the exact
+          # file from the kernel commit used to build NB #44; do not rebuild kernel.
+          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          source_url="https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/gen-cpucaps.awk"
+          install -d "$KDIR/arch/arm64/tools"
+          curl -fsSL "$source_url" -o "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
+          test -s "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
+          grep -Fq 'gen-cpucaps.awk: arm64 cpucaps header generator' "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
+
       - name: Prepare kernel host build tools
         shell: bash
         run: |
