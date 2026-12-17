@@ -1,0 +1,107 @@
+# Panther X2 NB 6.1.194 RKNPU devfreq / DTBO CI 核查（2026-12-17）
+
+## 1. 本轮范围
+
+本轮只核查已完成的 GitHub Actions Run `50048922726`（Job `154290014180`）产物，并同步动态调频当前状态。
+
+- 不重跑内核或模块构建。
+- 不在 Panther X2 实机加载模块。
+- 不应用 DT overlay，不发送 SCMI RATE_SET / CONFIG_SET。
+- 不修改设备时钟、电压、power-domain 或 IOMMU 状态。
+- 本报告区分 CI 构建证据、设备树静态证据和未完成的运行时验证。
+
+## 2. Run #177 构建结果
+
+Run：[`50048922726`](https://github.com/njosd/panther-x2-armbian/actions/runs/50048922726)
+
+Job：`154290014180`  
+Artifact：`rknpu-migration-panther-nb-6.1.194-build-evidence.zip`（ID `17114380972`）
+
+**CI 已通过：**
+
+- NB `6.1.194-legacy-rockchip64` 下 RKNPU 0.9.8 外部模块完成编译、链接及 modpost，生成 `rknpu.ko`。
+- `modinfo` 显示 version `0.9.8`、alias `rockchip-rknpu`、vermagic `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`。
+- 未出现此前的 `__stack_chk_guard` undefined 错误。
+- overlay DTS 成功编译为 DTBO。
+- DTB 构建前后内核配置文件的 mtime、size、SHA256 一致；`CONFIG_STACKPROTECTOR_PER_TASK=y`、`CONFIG_STACKPROTECTOR_STRONG=y` 等配置保持。
+- ARM64 per-task stack-canary 参数已传入模块编译：`sp_el0`，offset `1168`。
+
+关键产物摘要：
+
+| 产物 | SHA256 |
+|---|---|
+| NB 配置（构建阶段前后相同） | `d853cd459a6023875acb62e9f2d706519578f7a8602787ae472f066e4750442b` |
+| Panther base DTB | `56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37` |
+| RKNPU overlay DTBO | `44b48d965d1f47a33ab564eb7dc6a4c1ba2d4bdc5174714f0a223c940533eea7` |
+| `rknpu.ko` | `7770adb9e16db105c9ae9f6501ff0a23e6d842a4239310426f37d7350b3eb457` |
+
+以上证明 NB 6.1.194 的模块与 overlay 可以通过本轮 CI 构建，不代表它们已在 Panther X2 上运行。
+
+## 3. DTB / DTBO 静态核查
+
+对 Run #177 的 base DTB、DTBO 字符串表及本轮构建使用的 overlay DTS 进行只读核对，得到：
+
+- overlay 增加 NPU power-domain ID 6，domain clocks 为 `ACLK_NPU_PRE`、`HCLK_NPU_PRE`、`PCLK_NPU_PRE`，并引用 `qos_npu`。
+- NPU 节点地址为 `0xfde40000`，compatible 为 `rockchip,rk3568-rknpu` / `rockchip,rknpu`，IRQ 为 SPI 151。
+- NPU 时钟列表包含 SCMI NPU clock（`SCMI_CLK_NPU=2`）、本地 `CLK_NPU`、`ACLK_NPU`、`HCLK_NPU`；初始本地时钟设置为 600 MHz。
+- NPU 节点引用 `power-domains`、`operating-points-v2` 和 `rknpu-supply = <&vdd_npu>`。
+- overlay 将 `vdd_npu` 标记为 `regulator-always-on`。
+- NPU IOMMU 节点仍为 `disabled`，本轮没有扩大到 IOMMU/DMA 启用。
+
+### OPP 表与本轮目标的差异
+
+Run #177 实际编译出的 DTBO 中包含以下六档：
+
+| DTBO 当前表项 | `opp-microvolt` 目标值 |
+|---:|---:|
+| 200 MHz | 850 mV |
+| 297 MHz | 850 mV |
+| 400 MHz | 850 mV |
+| 600 MHz | 850 mV |
+| 700 MHz | 875 mV |
+| 800 MHz | 925 mV |
+
+静态核查确认：**当前产物没有 300 MHz 和 900 MHz 项；使用的是 297 MHz，而不是 300 MHz。** 因此它没有完整体现本轮讨论的 200/300/400/600/700/800/900 MHz 七档目标，也没有包含用户列出的对应标记值（200/300/400 MHz：`0x00`；600 MHz：`0xfb`；700 MHz：`0xdb`；800/900 MHz：`0xb3`）。
+
+这些十六进制值在同步记录中保留为本轮提出的 OPP 档位标记；不能在未核实其源属性定义前，将它们擅自解释成微伏值或 generic OPP 可识别的字段。
+
+更重要的是，当前迁移版驱动使用 Linux generic OPP/devfreq 路径：通过 `devm_pm_opp_set_regulators(..., "rknpu")`、`devm_pm_opp_set_clkname(..., "scmi_clk")` 和 `devm_pm_opp_of_add_table()` 初始化。它读取标准 `opp-hz` / 普通 `opp-microvolt`；此前已核实的迁移驱动没有 Rockchip 私有 PVTM/NVMEM OPP selector helper。因此，若上述十六进制值属于 Rockchip 私有分档/selector 属性，不能假定当前 generic OPP 路径会使用它们。
+
+**判定：当前 DTBO 是已成功编译的候选产物，不是本轮七档动态调频目标的最终实现，也不应据此部署。** 现有六档固定电压表与本轮最新目标需要在后续 DTS 设计中统一；本轮不直接修改它。
+
+## 4. 动态调频链路现状
+
+| 环节 | 当前证据与状态 |
+|---|---|
+| RKNPU 0.9.8 devfreq 源码路径 | 已纳入迁移版驱动 |
+| NB 6.1.194 模块编译、链接、modpost | **CI 已通过** |
+| generic OPP 属性读取路径 | 已静态核对：普通 `opp-microvolt` |
+| regulator 名称 | 驱动使用 `rknpu`，DT 对应 `vdd_npu` |
+| devfreq 目标时钟 | 驱动使用 `scmi_clk` |
+| SCMI NPU clock ID | 静态来源核对为 2 |
+| 活动 BL31 NPU SCMI set_rate 实现 | 已由既有固件静态审计闭环到 NPU CRU/PVTPLL rate-set 路径 |
+| SCMI rate change 在当前 Panther 固件上的实机效果 | 未验证；本轮没有发送写请求 |
+| OPP 电压切换顺序、真实 rail 电压 | 未验证 |
+| devfreq governor / 负载触发频率切换 | 未验证 |
+| 200–900 MHz 七档目标完整接入 | 未完成；Run #177 DTBO 与目标档位不一致 |
+| 高负载稳定性、推理正确性与温度表现 | 未验证 |
+
+此前只读实机观测（2026-12-14）显示 `clk_npu` 当前 parent 位于 NPLL 路径，`clk_scmi_npu` 约 594 MHz，相关 prepare/enable 计数为 0。该只读快照不构成 rate change 证据。
+
+## 5. 当前结论
+
+1. **构建层：已通过。** NB 6.1.194 的 RKNPU 模块与 candidate overlay 均可构建；stack-protector 配置未被 DTB 构建过程改写。
+2. **平台描述层：部分具备。** NPU 节点、power-domain、SCMI/CRU clocks、reset、regulator、OPP 引用均已进入候选 DTBO；IOMMU 保持禁用。
+3. **OPP 设计层：尚未收敛。** 当前 DTBO 的 297 MHz/缺少 300、900 MHz，以及未体现本轮七档标记值，是明确差异；不能把这份 DTBO 当作最终表。
+4. **动态调频运行层：未验证。** 编译成功、OPP 节点存在、BL31 中有 set_rate 实现，均不能代替实机频率切换和电压联动验证。
+
+## 6. 下一步（保持最小范围）
+
+只需围绕当前 OPP 表做定点收敛：
+
+- 追溯 `0xb3 / 0xdb / 0xfb / 0x00` 在 Rockchip 原始 DTS/驱动中的确切属性语义，并确认 generic OPP 驱动是否消费该属性。
+- 将本轮确定的七档频率目标与标准 `opp-hz` / `opp-microvolt` 设计对应起来，明确 300 MHz 与官方 297 MHz 的取舍；不得默默混用。
+- 在 Panther X2 的 regulator 与 SCMI rate 路径静态关系未确认前，不把候选表标记为可部署配置。
+- 后续如需重新构建，只针对最终收敛后的 DTS/overlay 变更运行一次对应 CI；不重复本轮已经通过的模块构建验证。
+
+本轮没有修改设备、没有加载模块、没有应用 overlay，也没有触发新的 Actions。
