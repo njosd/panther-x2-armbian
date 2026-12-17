@@ -45,7 +45,7 @@ function panther_x2_npu_build_and_package() {
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
 
-  local npu_expected_release npu_actual_vermagic npu_toolchain_version
+  local npu_expected_release npu_actual_vermagic npu_toolchain_version npu_host_tools_version
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
   npu_actual_vermagic="$(modinfo -F vermagic "${npu_source_dir}/rknpu.ko")"
   [[ -n "$npu_expected_release" && "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
@@ -57,6 +57,7 @@ function panther_x2_npu_build_and_package() {
   else
     npu_toolchain_version="$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
+  npu_host_tools_version="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
   display_alert "Panther X2 RKNPU toolchain" "$npu_toolchain_version" "info"
 
   create_kernel_deb "${PANTHER_NPU_PACKAGE_NAME}" "${SRC}/cache/sources" panther_x2_npu_package_callback "${PANTHER_NPU_PACKAGE_ID}"
@@ -92,6 +93,7 @@ Kernel release: ${npu_expected_release}
 Kernel architecture: ${ARCHITECTURE}
 Kernel compiler: ${KERNEL_COMPILER}
 Kernel compiler version: ${npu_toolchain_version}
+Host build tools: ${npu_host_tools_version}
 Kernel .config SHA256: ${npu_config_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
 RKNPU source repository: https://github.com/njosd/rknpu-module
