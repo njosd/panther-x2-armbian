@@ -118,6 +118,8 @@ grep -Fq "Base DTB SHA256: $npu_base_dtb_sha256" "$provenance_file"
 grep -Fq "Merged alternative DTB SHA256: $npu_validation_dtb_sha256" "$provenance_file"
 [[ "$(sha256sum "$work_dir/extracted/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" | cut -d' ' -f1)" == "$npu_validation_dtb_sha256" ]]
 grep -Fq 'Package installation does NOT apply overlays' "$notes_file"
+grep -Fq 'Do not apply the three DTBOs on top of the merged DTB.' "$overlay_dir/OVERLAY-ORDER.txt"
+grep -Fq 'do not apply the three DTBOs on top of it' "$notes_file"
 grep -Fq '1000 MHz disabled' "$notes_file"
 [[ "$(modinfo -F version "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko")" == "0.9.8" ]]
 [[ "$(sha256sum "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko" | cut -d' ' -f1)" == "$(sha256sum "$module_source" | cut -d' ' -f1)" ]]
