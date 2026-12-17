@@ -1,6 +1,6 @@
 # RKNPU driver repository boundary and migration status
 
-Status: migration in progress; no legacy Panther driver files have been deleted.
+Status: driver-source migration validated against Panther NB Linux 6.1.194; repository closeout in progress. No legacy Panther patch/script files have been deleted.
 
 ## Repository ownership
 
@@ -26,13 +26,13 @@ Current disposition:
 
 | Panther legacy asset | Driver repository status | Current validation |
 |---|---|---|
-| 0001 devfreq disable | Not migrated; decide from NB 6.1.194 evidence, and only as a scoped build choice if needed | Pending |
-| 0002 hrtimer/remove API fix | Already absorbed in driver source; do not duplicate | NB 6.1.194 build pending |
-| 0003 DMA-BUF namespace token | Migrated to driver source | NB 6.1.194 build pending |
-| 0004 shared IRQ validation | Migrated to driver source | NB 6.1.194 build pending |
-| GEM compatibility script | Core changes absorbed in driver source; keep old script until validation and reference cleanup | NB 6.1.194 build pending |
+| 0001 devfreq disable | Not migrated; exact NB build compiled `rknpu_devfreq.o` without it, so it is not required for compile compatibility. Runtime devfreq behavior remains unverified. | Compile gate closed |
+| 0002 hrtimer/remove API fix | Absorbed in driver source; do not duplicate | NB 6.1.194 build passed |
+| 0003 DMA-BUF namespace token | Migrated to driver source | NB 6.1.194 build passed |
+| 0004 shared IRQ validation | Migrated to driver source | NB 6.1.194 build passed; runtime IRQ behavior unverified |
+| GEM compatibility script | Core changes absorbed in driver source; keep old script until reference cleanup | NB 6.1.194 build passed |
 
-The A3b IOMMU/reset implementation already lives in the driver repository and is not copied again as part of this legacy patch migration.
+The A3b IOMMU/reset implementation already lives in the driver repository and is not copied again as part of this legacy patch migration. It is included in the successful NB 6.1.194 module build; this is compile/link evidence only, not runtime validation.
 
 ## Packaging boundary
 
@@ -60,15 +60,22 @@ The table below distinguishes source already owned by the driver repository from
 
 ### NB 6.1.194 migration validation
 
-Run `49975382273` failed during kernel-header host-tool preparation: host GCC received the ARM64-only `-mlittle-endian` option. The driver module compilation did not start, so this is not a driver compile failure.
+**Passed:** [Run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206), job `154077455047`.
 
-The CI workflow was updated to pass the installed AArch64 cross compiler to `modules_prepare`. The command was then corrected in commit `04f4c7da21d4f6997e1ad1bbbf85bb940463b9b2`; a subsequent successful validation run is still pending. Do not change driver source to work around this CI toolchain issue.
+- Reused the exact NB #44 headers artifact; did not rebuild the kernel or Armbian image.
+- Matched kernel release `6.1.194-legacy-rockchip64` and source commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`.
+- Native top-level Kbuild `prepare` and external module build both completed.
+- All RKNPU objects, including `rknpu_devfreq.o`, compiled; `rknpu.ko` linked successfully.
+- `modinfo`, AArch64 ELF check and vermagic check passed. Module SHA-256: `fe1c8df252b78139b290872e744374a9f1d4bb79ea7185ae55b92bdad2a6a617`.
+- [Build evidence artifact](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206/artifacts/17084044343).
+
+This closes the NB 6.1.194 compile/link gate for the migration branch. It does not prove module load, NPU probe, devfreq runtime, inference, timeout recovery, or soft-reset behavior. Earlier host-tool failures remain historical CI records only.
 
 ### Repository closeout boundary
 
 - Driver fixes and driver-local kernel API compatibility belong in `njosd/rknpu-module`.
 - Panther DTS, clocks, power, IOMMU hardware descriptions, kernel-source patches, Armbian integration and system CI remain in `njosd/panther-x2-armbian`.
-- Keep old Panther patch/script copies until their driver equivalents pass the exact NB 6.1.194 build and reference cleanup is complete.
+- The exact NB 6.1.194 build gate has passed. Keep old Panther patch/script copies until the remaining repository reference cleanup is complete; then retire only duplicate driver-local assets. Preserve historical reports and platform/kernel support.
 - Keep both PRs Draft and unmerged. No device-side changes or runtime tests are authorized by this audit.
 
 
