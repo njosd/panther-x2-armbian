@@ -75,19 +75,49 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - 固定 NB 6.1 SCMI clock provider 对离散频率的 round_rate 直接返回请求频率。
 - 基础 DTS 已设置 `vdd_npu` always-on / boot-on，候选无需重复设置。
 
-尚未完成：
+已完成真实基础 DTB 上的 overlay 离线验证：
 
-- 候选 overlay 的实际 cpp + dtc 编译。
-- 对实际基础 DTB 执行 overlay apply。
-- 对合并后 DTB 做语义 diff，确认仅新增预期节点/属性。
-- regulator 三元组在 Panther PMIC 实际约束下的可接受性确认。
-- SCMI NPU CLOCK_RATE_SET 实机验证。
-- 本地 CRU / SCMI clock 状态一致性和电源域实机验证。
+- CI run：`50027409092`，commit `b50544d59532ef551940ce2c7376c3e847b4c21d`，结果 success。
+- 基础 DTB artifact：run `50021439963` 产物 `rk3566-panther-x2.baseline.dtb`，为 NB 6.1.194 固定源码提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb` 的 Panther X2 DTS 构建结果。
+- CPP、DTC overlay 编译、OPP/SCMI 静态断言、`fdtoverlay` 应用和合并后 DTS 断言全部通过。
+- 合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/400/600 MHz 三档 OPP。
+- 合并后 NPU OPP 电压属性实际反编译为 `<0xcf850 0xcf850 0xf4240>`，即 850000 / 850000 / 1000000 µV。
+- 合并产物 artifact ID `17101624098`，SHA256 `68fc66d2dbe2ae2578507e9d89920a8af66c9b3e3d15aa885edc2f60a32c7bae`。
 
-本轮没有把静态审查等同于编译通过或运行验证。容器当前没有 `dtc`，因此未声称离线编译通过；下一步应在固定 NB 6.1.194 headers/toolchain 的独立 CI job 中执行 cpp/dtc，再做 base DTB overlay apply 和 semantic diff。
+与原始基础 DTS 的反编译文本比较时，除新增的 NPU OPP 表、NPU 节点、power-domain 6 和对应 symbols 外，DTC 输出还存在字符串列表的序列化格式差异（例如 NUL 分隔字符串显示为逗号分隔字符串）；这属于反编译文本表示差异，不是对原设备属性的修改。基础根节点原有 `interrupt-parent`，合并后的 NPU 节点继承该根属性。overlay 单独编译时出现的 `Missing interrupt-parent` warning 来自 fragment 编译上下文；最终合并树中根属性存在。
 
-## 6. 当前结论
+此前两轮 CI 失败均为验证脚本断言格式/范围错误，不是 overlay 编译或合并失败。当前检查已修正为匹配 DTC 反编译后的 64-bit cell 表示，并将 `assigned-clock-rates` 检查限定在 NPU 节点内。
 
-该候选是一个最小、可审查的 DTS 设计，不是可部署版本。首轮 OPP 仅 200/400/600 MHz，普通三元组沿用官方表；SCMI NPU clock 与本地 CRU clock 保持独立，不再强制本地 CLK_NPU 频率或 parent。
+## 7. Linux OPP → SCMI 静态调用链（NB 6.1.194）
 
-下一步只做离线验证，不改驱动，不向设备写入时钟/电源状态。
+核对固定源码提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb`：
+
+1. `drivers/opp/core.c` 的 `dev_pm_opp_set_rate()` 先对 OPP clock 调用 `clk_round_rate()`，再按目标频率查找 OPP。
+2. `drivers/clk/clk-scmi.c` 的 `scmi_clk_round_rate()` 对 `rate_discrete` 时直接返回请求值。因此 200/400/600 MHz 不会在此层被自动改成其他频率。
+3. OPP core 的 `_set_opp()` 在升频时先配置 regulator，再配置 clock；降频时先配置 clock，再降低 regulator。
+4. 单 clock OPP 配置最终调用 `clk_set_rate()`。
+5. SCMI clock provider 的 `scmi_clk_set_rate()` 调用 SCMI protocol `rate_set()`。
+6. `drivers/firmware/arm_scmi/clock.c` 的 `scmi_clock_rate_set()` 组装 `CLOCK_RATE_SET` 消息，写入 clock ID 与 64-bit 目标频率，再经 SCMI transport 发送。
+
+源码入口：
+- [OPP core](https://github.com/unifreq/linux-6.1.y/blob/617de09a01778f2dd32faab2a3dc2630bded7eeb/drivers/opp/core.c)
+- [SCMI clock provider](https://github.com/unifreq/linux-6.1.y/blob/617de09a01778f2dd32faab2a3dc2630bded7eeb/drivers/clk/clk-scmi.c)
+- [SCMI clock protocol](https://github.com/unifreq/linux-6.1.y/blob/617de09a01778f2dd32faab2a3dc2630bded7eeb/drivers/firmware/arm_scmi/clock.c)
+
+边界说明：
+
+- 以上确认的是 Linux OPP/CCF/SCMI 框架层调用路径，不是实机调用记录。
+- SCMI `CLOCK_RATE_SET` 返回成功只代表协议事务成功；实际运行频率仍需独立 `CLOCK_RATE_GET` 读回或可信硬件观测确认。
+- SCMI provider 的 `recalc_rate` 使用 `CLOCK_RATE_GET` 读回频率。
+- BL31 侧此前已静态定位 NPU RATE_SET 配置代码会写 CRU NPU clock config 与 GRF PVTPLL config；Linux 发起后是否实际命中该 handler、硬件频率是否变化仍未实机验证。
+- `CLOCK_CONFIG_SET` enable/disable 路径不能作为本轮动态调频成功的替代证据；BL31 对应 set_status 为 no-op success 的既有结论仍然有效。
+- 当前报告未把 generic RKNPU 驱动触发 OPP 的运行路径、PMIC 对 850 mV 三元组的实际约束或 NPU 实际负载稳定性升级为已验证事项。
+
+## 8. 当前结论
+
+该候选已完成离线 CPP/DTC 编译和真实 NB 6.1.194 基础 DTB overlay 合并验证，可作为继续做静态审查的 DTS 候选；它仍不是可部署版本。
+
+已验证：overlay 可编译、可应用、合并后关键 NPU/OPP/clock/power 属性存在。
+未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
+
+下一步只继续核对 BL31 RATE_SET 对 Linux 目标频率的处理约束，以及 generic driver OPP 调用入口是否与该 DTS 的 clock/regulator 命名一致；不改驱动、不向实机发送 SCMI 写操作。
