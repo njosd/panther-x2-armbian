@@ -1,5 +1,51 @@
 # Panther X2 NC implementation update — 2026-12-17
 
+## 最新实现状态补充 — 2026-12-17
+
+本节为当前权威状态；下方原始记录是较早阶段快照，凡与本节关于单层/可选 Overlay、未执行测试等描述冲突之处，均以本节为准。
+
+### 当前三层 Overlay 输入集
+
+RKNPU 源码固定到 `njosd/rknpu-module` commit `8be8d4ad3885b0480a5aae4619392fff89230698`，三个输入层和 blob 身份如下：
+
+| 层 | DTS | Git blob |
+|---|---|---|
+| Base Resource | `dts/rk3566-rknpu-overlay.dts` | `5c5183de4ae88cb1e85d28485c31ad977d4fe9e2` |
+| IOMMU | `dts/rk3566-rknpu-iommu-overlay.dts` | `19d553813b6c10b4020373ef26d5d19b180f4dcf` |
+| OPP/Devfreq | `dts/rk3566-rknpu-opp-overlay.dts` | `94d53ff6e229d92257d06f64233d1b58a4567b5f` |
+
+默认顺序固定为 **Base Resource -> IOMMU -> OPP/Devfreq**。分层是源码和构建组织方式，不表示 IOMMU 或 OPP 被禁用或可从默认组合中省略。
+
+### 当前代码行为
+
+- `panther-x2-npu.sh` 固定 RKNPU source commit、三个 DTS 路径/blob、overlay 顺序；NPU artifact digest 同时纳入三层身份及 `dtc`、`fdtoverlay`、`fdtget` 等 host-tool identity。
+- RKNPU 仓库 Makefile 的 `dtbo` target 已改为生成三个独立 DTBO；`install-dtbo` 使用 00/Base、10/IOMMU、20/OPP 顺序。
+- `build-npu-package.sh` 使用固定源码的 Makefile 构建三层；用本次 Armbian 选定的 base DTB 执行有序 `fdtoverlay`，再用 `fdtget` 验证 NPU/IOMMU phandle、节点状态、七档频率和电压、禁用的 1 GHz 档、600 MHz 初始时钟、`vdd_npu` 常开及 `pm_qos`。
+- 设计中的 NPU deb 包含 `rknpu.ko`、三个有序 DTBO、`OVERLAY-ORDER.txt` 和完整 provenance/说明文件。包安装只放置数据文件，不应用 Overlay、不改写 boot 配置。
+- `prepare-npu-extension.sh`、Debian control 和 staging regression test 已同步到三层输入集。
+
+### 已完成的构建证据
+
+- NB #44 实际 headers / Panther X2 base DTB 验证：[Run #50075500590](https://github.com/njosd/panther-x2-armbian/actions/runs/50075500590)。该运行用 RKNPU Makefile 构建三层 DTBO，并完成驱动编译、链接、modpost、modinfo、ELF 检查和三层 Overlay 有序叠加；没有重建 kernel Image。
+- 该运行使用的 RKNPU source commit：`8be8d4ad3885b0480a5aae4619392fff89230698`；模块版本 0.9.8，vermagic `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`，模块 SHA256 `5789af2376b969564259b423c72510fa3206f98052df31860ea14a94d735aaf0`。
+- 轻量 staging / shell regression：[Run #50077252664](https://github.com/njosd/panther-x2-armbian/actions/runs/50077252664)，对 main commit `ddd1cbf8e11bbb8ea24aebcf3c1f7a85294f0d11` 执行，结果通过。
+- 上述验证是驱动模块构建和 DTBO 静态组合验证，不是 NPU-enabled Armbian/NC 完整包构建，也不是 Panther X2 实机验证。
+
+### 仍然 fail-closed 的事项
+
+- `include_npu_support=true` 仍由主 NB workflow guard 拦截；未解除 guard。
+- 尚未实际生成最终 NPU deb，尚未验证 package install/remove、cache hit/miss、separate/bundle 或 NC 正式入口。
+- RKNN Runtime 2.5.0 是独立用户空间包的候选；与驱动兼容性仍需目标环境确认，SDK 二进制来源及再分发许可未解决。Runtime 不应塞入 driver deb，也不得提交到公共仓库或公共 CI Artifact。
+- Immich 默认 ML service 不会因安装 `librknnrt.so` 自动使用 NPU；Immich 后端适配属于单独阶段。
+- OPP 电压仍为候选值；PVTPLL SCMI bytes 仍属于 BL31/SCMI 路径，不是 DTS 属性，不由本包修改。
+- 未加载模块、未 probe、未执行 IOMMU DMA attach、未验证 Devfreq/PVTPLL/推理；没有对 Panther X2 实机进行任何安装或配置变更。
+
+### CI 触发记录
+
+一次主分支脚本提交误触发了普通 NB workflow run `50076135229`（`include_npu_support=false`），它不是 NPU 包验收；另有排队运行 `50076174215`。后续开发提交使用 `[skip ci]`，并通过独立轻量测试 workflow 验证，避免因 NPU 包脚本修改反复触发普通 NB 镜像构建。
+
+---
+
 本文是 PANTHER-X2-NC-OUTPUT-MODEL.md 的实现状态补充。若原规格第 7、8 节中的“待实现 / 尚未实现”描述与本文冲突，以本文和 PANTHER-X2-NPU-PACKAGE-IMPLEMENTATION-STATUS.md 的当前状态为准。
 
 ## 当前结论
