@@ -1,0 +1,69 @@
+name: Validate Panther X2 minimal NPU OPP candidate
+
+on:
+  push:
+    branches:
+      - work/panther-npu-opp-minimal-candidate-20261217
+    paths:
+      - "dts/panther-x2-rknpu-opp-candidate.dts"
+      - ".github/workflows/validate-panther-npu-opp-candidate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-overlay:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Panther X2 repository
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned NB 6.1.194 device-tree bindings
+        uses: actions/checkout@v4
+        with:
+          repository: unifreq/linux-6.1.y
+          ref: 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          path: kernel
+          sparse-checkout: |
+            include/dt-bindings
+          sparse-checkout-cone-mode: true
+
+      - name: Install device-tree compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler
+
+      - name: Preprocess and compile overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          cpp -nostdinc -I kernel/include -undef -x assembler-with-cpp \
+            dts/panther-x2-rknpu-opp-candidate.dts \
+            work-panther-npu-opp-candidate.preprocessed.dts
+          dtc -@ -I dts -O dtb \
+            -o work-panther-npu-opp-candidate.dtbo \
+            work-panther-npu-opp-candidate.preprocessed.dts
+
+      - name: Assert candidate OPP and clock boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=work-panther-npu-opp-candidate.preprocessed.dts
+          test "$(grep -c 'opp-hz = ' "$src")" -eq 3
+          grep -q 'opp-hz = <0x0 0xbebc200>' "$src"
+          grep -q 'opp-hz = <0x0 0x17d78400>' "$src"
+          grep -q 'opp-hz = <0x0 0x23c34600>' "$src"
+          grep -q 'clocks = <&scmi_clk 0x2>' "$src"
+          ! grep -q 'assigned-clock' "$src"
+          ! grep -q 'rockchip,pvtm' "$src"
+          ! grep -q 'nvmem-cells' "$src"
+          test -s work-panther-npu-opp-candidate.dtbo
+
+      - name: Upload compiled candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-minimal-npu-opp-candidate
+          path: |
+            work-panther-npu-opp-candidate.preprocessed.dts
+            work-panther-npu-opp-candidate.dtbo
