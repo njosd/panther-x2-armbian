@@ -53,7 +53,11 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "source_commit=${PANTHER_NPU_SOURCE_COMMIT}"
       printf '%s\n' "overlay_path=${PANTHER_NPU_OVERLAY_PATH}"
       printf '%s\n' "overlay_blob=${PANTHER_NPU_OVERLAY_BLOB}"
-      printf '%s\n' "arch=${ARCHITECTURE}"
+      printf '%s\n' "arch=${ARCH}"
+      printf '%s\n' "kernel_arch=${ARCHITECTURE}"
+      printf '%s\n' "base_dtb=${BOOT_FDT_FILE}"
+      printf '%s\n' "maintainer=${MAINTAINER}"
+      printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
       printf '%s\n' "compiler=${compiler_identity}"
       printf '%s\n' "host_tools=${host_tools_identity}"
       sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
