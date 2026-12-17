@@ -210,9 +210,9 @@ jobs:
           export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=1168"
           echo "NB #44 ARM64 per-task canary flags: $KCFLAGS" | tee "$RUNNER_TEMP/rknpu-stack-protector.log"
 
-          make V=1 -C "$source_tree" O="$KDIR" \
-            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
-            M="$GITHUB_WORKSPACE/rknpu-module" modules -j1 \
+          rknpu_dir="$GITHUB_WORKSPACE/rknpu-module"
+          make V=1 -C "$rknpu_dir" ARCH=arm64 KDIR="$KDIR" \
+            CROSS_COMPILE=aarch64-linux-gnu- -j1 \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
 
           grep -Fq -- '-mstack-protector-guard=sysreg' "$RUNNER_TEMP/rknpu-build.log"
