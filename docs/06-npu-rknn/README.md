@@ -7,7 +7,7 @@
 - 已编译并链接 `rknpu.ko`；`modinfo`、AArch64 ELF 与 vermagic 检查通过。SHA-256：`fe1c8df252b78139b290872e744374a9f1d4bb79ea7185ae55b92bdad2a6a617`。
 - NB 构建实际编译了 `rknpu_devfreq.o`，因此旧 `0001-disable-devfreq` 补丁不是模块编译所必需；devfreq 运行时行为仍未验证，不据此宣称已安全启用。
 - A3b 已包含在本次目标内核模块构建中并通过编译/链接验证；实机加载、NPU probe、推理、timeout 与 soft-reset 恢复仍未验证。
-- 旧 patch/script 文件及其历史报告暂时保留；只在完成引用检查后退役重复的 driver-local 资产。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
+- 旧 0002/0003/0004 patch 与 GEM 兼容脚本已标记为 RETIRED DUPLICATE，仅保留作历史来源，不再应用/执行；0001 未迁移且不需要用于 NB 6.1.194 编译，devfreq 运行时仍未验证。历史报告中的引用仅作来源记录。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
 - 当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
 
 历史进度快照见下节，不作为当前状态。
@@ -69,11 +69,9 @@ NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MOD
 
 ## A1 候选补丁（2026-12-15）
 
-- [A1 共享 IRQ 与 irq_entry 修复设计](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
-- Patch：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
-- Patch commit：`dd361153f8d3f9248d15d54f048d161628d25eb9`
-- Strict build workflow 已纳入 patch 0004：commit `0339f7992556cf11d65be377f291326eb858ba01`
-- CI run：`49513600030`（pending；未判定应用或编译通过）
+- [A1 共享 IRQ 与 irq_entry 修复设计（历史来源记录）](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
+- 旧 patch `0004` 已迁移至驱动仓库并通过 NB 6.1.194 模块构建；Panther 副本标记为 RETIRED DUPLICATE，仅保留历史来源，不再应用。
+- 目标构建：[NB 6.1.194 migration run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206)；仅编译/链接验证，运行时 IRQ 行为仍未验证。
 - P0 NC ABI/DEB 接口静态审计补充：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`
 
 
