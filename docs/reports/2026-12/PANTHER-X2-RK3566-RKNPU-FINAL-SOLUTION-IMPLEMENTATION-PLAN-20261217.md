@@ -94,6 +94,7 @@
 
 #### B3 — A3a/A3b recovery 与 reset fail-closed
 - A3a recovery/freeze primitives 已实现于补丁序列；其职责是阻止新任务、drain dispatch/schedule、同步 IRQ，并提供 recovery begin/finish 基础接口。
+- 2026-12-17 已形成 A3b 最小实施设计：[A3b reset/IOMMU fail-closed 设计](PANTHER-X2-RKNPU-A3B-RESET-IOMMU-FAIL-CLOSED-IMPLEMENTATION-DESIGN-20261217.md)。已确认 bypass/trylock 假成功、reset controls probe 错误未传播、IOMMU attach 返回值忽略及 domain NULL 未处理；尚待只读核实 NB 6.1.194 IOMMU core attach 失败后的 domain 状态，之后才进入行为补丁。
 - A3b 仍须完成真实 reset 结果传播、IOMMU attach 错误处理、软件状态恢复和失败隔离。
 - Linux 6.1 `iommu_detach_device()` 返回 void，不能虚构 detach 返回码；`iommu_attach_device()` 返回 int，必须检查并核验可观察 domain 状态。
 - 只有硬件停止、旧 job 资源安全终结、IOMMU 状态确认后才能恢复 READY；无法证明安全时保持 RECOVERY_REQUIRED/quarantine，拒绝新任务。
