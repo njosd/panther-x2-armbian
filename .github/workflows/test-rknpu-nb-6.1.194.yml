@@ -1,137 +1,26 @@
-name: RKNPU NB 6.1.194 real-config modpost check
+# Retired historical workflow.
+#
+# The old workflow rebuilt the kernel and reapplied driver-local patches from
+# Panther. Driver-local fixes now live in njosd/rknpu-module, and the current
+# acceptance workflow reuses the exact NB #44 headers/.config/Module.symvers:
+# .github/workflows/verify-rknpu-a3b-nb.yml
+#
+# Kept at this path for provenance only. It must not be triggered by pushes
+# to legacy patch/report files or reapply the retired patch stack.
+name: RETIRED — legacy RKNPU NB 6.1.194 full rebuild
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/test-rknpu-nb-6.1.194.yml'
-      - 'config/panther-x2-6.1.194.config'
-      - 'patches/rknpu/**'
-      - 'scripts/rknpu/**'
-      - 'patches/kernel/**'
 
 permissions:
   contents: read
 
-concurrency:
-  group: rknpu-nb-6.1.194-real-config
-  cancel-in-progress: false
-
 jobs:
-  compile:
+  retired:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
     steps:
-      - name: Check out project audit, real kernel config, and compatibility patches
-        uses: actions/checkout@v4
-
-      - name: Check out fixed RKNPU candidate and validate patches
+      - name: Explain replacement validation flow
         run: |
-          set -euxo pipefail
-          git clone --filter=blob:none https://github.com/w568w/rknpu-module.git rknpu
-          git -C rknpu checkout --detach a8792fe6b633f90cf2c6808267cac327537ab4cf
-          test "$(git -C rknpu rev-parse HEAD)" = "a8792fe6b633f90cf2c6808267cac327537ab4cf"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0001-disable-devfreq-for-nb-6.1.patch"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0002-fix-linux-6.1-hrtimer-platform-remove.patch"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0003-fix-linux-6.1-module-import-ns-token.patch"
-          git -C rknpu apply --check "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
-          git -C rknpu apply "$GITHUB_WORKSPACE/patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch"
-          grep -Fq 'MODULE_IMPORT_NS(DMA_BUF);' rknpu/src/rknpu_drv.c
-          grep -Fq 'if (!status)' rknpu/src/rknpu_job.c
-          grep -Fq 'return IRQ_NONE;' rknpu/src/rknpu_job.c
-          grep -Fq 'job->irq_entry[core_index] = true;' rknpu/src/rknpu_job.c
-          if grep -Fq 'MODULE_IMPORT_NS("DMA_BUF");' rknpu/src/rknpu_drv.c; then
-            echo "Legacy quoted DMA_BUF namespace token remains."
-            exit 1
-          fi
-          echo "All three RKNPU compatibility patches applied successfully."
-          python3 scripts/rknpu/apply-nb-6.1-gem-compat.py "$GITHUB_WORKSPACE/rknpu"
-          git -C rknpu diff --check
-          git -C rknpu diff -- Kbuild src/rknpu_drv.c src/rknpu_gem.c
-
-      - name: Install ARM64 kernel build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison flex gcc-14-aarch64-linux-gnu libelf-dev libssl-dev make
-          # Ubuntu names the GCC 14 cross compiler with a -14 suffix;
-          # provide the conventional name expected by CROSS_COMPILE.
-          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
-          aarch64-linux-gnu-gcc --version
-
-      - name: Check out exact NB kernel source
-        run: |
-          git clone --filter=blob:none https://github.com/unifreq/linux-6.1.y.git kernel
-          git -C kernel checkout --detach 617de09a01778f2dd32faab2a3dc2630bded7eeb
-          test "$(git -C kernel rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
-
-      - name: Apply scoped vendor MHI NSS compatibility patch
-        working-directory: kernel
-        run: |
-          set -euxo pipefail
-          PATCH="$GITHUB_WORKSPACE/patches/kernel/0001-pcie-mhi-make-qca-nss-integration-explicit.patch"
-          test -s "$PATCH"
-          git apply --check "$PATCH"
-          git apply "$PATCH"
-          git diff --check
-          grep -Fq '#ifdef CONFIG_QCA_NSS_DRV' drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c
-          if grep -Fq '#define CONFIG_QCA_NSS_DRV' drivers/pci/pcie_mhi/devices/mhi_netdev_quectel.c; then
-            echo "NSS must remain explicit opt-in; found forced enable."
-            exit 1
-          fi
-          echo "Vendor MHI source retained; QSDK NSS callback dependency is opt-in only."
-
-      - name: Configure and build the exact NB kernel with Panther X2 config
-        working-directory: kernel
-        run: |
-          set -euxo pipefail
-          exec > >(tee "$GITHUB_WORKSPACE/rknpu-nb-6.1.194-build.log") 2>&1
-          test -s "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config"
-          cp "$GITHUB_WORKSPACE/config/panther-x2-6.1.194.config" .config
-          export ARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export LOCALVERSION=-legacy-rockchip64
-          make olddefconfig
-          cp .config "$GITHUB_WORKSPACE/nb-6.1.194-real.config"
-          echo "===== KERNEL RELEASE ====="
-          make -s kernelrelease
-          test "$(make -s kernelrelease)" = "6.1.194-legacy-rockchip64"
-          echo "===== REQUIRED CONFIG ====="
-          grep -E '^(CONFIG_DRM=|CONFIG_DRM_GEM_SHMEM_HELPER=|CONFIG_IOMMU_SUPPORT=|CONFIG_ROCKCHIP_IOMMU=|CONFIG_PM=|CONFIG_PM_OPP=|CONFIG_PM_DEVFREQ=|CONFIG_MODVERSIONS=)' .config
-          test "$(grep -c '^CONFIG_DRM_GEM_SHMEM_HELPER=m$' .config)" -eq 1
-          test "$(grep -c '^CONFIG_PM_DEVFREQ=y$' .config)" -eq 1
-          test "$(grep -c '^# CONFIG_MODVERSIONS is not set$' .config)" -eq 1
-          make -j"$(nproc)" Image modules
-          test -s Module.symvers
-          grep -q 'drm_gem_shmem' Module.symvers
-
-      - name: Compile RKNPU module with strict modpost
-        run: |
-          set -euxo pipefail
-          export ARCH=arm64
-          export CROSS_COMPILE=aarch64-linux-gnu-
-          export LOCALVERSION=-legacy-rockchip64
-          make -C kernel M="$GITHUB_WORKSPACE/rknpu" modules
-          test -s rknpu/rknpu.ko
-          if grep -E 'WARNING: modpost:.*(undefined|undefined!)|ERROR: modpost:' rknpu-nb-6.1.194-build.log; then
-            echo "Strict modpost check reported unresolved symbols."
-            exit 1
-          fi
-          echo "===== MODULE VERMAGIC ====="
-          strings rknpu/rknpu.ko | grep -m1 '6.1.194-legacy-rockchip64'
-
-      - name: Upload strict build evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rknpu-nb-6.1.194-real-config-modpost
-          path: |
-            rknpu-nb-6.1.194-build.log
-            nb-6.1.194-real.config
-            kernel/Module.symvers
-            rknpu/rknpu.ko
-          if-no-files-found: warn
-          retention-days: 30
+          echo "This historical workflow is retired and does not build or apply the old Panther RKNPU patch stack."
+          echo "Use .github/workflows/verify-rknpu-a3b-nb.yml for exact NB #44 external-module compile validation."
+          echo "This replacement reuses the NB #44 kernel headers and does not rebuild the kernel or image."
