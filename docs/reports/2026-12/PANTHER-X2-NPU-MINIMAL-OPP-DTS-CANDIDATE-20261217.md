@@ -127,7 +127,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 已验证（仅原三档版本）：overlay 可编译、可应用、合并后关键 NPU/OPP/clock/power 属性存在。七档修订：尚未验证编译与合并。
 未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
 
-七档修订后的下一步：先对该 DTS 重新执行 CPP/DTC、应用到固定 NB 6.1.194 基础 DTB，并检查合并后七个 OPP 节点及各档电压；不改驱动、不向实机发送 SCMI 写操作。
+此前七档版本的 CI 断言曾因 workflow 仍要求三档而失败；修正 workflow 后，当前八项候选（七项可用 + 1000 MHz disabled）已通过完整 CPP/DTC、固定 NB 6.1.194 基础 DTB overlay 合并及语义断言，详见下方第 13 节。仍不改驱动、不向实机发送 SCMI 写操作。
 
 ## 9. 七档 OPP 候选修订（2026-12-17）
 
@@ -198,3 +198,13 @@ Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SY
 这为 1000 MHz 提供了同属 RK356x NPU 的官方电压参考，但官方默认禁用该 OPP，且依赖硬件版本掩码。当前 Panther X2 的 NPU silicon/bin 是否满足该掩码尚未验证；候选使用 generic OPP，不实现 Rockchip 私有 `opp-supported-hw` / NVMEM 分档选择，因此不能直接删除禁用条件或开放该档。
 
 固定 NB 6.1.194 的 `drivers/opp/of.c` 使用 `for_each_available_child_of_node()` 遍历 OPP 子节点；因此 `status = "disabled"` 的 1000 MHz 子节点不会被加入运行时 OPP 列表。这使其可以作为文档化的候选占位项保留，而不会成为可选 devfreq 档位。此结论是源码静态确认，仍未在 Panther X2 实机验证。
+
+## 13. 八档候选离线编译与合并验收（2026-12-17）
+
+- CI run：`50035538511`，commit `f21ba20792468ac806cbb18ed12f7324f2b6d155`，结果 success。
+- Workflow：`Validate Panther X2 minimal NPU OPP candidate`。
+- 固定基础：NB 6.1.194 DTS bindings commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`；基础 Panther X2 DTB 来自已验证 artifact run `50021439963`。
+- 已通过：CPP 预处理、DTC overlay 编译、八个 OPP 频点断言、SCMI clock ID 2 与无本地 assigned-clock / 私有 PVTM/NVMEM 属性断言、`fdtoverlay` 合并、合并 DTB 中八个频点与 1000 MHz disabled 状态断言。
+- Artifact：`panther-x2-minimal-npu-opp-candidate`，ID `17107221770`，SHA256 `8dd3cb33ac445a018ee26dc21436f14ae03772524d755a02f83ccd72f47f2e4f`。
+
+本次验收范围是离线设备树结构、编译和合并正确性。它不证明 1000 MHz OPP 满足 Panther X2 的 silicon/bin 条件，也不证明 regulator 实际电压、SCMI RATE_SET 实机行为、真实输出频率或负载稳定性。1000 MHz 仍保持 disabled，不会进入 NB 6.1.194 generic OPP runtime available-child 遍历。
