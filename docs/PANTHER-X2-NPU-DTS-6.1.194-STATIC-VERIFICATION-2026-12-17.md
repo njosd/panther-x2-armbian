@@ -94,3 +94,21 @@
 同一文件的电压解析逻辑只有在 OPP table 设置了 `prop_name` 时才查找 `opp-microvolt-<name>`；否则回退到普通 `opp-microvolt`。当前 driver 没有调用 `devm_pm_opp_set_prop_name()`，所以不应依赖 `opp-microvolt-L0..L3` 的分档选择。
 
 这将 OPP DTS 结构范围收敛为普通 OPP v2 节点；硬件频率/电压数值的来源仍待核实，不从参考 DTS 直接照搬。
+
+
+## RK3566 参考 OPP 数据交叉比较（2026-12-17）
+
+只读比较了两份独立 RK3566 参考 DTS；它们只能作为候选数据来源线索，不能直接视为 Panther X2 的安全工作点。
+
+| 来源 | OPP 频点 | 普通 `opp-microvolt` 基准值 | 备注 |
+|---|---|---|---|
+| `cm9vdA/build-linux`，commit `a8d827610502635b9fac0e4011c24e4431bb085e`，`rk3566-ym08.dts` | 200 / 300 / 400 / 600 / 700 / 800 / 900 / 1000 MHz | 850 / 850 / 850 / 875 / 900 / 925 / 975 / 1000 mV | 表内含 L0-L2 命名电压列及 NVMEM/PVTM 扩展；1 GHz 条目标为 disabled |
+| `w568w/rknpu-module`，commit `d54da0ea6c2e9fe86b1fef9472a3943dc65edd89`，`rk3566-rknpu-overlay.dts` | 200 / 297 / 400 / 600 / 700 / 800 MHz | 850 / 850 / 850 / 850 / 875 / 925 mV | 简化 OPP overlay；未提供 Panther X2 板级实测依据 |
+
+比较结果：
+- 同为 RK3566 参考资料，600 MHz 对应的普通电压分别为 850 mV 和 875 mV；700 MHz 分别为 875 mV 和 900 mV。说明这些值不能当作跨板通用常数。
+- 活动 BL31 的 SCMI NPU rate descriptor 列出 100 MHz 至 1.2 GHz 的固件支持频率，但固件可接受的频率不等于 SoC/板级可长期稳定运行的 OPP；参考板甚至把 1 GHz OPP 标为 disabled。
+- 当前 driver 的 OPP parser 不启用 `opp-supported-hw`，也不选择 `opp-microvolt-Lx`，所以若采用静态表，必须明确使用普通 `opp-microvolt` 基准值。不能依赖参考表中的 leakage-bin 电压列自动生效。
+- Panther X2 板级 DTS 的 `vdd_npu` regulator 范围为 500 mV–1.35 V、初始 900 mV；这只证明 regulator 描述允许该范围，不证明上述任何频率/电压组合对 Panther X2 稳定安全。
+
+**当前结论：** 已找到 RK3566 级别的参考频点和电压范围，但不同板级资料存在差异，尚不足以确定 Panther X2 OPP 表。暂不把任何一份参考表写入候选 DTSI；下一步应优先查找 Panther X2 原厂/同板固件 DTS、NPU bin/PVT 信息或可追溯的板级电压测试依据。
