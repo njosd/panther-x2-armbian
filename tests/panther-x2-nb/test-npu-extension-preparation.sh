@@ -16,8 +16,17 @@ for script in \
 done
 
 grep -Fq 'fdtoverlay -i "$npu_base_dtb"' "$NPU_BUILDER"
+grep -Fq 'rk3566-rknpu-overlay.dtbo' "$NPU_BUILDER"
+grep -Fq 'rk3566-rknpu-iommu-overlay.dtbo' "$NPU_BUILDER"
+grep -Fq 'rk3566-rknpu-opp-overlay.dtbo' "$NPU_BUILDER"
+grep -Fq 'Base Resource -> IOMMU -> OPP order' "$NPU_BUILDER"
 grep -Fq 'NPU-OVERLAY-NOTES.txt' "$NPU_BUILDER"
 grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
+grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="8be8d4ad3885b0480a5aae4619392fff89230698"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+! grep -Eq 'PANTHER_NPU_OVERLAY_PATH|PANTHER_NPU_OVERLAY_BLOB|rk3566-rknpu\.dtbo' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh" "$NPU_BUILDER"
 
 make_fixture() {
   local target="$1"
