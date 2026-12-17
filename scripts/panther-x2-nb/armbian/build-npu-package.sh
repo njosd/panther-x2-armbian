@@ -172,6 +172,8 @@ Default Panther X2 NPU overlay set:
 3. 20-rk3566-rknpu-opp.dtbo
 
 Complete merged DTB: ../dtb/rk3566-panther-x2-npu.dtb
+The merged DTB already contains all three layers; use it as one FDT.
+Do not apply the three DTBOs on top of the merged DTB.
 IOMMU and OPP/Devfreq are part of the default set.
 Apply only after reviewing the target boot configuration.
 EOF
@@ -214,6 +216,9 @@ This package contains the default three-layer Panther X2 NPU device-tree set:
 The three DTBOs are built and validated in Base Resource -> IOMMU -> OPP order.
 A complete merged DTB, built from the exact kernel base DTB plus all three layers,
 is included as /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb.
+The merged DTB already contains all three layers; use it as a single FDT and do
+not apply the three DTBOs on top of it. The DTBOs are retained for audit and
+separate base-plus-overlay workflows.
 Package installation does NOT apply overlays, replace the active DTB, or modify boot config.
 
 OPP frequencies: 200/297/400/600/700/800/900 MHz enabled; 1000 MHz disabled.
