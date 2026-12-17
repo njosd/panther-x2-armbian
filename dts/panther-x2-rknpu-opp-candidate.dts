@@ -8,7 +8,10 @@
  * - Use the existing Panther X2 SCMI clock provider, NPU clock ID 2.
  * - Keep SCMI clock and local CRU clocks as separate clock handles.
  * - Let generic Linux OPP manage the "rknpu" regulator and "scmi_clk".
- * - Limit the initial OPP table to 200/400/600 MHz.
+ * - Include the seven firmware-listed rates from 200 through 900 MHz.
+ * - Use Rockchip RK356x ordinary/L0 voltage targets where documented.
+ * - Treat 300 MHz voltage as a provisional 850 mV inference from adjacent
+ *   official OPP entries; it still requires board-level validation.
  * - Do not force a local CRU assigned-clock-rate or parent selection.
  * - Do not duplicate the base-DTB vdd_npu always-on/boot-on settings.
  * - Do not add or enable the NPU IOMMU in this candidate.
@@ -62,6 +65,12 @@
 					opp-microvolt = <850000 850000 1000000>;
 				};
 
+				opp-300000000 {
+					opp-hz = /bits/ 64 <300000000>;
+					/* Provisional: official 297 MHz and adjacent OPPs use 850 mV. */
+					opp-microvolt = <850000 850000 1000000>;
+				};
+
 				opp-400000000 {
 					opp-hz = /bits/ 64 <400000000>;
 					opp-microvolt = <850000 850000 1000000>;
@@ -70,6 +79,21 @@
 				opp-600000000 {
 					opp-hz = /bits/ 64 <600000000>;
 					opp-microvolt = <850000 850000 1000000>;
+				};
+
+				opp-700000000 {
+					opp-hz = /bits/ 64 <700000000>;
+					opp-microvolt = <875000 875000 1000000>;
+				};
+
+				opp-800000000 {
+					opp-hz = /bits/ 64 <800000000>;
+					opp-microvolt = <925000 925000 1000000>;
+				};
+
+				opp-900000000 {
+					opp-hz = /bits/ 64 <900000000>;
+					opp-microvolt = <975000 975000 1000000>;
 				};
 			};
 
