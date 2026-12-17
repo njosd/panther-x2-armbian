@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   compile-overlay:
@@ -33,6 +34,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y device-tree-compiler
+
+      - name: Download verified Panther X2 baseline DTB
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-npu-dts-6.1.194-offline-verification
+          path: work/base
+          run-id: 50021439963
+          github-token: ${{ github.token }}
 
       - name: Preprocess and compile overlay
         shell: bash
@@ -61,10 +70,43 @@ jobs:
           ! grep -q 'nvmem-cells' "$src"
           test -s work-panther-npu-opp-candidate.dtbo
 
-      - name: Upload compiled candidate
+      - name: Apply overlay to verified Panther X2 baseline DTB
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=work/base/rk3566-panther-x2.baseline.dtb
+          test -s "$base"
+          fdtoverlay -i "$base" \
+            -o work-panther-npu-opp-candidate.merged.dtb \
+            work-panther-npu-opp-candidate.dtbo
+          dtc -I dtb -O dts -s \
+            -o work-panther-npu-opp-candidate.merged.dts \
+            work-panther-npu-opp-candidate.merged.dtb
+
+      - name: Verify merged DTB semantics
+        shell: bash
+        run: |
+          set -euo pipefail
+          dts=work-panther-npu-opp-candidate.merged.dts
+          grep -q 'npu@fde40000' "$dts"
+          grep -q 'npu-opp-table' "$dts"
+          grep -q 'power-domain@6' "$dts"
+          grep -q 'opp-hz = /bits/ 64 <0x0 0xbebc200>' "$dts"
+          grep -q 'opp-hz = /bits/ 64 <0x0 0x17d78400>' "$dts"
+          grep -q 'opp-hz = /bits/ 64 <0x0 0x23c34600>' "$dts"
+          grep -q 'clock-names = "scmi_clk", "clk", "aclk", "hclk"' "$dts"
+          grep -q 'rknpu-supply' "$dts"
+          ! grep -q 'assigned-clock-rates' "$dts"
+          echo "PASS: overlay applies to the verified Panther X2 baseline DTB"
+          echo "PASS: merged NPU, power-domain and three OPP nodes are present"
+
+      - name: Upload compiled and merged candidate
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-minimal-npu-opp-candidate
           path: |
             work-panther-npu-opp-candidate.preprocessed.dts
             work-panther-npu-opp-candidate.dtbo
+            work-panther-npu-opp-candidate.merged.dtb
+            work-panther-npu-opp-candidate.merged.dts
+            work/base/rk3566-panther-x2.baseline.dtb
