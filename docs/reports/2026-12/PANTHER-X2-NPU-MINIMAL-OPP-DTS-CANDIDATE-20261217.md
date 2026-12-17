@@ -200,10 +200,10 @@ Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SY
 
 ## 13. 八档候选离线编译与合并验收（2026-12-17）
 
-- CI run：`50035538511`，commit `f21ba20792468ac806cbb18ed12f7324f2b6d155`，结果 success。
+- CI run：`50035683253`，commit `dd495eea9328376fb924b1dd0b96f508e2da4550`，结果 success。
 - Workflow：`Validate Panther X2 minimal NPU OPP candidate`。
 - 固定基础：NB 6.1.194 DTS bindings commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`；基础 Panther X2 DTB 来自已验证 artifact run `50021439963`。
 - 已通过：CPP 预处理、DTC overlay 编译、八个 OPP 频点断言、SCMI clock ID 2 与无本地 assigned-clock / 私有 PVTM/NVMEM 属性断言、`fdtoverlay` 合并、合并 DTB 中八个频点与 1000 MHz disabled 状态断言。
-- Artifact：`panther-x2-minimal-npu-opp-candidate`，ID `17107221770`，SHA256 `8dd3cb33ac445a018ee26dc21436f14ae03772524d755a02f83ccd72f47f2e4f`。
+- Artifact：`panther-x2-minimal-npu-opp-candidate`，ID `17106551486`，SHA256 `d91604d4f86b5d2248a9e81f3ad134d9d7de092e113302aa34c49bf1aabf4f58`。
 
 本次验收范围是离线设备树结构、编译和合并正确性。它不证明 1000 MHz OPP 满足 Panther X2 的 silicon/bin 条件，也不证明 regulator 实际电压、SCMI RATE_SET 实机行为、真实输出频率或负载稳定性。1000 MHz 仍保持 disabled，不会进入 NB 6.1.194 generic OPP runtime available-child 遍历。
