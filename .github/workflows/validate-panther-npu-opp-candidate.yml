@@ -50,11 +50,12 @@ jobs:
         run: |
           set -euo pipefail
           src=work-panther-npu-opp-candidate.preprocessed.dts
+          grep -nE 'opp-hz|clocks = <&scmi_clk' "$src"
           test "$(grep -c 'opp-hz = ' "$src")" -eq 3
-          grep -q 'opp-hz = <0x0 0xbebc200>' "$src"
-          grep -q 'opp-hz = <0x0 0x17d78400>' "$src"
-          grep -q 'opp-hz = <0x0 0x23c34600>' "$src"
-          grep -q 'clocks = <&scmi_clk 0x2>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <200000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <400000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <600000000>' "$src"
+          grep -Eq 'clocks = <&scmi_clk 2>' "$src"
           ! grep -q 'assigned-clock' "$src"
           ! grep -q 'rockchip,pvtm' "$src"
           ! grep -q 'nvmem-cells' "$src"
