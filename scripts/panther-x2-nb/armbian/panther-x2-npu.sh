@@ -37,7 +37,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   else
     [[ -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
     command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
-    compiler_identity="gcc:$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
+    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
 
   local input_digest
