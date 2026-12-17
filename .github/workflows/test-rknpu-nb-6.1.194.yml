@@ -44,6 +44,12 @@ jobs:
           [[ "$compiler" == 14.2.0* ]]
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
           aarch64-linux-gnu-gcc --version
+          {
+            echo "[before-module]"
+            stat -c 'mtime=%y size=%s' "$KDIR/.config"
+            sha256sum "$KDIR/.config"
+            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
+          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
 
       - name: Download exact NB #44 kernel headers
         env:
@@ -103,6 +109,12 @@ jobs:
           grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
           grep -Fqx 'CONFIG_CC_HAVE_STACKPROTECTOR_SYSREG=y' "$KDIR/.config"
           echo "Native Kbuild prepare completed against the existing NB #44 headers."
+          {
+            echo "[after-prepare]"
+            stat -c 'mtime=%y size=%s' "$KDIR/.config"
+            sha256sum "$KDIR/.config"
+            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
+          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
 
       - name: Build NB #44 Panther base DTB and RKNPU overlay
         shell: bash
@@ -115,10 +127,23 @@ jobs:
           overlay_pre="$RUNNER_TEMP/rk3566-rknpu-overlay.preprocessed.dts"
           overlay_dtbo="$RUNNER_TEMP/rk3566-rknpu.dtbo"
 
+          {
+            echo "[before-dtb]"
+            stat -c 'mtime=%y size=%s' "$KDIR/.config"
+            sha256sum "$KDIR/.config"
+            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
+          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
+
           grep -Fqx 'CONFIG_OF_OVERLAY=y' "$KDIR/.config"
           make -C "$source_tree" O="$KDIR" ARCH=arm64 \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
             rockchip/rk3566-panther-x2.dtb -j"$(nproc)"
+          {
+            echo "[after-dtb]"
+            stat -c 'mtime=%y size=%s' "$KDIR/.config"
+            sha256sum "$KDIR/.config"
+            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
+          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
           test -s "$base_dtb"
           dtc -I dtb -O dts -s -o "$base_dts" "$base_dtb"
 
@@ -206,6 +231,7 @@ jobs:
           path: |
             ${{ runner.temp }}/rknpu-build.log
             ${{ runner.temp }}/rknpu-stack-protector.log
+            ${{ runner.temp }}/rknpu-config-transition.log
             ${{ runner.temp }}/rknpu-modinfo.txt
             ${{ runner.temp }}/rknpu-sha256.txt
             ${{ runner.temp }}/rknpu-overlay-build.log
