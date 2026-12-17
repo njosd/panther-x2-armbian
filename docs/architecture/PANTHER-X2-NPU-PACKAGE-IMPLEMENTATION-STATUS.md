@@ -1,5 +1,65 @@
 # Panther X2 NPU package integration — implementation status
 
+## Latest implementation checkpoint — 2026-12-17
+
+This section is authoritative. The earlier sections below are a historical snapshot; any single-overlay or pre-staging-test statements that conflict with this checkpoint are superseded.
+
+### Current safety boundary
+
+- NPU remains explicit opt-in; default is off.
+- The production NPU build guard in `.github/workflows/build-panther-x2-nb.yml` remains enabled and fail-closed.
+- No NPU-enabled Armbian/NC package build has been performed; no device was accessed, no module was loaded, and no overlay or boot configuration was applied.
+- The three overlay layers are built and included in the NPU package input set by default. Package installation only places DTBO data files; it does not apply them or modify boot configuration.
+
+### Frozen RKNPU source inputs
+
+- Repository: `njosd/rknpu-module`.
+- Pinned source commit: `8be8d4ad3885b0480a5aae4619392fff89230698`.
+- Default overlay order: **Base Resource -> IOMMU -> OPP/Devfreq**.
+- Base Resource: `dts/rk3566-rknpu-overlay.dts`, blob `5c5183de4ae88cb1e85d28485c31ad977d4fe9e2`.
+- IOMMU: `dts/rk3566-rknpu-iommu-overlay.dts`, blob `19d553813b6c10b4020373ef26d5d19b180f4dcf`.
+- OPP/Devfreq: `dts/rk3566-rknpu-opp-overlay.dts`, blob `94d53ff6e229d92257d06f64233d1b58a4567b5f`.
+- The driver repository Makefile `dtbo` target builds all three outputs. Its `install-dtbo` target uses 00/Base, 10/IOMMU, 20/OPP ordering.
+
+### Panther NB #44 evidence
+
+- Driver + three-layer DTBO validation: [Run #50075500590](https://github.com/njosd/panther-x2-armbian/actions/runs/50075500590), job `154381964080`.
+- Exact driver source checked out: `8be8d4ad3885b0480a5aae4619392fff89230698`.
+- Kernel source: `617de09a01778f2dd32faab2a3dc2630bded7eeb`; reused NB #44 headers artifact from run `49060568694`, artifact `16656840085`. No kernel Image rebuild.
+- Module version `0.9.8`, vermagic `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`, ELF64 AArch64.
+- Module SHA256: `5789af2376b969564259b423c72510fa3206f98052df31860ea14a94d735aaf0`.
+- All three DTBOs compiled via the repository Makefile and were applied in order to the actual NB #44 Panther X2 base DTB. Structural checks passed for exported symbols, NPU/IOMMU phandle equality, enabled node status, seven enabled OPPs, disabled 1 GHz OPP, 600 MHz assigned clock, `regulator-always-on`, and `pm_qos`.
+- Evidence artifact: `17126901977`, ZIP SHA256 `364e69897b3a45974929ec4c49a297a76f9d4656c09413ec3496268aba8e3a57`.
+
+| DT artifact | SHA256 |
+|---|---|
+| Base Resource DTBO | `35468833d8f78a77763c04e376155c815f720faac5fc7d59f24e41a0c8285a68` |
+| IOMMU DTBO | `40b2b600c2020e9d432709bb122ccfed882d7095c8a07095eb368cced1f1c880` |
+| OPP/Devfreq DTBO | `0e4a1304951b008050c9c2f880cfb5f7bf070c89a36ce16f6fc5aa31c3ddd3f1` |
+| Combined validation DTB | `6e20d58186ced386d2aedc4b90d11f251e13f605c9806ed3e3c6ca7b111fd075` |
+
+### Main-repository NC/NB builder changes
+
+- `panther-x2-npu.sh` pins the source commit and all three DTS paths/blob IDs; the artifact digest includes the overlay order and host tool identities (`dtc`, `fdtoverlay`, `fdtget`).
+- `build-npu-package.sh` builds the three DTBOs using the pinned repository Makefile, validates ordered composition against the exact selected base DTB with `fdtoverlay` and `fdtget`, and checks the IOMMU phandle, all OPP frequencies/voltages, disabled 1 GHz point, 600 MHz initial rate, supply policy, and QoS property.
+- The NPU deb is designed to contain `rknpu.ko`, three ordered DTBO files under `/usr/lib/panther-x2-npu/overlays/`, `OVERLAY-ORDER.txt`, and provenance/overlay notes. It does not apply overlays at install time.
+- `control`, `prepare-npu-extension.sh`, and the staging regression test were updated to the three-layer input set.
+- Lightweight regression: [Run #50077252664](https://github.com/njosd/panther-x2-armbian/actions/runs/50077252664) passed against main commit `ddd1cbf8e11bbb8ea24aebcf3c1f7a85294f0d11`; it ran Bash syntax checks and NPU extension staging on/off tests.
+
+### Still pending
+
+1. Exercise the full NPU package builder through a controlled NB #44 packaging harness; the production NPU guard remains closed.
+2. Verify actual Debian package contents, dependency closure, install/remove scripts, and depmod behavior.
+3. Implement and validate NC separate/bundle delivery and cache hit/miss behavior.
+4. Add the separate RKNN Runtime package. Runtime 2.5.0 is only a candidate; binary source, compatibility, and redistribution permission remain unresolved. Do not commit the SDK binary or publish it in public CI artifacts.
+5. Validate on the Panther X2 TF only after the complete code and package set is frozen. Module load, NPU probe, IOMMU runtime, Devfreq transitions, RKNN inference, and Immich backend remain unverified.
+
+### CI side effect record
+
+A main-branch script push unintentionally triggered ordinary NB workflow run `50076135229` with `include_npu_support=false`; it is not an NPU package acceptance run. A second queued run `50076174215` is expected to stop at the staging test. Do not treat either as NPU validation. Subsequent main-branch development commits use `[skip ci]`; the dedicated lightweight regression workflow is used for script tests.
+
+---
+
 更新日期：2026-12-17
 
 本文记录 NC/NB NPU 附加包集成的代码落地状态。它补充并更新
