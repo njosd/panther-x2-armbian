@@ -15,7 +15,7 @@
 ## A2b/A3 最小恢复补丁进度（2026-12-17）
 
 - 候选驱动分支：[work/rknpu-a2b-a3-minimal-recovery-20261217](https://github.com/njosd/rknpu-module/tree/work/rknpu-a2b-a3-minimal-recovery-20261217)，Draft PR [#3](https://github.com/njosd/rknpu-module/pull/3)。
-- 已实现候选改动：dispatch/reset gate 与队列入队/领取同步；保存并同步注册 IRQ；reset 成功后由调用方完成 job 脱离和 IOMMU 引用释放，再开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout 结果。
+- 已实现候选改动：dispatch/reset gate 与队列入队/领取/IRQ 完成同步；保存并同步注册 IRQ；共用 reset-and-cancel 收尾路径，timeout 恢复可取消旧任务，用户手动 reset 仅在所有 core 空闲时接受；job 脱离和 IOMMU 引用释放后才开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout/cancel 结果及 fence 错误。
 - 当前仍是源码候选，尚未通过 NB 6.1.194 编译验收；不代表运行时恢复已验证。
 - reset/bypass/锁竞争或 IOMMU 重新 attach 失败时保持 fail-closed；设备端测试、模块加载和推理均留待集中实机阶段。
 
