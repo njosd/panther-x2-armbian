@@ -6,6 +6,8 @@
  * of rk3566-panther-x2.dts for compilation; it is not an overlay and is not
  * intended for deployment.
  *
+ * The NPU power-domain deliberately has no pm_qos reference: the NPU QoS
+ * block is behind the NPU NoC and may not be accessible during GenPD save.
  * OPP entries are deliberately absent: frequency/voltage pairs are pending
  * hardware/vendor-data confirmation. Do not add assigned-clock-rates until
  * that review is complete.
@@ -57,7 +59,6 @@
 		clocks = <&cru ACLK_NPU_PRE>,
 			 <&cru HCLK_NPU_PRE>,
 			 <&cru PCLK_NPU_PRE>;
-		pm_qos = <&qos_npu>;
 		#power-domain-cells = <0>;
 	};
 };
