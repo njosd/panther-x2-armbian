@@ -1,6 +1,6 @@
 # RKNPU driver repository boundary and migration status
 
-Status: driver-source migration validated against Panther NB Linux 6.1.194; repository closeout in progress. No legacy Panther patch/script files have been deleted.
+Status: driver-source migration and repository closeout complete for NB 6.1.194 compile validation. Retired legacy patch/script files remain as provenance; no platform assets or historical reports were deleted.
 
 ## Repository ownership
 
@@ -42,7 +42,7 @@ The eventual unified NC packaging flow should build the Armbian kernel/system on
 
 - Current work is repository/CI-only; no Panther X2 device changes or runtime tests have been performed.
 - A successful external-module build proves compile/link compatibility only, not NPU runtime correctness.
-- Do not delete the legacy Panther patch/script copies until the corresponding driver-source changes have passed the NB 6.1.194 build and all references have been checked.
+- Legacy Panther patch/script copies have passed the NB 6.1.194 build/reference gates and are marked retired provenance-only; they are retained, not applied. Historical reports and platform/kernel support remain preserved.
 - Preserve Panther platform DTS and kernel-side support.
 - Draft PRs remain unmerged until explicitly approved.
 
