@@ -15,6 +15,8 @@
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
 - [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录较早的 Runtime 安装前检查；后续状态以 12-15 新报告为准。
 
+- [RK3566 NPU OPP 候选数据研究（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-CANDIDATE-RESEARCH-20261217.md)：找到 Rockchip 官方 RK356x/RK3568 BSP NPU OPP 与 L0–L3 分档数据；仅形成候选基线，未修改 DTS/overlay、未恢复 devfreq、未生成可运行版本。
+
 ## 当前判定
 
 | 项目 | 状态 |
