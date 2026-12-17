@@ -90,7 +90,20 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 结合活动 BL31 的 rate-set 静态分析，若 Linux OPP 请求 297 MHz，SCMI 传给 BL31 的请求值就是 297 MHz；不会在 Linux SCMI clock provider 这一层自动改写成 300 MHz。BL31 内部没有 297 MHz 精确 key，因此会走已审计确认的 divider fallback（计算 divider 3）。
 
-**目前能确定请求路径，但不能确定完整读回结果：** 仍需精确核对活动 BL31 `get_rate` 对 divider 3 的整数运算，以及 `set_rate` 成功返回条件。现有 594 MHz RATE_GET 只证明默认状态下 getter 能工作，并未验证 297 MHz 请求。不能把“divider 相同”直接写成“297/300 MHz 请求均读回相同频率”。
+### 活动 BL31 getter 的精确换算（原始二进制反汇编）
+
+从本报告所记录的活动 FIT 提取物 `atf-1.bin`（SHA256 `5938a9cdfc82a91694095542f0234a9d624767d04890af9993c5d617ceee64e9`）反汇编函数 `0x5e29c`，确认：
+
+- 读取 CRU `0xfdd2011c`。
+- 若 bit 15 置位，直接返回 0。
+- 否则读取低 4 位分频字段 `D)，加 1 后作为除数。
+- 使用 32-bit 无符号整数除法返回 `1,188,000,000 / (D + 1)`，结果单位为 Hz。
+
+对 297 MHz 请求，BL31 rate-set fallback 计算 `ceil(1,188,000,000 / 297,000,000) - 1 = 3`，写入 divider 3；getter 随后返回 `1,188,000,000 / 4 = 297,000,000 Hz`。因此，**297 MHz 请求、fallback divider 和 getter 读回值在静态代码路径上精确一致**。这闭合了 297 MHz 的请求/读回算法，不代表实机已执行 RATE_SET 或完成运行验证。
+
+300 MHz 则不能简单视为同样闭环：它命中 BL31 精确表项（配置字节 `0x00`），走表项处理分支而不是未命中 fallback 的 divider 计算分支；该精确匹配分支不执行 fallback 中的 CRU divider 写入。因此，300 MHz 的 getter 结果可能取决于请求前 CRU divider 状态，不能仅凭表中存在 300 MHz key 推断 getter 必然返回 300 MHz。
+
+**当前静态结论：保留 297 MHz 作为候选比改成 300 MHz 更有依据。** 297 MHz 路径在 BL31 算法层面具有明确的 297 MHz 读回值；300 MHz 精确表项的配置字节为 0，且不走 divider fallback。仍未验证的内容是实机 RATE_SET 是否接受请求、CRU 写入是否生效、bit 15 状态以及真实运行频率和稳定性。
 
 ### Panther X2 的 NPU regulator 板级证据
 
