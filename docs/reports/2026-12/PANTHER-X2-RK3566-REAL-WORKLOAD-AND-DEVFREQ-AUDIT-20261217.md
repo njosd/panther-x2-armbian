@@ -39,6 +39,7 @@
 - 驱动分支提交 `b20a7ff534524e6c6e9d209e42cd72b397395ca9`，仅在 DRM driver initializer 增加 `.date = DRIVER_DATE`。
 - 该提交属于源码最小修复；尚无该 commit 对应的 NB #44 / Linux 6.1.194 构建运行记录。
 - 当前 driver build workflow 的 push / pull_request 触发条件指向 main，另有 workflow_dispatch；对该分支 commit 的 push 与 pull_request 运行查询均未发现对应 workflow run。
+- 后续检查到 Panther Actions run [49999922032](https://github.com/njosd/panther-x2-armbian/actions/runs/49999922032)（2026-12-17，workflow_dispatch）成功：使用 NB #44 精确内核源码 `617de09a01778f2dd32faab2a3dc2630bded7eeb` / `6.1.194-legacy-rockchip64`，构建出 AArch64 `rknpu.ko`，vermagic 匹配，SHA256 为 `da5fdbcbb98d1625bcbe3816f4c544c46200199ec2dedaf5a8a63502a996e36e`。但该 run 检出的驱动提交是 `e092d9baf8d01828e42e6a1729c83dce78362c7d`，早于 `.date` 修复 `b20a7ff5`；因此它证明该较早驱动版本对 NB #44 可编译，不证明 `.date` 补丁已编译。
 - 因此不能写成编译已通过，更不能写成 ioctl / Runtime 已通过。需要手动触发对应构建工作流并检查产物。
 
 ## 4. RK3566 devfreq 源码审查
