@@ -113,6 +113,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - BL31 侧此前已静态定位 NPU RATE_SET 配置代码会写 CRU NPU clock config 与 GRF PVTPLL config；Linux 发起后是否实际命中该 handler、硬件频率是否变化仍未实机验证。
 - `CLOCK_CONFIG_SET` enable/disable 路径不能作为本轮动态调频成功的替代证据；BL31 对应 set_status 为 no-op success 的既有结论仍然有效。
 - generic RKNPU 驱动的静态 OPP 调用入口已在迁移仓库当前分支复核：`rknpu_devfreq_init()` 配置 `rknpu` regulator、`scmi_clk` 和 OPP table；`npu_devfreq_target()` 调用 `dev_pm_opp_set_rate()`。这只证明代码路径存在，不证明 probe 初始化成功或运行时 devfreq 已工作。
+- `rknpu_devfreq_init()` 先读取 SCMI clock 当前值并通过 `devfreq_recommended_opp()` 选择初始 OPP（helper 会把频率指针调整到可用 OPP，例如 594 MHz 向上匹配 600 MHz）；注册 devfreq 后，驱动再次 `clk_get_rate()`，并将 `current_freq`、`previous_freq`、`last_status.current_frequency` 重置为实际报告值。因此 594 MHz 当前读数不会被永久覆盖为 600 MHz；后续目标 600 MHz 与当前 594 MHz 不同，会进入 `dev_pm_opp_set_rate()`。这是静态代码推演，尚无运行时 devfreq trace。
 - PMIC 对 850 mV 三元组的实际约束、NPU 实际负载稳定性仍未验证。
 
 ## 8. 当前结论
