@@ -48,9 +48,11 @@
 ## OPP / 动态调频结论
 
 - 候选中的 `npu-opp-table` 目前是空表，属于刻意保留的结构占位；它不能提供可用的 OPP 列表，不能据此宣称 devfreq 动态调频已经具备条件。
-- 参考 RK356x vendor DTS 的 NPU OPP 表不仅包含频率、电压点，还包含 silicon binning、NVMEM、PVTM、电压修正等平台数据。该表的 OPP 条目和电压值没有直接复制到 Panther 候选。
-- Panther X2 的 SoC/板级供电、NVMEM/PVT 数据路径及实际 driver OPP parser 尚未在本任务中完成逐项确认。未确认前不填入频率/电压，不设置 `assigned-clock-rates`。
-- 参考 RKNPU devfreq 实现通过 `dev_pm_opp_set_rate()` 执行 OPP 切换；这说明有效 OPP 表是动态调频链路的必要输入，但具体驱动实现仍以项目当前选定版本为准。
+- 参考 RK356x vendor DTS 的 NPU OPP 表包含 `opp-supported-hw`、`opp-microvolt-L0..L3`、NVMEM/PVTM 等扩展字段，不能原样复制到当前项目 driver 分支。
+- 当前 `njosd/rknpu-module` 分支只调用 `devm_pm_opp_set_regulators()`、`devm_pm_opp_set_clkname()` 和 `devm_pm_opp_of_add_table()`；没有调用 `devm_pm_opp_set_supported_hw()` 或 `devm_pm_opp_set_prop_name()`。
+- 固定 Linux 6.1.194 的 OPP core 明确规定：如果设备未设置 supported-hw，而 OPP 节点带有 `opp-supported-hw`，该 OPP 会被禁用；如果没有设置 prop-name，OPP core 会回退读取普通 `opp-microvolt`，不会选用 `opp-microvolt-L0..L3`。
+- 因此，在不修改 driver 的当前范围内，后续 OPP 候选应采用普通 `opp-hz` + `opp-microvolt` 条目，不带 `opp-supported-hw` 和命名电压变体；但频率/电压数值仍须有 Panther X2 对应的硬件/厂商依据，当前不填值。
+- 当前 driver 通过 `dev_pm_opp_set_rate()` 执行 OPP 切换；有效且非空的 OPP 表是 devfreq 初始化和动态调频的必要输入。
 
 ## 状态
 
@@ -83,3 +85,12 @@
 - 该分支源码编译包含 devfreq object；是否在 NB #44 运行内核实际进入 devfreq 分支，还取决于该内核的 `CONFIG_PM_DEVFREQ` 和设备 probe/runtime 状态，不能以对象编译成功替代运行时验证。
 - 当前 driver branch 已经迁移到独立仓库；本记录不重新审计或修改其 A1/A2/A3 生命周期工作。
 
+
+
+### OPP core 对 vendor 扩展字段的实际处理
+
+固定 Linux 6.1.194 的 `drivers/opp/of.c` 中，`_opp_is_supported()` 明确规定：若平台没有设置 `opp_table->supported_hw`，但某个 OPP 节点含 `opp-supported-hw`，该 OPP 不启用。当前项目 driver 分支没有设置 supported-hw，因此照搬 RK356x vendor OPP 表会有 OPP 全部不可用的风险。
+
+同一文件的电压解析逻辑只有在 OPP table 设置了 `prop_name` 时才查找 `opp-microvolt-<name>`；否则回退到普通 `opp-microvolt`。当前 driver 没有调用 `devm_pm_opp_set_prop_name()`，所以不应依赖 `opp-microvolt-L0..L3` 的分档选择。
+
+这将 OPP DTS 结构范围收敛为普通 OPP v2 节点；硬件频率/电压数值的来源仍待核实，不从参考 DTS 直接照搬。
