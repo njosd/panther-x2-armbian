@@ -80,6 +80,18 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 1000 MHz 的 1000 mV 是参考 RK356x OPP L0 电压列的候选值，不是 Panther X2 实测值或专属验证值。不得因 BL31 有 1000 MHz rate/config 表项而启用该档。
 
+### Linux SCMI clock 对 297 MHz 请求的处理（源码已确认）
+
+固定 NB 内核源码（`unifreq/linux-6.1.y`，commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`）的 `drivers/clk/clk-scmi.c` 显示：
+
+- 对 SCMI 离散频率时钟，`scmi_clk_round_rate()` 直接返回调用方请求的 rate，不按固件公布的离散列表将其改成邻近频点。
+- `scmi_clk_set_rate()` 将该 rate 原样传给 SCMI `rate_set()`。
+- `scmi_clk_recalc_rate()` 随后通过 SCMI `rate_get()` 重新读取固件报告值。
+
+结合活动 BL31 的 rate-set 静态分析，若 Linux OPP 请求 297 MHz，SCMI 传给 BL31 的请求值就是 297 MHz；不会在 Linux SCMI clock provider 这一层自动改写成 300 MHz。BL31 内部没有 297 MHz 精确 key，因此会走已审计确认的 divider fallback（计算 divider 3）。
+
+**目前能确定请求路径，但不能确定完整读回结果：** 仍需精确核对活动 BL31 `get_rate` 对 divider 3 的整数运算，以及 `set_rate` 成功返回条件。现有 594 MHz RATE_GET 只证明默认状态下 getter 能工作，并未验证 297 MHz 请求。不能把“divider 相同”直接写成“297/300 MHz 请求均读回相同频率”。
+
 ### Panther X2 的 NPU regulator 板级证据
 
 原厂 Panther X2 DTS 中，RK809 `DCDC_REG4` 定义为 `vdd_npu`，其约束为：
