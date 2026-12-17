@@ -156,11 +156,20 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           aarch64-linux-gnu-gcc --version
-          # Keep prepare and modules in one Kbuild process: ARM64 adds the
-          # per-task stack-canary register flags during stack_protector_prepare.
+
+          # External-module recursion does not inherit the recipe-time KBUILD_CFLAGS
+          # mutation from stack_protector_prepare. Derive the same ARM64 per-task
+          # canary flags from this exact NB headers tree and pass them as KCFLAGS.
+          grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
+          grep -Fq 'stack_protector_prepare: prepare0' "$source_tree/arch/arm64/Makefile"
+          canary_offset="$(awk '$2 == "TSK_STACK_CANARY" { print $3 }' "$KDIR/include/generated/asm-offsets.h")"
+          [[ "$canary_offset" =~ ^[0-9]+$ ]]
+          export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=$canary_offset"
+          echo "ARM64 per-task stack-canary flags: $KCFLAGS" | tee "$RUNNER_TEMP/rknpu-stack-protector.log"
+
           make V=1 -C "$source_tree" O="$KDIR" \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
-            M="$GITHUB_WORKSPACE/rknpu-module" prepare modules -j1 \
+            M="$GITHUB_WORKSPACE/rknpu-module" modules -j1 \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
 
           grep -Fq -- '-mstack-protector-guard=sysreg' "$RUNNER_TEMP/rknpu-build.log"
@@ -178,6 +187,7 @@ jobs:
           name: rknpu-migration-panther-nb-6.1.194-build-evidence
           path: |
             ${{ runner.temp }}/rknpu-build.log
+            ${{ runner.temp }}/rknpu-stack-protector.log
             ${{ runner.temp }}/rknpu-modinfo.txt
             ${{ runner.temp }}/rknpu-sha256.txt
             ${{ runner.temp }}/rknpu-overlay-build.log
