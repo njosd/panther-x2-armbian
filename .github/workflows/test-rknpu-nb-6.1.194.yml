@@ -32,7 +32,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install -y gcc-14-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          sudo apt-get install -y gcc-14-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler
           compiler="$(aarch64-linux-gnu-gcc-14 -dumpfullversion)"
           echo "AArch64 GCC: $compiler"
           [[ "$compiler" == 14.2.0* ]]
@@ -96,6 +96,51 @@ jobs:
           grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KDIR/include/generated/utsrelease.h"
           echo "Native Kbuild prepare completed against the existing NB #44 headers."
 
+      - name: Build NB #44 Panther base DTB and RKNPU overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source_tree="$GITHUB_WORKSPACE/kernel-source"
+          overlay="$GITHUB_WORKSPACE/rknpu-module/dts/rk3566-rknpu-overlay.dts"
+          base_dtb="$KDIR/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
+          base_dts="$RUNNER_TEMP/rk3566-panther-x2.base.dts"
+          overlay_pre="$RUNNER_TEMP/rk3566-rknpu-overlay.preprocessed.dts"
+          overlay_dtbo="$RUNNER_TEMP/rk3566-rknpu.dtbo"
+
+          grep -Fqx 'CONFIG_OF_OVERLAY=y' "$KDIR/.config"
+          make -C "$source_tree" O="$KDIR" ARCH=arm64 \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            rockchip/rk3566-panther-x2.dtb -j"$(nproc)"
+          test -s "$base_dtb"
+          dtc -I dtb -O dts -s -o "$base_dts" "$base_dtb"
+
+          # The overlay relies on these exported labels from the exact NB #44 base DTB.
+          for symbol in cru power vdd_npu scmi_clk qos_npu; do
+            grep -Eq "^[[:space:]]+$symbol = " "$base_dts" || {
+              echo "::error::Base DTB is missing overlay symbol: $symbol"
+              exit 1
+            }
+          done
+
+          # SCMI_CLK_NPU is defined in the candidate overlay as firmware clock index 2.
+          cpp -nostdinc -I "$source_tree/include" -undef -x assembler-with-cpp \
+            "$overlay" -o "$overlay_pre"
+          dtc -@ -I dts -O dtb -o "$overlay_dtbo" "$overlay_pre"
+          test -s "$overlay_dtbo"
+          dtc -I dtb -O dts -s -o "$RUNNER_TEMP/rk3566-rknpu-overlay.check.dts" "$overlay_dtbo"
+          grep -q '__fixups__' "$RUNNER_TEMP/rk3566-rknpu-overlay.check.dts"
+
+          {
+            echo "NB kernel source: $(git -C "$source_tree" rev-parse HEAD)"
+            echo "RKNPU driver source: $(git -C "$GITHUB_WORKSPACE/rknpu-module" rev-parse HEAD)"
+            echo "Base DTB: $base_dtb"
+            sha256sum "$base_dtb" "$overlay_dtbo"
+          } | tee "$RUNNER_TEMP/rknpu-overlay-build.log"
+          cp "$base_dtb" "$RUNNER_TEMP/rk3566-panther-x2.base.dtb"
+          cp "$overlay_dtbo" "$RUNNER_TEMP/rk3566-rknpu.dtbo"
+          sha256sum "$RUNNER_TEMP/rk3566-panther-x2.base.dtb" "$RUNNER_TEMP/rk3566-rknpu.dtbo" \
+            > "$RUNNER_TEMP/rknpu-overlay-sha256.txt"
+
       - name: Build RKNPU module through the kernel top-level Makefile
         shell: bash
         run: |
@@ -124,6 +169,10 @@ jobs:
             ${{ runner.temp }}/rknpu-build.log
             ${{ runner.temp }}/rknpu-modinfo.txt
             ${{ runner.temp }}/rknpu-sha256.txt
+            ${{ runner.temp }}/rknpu-overlay-build.log
+            ${{ runner.temp }}/rknpu-overlay-sha256.txt
+            ${{ runner.temp }}/rk3566-panther-x2.base.dtb
+            ${{ runner.temp }}/rk3566-rknpu.dtbo
             rknpu-module/rknpu.ko
           if-no-files-found: ignore
           retention-days: 14
