@@ -38,6 +38,9 @@ function panther_x2_npu_build_and_package() {
     npu_make_args+=("CROSS_COMPILE=${KERNEL_COMPILER}")
   fi
 
+  display_alert "Cleaning previous Panther X2 RKNPU build outputs" "$npu_source_dir" "info"
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" clean
+
   display_alert "Building Panther X2 RKNPU module" "same kernel tree: ${kernel_work_dir}" "info"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
