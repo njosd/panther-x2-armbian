@@ -66,6 +66,10 @@ jobs:
           curl -fsSL "$source_url" -o "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
           test -s "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
           grep -Fq 'gen-cpucaps.awk: arm64 cpucaps header generator' "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
+          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/cpucaps" \
+            -o "$KDIR/arch/arm64/tools/cpucaps"
+          test -s "$KDIR/arch/arm64/tools/cpucaps"
+          grep -Fq 'Internal CPU capabilities constants' "$KDIR/arch/arm64/tools/cpucaps"
           curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/cpucaps" -o "$KDIR/arch/arm64/tools/cpucaps"
           test -s "$KDIR/arch/arm64/tools/cpucaps"
           grep -Fq 'Internal CPU capabilities constants' "$KDIR/arch/arm64/tools/cpucaps"
