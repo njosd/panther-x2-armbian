@@ -61,13 +61,13 @@ Run #177 实际编译出的 DTBO 中包含以下六档：
 | 700 MHz | 875 mV |
 | 800 MHz | 925 mV |
 
-静态核查确认：**当前产物没有 300 MHz 和 900 MHz 项；使用的是 297 MHz，而不是 300 MHz。** 因此它没有完整体现本轮讨论的 200/300/400/600/700/800/900 MHz 七档目标，也没有包含用户列出的对应标记值（200/300/400 MHz：`0x00`；600 MHz：`0xfb`；700 MHz：`0xdb`；800/900 MHz：`0xb3`）。
+静态核查确认：**当前产物没有 300 MHz 和 900 MHz 项；使用的是 297 MHz，而不是 300 MHz。** 因此它没有完整体现本轮讨论的 200/300/400/600/700/800/900 MHz 七档 OPP 频率目标。
 
-这些十六进制值在同步记录中保留为本轮提出的 OPP 档位标记；不能在未核实其源属性定义前，将它们擅自解释成微伏值或 generic OPP 可识别的字段。
+**勘误：** 用户指定的 `0xb3 / 0xdb / 0xfb / 0x00` 并非 OPP 节点属性。它们来自 Panther X2 活动 BL31（FIT 内 `atf-2`）内部 NPU rate/config table，按目标频率由 BL31 rate-set 路径选取，并写入 `GRF_NPUPVTPLL_CON0`（`0xfdc60740`）。它们不是 `opp-supported-hw`、电压值或 generic OPP 可消费字段，因此不应写进 DTBO。完整静态核查见 [NPU PVTPLL rate 配置表报告](PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md)。
 
-更重要的是，当前迁移版驱动使用 Linux generic OPP/devfreq 路径：通过 `devm_pm_opp_set_regulators(..., "rknpu")`、`devm_pm_opp_set_clkname(..., "scmi_clk")` 和 `devm_pm_opp_of_add_table()` 初始化。它读取标准 `opp-hz` / 普通 `opp-microvolt`；此前已核实的迁移驱动没有 Rockchip 私有 PVTM/NVMEM OPP selector helper。因此，若上述十六进制值属于 Rockchip 私有分档/selector 属性，不能假定当前 generic OPP 路径会使用它们。
+当前迁移版驱动使用 Linux generic OPP/devfreq：通过 `devm_pm_opp_set_regulators(..., "rknpu")`、`devm_pm_opp_set_clkname(..., "scmi_clk")` 和 `devm_pm_opp_of_add_table()` 初始化，读取标准 `opp-hz` / `opp-microvolt`。职责分层是：Linux OPP 提供频率与电压；SCMI 将目标频率交给 BL31；BL31 根据内部 rate/config table 配置 NPU PVTPLL/CRU。
 
-**判定：当前 DTBO 是已成功编译的候选产物，不是本轮七档动态调频目标的最终实现，也不应据此部署。** 现有六档固定电压表与本轮最新目标需要在后续 DTS 设计中统一；本轮不直接修改它。
+**判定：** 当前 DTBO 仍不是最终 OPP 表：需补齐 300 MHz、900 MHz，并将 297 MHz 改为与固件支持列表一致的 300 MHz。十六进制配置字节由 BL31 内部处理，不属于 DTS OPP 表。本轮不直接修改 overlay。
 
 ## 4. 动态调频链路现状
 
@@ -83,7 +83,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档：
 | SCMI rate change 在当前 Panther 固件上的实机效果 | 未验证；本轮没有发送写请求 |
 | OPP 电压切换顺序、真实 rail 电压 | 未验证 |
 | devfreq governor / 负载触发频率切换 | 未验证 |
-| 200–900 MHz 七档目标完整接入 | 未完成；Run #177 DTBO 与目标档位不一致 |
+| 200–900 MHz 七档 OPP 频率完整接入 | 未完成；Run #177 DTBO 缺 300/900 MHz，且使用 297 MHz |
 | 高负载稳定性、推理正确性与温度表现 | 未验证 |
 
 此前只读实机观测（2026-12-14）显示 `clk_npu` 当前 parent 位于 NPLL 路径，`clk_scmi_npu` 约 594 MHz，相关 prepare/enable 计数为 0。该只读快照不构成 rate change 证据。
@@ -99,9 +99,14 @@ Run #177 实际编译出的 DTBO 中包含以下六档：
 
 只需围绕当前 OPP 表做定点收敛：
 
-- 追溯 `0xb3 / 0xdb / 0xfb / 0x00` 在 Rockchip 原始 DTS/驱动中的确切属性语义，并确认 generic OPP 驱动是否消费该属性。
-- 将本轮确定的七档频率目标与标准 `opp-hz` / `opp-microvolt` 设计对应起来，明确 300 MHz 与官方 297 MHz 的取舍；不得默默混用。
+- 已完成 `0xb3 / 0xdb / 0xfb / 0x00` 的 BL31 来源核对：它们是固件内部写入 `GRF_NPUPVTPLL_CON0` 的配置字节，不是 DTS 属性。
+- 将 OPP 频率节点与 BL31 支持频率对齐：使用 300 MHz，不用 297 MHz；补齐 900 MHz。电压仍须独立依据 regulator/供电证据确定。
 - 在 Panther X2 的 regulator 与 SCMI rate 路径静态关系未确认前，不把候选表标记为可部署配置。
 - 后续如需重新构建，只针对最终收敛后的 DTS/overlay 变更运行一次对应 CI；不重复本轮已经通过的模块构建验证。
 
 本轮没有修改设备、没有加载模块、没有应用 overlay，也没有触发新的 Actions。
+
+
+## 勘误记录（2026-12-17）
+
+本报告初版将用户给出的十六进制值暂记为未定语义的“OPP 档位标记”，并将其缺席列为 DTBO 差异。经恢复活动 BL31 的 NPU rate/config table 后，该表述已被更正：这些值属于固件内部 PVTPLL 配置，不应进入 DTS OPP。当前 DTBO 真正需要修正的只有频率节点与固件支持频率不一致（297 MHz vs 300 MHz，以及缺少 900 MHz）；电压表仍需单独审查。以本节和 `PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md` 为准。
