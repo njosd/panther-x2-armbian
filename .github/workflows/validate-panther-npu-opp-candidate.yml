@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           src=work-panther-npu-opp-candidate.preprocessed.dts
           grep -nE 'opp-hz|clocks = <&scmi_clk' "$src"
-          test "$(grep -c 'opp-hz = ' "$src")" -eq 7
+          test "$(grep -c 'opp-hz = ' "$src")" -eq 8
           grep -Eq 'opp-hz = /bits/ 64 <200000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <300000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <400000000>' "$src"
@@ -68,6 +68,8 @@ jobs:
           grep -Eq 'opp-hz = /bits/ 64 <700000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <800000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <900000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <1000000000>' "$src"
+          grep -A4 'opp-1000000000 {' "$src" | grep -q 'status = "disabled"'
           grep -Eq 'clocks = <&scmi_clk 2>' "$src"
           ! grep -q 'assigned-clock' "$src"
           ! grep -q 'rockchip,pvtm' "$src"
@@ -106,6 +108,8 @@ jobs:
           grep -Eq 'opp-hz = <0x0*0 0x29b92700>' "$dts"
           grep -Eq 'opp-hz = <0x0*0 0x2faf0800>' "$dts"
           grep -Eq 'opp-hz = <0x0*0 0x35a4e900>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x3b9aca00>' "$dts"
+          grep -A8 'opp-1000000000 {' "$dts" | grep -q 'status = "disabled"'
           grep -q 'clock-names = "scmi_clk", "clk", "aclk", "hclk"' <<< "$npu"
           grep -q 'rknpu-supply' <<< "$npu"
           ! grep -q 'assigned-clock-rates' <<< "$npu"
