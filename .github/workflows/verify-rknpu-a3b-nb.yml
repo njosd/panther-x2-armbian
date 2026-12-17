@@ -102,12 +102,23 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          # Invoke the same Kbuild directory rule used by prepare0, but only for
-          # scripts/mod. Avoid prepare0's unrelated archprepare/scripts recursion.
+          # The headers package has no built fixdep executable. Restore only
+          # its exact source inputs from the NB #44 kernel commit, then build it.
+          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          install -d "$KDIR/scripts/basic"
+          for file in Makefile fixdep.c; do
+            curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/scripts/basic/${file}" \
+              -o "$KDIR/scripts/basic/${file}"
+            test -s "$KDIR/scripts/basic/${file}"
+          done
+          make -C "$KDIR" ARCH=arm64 HOSTCC=gcc scripts/basic/fixdep
+          test -x "$KDIR/scripts/basic/fixdep"
+
+          # Build only the modpost directory; do not enter prepare0's unrelated
+          # archprepare/scripts recursion.
           make -C "$KDIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC=aarch64-linux-gnu-gcc-14 srctree="$KDIR" objtree="$KDIR" \
             -f "$KDIR/scripts/Makefile.build" obj=scripts/mod scripts/mod/
-          test -x "$KDIR/scripts/basic/fixdep"
           test -x "$KDIR/scripts/mod/modpost"
 
       - name: Build RKNPU module against NB #44 headers
