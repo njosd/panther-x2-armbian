@@ -2,6 +2,9 @@ name: Verify Panther X2 minimal NPU DTS candidate (6.1.194)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - research/npu-dts-6.1.194-minimal
 
 permissions:
   contents: read
