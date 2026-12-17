@@ -69,18 +69,18 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 | 频率 | 普通 `opp-microvolt` 三元组（目标 / min / max） | 候选目标值 | 初始状态 |
 |---:|---:|---:|---|
-| 200 MHz | `<850000 850000 1000000>` | 850 mV | 候选；启用策略待定 |
+| 200 MHz | `<850000 850000 1000000>` | 850 mV | 启用（已确认） |
 | 297 MHz | `<850000 850000 1000000>` | 850 mV | 候选；SCMI 请求与 BL31 getter 静态闭环为 297 MHz；启用策略待定 |
-| 400 MHz | `<850000 850000 1000000>` | 850 mV | 候选；启用策略待定 |
-| 600 MHz | `<850000 850000 1000000>` | 850 mV | 候选；启用策略待定 |
-| 700 MHz | `<875000 875000 1000000>` | 875 mV | 候选；启用策略待定 |
-| 800 MHz | `<925000 925000 1000000>` | 925 mV | 候选；启用策略待定 |
-| 900 MHz | `<975000 975000 1000000>` | 975 mV | 候选；启用策略待定 |
+| 400 MHz | `<850000 850000 1000000>` | 850 mV | 启用（已确认） |
+| 600 MHz | `<850000 850000 1000000>` | 850 mV | 启用（已确认） |
+| 700 MHz | `<875000 875000 1000000>` | 875 mV | 启用（已确认） |
+| 800 MHz | `<925000 925000 1000000>` | 925 mV | 启用（已确认） |
+| 900 MHz | `<975000 975000 1000000>` | 975 mV | 启用（已确认） |
 | **1000 MHz** | **`<1000000 1000000 1000000>`** | **1000 mV** | **保留节点，`status = "disabled"`** |
 
 上述完整三元组与 Rockchip 官方 RK3568 BSP NPU OPP 表一致；前七档普通 `opp-microvolt` 目标值等于其 L0 目标电压。当前迁移版驱动使用 generic OPP，不调用 Rockchip PVTM/NVMEM selector，因此实际读取普通 `opp-microvolt`，不会自动选择 L1/L2/L3。所有电压均是 SoC 级参考候选，不是 Panther X2 实测值或专属验证值。
 
-**启用状态尚未收敛：** 不能因为列入七档候选就默认七档全部启用。既有候选策略提出首轮动态频率验证最高限制在 600 MHz，再逐档开放 700/800/900 MHz；若采用该策略，700/800/900 MHz 必须在首轮配置中不可用，不能仅依赖 `assigned-clock-rates = <600000000>` 达到限频，因为该属性设置的是本地 CRU `CLK_NPU`，而 devfreq 目标时钟是独立的 SCMI `scmi_clk`。具体采用 OPP disabled 还是其他明确上限机制，尚未决定。
+**启用策略已由用户确认：** 200、297、400、600、700、800、900 MHz 七档全部启用；1000 MHz 节点保留并设置 `status = "disabled"`。这表示完整开放 200–900 MHz 的 OPP 可选范围，不代表 900 MHz 已通过 Panther X2 实机稳定性验证。`assigned-clock-rates = <600000000>` 仍只是本地 CRU `CLK_NPU` 的初始设置，不是 SCMI devfreq 时钟的 600 MHz 上限。
 
 ### Linux SCMI clock 对 297 MHz 请求的处理（源码已确认）
 
@@ -124,7 +124,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 当前迁移版驱动使用 Linux generic OPP/devfreq：通过 `devm_pm_opp_set_regulators(..., "rknpu")`、`devm_pm_opp_set_clkname(..., "scmi_clk")` 和 `devm_pm_opp_of_add_table()` 初始化，读取标准 `opp-hz` / `opp-microvolt`。职责分层是：Linux OPP 提供频率与电压；SCMI 将目标频率交给 BL31；BL31 根据内部 rate/config table 配置 NPU PVTPLL/CRU。
 
-**判定：** 当前 DTBO 仍不是最终 OPP 表：缺少 900 MHz。297 MHz 不命中 BL31 精确表项，但 fallback 写入 divider 3，getter 静态计算读回 297 MHz；因此 297 MHz 可继续作为有依据的候选，不需要为了匹配 300 MHz 固件表项而强行改频。300 MHz 精确命中配置字节 `0x00` 的表项，走不同处理分支，不执行 fallback divider 写入，不能仅凭该精确表项推断 getter 会返回 300 MHz。Rockchip vendor DTS 也存在 `opp-300000000` 节点名配 `opp-hz = <297000000>` 的既有写法。十六进制配置字节由 BL31 内部处理，不属于 DTS OPP 表。本轮不直接修改 overlay。
+**历史产物判定：** Run #177 的 DTBO 仍缺少 900 MHz，不能代表当前已更新的 overlay。当前 overlay 已补齐 900 MHz，并保留 297 MHz：它不命中 BL31 精确表项，但 fallback 写入 divider 3，getter 静态计算读回 297 MHz；因此不需要为了匹配 300 MHz 固件表项而强行改频。300 MHz 精确命中配置字节 `0x00` 的表项，走不同处理分支，不执行 fallback divider 写入，不能仅凭该精确表项推断 getter 会返回 300 MHz。Rockchip vendor DTS 也存在 `opp-300000000` 节点名配 `opp-hz = <297000000>` 的既有写法。十六进制配置字节由 BL31 内部处理，不属于 DTS OPP 表。本轮不直接修改 overlay。
 
 ## 4. 动态调频链路现状
 
@@ -140,7 +140,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 | SCMI rate change 在当前 Panther 固件上的实机效果 | 未验证；本轮没有发送写请求 |
 | OPP 电压切换顺序、真实 rail 电压 | 未验证 |
 | devfreq governor / 负载触发频率切换 | 未验证 |
-| 200–900 MHz 七档 OPP 频率完整接入 | 未完成；Run #177 DTBO 缺 900 MHz，297 MHz 保留为候选频点 |
+| 200–900 MHz 七档 OPP 频率完整接入 | overlay 源码已补齐并启用；尚待针对更新后的 overlay 重新构建 DTBO |
 | 高负载稳定性、推理正确性与温度表现 | 未验证 |
 
 此前只读实机观测（2026-12-14）显示 `clk_npu` 当前 parent 位于 NPLL 路径，`clk_scmi_npu` 约 594 MHz，相关 prepare/enable 计数为 0。该只读快照不构成 rate change 证据。
@@ -149,7 +149,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 1. **构建层：已通过。** NB 6.1.194 的 RKNPU 模块与 candidate overlay 均可构建；stack-protector 配置未被 DTB 构建过程改写。
 2. **平台描述层：部分具备。** NPU 节点、power-domain、SCMI/CRU clocks、reset、regulator、OPP 引用均已进入候选 DTBO；IOMMU 保持禁用。
-3. **OPP 设计层：尚未收敛。** 当前 DTBO 缺少 900 MHz，尚未体现最终八档候选表（其中 1000 MHz 应 disabled）；不能把这份 DTBO 当作最终表。
+3. **OPP 设计层：策略已收敛，构建待验证。** overlay 源码现已包含 200/297/400/600/700/800/900 MHz 全部启用，以及 1000 MHz 保留但 disabled；Run #177 的旧 DTBO 不包含本次更新，不能当作最终产物。
 4. **动态调频运行层：未验证。** 编译成功、OPP 节点存在、BL31 中有 set_rate 实现，均不能代替实机频率切换和电压联动验证。
 
 ## 6. 下一步（保持最小范围）
@@ -157,7 +157,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 只需围绕当前 OPP 表做定点收敛：
 
 - 已完成 `0xb3 / 0xdb / 0xfb / 0x00` 的 BL31 来源核对：它们是固件内部写入 `GRF_NPUPVTPLL_CON0` 的配置字节，不是 DTS 属性。
-- 补齐 900 MHz，并按已收敛的八档候选表整理 overlay；297 MHz 暂保留，因其 fallback/getter 静态路径明确返回 297 MHz，不直接替换为 300 MHz。1000 MHz 节点保留并 disabled。电压仍须独立依据 regulator/供电证据确定。
+- OPP 策略已按用户确认收敛：200/297/400/600/700/800/900 MHz 全部启用，1000 MHz 保留并 disabled；overlay 源码已更新，提交见下方变更记录。297 MHz 保留，不替换为 300 MHz。
 - 在 Panther X2 的 regulator 与 SCMI rate 路径静态关系未确认前，不把候选表标记为可部署配置。
 - 后续如需重新构建，只针对最终收敛后的 DTS/overlay 变更运行一次对应 CI；不重复本轮已经通过的模块构建验证。
 
@@ -179,3 +179,15 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 - Rockchip vendor DTS 存在节点名 `opp-300000000`、实际 `opp-hz = <297000000>` 的既有写法。
 
 因此 297 MHz 仍应作为有效候选保留，不在本轮直接替换。完整配置表和回退逻辑见 `PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md`。
+
+
+## OPP 启用策略与 overlay 更新（2026-12-17）
+
+用户确认首轮直接开放完整的 200–900 MHz OPP 范围，不采用先限制 600 MHz、再逐档开放的方案：
+
+- 200 / 297 / 400 / 600 / 700 / 800 / 900 MHz：全部启用。
+- 1000 MHz：节点保留，`status = "disabled"`。
+- overlay 源文件：[rk3566-rknpu-overlay.dts](https://github.com/njosd/rknpu-module/blob/829f4191d9ce37b35e0288ebd2ea7e814ff84b61/dts/rk3566-rknpu-overlay.dts)。
+- overlay 仓库提交：`829f4191d9ce37b35e0288ebd2ea7e814ff84b61`（`work/migrate-panther-rknpu-patches-20261217`）。
+
+该变更只更新 OPP 表；没有修改 NPU 节点的时钟、供电、power-domain 或 IOMMU 配置，没有触发 CI，也没有在 Panther X2 实机应用 overlay 或执行调频。后续如需生成可烧录包，应对最终 overlay 统一构建一次；实机验证仍需单独安排，完整开放频率不等于各档已验证稳定。
