@@ -1,4 +1,4 @@
-name: RKNPU A3b — Panther NB 6.1.194 module build
+name: RKNPU migration — Panther NB 6.1.194 module build
 
 on:
   workflow_dispatch:
@@ -15,11 +15,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out driver source
+      - name: Check out RKNPU migration branch
         uses: actions/checkout@v4
         with:
           repository: njosd/rknpu-module
-          ref: work/a3b-iommu-fail-closed-20261217
+          ref: work/migrate-panther-rknpu-patches-20261217
           path: rknpu-module
 
       - name: Install matching ARM64 cross compiler
@@ -58,19 +58,18 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          # The Debian headers package carries sources but not generated host tools.
-          # Build fixdep with the runner's native compiler before external modules.
+          # Debian headers omit generated host tools required by external modules.
           make -C "$KDIR" ARCH=arm64 scripts_basic
           test -x "$KDIR/scripts/basic/fixdep"
+          make -C "$KDIR" ARCH=arm64 scripts/mod/modpost
+          test -x "$KDIR/scripts/mod/modpost"
 
-      - name: Build A3b module against NB #44 headers
+      - name: Build RKNPU module against NB #44 headers
         shell: bash
         working-directory: rknpu-module
         run: |
           set -Eeuo pipefail
           aarch64-linux-gnu-gcc-14 --version
-          # Use the repository's supported top-level target. Its Makefile
-          # forwards ARCH/CROSS_COMPILE and invokes the kernel's modules target.
           make V=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             CC=aarch64-linux-gnu-gcc-14 KDIR="$KDIR" all \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
@@ -83,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rknpu-a3b-panther-nb-6.1.194-build-evidence
+          name: rknpu-migration-panther-nb-6.1.194-build-evidence
           path: |
             ${{ runner.temp }}/rknpu-build.log
             ${{ runner.temp }}/rknpu-modinfo.txt
