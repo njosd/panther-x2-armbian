@@ -28,12 +28,13 @@ NPU rate/config table：
 - 每项的配置字段位于 `+0x1c`
 - BL31 rate-set 核心会按输入目标频率查找对应配置项。
 
-这张内部 rate/config table 与 SCMI 描述记录指向的 12 项可用频率表是不同的数据结构：SCMI rate list 用于向 Linux 枚举可请求频率；内部 rate/config table 则供 BL31 rate-set 路径选择 PLL/CRU 配置。
+这张内部 rate/config table 与 SCMI 描述记录指向的 12 项可用频率表是不同的数据结构：SCMI rate list 用于向 Linux 枚举名义可请求频率；内部 rate/config table 则供 BL31 rate-set 路径选择 PVTPLL 配置。内部表的 8 个频率 key 为 1000、900、800、700、600、400、300、200 MHz，另有一个终止项。
 
 ## 3. 用户指定频率与固件配置值
 
 | 目标频率 | BL31 内部配置值 | 寄存器配置解释 |
 |---:|---:|---|
+| 1000 MHz（表内另有，当前不作为本轮 OPP 目标） | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 900 MHz | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 800 MHz | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 700 MHz | `0xdb` | PVTPLL ring-length selector = 27；oscillator enable/start 置位 |
@@ -74,7 +75,19 @@ NPU rate/config table：
 
 这说明配置值由固件 rate-set 内部直接消费，不需要也不应该由 Linux DTS 把这些字节传给 generic OPP。
 
-## 5. 对当前 NB 6.1.194 generic OPP 方案的影响
+## 5. 297 MHz 与 300 MHz：不能简单判定为不等价
+
+Firefly/Rockchip RK3568 BSP DTS 中存在一个值得保留的写法：OPP 节点名为 `opp-300000000`，但 `opp-hz` 写为 297000000。它与 Panther 当前候选 overlay 的 297 MHz 选择相符，不能只根据节点名或 SCMI 名义频率列表就把它判为错误。
+
+活动 BL31 rate-set 核心对内部配置表采用精确频率 key 匹配；若未命中，则按 `ceil(1,188,000,000 / requested_rate) - 1` 计算 divider。对 297 MHz：`ceil(1,188,000,000 / 297,000,000) - 1 = 3`；对 300 MHz：`ceil(1,188,000,000 / 300,000,000) - 1 = 3`。两者会得到相同的 divider 编码，但请求值和 getter 计算出的实际频率仍应区分。
+
+因此当前证据支持的结论是：
+- 300 MHz 是内部配置表的精确 key，配置字节为 `0x00`。
+- 297 MHz 不命中 300 MHz 精确 key，但会进入 divider fallback，计算结果同样为 divider 3。
+- 不能仅凭这一点断言 297 MHz 请求会被拒绝，也不能断言其返回/实际频率一定是 300 MHz。
+- 297 MHz 可能是按 1.188 GHz 基准分频得到的实际频点；是否保留 297 MHz，应以目标 SCMI rate-set/get_rate 语义及现有 Rockchip DTS 设计为准，不在本轮擅自改成 300 MHz。
+
+## 6. 对当前 NB 6.1.194 generic OPP 方案的影响
 
 当前迁移版 RKNPU 驱动使用 Linux generic OPP/devfreq：
 - regulator 名称：`rknpu`（DT 对应 `vdd_npu`）；
@@ -93,7 +106,7 @@ Run #177 DTBO 仍有实际频率表差异：
 
 本轮不决定每档 `opp-microvolt` 的最终值，也不把固件内部 PVTPLL 配置字节当作电压安全证据。
 
-## 6. 已验证 / 未验证边界
+## 7. 已验证 / 未验证边界
 
 | 项目 | 状态 |
 |---|---|
@@ -109,15 +122,16 @@ Run #177 DTBO 仍有实际频率表差异：
 | 各 OPP 电压与实际 NPU rail 动态电压 | 未验证 |
 | 真实推理负载下的 DVFS、功耗、温度与稳定性 | 未验证 |
 
-## 7. 后续最小步骤
+## 8. 后续最小步骤
 
 1. 修正 OPP 设计认知：把这些 hex 保留在固件审计记录中，不写入 DTS OPP 属性。
 2. 只调整 OPP 频率节点设计，使 200/300/400/600/700/800/900 MHz 的频率与 BL31 支持列表一致；明确 297 → 300 MHz 的改动。
-3. 另行依据 regulator/供电证据收敛 `opp-microvolt`，不从 PVTPLL config byte 推导电压。
-4. 最终 DTS/overlay 改动完成后再运行一次针对性 overlay CI；不重跑已经通过的模块编译。
-5. 在用户明确授权前，不发送 RATE_SET、不加载模块、不应用 overlay、不在 Panther 实机执行调频。
+3. 不因 297/300 MHz 的表面差异立即改频点；保留 vendor DTS 的 297 MHz 作为候选，后续只核实 SCMI 请求值与 get_rate 返回值的映射。
+4. 另行依据 regulator/供电证据收敛 `opp-microvolt`，不从 PVTPLL config byte 推导电压。
+5. 最终 DTS/overlay 改动完成后再运行一次针对性 overlay CI；不重跑已经通过的模块编译。
+6. 在用户明确授权前，不发送 RATE_SET、不加载模块、不应用 overlay、不在 Panther 实机执行调频。
 
-## 8. 参考
+## 9. 参考
 
 - 项目已有 BL31 审计：`docs/PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md`
 - 项目已有 NPU clock/power path 审计：`docs/PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md`
