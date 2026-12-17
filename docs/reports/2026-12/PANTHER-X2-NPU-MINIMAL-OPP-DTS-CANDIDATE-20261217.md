@@ -25,7 +25,7 @@
 
 DTS 三元组暂采用目标/最小值相同、最大值 1000 mV 的形式；具体目标值沿用 Rockchip 官方 RK356x BSP 普通 `opp-microvolt`（即 L0）列。generic OPP 候选不引入 Rockchip 私有 L0–L3 / PVTM / NVMEM selector，因此不会自动执行芯片分档电压选择。
 
-300 MHz 是 BL31 firmware rate table 中的明确频点，但 Rockchip 官方 RK356x DTS 使用 297 MHz 而非 300 MHz。当前 850 mV 是依据官方 297 MHz 及相邻 200/300/400/600/700/800/900 MHz 档位的普通电压作出的候选推定，不是官方 300 MHz OPP 直接数据，必须单独标注并在启用前核实。
+300 MHz 是 BL31 firmware rate table 中的明确频点，但 Rockchip 官方 RK356x DTS 使用 297 MHz 而非 300 MHz。当前 850 mV 是依据官方 297 MHz 及相邻 200/400/600 MHz 档位的普通电压作出的候选推定，不是官方 300 MHz OPP 直接数据，必须单独标注并在启用前核实。
 
 七档均先作为候选表项纳入；这不代表七档已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
 ## 3. 时钟与供电连接
