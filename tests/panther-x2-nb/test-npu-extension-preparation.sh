@@ -3,15 +3,21 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 PREPARE="$ROOT/scripts/panther-x2-nb/prepare-npu-extension.sh"
+NPU_BUILDER="$ROOT/scripts/panther-x2-nb/armbian/build-npu-package.sh"
+NPU_CONTROL="$ROOT/scripts/panther-x2-nb/npu-package/control"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 for script in \
   "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh" \
-  "$ROOT/scripts/panther-x2-nb/armbian/build-npu-package.sh" \
+  "$NPU_BUILDER" \
   "$PREPARE"; do
   bash -n "$script"
 done
+
+grep -Fq 'fdtoverlay -i "$npu_base_dtb"' "$NPU_BUILDER"
+grep -Fq 'NPU-OVERLAY-NOTES.txt' "$NPU_BUILDER"
+grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
 
 make_fixture() {
   local target="$1"
