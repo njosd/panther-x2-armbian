@@ -23,6 +23,15 @@
 - RKNPU repo、commit、overlay 路径和 blob 身份统一由 extension 常量提供，构建脚本不再维护重复的硬编码副本。
 - RKNPU Makefile 的 all/clean/dtbo 目标及 Kbuild 的 rknpu.ko 输出路径已静态核对；尚未在 Armbian runner 上实际编译。
 
+## NPU OPP 与 BL31 PVTPLL 的状态边界
+
+- 当前候选 overlay 的 OPP 频率节点为 200、297、400、600、700、800、900 MHz；297 MHz 是 DTS 中的标称节点，口头简称 300 MHz 时不要误写成 300000000 Hz。
+- overlay 中的 opp-microvolt 值采用 Rockchip 官方 RK356x BSP 的参考范围作保守候选：200/297/400/600 MHz 为 850 mV，700 MHz 为 875 mV，800 MHz 为 925 mV，900 MHz 为 975 mV；1000 MHz 保持 disabled。
+- 这些电压不是 Panther X2 专属实测或硅分档数据。Panther X2 当前仅有 vdd_npu 初始 900 mV、声明范围 500 mV–1.35 V 的静态证据；没有确认 Panther X2 的 NPU silicon binning/eFuse 电压表。因此这些 OPP 电压只能称为保守候选，不得描述为 Panther X2 已验证的正式工作点。
+- 用户接受保留网上 RK3566 参考值作为候选，但不能据此宣称已验证或在设备上默认启用。overlay 作为独立可选文件交付，不自动应用；实际应用前仍需独立审核和实机验证。
+- BL31/SCMI set_rate 使用的 PVTPLL 配置值（900/800 MHz: 0xb3；700 MHz: 0xdb；600 MHz: 0xfb；400/297/200 MHz: 0x00）属于另一层固件寄存器配置，不是 DTS OPP 属性，也没有随本次 NPU deb 交付。
+- 当前驱动路径使用标准 OPP v2，不使用 BSP 的 PVTM/L0–L3/NVMEM 分档 helper；芯片校准和动态调频行为仍未验证。
+
 ## 未验证事项
 
 1. staging regression test 已扩展到 opt-in package ID 注册，但尚未由 Actions 执行。
