@@ -109,5 +109,5 @@ jobs:
           BASE_DTB: ${{ env.BASE_DTB }}
           COMBINED_DTB: ${{ env.COMBINED_DTB }}
         run: |
-          echo "Checking package metadata, overlay order, provenance, and payload hashes"
+          echo "Checking package metadata, overlay order, merged DTB, provenance, and payload hashes"
           bash project-main/tests/panther-x2-nb/test-npu-package-callback.sh
