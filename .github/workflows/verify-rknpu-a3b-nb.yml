@@ -59,7 +59,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           # Debian headers omit generated host tools required by external modules.
-          make -C "$KDIR" ARCH=arm64 scripts
+          # modules_prepare is the kernel-supported preparation target.
+          make -C "$KDIR" ARCH=arm64 modules_prepare
           test -x "$KDIR/scripts/basic/fixdep"
           test -x "$KDIR/scripts/mod/modpost"
 
