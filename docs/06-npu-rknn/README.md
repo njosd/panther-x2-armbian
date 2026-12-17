@@ -3,12 +3,13 @@
 ## 当前迁移与验证状态（2026-12-17）
 
 - RKNPU driver-local 兼容修改已迁移至 [`njosd/rknpu-module`](https://github.com/njosd/rknpu-module)；迁移台账：[Panther RKNPU patch migration](https://github.com/njosd/rknpu-module/blob/work/migrate-panther-rknpu-patches-20261217/docs/development/panther-rknpu-patch-migration.md)。
-- NB #44 / Linux `6.1.194-legacy-rockchip64` 最新 A2b/A3 候选已通过精确环境验收：[CI run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)，实际检出 driver head `886349fd6baa594f0d23661e3c5aa7b6558b1049`，包含异步 submit/cleanup handoff 修复。复用了现有 NB #44 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
-- 最新 `rknpu.ko` SHA-256：`db66dab5adee3f631d4ed9eac366c45d85be92a5e734ca0b2a3ec321606dc98a`；ELF64 AArch64、modinfo 与 vermagic 检查通过（`6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`）。构建证据：[Artifact 17086814744](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516/artifacts/17086814744)。
+- NB #44 / Linux `6.1.194-legacy-rockchip64` 当前 A2b/A3 候选最新源码已通过精确环境验收：[CI run 49999922032](https://github.com/njosd/panther-x2-armbian/actions/runs/49999922032)，实际检出 driver head `e092d9baf8d01828e42e6a1729c83dce78362c7d`。复用了现有 NB #44 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
+- 最新 `rknpu.ko` SHA-256：`da5fdbcbb98d1625bcbe3816f4c544c46200199ec2dedaf5a8a63502a996e36e`；ELF64 AArch64、modinfo 与 vermagic 检查通过（`6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`）。构建证据：[Artifact 17090473998](https://github.com/njosd/panther-x2-armbian/actions/runs/49999922032/artifacts/17090473998)。
 - NB 构建实际编译了 `rknpu_devfreq.o`，因此旧 `0001-disable-devfreq` 补丁不是模块编译所必需；devfreq 运行时行为仍未验证，不据此宣称已安全启用。
 - A3b 已包含在本次目标内核模块构建中并通过编译/链接验证；实机加载、NPU probe、推理、timeout 与 soft-reset 恢复仍未验证。
 - 旧 0002/0003/0004 patch 与 GEM 兼容脚本已标记为 RETIRED DUPLICATE，仅保留作历史来源，不再应用/执行；0001 未迁移且不需要用于 NB 6.1.194 编译，devfreq 运行时仍未验证。历史报告中的引用仅作来源记录。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
-- 当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
+- 当前源码修复范围已冻结：不再追加推测性并发防御、完整恢复状态机、多核 Panther 专项或 A4 广泛重构；只有出现明确的 RK3566 单核必经路径缺陷才重新开补丁。
+- 源码编译验收已完成；设备加载、probe、推理、timeout/reset 运行时行为尚未验证。当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
 
 历史进度快照见下节，不作为当前状态。
 
@@ -27,8 +28,8 @@
 |---|---|---|
 | A1 共享 IRQ 有效性检查 | **源码已迁入驱动仓库；NB 6.1.194 编译/链接通过** | 运行时 IRQ 行为留待集中实机验证；不再应用 Panther 旧 patch 0004。 |
 | A2a IOMMU domain 引用所有权 | **现有代码已有 per-job 一次性持有/释放标记** | 随 A2b 生命周期修复核对其 acquire/release 路径；不另做泛化重构。 |
-| A2b 单核 timeout/abort 生命周期 | **异步 submit/cleanup handoff 候选已通过 NB 编译；debugger reset 错误传播追加修复待编译** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
-| A3a 最小 dispatch freeze | **窄版 gate / dispatch_lock 已实现并通过 NB 编译；静态复核进行中** | 只保留单核必需的 claim-to-commit 同步；完整 recovery state machine 和泛化框架继续延期。 |
+| A2b 单核 timeout/abort 生命周期 | **当前候选已通过 NB 6.1.194 编译；源码范围冻结，运行时待集中实机验证** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
+| A3a 最小 dispatch freeze | **窄版 gate / dispatch_lock 已实现并通过 NB 编译；静态复核结束，不再扩展** | 只保留单核必需的 claim-to-commit 同步；完整 recovery state machine 和泛化框架继续延期。 |
 | A3b reset/IOMMU fail-closed | **已有实现；NB 6.1.194 编译/链接通过** | 不重复源码审计；reset、IOMMU 恢复和失败保持冻结的运行时结果留待集中实机验证。 |
 | A4 同步/NONBLOCK 全面统一 | **延期，不是当前任务** | 只有出现具体单核必经缺陷才考虑最小局部修复。 |
 | P0 / NC 正式交付入口 | **规格已确认，生产 workflow 和同次构建 ABI 交接未完成** | 后续实现 NC 唯一入口、同次导出 release/config/Module.symvers/headers/provenance，再构建 RKNPU Debian 包及分离/整合 artifacts。 |
