@@ -37,10 +37,10 @@
 ## 3. DRM `.date` 修复状态
 
 - 驱动分支提交 `b20a7ff534524e6c6e9d209e42cd72b397395ca9`，仅在 DRM driver initializer 增加 `.date = DRIVER_DATE`。
-- 该提交属于源码最小修复；尚无该 commit 对应的 NB #44 / Linux 6.1.194 构建运行记录。
-- 当前 driver build workflow 的 push / pull_request 触发条件指向 main，另有 workflow_dispatch；对该分支 commit 的 push 与 pull_request 运行查询均未发现对应 workflow run。
-- 后续检查到 Panther Actions run [49999922032](https://github.com/njosd/panther-x2-armbian/actions/runs/49999922032)（2026-12-17，workflow_dispatch）成功：使用 NB #44 精确内核源码 `617de09a01778f2dd32faab2a3dc2630bded7eeb` / `6.1.194-legacy-rockchip64`，构建出 AArch64 `rknpu.ko`，vermagic 匹配，SHA256 为 `da5fdbcbb98d1625bcbe3816f4c544c46200199ec2dedaf5a8a63502a996e36e`。但该 run 检出的驱动提交是 `e092d9baf8d01828e42e6a1729c83dce78362c7d`，早于 `.date` 修复 `b20a7ff5`；因此它证明该较早驱动版本对 NB #44 可编译，不证明 `.date` 补丁已编译。
-- 因此不能写成编译已通过，更不能写成 ioctl / Runtime 已通过。需要手动触发对应构建工作流并检查产物。
+- `.date` 修复已由 Panther Actions run [50001983674](https://github.com/njosd/panther-x2-armbian/actions/runs/50001983674) 验收通过。该 run 实际检出 driver commit `5a3e853a4e38b00c704af2ec7af3f2e4e9994a44`，其历史包含修复 commit `b20a7ff534524e6c6e9d209e42cd72b397395ca9`。
+- 构建使用 NB #44 精确内核源码 `617de09a01778f2dd32faab2a3dc2630bded7eeb` / `6.1.194-legacy-rockchip64`，通过 kernel top-level Kbuild、模块链接、modpost、`modinfo`、AArch64 ELF 与 vermagic 检查。
+- 产物 `rknpu.ko` SHA256：`201ecae32010a808dce83c4ff31b204a8a847e1bef45eb31f0075b809f56ff0e`；构建证据见该 run 的 artifact。
+- **结论：`.date` 补丁的 NB #44 编译验收已通过；设备加载、DRM ioctl 与无 shim RKNN Runtime 初始化仍未验证。**
 
 ## 4. RK3566 devfreq 源码审查
 
@@ -87,6 +87,26 @@
 - 历史 CCF 只读快照中，本地 `clk_npu` parent 为 `clk_npu_pre_ndft`，其上游为 `clk_npu_src` / NPLL；SCMI `clk_scmi_npu` 与本地 `clk_npu` 是不同 clock 对象。
 - 因此不能把 SCMI get_rate 成功或 set_status 返回 0 当作动态调频/电源控制已验证。
 
+### 4.6 NB #44 实际设备树与候选 overlay 闭环检查
+
+本次固定到 NB #44 的构建记录与源码，不再用候选 overlay 代替实际 DT 输入：
+
+- NB Actions run [49060568694](https://github.com/njosd/panther-x2-armbian/actions/runs/49060568694) 的产物名称为 `kernel_default-jp_tvbox`，对应内核自带默认 DTS，不是 Panther DTS A 版。
+- 精确内核源码仍为 `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- `rk3566-panther-x2.dts` 包含 `rk3566.dtsi`；后者经 `rk3566-base.dtsi` 包含 `rk356x-base.dtsi`。
+- 该基础 DTS 已提供 SCMI clock provider `scmi_clk`、PMU power controller `power`、`qos_npu`，并定义 NPU regulator `vdd_npu`（板级 DTS 中已设置 `regulator-always-on`）。
+- 但基础 DTS 没有 NPU device node、NPU OPP table 或 NPU `power-domain@6`。`rknpu_reserved` 虽存在，但状态为 disabled。
+- 因此 NB #44 默认 DTB 本身不具备候选 RKNPU driver 所需的完整设备节点资源；必须另行提供并验证 NPU overlay/等价 DTS 修改，不能把驱动模块编译通过视为设备已可 probe。
+
+当前候选 `dts/rk3566-rknpu-overlay.dts` 的静态检查：
+
+- 它补充 NPU device node、OPP table 和 NPU power-domain，并引用基础 DTS 已存在的 `scmi_clk`、`power`、`qos_npu`、`vdd_npu` 及本地 CRU clocks。
+- SCMI NPU clock index 已由活动 BL31 descriptor 审计确认是 2；但 overlay 使用的 `SCMI_CLK_NPU` 没有在该 overlay 或 NB #44 binding headers 中定义，示例 cpp 命令也没有传入该宏。**这是一个明确的 overlay 预处理/编译缺口**，应以最小显式定义修复后再做离线编译。
+- overlay 对 `vdd_npu` 再次设置 `regulator-always-on`，对 Panther X2 当前基础 DTS 来说是重复声明，不是当前缺失项。
+- NB CCF 源码中 `clk_npu` 的第二 parent 名称 `npu_pvtpll_out` 仍未找到对应 provider；当前历史 live CCF 选择的是第一 parent `clk_npu_pre_ndft`。本轮不修改 parent，也不把 SCMI clock、`clk_npu_pvtpll` 与 `npu_pvtpll_out` 混为一谈。
+
+本节均为源码/构建输入静态检查；未应用 overlay、未重建或修改设备 DTB、未加载模块、未发送 SCMI rate/config 请求。
+
 ## 5. 当前结论
 
 | 项目 | 当前状态 |
@@ -95,20 +115,22 @@
 | INT8 输入类型/布局/尺寸 | 已验证 |
 | INT8 量化参数与真实预处理 | 未验证 |
 | 真实图片输出正确性 | 未验证 |
-| 无 shim DRM / Runtime 兼容性 | 未验证；源码补丁待 NB #44 编译 |
+| 无 shim DRM / Runtime 兼容性 | `.date` 补丁已通过 NB #44 编译；设备 ioctl / Runtime 仍未验证 |
 | Linux 6.1.194 governor 选择 | 源码确认 simple_ondemand |
 | devfreq 采样/轮询周期 | 源码确认 1s / 50ms 不匹配 |
 | devfreq init 错误传播 | 源码确认调用者忽略返回值 |
-| OPP clock name | 源码指定 scmi_clk；索引 0 与实际 live DT 对应关系仍待核实 |
+| NB #44 默认 DTB 的 NPU 节点/OPP/domain | 缺失；需单独 overlay 或等价 DTS 配置 |
+| 候选 overlay 的 SCMI index 宏 | `SCMI_CLK_NPU` 未定义，离线编译待修复 |
+| OPP clock name | overlay 顺序为 scmi_clk 首项；实际 overlay 应用与运行时关系未验证 |
 | SCMI RATE_GET | 历史实机已验证 |
 | SCMI RATE_SET / 自动频率变化 | 未验证 |
 | 负载、功耗、温度和长期稳定性 | 未验证 |
 
 ## 6. 下一步（按最小必要顺序）
 
-1. **先完成 DRM `.date` 源码编译验收**：手动触发 NB #44 build workflow；只检查当前 commit 的编译与模块产物，不做设备加载。
+1. **`.date` 编译验收已关闭**：不重复构建同一源码提交；设备 ioctl / 无 shim Runtime 验证留待获授权的集中实机阶段。
 2. **补齐 INT8 证据，不重复跑旧探针**：在取得现有 evidence-kit 源码/输入样本的只读副本后，直接审查模型 input attr（含 qnt_type/scale/zero_point）、图片预处理、输入 buffer 和输出后处理；若无法取得这些原始材料，明确记录为证据缺失，不以人工构造 tensor 代替。
-3. **devfreq 先做 DT/OPP 静态闭环**：从 NB #44 精确构建输入确认 Panther NPU node 的 clocks、clock-names、operating-points-v2、rknpu-supply 与 power-domains；随后决定最小调整采样周期/初始化状态报告。暂不发送 SCMI RATE_SET，不在当前实机做写操作。
+3. **devfreq/DT 下一步**：对候选 overlay 的 `SCMI_CLK_NPU` 做最小显式定义，并针对 NB #44 精确源码离线预处理/编译；同时确认默认 DTB 的 overlay symbols 可用，再复核 clocks、OPP、regulator 和 power-domain phandle。不要先改采样周期或 CCF parent。暂不应用 overlay、发送 SCMI RATE_SET 或进行实机写操作。
 4. 只有上述源码与构建工作完成、并获得单独授权后，才规划真实图片负载下的 NPU 频率响应、推理正确性、温度/功耗与长时间服务共存测试。
 
 **本报告不授权任何实机写操作、模块替换、SCMI rate change、重启或压力测试。**
