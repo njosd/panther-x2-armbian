@@ -12,6 +12,30 @@
 
 历史进度快照见下节，不作为当前状态。
 
+## 当前非实机工作清单（2026-12-17）
+
+本清单取代下方 2026-12-15 历史计划表中的旧“未实现”状态。当前阶段只做源码、构建和交付流程工作；设备加载、推理、timeout 注入及 reset 验证留待集中实机测试。
+
+| 工作项 | 当前状态 | 下一步边界 |
+|---|---|---|
+| A1 共享 IRQ 有效性检查 | **源码已迁入驱动仓库；NB 6.1.194 编译/链接通过** | 运行时 IRQ 行为留待集中实机验证；不再应用 Panther 旧 patch 0004。 |
+| A2a IOMMU domain 引用所有权 | **现有代码已有 per-job 一次性持有/释放标记** | 随 A2b 生命周期修复核对其 acquire/release 路径；不另做泛化重构。 |
+| A2b 单核 timeout/abort 生命周期 | **未完成；当前 driver source 仍存在待修复路径** | 最小修复 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
+| A3a 最小 dispatch freeze | **未完成；完整通用 recovery framework 已明确延期** | 只关闭 abort/reset 期间新任务从队列进入硬件的窗口；不实现 saved IRQ registry 或通用 dispatch-inflight 框架，除非证明必需。 |
+| A3b reset/IOMMU fail-closed | **已有实现；NB 6.1.194 编译/链接通过** | 不重复源码审计；reset、IOMMU 恢复和失败保持冻结的运行时结果留待集中实机验证。 |
+| A4 同步/NONBLOCK 全面统一 | **延期，不是当前任务** | 只有出现具体单核必经缺陷才考虑最小局部修复。 |
+| P0 / NC 正式交付入口 | **规格已确认，生产 workflow 和同次构建 ABI 交接未完成** | 后续实现 NC 唯一入口、同次导出 release/config/Module.symvers/headers/provenance，再构建 RKNPU Debian 包及分离/整合 artifacts。 |
+| 6.18 内核兼容 | **不在本轮验收范围** | 等 NB 6.1.194 lifecycle patch 栈收敛后，再以明确的 6.18 基线单独评估。 |
+
+### 当前已关闭与明确不做
+
+- NB 6.1.194 exact-header rknpu.ko 编译/链接验收已通过；不重复构建同一目标。
+- 0002/0003/0004 与 GEM 兼容脚本为 **RETIRED DUPLICATES / PROVENANCE ONLY**；保留历史文件，不再应用或执行。
+- 0001 devfreq-disable patch 不属于 NB 编译依赖；devfreq runtime 未验证，不在当前补丁任务中恢复。
+- A2b 多核 peer-slot/peer-queue 专项修复、A3a 完整 recovery state machine、saved IRQ registry、泛化 dispatch-inflight 框架、A4 广泛 sync/NONBLOCK 重构均不在当前最小范围。
+- 实机验证集中安排；当前不安装、不加载、不重启、不进行推理或故障注入。
+
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
 ## 历史进度快照（2026-12-15）
@@ -27,7 +51,7 @@
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
 - [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录较早的 Runtime 安装前检查；后续状态以 12-15 新报告为准。
 
-## 当前判定
+## 历史实机能力判定快照（2026-12-15；不是当前修复进度）
 
 | 项目 | 状态 |
 |---|---|
@@ -43,7 +67,7 @@
 | 无 DRM NULL shim 的 Runtime 行为 | 未验证 |
 | devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
 
-## 修复实施状态
+## 历史修复计划快照（2026-12-15；旧状态由上方 2026-12-17 清单更新）
 
 正式实施计划见 [RKNPU 故障修复实施计划](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)。
 
