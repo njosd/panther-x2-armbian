@@ -1,9 +1,54 @@
 # Panther X2 NC：NB 扩展构建与交付模型
 
-更新日期：2026-12-14  
-状态：**交付模型已确认；NB workflow 输入已接入并设置安全门；精确 ABI 导出、NPU 包构建与交付仍待实现。**
+更新日期：2026-12-17  
+状态：**交付模型已确认；NPU 三层输入与包构建脚本已接入；正式 NC 构建、NPU deb 端到端生成、separate/bundle 和 Runtime 包仍待完成。**
 
 本文定义 NC 的用户输入、构建边界和交付结果。它是 NB 的扩展规格，不代表当前仓库已经具备完整 NC 构建能力。
+
+## 0. 最新实现状态补充 — 2026-12-17
+
+本节是当前交付边界的权威补充；后文中关于单一 DTBO 输入、NPU 包仅有一个 Overlay 或 staging 测试尚未执行的旧记录，均以本节为准。
+
+### NPU 功能包的默认内容
+
+当前 RKNPU 源码固定为 `njosd/rknpu-module` commit `8be8d4ad3885b0480a5aae4619392fff89230698`。NPU 包默认携带三层设备树，固定顺序：
+
+1. Base Resource：`rk3566-rknpu-overlay.dts`
+2. IOMMU：`rk3566-rknpu-iommu-overlay.dts`
+3. OPP/Devfreq：`rk3566-rknpu-opp-overlay.dts`
+
+三层均作为默认输入构建；分层不是可选功能开关。构建脚本会对本次 NB 选定的 base DTB 执行有序 `fdtoverlay`，并用 `fdtget` 校验 NPU/IOMMU phandle、OPP 频率/电压、1000 MHz disabled、600 MHz 初始时钟、供电常开和 QoS 属性。
+
+计划中的 NPU deb 内容为：
+- 与本次 NB kernel ABI 匹配的 `rknpu.ko`；
+- 三个有序 DTBO，安装在 `/usr/lib/panther-x2-npu/overlays/`；
+- `OVERLAY-ORDER.txt`；
+- build provenance 和 OPP/Overlay 说明。
+
+包安装只放置文件，不应用 Overlay、不改写活动 DTB 或启动配置。实际应用仍是独立、可回退且需明确授权的步骤。
+
+### 已有验证，不等于完整交付
+
+- NB #44 / Linux 6.1.194 的模块、Makefile 三层 DTBO 构建和实际 base DTB 叠加验证：[Run #50075500590](https://github.com/njosd/panther-x2-armbian/actions/runs/50075500590)，没有重建 kernel Image。
+- NPU extension staging / shell regression：[Run #50077252664](https://github.com/njosd/panther-x2-armbian/actions/runs/50077252664)，通过。
+- 这些结果验证源码、模块和 Overlay 静态组合；没有执行 NPU-enabled Armbian/NC 完整构建，也没有生成/安装最终 NPU deb。
+
+### RKNN Runtime 单独交付
+
+`librknnrt.so` 是板端 RKNN 推理所需的用户空间 Runtime，不能视为 `rknpu.ko` 的组成部分。Runtime 应作为独立包纳入 NC 设计，和 driver deb 分开管理版本与兼容性。当前 2.5.0 仅是候选版本；RK3566 适配、与驱动 0.9.8 的兼容性、二进制获取来源及再分发许可尚未全部核实。因此目前不把 Runtime 二进制放入仓库或公共 CI Artifact，也不依赖设备首次启动时在线下载。
+
+`rknn_server` 不作为 ARM64 正常推理的默认服务依赖；PC 端 `rknn-toolkit2` 不安装到 Panther X2。Immich 默认 ML service 不会自动使用 RKNN Runtime，Immich 后端适配需单独评估。
+
+### 当前未完成的交付门
+
+- 正式 NC 唯一入口及 NB 同次构建材料导出仍未完成。
+- NPU deb 尚未通过受控 NB #44 package harness 实际生成；package install/remove、depmod、依赖闭包尚未验证。
+- `separate` / `bundle` 产物组织与 cache hit/miss 尚未实现/验证。
+- Runtime 独立 deb、版本/许可证和实际推理验收尚未完成。
+- 主 NB workflow 的 NPU fail-closed guard 保持开启。
+- 未在 Panther X2 实机加载模块、应用 Overlay、修改启动配置或运行推理。
+
+---
 
 ## 1. 总体原则
 
