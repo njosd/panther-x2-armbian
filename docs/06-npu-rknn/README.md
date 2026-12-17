@@ -10,12 +10,12 @@
 - [RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 已与 CI 构建产物闭环对应。静态审查发现 IRQF_SHARED 共享 IRQ 可在检查状态前置 irq_entry=true；invalid-status 返回不恢复该标志；同步 timeout abort 可能跳过 job slot 清理却释放 job，形成条件性 UAF/调度阻塞。reset 不清理 job slot、todo-list 或 task count。历史日志已不可恢复，历史是否触发仍未知；不复现故障。
 - [RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 推理、outputs_release、destroy 后 C2 重新 init 并推理成功；两 Context 均正常销毁。测试使用 DRM NULL shim，单次成功不证明历史 timeout 已修复。
 - [RKNN Runtime 初始化、推理提交与复位实机记录（2026-12-14）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-INFERENCE-AND-RESET-TEST-20261214.md)：保留早期失败记录；Runtime 2.3.2 下 rknn_init()=0、rknn_inputs_set()=0；rknn_run()=-1 / failed submit，约 6 秒超时后执行 soft reset。后续成功复测见上方新报告。
-- [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](../reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：Linux 6.1.194 / TF SU08G 上模块已加载、NPU platform device 已绑定、DRM render node 已注册；当前构建明确禁用 devfreq。
+- [RKNPU 0.9.8 驱动加载与 devfreq 构建边界记录](../reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md)：记录 12-14 阶段性构建曾禁用 devfreq；该状态已被后续驱动迁移构建更新，不能代表当前源码。
 - [NPU 电源域与本地时钟路径静态审计](../PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md)：记录 SCMI clock、本地 CRU、genpd 和 candidate overlay 的静态关系及未决项。
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
 - [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录较早的 Runtime 安装前检查；后续状态以 12-15 新报告为准。
 
-- [RK3566 NPU OPP 候选数据研究（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-CANDIDATE-RESEARCH-20261217.md)：找到 Rockchip 官方 RK356x/RK3568 BSP NPU OPP 与 L0–L3 分档数据；仅形成候选基线，未修改 DTS/overlay、未恢复 devfreq、未生成可运行版本。
+- [RK3566 NPU OPP 候选数据研究（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-CANDIDATE-RESEARCH-20261217.md)：找到 Rockchip 官方 RK356x/RK3568 BSP NPU OPP 与 L0–L3 分档数据；仅形成候选基线，未修改 DTS/overlay 或生成可运行版本。
 
 - [RK3566 NPU OPP 分档与回退机制源码核对（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-BINNING-AND-FALLBACK-AUDIT-20261217.md)：确认 Rockchip BSP 在分档属性缺失时回退普通 `opp-microvolt`；官方 RK356x NPU 表的普通电压列等于 L0。Panther 实际 NVMEM 内容及目标 NB helper 等价性仍待验证。
 
@@ -35,7 +35,7 @@
 | IOMMU 页表 root 物理地址 | 未测量 |
 | DRM warning 与 NPU timeout 因果关系 | 未证明 |
 | 无 DRM NULL shim 的 Runtime 行为 | 未验证 |
-| devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
+| devfreq 动态调频 | 驱动源码已包含 devfreq，NB 6.1.194 编译/链接通过；实机 devfreq 运行与频率切换未验证 |
 
 ## 修复实施状态
 
