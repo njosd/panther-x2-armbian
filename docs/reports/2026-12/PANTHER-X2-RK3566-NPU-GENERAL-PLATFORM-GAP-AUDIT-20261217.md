@@ -381,3 +381,77 @@ RFC v8 对 CRU `CLK_NPU` 与 SCMI compute clock 分别设置，并强调先后�
 4. AXI bus clock 应采用什么安全固定频率。
 
 当前不能直接把 RFC v8 的 200MHz 值套到 Panther，也不能保留 600MHz 作为既定正确值；先完成 clock tree 静态映射，再决定设备树属性。
+
+
+## 13. NB #44 power-domain QoS 与时钟树进一步核对（2026-12-17）
+
+本节基于精确 NB #44 kernel source commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`，继续核对 `pm_domains.c`、RK3568 CRU clock provider、SCMI clock provider，以及当前 vendor overlay。只读源码审计；没有修改 overlay、没有触碰设备，也没有发送 SCMI RATE_SET。
+
+### 13.1 `pm_qos` 的访问时序已精确确认，但安全性仍未证明
+
+NB #44 `drivers/soc/rockchip/pm_domains.c` 的 `rockchip_pd_power()` 顺序如下：
+
+1. 对 power-domain 的转换时钟执行 `clk_bulk_enable()`；
+2. 关电路径调用 `rockchip_pmu_save_qos()`；
+3. 随后调用 `rockchip_pmu_set_idle_request(pd, true)`；
+4. 最后调用 `rockchip_do_pmu_set_power_domain(pd, false)`；
+5. 完成转换后关闭转换时钟。
+
+因此，QoS 保存发生在 idle request 和 power-domain 关电之前，不是在 NPU 已经关电之后访问寄存器。当前 overlay 为 PD_NPU 声明的转换时钟是 `ACLK_NPU_PRE`、`HCLK_NPU_PRE`、`PCLK_NPU_PRE`。
+
+但这仍不足以证明 `qos_npu` 可安全访问：
+
+- 精确基础 DTS 中 `qos_npu` 仅声明为 syscon，地址为 `0xfe180000`，没有显式描述其时钟或 power-domain 依赖。
+- CRU clock source 显示 `ACLK_NPU_PRE` 与下游 `ACLK_NPU` 是不同 gate；`HCLK_NPU_PRE` 与下游 `HCLK_NPU` 也分开定义。PD 转换时钟列表启用的是 PRE 时钟，不是 NPU device node 使用的下游 ACLK/HCLK。
+- 当前源码没有给出 `qos_npu` 访问路径与上述 PRE/下游 gate 的完整硬件连通关系。
+- `rockchip_pmu_save_qos()` 对五组 QoS 寄存器执行 `regmap_read()`，但没有检查这些读取的返回值；如果底层访问触发总线外部 abort，不会通过当前函数的返回值机制安全恢复。
+
+Linux RK3568 NPU RFC v8 明确选择不在 PD_NPU 上配置 `pm_qos`，理由是 QoS block 位于 NPU NoC 后面，电源域转换期间访问可能出现总线故障。该 RFC 是 RK3568/ROCK 3B 参考，不等于 Panther 实机故障证明；但结合 NB #44 当前源码，仍没有足够证据推翻这项风险提示。
+
+**审计结论：`pm_qos = <&qos_npu>` 目前不应标记为安全。最小保守候选是从 Panther overlay 的 PD_NPU 节点移除该属性；本轮只形成建议，没有修改 overlay。** 若后续要保留它，必须有 SoC interconnect/时钟门控级证据证明 QoS 寄存器在 save 时可访问，不能只凭 save 发生在 power-off 之前就判定安全。
+
+### 13.2 SCMI clock provider 没有 Linux CCF parent
+
+NB #44 的 `rk356x-base.dtsi` 将 SCMI clock protocol 声明为 `protocol@14`，使用一个 clock cell。Linux `drivers/clk/clk-scmi.c` 为每个 SCMI clock id 注册独立 clock hardware：
+
+- `clk_init_data.num_parents = 0`，即该 SCMI clock 在 Linux CCF 中没有 parent；
+- `recalc_rate` 调用 SCMI protocol 的 `rate_get`；
+- `set_rate` 调用 SCMI protocol 的 `rate_set`；
+- prepare/unprepare 分别调用 SCMI enable/disable。
+
+所以 overlay 中 `<&scmi_clk 2>` 对应的 SCMI NPU clock 是固件管理的独立 clock provider 输出。Linux CCF 不会把它自动视为 CRU `CLK_NPU` 的 parent 或 child。
+
+### 13.3 CRU `CLK_NPU` 是独立的本地 mux 与总线时钟路径
+
+NB #44 `drivers/clk/rockchip/clk-rk3568.c` 显示：
+
+- `clk_npu_src` 的 parent 候选为 NPLL/GPLL；
+- `clk_npu_pre_ndft` 的 parent 候选为 `clk_npu_src` 或 dummy；
+- `CLK_NPU` 是一个可选择 `clk_npu_pre_ndft` / `npu_pvtpll_out` 的 mux，并带有 `CLK_SET_RATE_PARENT`；
+- `HCLK_NPU_PRE`、`PCLK_NPU_PRE`、`ACLK_NPU_PRE` 均由 `CLK_NPU` 派生；
+- `ACLK_NPU` 是 `ACLK_NPU_PRE` 的下游 gate，`HCLK_NPU` 是 `HCLK_NPU_PRE` 的下游 gate。
+
+这意味着 overlay 的 `assigned-clocks = <&cru CLK_NPU>` 操作的是本地 CRU mux/总线时钟链，不是 SCMI compute clock。该 mux 带有向 parent 传播 rate 的能力，因此对它设置 assigned rate 不能简单理解为设置一个与其他时钟无关的固定输出值；其 parent 选择和 NPU PVTPLL 路径必须一起考虑。
+
+### 13.4 当前 overlay 的 600MHz 与驱动 OPP 控制对象不一致
+
+当前 overlay：
+
+- clock 列表第一项为 SCMI NPU clock；
+- vendor driver 的 `clks[0]` 用作主 NPU clock，devfreq/OPP 频率调整作用于该项；
+- `assigned-clocks` 却只设置本地 CRU `CLK_NPU = 600MHz`；
+- 没有显式给 SCMI NPU clock 设置 assigned rate。
+
+因此当前描述实际是：本地 CRU NPU 总线时钟被指定为 600MHz，而 compute clock 由 SCMI/固件路径另行管理。两者并不是同一个频率控制对象。
+
+RFC v8 的参考 DTS 分别设置 CRU `CLK_NPU` 和 SCMI NPU clock，并将 CRU 项放在 SCMI 项之前；作者说明顺序关系重要，避免后续写 CRU mux 时改变固件配置的父时钟。RFC 的 ROCK 3B 参考值为两项 200MHz，但它不是 Panther 的频率验收结果，不能直接照搬。
+
+**审计结论：当前 600MHz assigned rate 缺少 Panther 板级/固件/总线时序证据，不能标记为已验证的安全值；也不能仅凭 RFC 将它直接替换成 200MHz。** 在完成 Panther BL31 SCMI clock descriptor/rate table、CRU mux 当前 parent 和总线时钟约束的静态核对前，不设置新频率、不发送 RATE_SET。
+
+### 13.5 当前候选的最小处理建议
+
+1. 将 PD_NPU 的 `pm_qos` 从默认候选中移除，除非获得明确证据证明访问安全；尚未执行修改。
+2. 暂不把 `CLK_NPU=600MHz` 视为已验证值；也不擅自替换成 RFC 的 200MHz。
+3. 保留 SCMI NPU clock 作为 vendor driver `clks[0]` 和 devfreq/OPP 的控制对象这一既有设计，继续核实固件支持的 rate list 与 CRU mux parent。
+4. 不改实机、不应用 overlay、不启用 IOMMU、不调频、不发送 SCMI RATE_SET。
+
