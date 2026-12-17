@@ -3,8 +3,8 @@
 ## 当前迁移与验证状态（2026-12-17）
 
 - RKNPU driver-local 兼容修改已迁移至 [`njosd/rknpu-module`](https://github.com/njosd/rknpu-module)；迁移台账：[Panther RKNPU patch migration](https://github.com/njosd/rknpu-module/blob/work/migrate-panther-rknpu-patches-20261217/docs/development/panther-rknpu-patch-migration.md)。
-- NB #44 / Linux `6.1.194-legacy-rockchip64` 迁移基线构建已通过：[CI run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206)。A2b/A3 候选截至 driver commit `1d87cf3c8783cd00e41f67f685aa065282541ebc` 也已通过同一精确环境验收：[CI run 49992263462](https://github.com/njosd/panther-x2-armbian/actions/runs/49992263462)。复用了现有 NB #44 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
-- 已验证版本 `rknpu.ko` 的 SHA-256：`debd7599e3d1fa4f2811409e2c16e0361ca33b34675372069b71e11145157c6f`；AArch64 ELF、modinfo 与 vermagic 检查通过。构建证据：[Artifact 17086654263](https://github.com/njosd/panther-x2-armbian/actions/runs/49992263462/artifacts/17086654263)。之后新增的异步 submit/cleanup handoff 修复（driver commits `ccf08267`、`1a12fbd3`）尚待同一 NB 环境编译验收。
+- NB #44 / Linux `6.1.194-legacy-rockchip64` 最新 A2b/A3 候选已通过精确环境验收：[CI run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)，实际检出 driver head `886349fd6baa594f0d23661e3c5aa7b6558b1049`，包含异步 submit/cleanup handoff 修复。复用了现有 NB #44 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
+- 最新 `rknpu.ko` SHA-256：`db66dab5adee3f631d4ed9eac366c45d85be92a5e734ca0b2a3ec321606dc98a`；ELF64 AArch64、modinfo 与 vermagic 检查通过（`6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`）。构建证据：[Artifact 17086814744](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516/artifacts/17086814744)。
 - NB 构建实际编译了 `rknpu_devfreq.o`，因此旧 `0001-disable-devfreq` 补丁不是模块编译所必需；devfreq 运行时行为仍未验证，不据此宣称已安全启用。
 - A3b 已包含在本次目标内核模块构建中并通过编译/链接验证；实机加载、NPU probe、推理、timeout 与 soft-reset 恢复仍未验证。
 - 旧 0002/0003/0004 patch 与 GEM 兼容脚本已标记为 RETIRED DUPLICATE，仅保留作历史来源，不再应用/执行；0001 未迁移且不需要用于 NB 6.1.194 编译，devfreq 运行时仍未验证。历史报告中的引用仅作来源记录。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
@@ -16,7 +16,7 @@
 
 - 候选驱动分支：[work/rknpu-a2b-a3-minimal-recovery-20261217](https://github.com/njosd/rknpu-module/tree/work/rknpu-a2b-a3-minimal-recovery-20261217)，Draft PR [#3](https://github.com/njosd/rknpu-module/pull/3)。
 - 已实现候选改动：dispatch/reset gate 与队列入队/领取/IRQ 完成同步；保存并同步注册 IRQ；共用 reset-and-cancel 收尾路径，timeout 恢复可取消旧任务，用户手动 reset 仅在所有 core 空闲时接受；job 脱离和 IOMMU 引用释放后才开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout/cancel 结果及 fence 错误。
-- 截至 commit `1d87cf3c` 的候选源码已通过 NB 6.1.194 编译/链接；后续异步 submit/cleanup handoff 修复尚待编译验收。**静态生命周期复核仍在进行**，不代表运行时恢复已验证。
+- 最新候选 driver head `886349fd`（包含异步 submit/cleanup handoff 修复）已通过 NB 6.1.194 编译/链接验收：[run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)。**静态生命周期复核仍在进行**，不代表运行时恢复已验证。
 - reset/bypass/锁竞争或 IOMMU 重新 attach 失败时保持 fail-closed；设备端测试、模块加载和推理均留待集中实机阶段。
 
 ## 当前非实机工作清单（2026-12-17）
@@ -27,7 +27,7 @@
 |---|---|---|
 | A1 共享 IRQ 有效性检查 | **源码已迁入驱动仓库；NB 6.1.194 编译/链接通过** | 运行时 IRQ 行为留待集中实机验证；不再应用 Panther 旧 patch 0004。 |
 | A2a IOMMU domain 引用所有权 | **现有代码已有 per-job 一次性持有/释放标记** | 随 A2b 生命周期修复核对其 acquire/release 路径；不另做泛化重构。 |
-| A2b 单核 timeout/abort 生命周期 | **主候选已通过 NB 编译；异步 submit/cleanup handoff 追加修复待编译** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
+| A2b 单核 timeout/abort 生命周期 | **异步 submit/cleanup handoff 候选已通过 NB 编译；静态复核进行中** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
 | A3a 最小 dispatch freeze | **窄版 gate / dispatch_lock 已实现并通过 NB 编译；静态复核进行中** | 只保留单核必需的 claim-to-commit 同步；完整 recovery state machine 和泛化框架继续延期。 |
 | A3b reset/IOMMU fail-closed | **已有实现；NB 6.1.194 编译/链接通过** | 不重复源码审计；reset、IOMMU 恢复和失败保持冻结的运行时结果留待集中实机验证。 |
 | A4 同步/NONBLOCK 全面统一 | **延期，不是当前任务** | 只有出现具体单核必经缺陷才考虑最小局部修复。 |
@@ -36,7 +36,7 @@
 
 ### 当前已关闭与明确不做
 
-- NB 6.1.194 exact-header rknpu.ko 编译/链接验收已通过至 commit `1d87cf3c`；新追加的异步 handoff 修复需要再验收一次。不要重复构建已通过的旧 commit。
+- NB 6.1.194 exact-header rknpu.ko 编译/链接验收已通过至最新 driver head `886349fd`（run `49993600516`）；不要重复构建已通过的同一 commit。
 - 0002/0003/0004 与 GEM 兼容脚本为 **RETIRED DUPLICATES / PROVENANCE ONLY**；保留历史文件，不再应用或执行。
 - 0001 devfreq-disable patch 不属于 NB 编译依赖；devfreq runtime 未验证，不在当前补丁任务中恢复。
 - A2b 多核 peer-slot/peer-queue 专项修复、A3a 完整 recovery state machine、saved IRQ registry、泛化 dispatch-inflight 框架、A4 广泛 sync/NONBLOCK 重构均不在当前最小范围。
