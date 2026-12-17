@@ -16,7 +16,7 @@
 
 - 候选驱动分支：[work/rknpu-a2b-a3-minimal-recovery-20261217](https://github.com/njosd/rknpu-module/tree/work/rknpu-a2b-a3-minimal-recovery-20261217)，Draft PR [#3](https://github.com/njosd/rknpu-module/pull/3)。
 - 已实现候选改动：dispatch/reset gate 与队列入队/领取/IRQ 完成同步；保存并同步注册 IRQ；共用 reset-and-cancel 收尾路径，timeout 恢复可取消旧任务，用户手动 reset 仅在所有 core 空闲时接受；job 脱离和 IOMMU 引用释放后才开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout/cancel 结果及 fence 错误。
-- 最新候选 driver head `886349fd`（包含异步 submit/cleanup handoff 修复）已通过 NB 6.1.194 编译/链接验收：[run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)。**静态生命周期复核仍在进行**，不代表运行时恢复已验证。
+- 候选 driver head `886349fd`（包含异步 submit/cleanup handoff 修复）已通过 NB 6.1.194 编译/链接验收：[run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)。之后追加的 debugger reset 错误返回修复 commit `63d74ae6` 尚待编译验收。**静态生命周期复核仍在进行**，不代表运行时恢复已验证。
 - reset/bypass/锁竞争或 IOMMU 重新 attach 失败时保持 fail-closed；设备端测试、模块加载和推理均留待集中实机阶段。
 
 ## 当前非实机工作清单（2026-12-17）
@@ -27,7 +27,7 @@
 |---|---|---|
 | A1 共享 IRQ 有效性检查 | **源码已迁入驱动仓库；NB 6.1.194 编译/链接通过** | 运行时 IRQ 行为留待集中实机验证；不再应用 Panther 旧 patch 0004。 |
 | A2a IOMMU domain 引用所有权 | **现有代码已有 per-job 一次性持有/释放标记** | 随 A2b 生命周期修复核对其 acquire/release 路径；不另做泛化重构。 |
-| A2b 单核 timeout/abort 生命周期 | **异步 submit/cleanup handoff 候选已通过 NB 编译；静态复核进行中** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
+| A2b 单核 timeout/abort 生命周期 | **异步 submit/cleanup handoff 候选已通过 NB 编译；debugger reset 错误传播追加修复待编译** | 只复核 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
 | A3a 最小 dispatch freeze | **窄版 gate / dispatch_lock 已实现并通过 NB 编译；静态复核进行中** | 只保留单核必需的 claim-to-commit 同步；完整 recovery state machine 和泛化框架继续延期。 |
 | A3b reset/IOMMU fail-closed | **已有实现；NB 6.1.194 编译/链接通过** | 不重复源码审计；reset、IOMMU 恢复和失败保持冻结的运行时结果留待集中实机验证。 |
 | A4 同步/NONBLOCK 全面统一 | **延期，不是当前任务** | 只有出现具体单核必经缺陷才考虑最小局部修复。 |
