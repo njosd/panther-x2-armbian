@@ -224,6 +224,27 @@ jobs:
           grep -Fq 'complete_all(&entry->terminal_done);' rknpu/src/rknpu_job.c
           echo "Combined 0010+0011 patch applied; IRQ reference and quarantine terminal anchors verified."
 
+      - name: Apply A2b waiter and probe-readiness follow-up fixes
+        run: |
+          set -euxo pipefail
+          PATCH_B64="$GITHUB_WORKSPACE/patches/rknpu/0012-a2b-waiter-and-probe-readiness.patch.xz.b64"
+          PATCH_XZ="$RUNNER_TEMP/0012-a2b-waiter-and-probe-readiness.patch.xz"
+          PATCH="$RUNNER_TEMP/0012-a2b-waiter-and-probe-readiness.patch"
+          test -s "$PATCH_B64"
+          base64 --decode "$PATCH_B64" > "$PATCH_XZ"
+          python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
+          echo "6f27c1d5aa6f82a0aabfc8aa618d1a152712001941bdbef85891d8424a6fb801  $PATCH" | sha256sum --check
+          git -C rknpu apply --recount --check "$PATCH"
+          git -C rknpu apply --recount "$PATCH"
+          git -C rknpu diff --check
+          grep -Fq 'READ_ONCE(job->flags) & RKNPU_JOB_DONE' rknpu/src/rknpu_job.c
+          grep -Fq 'WRITE_ONCE(job->flags, READ_ONCE(job->flags) | RKNPU_JOB_DONE)' rknpu/src/rknpu_job.c
+          grep -Fq 'bool probe_ready;' rknpu/src/include/rknpu_drv.h
+          grep -Fq 'smp_store_release(&rknpu_dev->probe_ready, true);' rknpu/src/rknpu_drv.c
+          grep -Fq 'smp_load_acquire(&rknpu_dev->probe_ready)' rknpu/src/rknpu_drv.c
+          grep -Fq 'smp_load_acquire(&rknpu_dev->probe_ready)' rknpu/src/rknpu_job.c
+          echo "A2b waiter and probe-readiness follow-up applied; all anchors verified."
+
       - name: Inventory A2b lifecycle ownership-sensitive paths
         run: |
           set -euxo pipefail
