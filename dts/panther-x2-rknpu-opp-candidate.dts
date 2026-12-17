@@ -22,8 +22,8 @@
  * and vdd_npu. This candidate has not yet been applied to hardware.
  */
 
-/dts-v1/;
-/plugin/;
+ /dts-v1/;
+ /plugin/;
 
 #include <dt-bindings/clock/rk3568-cru.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -34,6 +34,9 @@
 	fragment@0 {
 		target = <&power>;
 		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
 			pd_npu: power-domain@6 {
 				reg = <RK3568_PD_NPU>;
 				clocks = <&cru ACLK_NPU_PRE>,
@@ -48,6 +51,9 @@
 	fragment@1 {
 		target-path = "/";
 		__overlay__ {
+			#address-cells = <2>;
+			#size-cells = <2>;
+
 			npu_opp_table: npu-opp-table {
 				compatible = "operating-points-v2";
 
