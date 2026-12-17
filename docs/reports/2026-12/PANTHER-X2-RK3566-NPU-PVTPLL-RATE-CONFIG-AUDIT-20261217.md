@@ -34,7 +34,7 @@ NPU rate/config table：
 
 | 目标频率 | BL31 内部配置值 | 寄存器配置解释 |
 |---:|---:|---|
-| 1000 MHz（表内另有，当前不作为本轮 OPP 目标） | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
+| 1000 MHz（保留 OPP 节点但初始禁用） | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 900 MHz | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 800 MHz | `0xb3` | PVTPLL ring-length selector = 22；oscillator enable/start 置位 |
 | 700 MHz | `0xdb` | PVTPLL ring-length selector = 27；oscillator enable/start 置位 |
@@ -124,12 +124,13 @@ Run #177 DTBO 仍有实际频率表差异：
 
 ## 8. 后续最小步骤
 
-1. 修正 OPP 设计认知：把这些 hex 保留在固件审计记录中，不写入 DTS OPP 属性。
-2. 只调整 OPP 频率节点设计，使 200/300/400/600/700/800/900 MHz 的频率与 BL31 支持列表一致；明确 297 → 300 MHz 的改动。
-3. 不因 297/300 MHz 的表面差异立即改频点；保留 vendor DTS 的 297 MHz 作为候选，后续只核实 SCMI 请求值与 get_rate 返回值的映射。
-4. 另行依据 regulator/供电证据收敛 `opp-microvolt`，不从 PVTPLL config byte 推导电压。
-5. 最终 DTS/overlay 改动完成后再运行一次针对性 overlay CI；不重跑已经通过的模块编译。
-6. 在用户明确授权前，不发送 RATE_SET、不加载模块、不应用 overlay、不在 Panther 实机执行调频。
+1. 把这些 hex 保留在固件审计记录中，不写入 DTS OPP 属性。
+2. 当前运行档位继续按 200/297（或 300）/400/600/700/800/900 MHz 收敛；1000 MHz OPP 节点保留，但初始设置 `status = "disabled"`，不纳入当前运行档位。
+3. 1000 MHz 在 BL31 内部表中有精确项（配置字节 `0xb3`），但固件表项存在不等于 Panther X2 已验证可运行，不能据此启用。
+4. 不因 297/300 MHz 的表面差异立即改频点；保留 vendor DTS 的 297 MHz 作为候选，后续只核实 SCMI 请求值与 get_rate 返回值的映射。
+5. 另行依据 regulator/供电证据收敛 `opp-microvolt`，不从 PVTPLL config byte 推导电压；当前参考 L0 候选表和 Panther `vdd_npu` regulator 约束，见同目录 NB 6.1.194 RKNPU DTBO CI 审计报告。
+6. 最终 DTS/overlay 改动完成后再运行一次针对性 overlay CI；不重跑已经通过的模块编译。
+7. 在用户明确授权前，不发送 RATE_SET、不加载模块、不应用 overlay、不在 Panther 实机执行调频。
 
 ## 9. 参考
 
