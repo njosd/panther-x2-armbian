@@ -25,6 +25,7 @@ function panther_x2_npu_build_and_package() {
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
   command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to validate the NPU overlay against the selected Panther X2 DTB"
   command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is required to verify the built module vermagic"
+  command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to compose the NPU overlay set"
   command -v fdtget >/dev/null 2>&1 || exit_with_error "fdtget is required to verify the merged NPU device tree"
 
   if [[ ! -d "${npu_source_dir}/.git" ]]; then
