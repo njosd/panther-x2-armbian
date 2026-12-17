@@ -47,8 +47,10 @@ Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一�
 - 开发分支：`work/a3b-iommu-fail-closed-20261217`。
 - PR 状态：Draft / Open / 未合并。
 - 补丁包括 IOMMU 域状态检查与失败关闭、软复位期间域切换串行化、Job domain reference ownership 保护，以及同步 PC 模式错误码保留。
-- 源码级审查已完成初步检查；CI 编译结果待确认；Panther X2 实机运行时验证尚未完成。
-- 在 CI 和后续审查完成前，不合并 PR，不部署到实机。
+- **CI：已通过一次 edge 构建**（run [49967415976](https://github.com/njosd/rknpu-module/actions/runs/49967415976)），成功编译并上传 `rknpu.ko`。该次实际使用 DietPi `7.3.8-edge-rockchip64` headers，不能代表 Panther X2 当前 `6.1.194` 或目标 `6.18` 基线兼容性。
+- 驱动专项审查记录：[A3b IOMMU fail-closed review](https://github.com/njosd/rknpu-module/blob/work/a3b-iommu-fail-closed-20261217/docs/development/a3b-iommu-fail-closed-review.md)。
+- 当前阶段：源码初审完成、edge 构建通过；目标内核基线编译和 Panther X2 实机运行时验证待完成。
+- 保持 Draft，不合并、不部署到实机，直至目标基线及后续审查完成。
 
 ## 6. 统一验收原则
 
