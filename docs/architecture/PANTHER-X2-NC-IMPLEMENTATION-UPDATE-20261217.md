@@ -11,6 +11,7 @@
 - NPU artifact 独立版本字段 N 在缓存查找前加入；输入摘要包含固定 Armbian commit、RKNPU commit、overlay blob、extension、构建脚本、Debian control、架构、编译器身份和 make/cpp/dtc 版本。
 - Armbian 固定版本只要求 artifact_map_packages[id]=package-name；框架随后自动生成 artifact_map_debs 与 reversioned map。无需手工写第二张 deb 映射表。
 - NPU 模块和 DTBO 由同一次 Armbian kernel tree 构建，生成独立 NPU deb；包内带 .config、Module.symvers、源码和工具链 provenance。
+- 构建脚本会用 fdtoverlay 将 DTBO 临时叠加到本次构建选定的 Panther X2 base DTB，检查 overlay fixups/符号引用；只生成临时验证 DTB，不修改基础 DTB，也不写入启动配置。
 - NPU deb 不自动安装进基础 rootfs，不自动加载模块，也不自动应用 DT overlay。
 - NPU 开启仍被 workflow guard 拦截。未完成 CI 包构建、缓存 hit/miss、分离/整合交付验证前，不移除 guard。
 
@@ -20,11 +21,12 @@
 - 每次 NPU 构建前先执行 RKNPU Makefile 的 clean，避免复用 source cache 中残留的模块或 DTBO。
 - 除模块 vermagic 外，还要求 kernel tree 的 kernelrelease 与 Armbian 的 kernel_version_family 完全一致，避免模块安装目录和实际 vermagic 不一致。
 - RKNPU repo、commit、overlay 路径和 blob 身份统一由 extension 常量提供，构建脚本不再维护重复的硬编码副本。
+- RKNPU Makefile 的 all/clean/dtbo 目标及 Kbuild 的 rknpu.ko 输出路径已静态核对；尚未在 Armbian runner 上实际编译。
 
 ## 未验证事项
 
 1. staging regression test 已扩展到 opt-in package ID 注册，但尚未由 Actions 执行。
-2. 尚无 NPU-enabled Armbian kernel artifact 的实际构建结果。
+2. 尚无 NPU-enabled Armbian kernel artifact 的实际构建结果；因此 fdtoverlay 对选定 base DTB 的兼容性检查也尚未执行。
 3. 尚未验证 NPU deb 的生成、包内容、依赖、安装/卸载和 cache hit/miss。
 4. separate / bundle 交付尚未实现。
 5. RKNN Runtime 不包含在当前 NPU deb；BL31/SCMI PVTPLL 配置也不在本次包内。
