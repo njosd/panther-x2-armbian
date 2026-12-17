@@ -234,6 +234,12 @@ jobs:
           base64 --decode "$PATCH_B64" > "$PATCH_XZ"
           python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
           echo "225ddb2bce657342f8042ceb89587afdd9ea85f00239cba5844ac4563b402af6  $PATCH" | sha256sum --check
+          echo "===== PRE-0012 SOURCE DIAGNOSTICS ====="
+          sha256sum rknpu/src/include/rknpu_drv.h rknpu/src/rknpu_drv.c rknpu/src/rknpu_job.c
+          sed -n "155,180p" rknpu/src/include/rknpu_drv.h
+          grep -nE "probe_ready|soft_reseting|bypass_irq_handler|bypass_soft_reset" rknpu/src/include/rknpu_drv.h || true
+          git -C rknpu diff -- src/include/rknpu_drv.h src/rknpu_drv.c src/rknpu_job.c
+          echo "===== END PRE-0012 SOURCE DIAGNOSTICS ====="
           git -C rknpu apply --recount --check "$PATCH"
           git -C rknpu apply --recount "$PATCH"
           git -C rknpu diff --check
