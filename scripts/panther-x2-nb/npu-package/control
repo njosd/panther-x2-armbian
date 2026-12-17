@@ -5,8 +5,9 @@ Section: kernel
 Priority: optional
 Maintainer: @MAINTAINER@ <@MAINTAINER_MAIL@>
 Depends: @IMAGE_PACKAGE@ (= @VERSION@)
-Description: Panther X2 Rockchip NPU kernel module and device-tree overlay
+Description: Panther X2 Rockchip NPU kernel module and candidate device-tree overlay
  This package contains the RKNPU kernel module built against the exact
  Armbian kernel artifact identified by @KERNEL_VERSION_FAMILY@.
  The DT overlay is installed as a data file only; it is not enabled or
- applied automatically.
+ applied automatically. Its OPP voltages are reference candidates, not
+ Panther X2 validated production operating points. See package documentation.
