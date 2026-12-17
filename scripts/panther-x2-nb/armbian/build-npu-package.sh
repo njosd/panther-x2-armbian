@@ -107,7 +107,7 @@ function panther_x2_npu_build_and_package() {
   npu_base_dtb_sha256="$(sha256sum "$npu_base_dtb" | cut -d' ' -f1)"
   npu_validation_dtb_sha256="$(sha256sum "$npu_overlay_validation_output" | cut -d' ' -f1)"
   rm -f "$npu_overlay_validation_output"
-  display_alert "Panther X2 NPU overlay validation" "Base -> IOMMU -> OPP applied to ${BOOT_FDT_FILE}" "info"
+  display_alert "Panther X2 NPU overlay validation" "Base Resource -> IOMMU -> OPP applied to ${BOOT_FDT_FILE}" "info"
 
   local npu_expected_release npu_actual_vermagic npu_toolchain_version npu_host_tools_version
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
