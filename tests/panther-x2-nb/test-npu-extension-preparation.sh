@@ -26,6 +26,11 @@ grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="8be8d4ad3885b0480a5aae4619392fff89230698"' 
 grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'does not select the RK3568 IOMMU v2 driver' "$NPU_BUILDER"
+grep -Fq 'does not reference the OPP table' "$NPU_BUILDER"
 ! grep -Eq 'PANTHER_NPU_OVERLAY_PATH|PANTHER_NPU_OVERLAY_BLOB|rk3566-rknpu\.dtbo' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh" "$NPU_BUILDER"
 
 make_fixture() {
