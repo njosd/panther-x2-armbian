@@ -12,9 +12,9 @@
  * hardware/vendor-data confirmation. Do not add assigned-clock-rates until
  * that review is complete.
  *
- * SCMI clock provider index 2 is a provisional mapping based on the observed
- * clk_scmi_npu registration; confirm against the target firmware's SCMI clock
- * inventory before any runtime use.
+ * SCMI clock provider index 2 is SCMI_CLK_NPU in the documented RK3568 SCMI
+ * clock map. The pinned 6.1.194 header lacks that symbolic alias, so use 2.
+ * Runtime clock-rate programming remains intentionally absent.
  */
 
 / {
@@ -39,7 +39,6 @@
 			 <&cru HCLK_NPU>;
 		clock-names = "scmi_clk", "clk", "aclk", "hclk";
 
-		assigned-clocks = <&cru CLK_NPU>;
 
 		resets = <&cru SRST_A_NPU>,
 			 <&cru SRST_H_NPU>;
