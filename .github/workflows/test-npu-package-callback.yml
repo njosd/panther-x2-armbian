@@ -80,7 +80,7 @@ jobs:
             echo "KERNEL_HEADERS_ROOT=$KERNEL_HEADERS_ROOT"
             echo "BASE_DTB=$BASE_DTB"
             echo "COMBINED_DTB=$COMBINED_DTB"
-            sha256sum "$BASE_DTB" "$COMBINED_DTB"
+            sha256sum "$BASE_DTB"
           } | tee "$RUNNER_TEMP/package-inputs.txt"
           {
             echo "KERNEL_HEADERS_ROOT=$KERNEL_HEADERS_ROOT"
