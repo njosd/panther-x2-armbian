@@ -455,3 +455,21 @@ RFC v8 的参考 DTS 分别设置 CRU `CLK_NPU` 和 SCMI NPU clock，并将 CRU 
 3. 保留 SCMI NPU clock 作为 vendor driver `clks[0]` 和 devfreq/OPP 的控制对象这一既有设计，继续核实固件支持的 rate list 与 CRU mux parent。
 4. 不改实机、不应用 overlay、不启用 IOMMU、不调频、不发送 SCMI RATE_SET。
 
+
+
+### 13.6 与既有 BL31 / Runtime 证据的边界校准
+
+本次时钟树核对不重做既有 BL31 反汇编和实机被动 trace。仓库中已有以下记录，应作为当前基线：
+
+- `docs/PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md`：活动 BL31 的 SCMI 描述表中 NPU 为 clock ID 2；固件描述 12 个频点，100 MHz 至 1.2 GHz；存在 NPU get_rate / set_rate / set_status callback；set_status 是 no-op success；set_rate 静态路径进入 NPU PVTPLL/CRU 配置逻辑。
+- `docs/RKNPU-SCMI-RUNTIME-TRACE-2026-12-14.md`：实机被动 trace 已确认 ID 2 的 CLOCK_RATE_GET 成功返回 594 MHz。该值是固件报告值，不是独立频率测量。
+- `docs/PANTHER-X2-NPU-POWER-CLOCK-PATH-AUDIT-2026-12-14.md`：当前 live CCF 曾报告本地 `clk_npu` 的 parent 为 `clk_npu_pre_ndft`，再经 `clk_npu_src` 到 NPLL；固定 NB clock provider 中未找到 `npu_pvtpll_out` 对应 provider。不得把该名称直接等同于 `clk_npu_pvtpll` 或 SCMI clock。
+- `docs/reports/2026-12/PANTHER-X2-RKNPU-0.9.8-DRIVER-LOAD-AND-DEVFREQ-STATUS-20261214.md`：当前 Panther 候选构建显式使用 `RKNPU_NO_DEVFREQ`，因此 devfreq 自动调频路径当前未启用。
+
+因此，13.4 节所述“devfreq/OPP 对 clks[0] 的控制”是驱动源码中 devfreq 启用时的控制关系，不代表当前候选构建正在自动调频。当前仍应区分：
+- `clks[0]` 是 SCMI NPU clock，驱动读取/准备该 clock；
+- 当前候选没有 devfreq 自动发起 OPP rate change；
+- BL31 的 NPU RATE_SET 代码路径已静态确认，但从未在实机主动触发；
+- SCMI set_status no-op 不应被当作硬件时钟启停成功的证据。
+
+以上既有测试和反汇编不重复执行。后续重点转为候选 overlay 的最小静态修正与离线构建闭环；频率写操作仍保持禁止。
