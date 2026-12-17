@@ -33,13 +33,21 @@
 - Overlay DTS：`dts/rk3566-rknpu-overlay.dts`。
 - Overlay Git blob：`6df72cfbe6216dfa850925aa8f1e82c734e720df`。
 - 独立版本字段：`N`，在 Armbian `artifact_kernel_version_parts` hook 中、缓存查找前生成。
-- 摘要输入包括固定 Armbian framework commit、RKNPU commit、overlay blob、extension 文件、构建脚本、Debian control、目标架构和编译器身份；文件摘要不依赖 runner 工作目录路径。
+- 摘要输入包括固定 Armbian framework commit、RKNPU commit、overlay blob、extension 文件、构建脚本、Debian control、目标架构、编译器身份和 make/cpp/dtc 版本；文件摘要不依赖 runner 工作目录路径。
 - `artifact_kernel_extra_packages` 注册唯一附加包 ID：`panther-x2-npu`。
 - `pre_package_kernel_headers` 要求 `KERNEL_HAS_WORKING_HEADERS=yes`，并检查本次 `kernel_work_dir/.config` 和 `Module.symvers`。
 - GCC 模式显式传入 Armbian `KERNEL_COMPILER`；Clang 模式传入 `CC=clang LLVM=1 CROSS_COMPILE=`。
 - 模块和 DTBO 使用同一内核源码树；模块构建后检查 vermagic 的 release 部分与该内核树的 `kernelrelease` 一致。
 - NPU 包通过 Armbian `create_kernel_deb` 生成，不另建 Debian 打包体系。
-- 包内 `NPU-BUILD-PROVENANCE.txt` 记录 Armbian framework commit、kernel source commit/release、架构、编译器、最终 `.config` SHA-256、`Module.symvers` SHA-256、RKNPU commit、overlay blob 和模块 vermagic。
+- 包内 `NPU-BUILD-PROVENANCE.txt` 记录 Armbian framework commit、kernel source commit/release、架构、编译器、host build tools、最终 `.config` SHA-256、`Module.symvers` SHA-256、RKNPU commit、overlay blob 和模块 vermagic。
+
+## BL31 PVTPLL 配置与 DTS OPP 的边界
+
+- `0xb3`、`0xdb`、`0xfb`、`0x00` 是 BL31/SCMI `set_rate` 路径使用的 NPU PVTPLL 配置值，写入 `GRF_NPUPVTPLL_CON0`（`0xfdc60740`）；它们不是 DTS 的 `opp-microvolt` 或 `opp-level` 值。
+- 当前静态整理的频率映射为：900/800 MHz 使用 `0xb3`，700 MHz 使用 `0xdb`，600 MHz 使用 `0xfb`，400/297/200 MHz 使用 `0x00`。这些值涉及高 16 位写使能及 PVTPLL ring-length/oscillator 配置；TRM 对 ring-length 的文字说明存在不一致，不能把寄存器位解释直接当作实机稳定性证明。
+- 当前固定 overlay DTS 自身提供 200、297、400、600、700、800、900 MHz OPP；1000 MHz 项保持 disabled。DTS OPP 的电压候选值与 BL31 PVTPLL 配置是两层不同机制。
+- 本次 NPU deb 只包含 RKNPU kernel module 和 DT overlay，不修改或打包 BL31/SCMI 固件。因此不能把上述 PVTPLL 映射描述为已随本次 NPU deb 交付。
+- Panther X2 实机上的 PVTPLL 稳定性、电压裕量及完整动态调频行为仍未验证。
 
 ## 基础镜像隔离
 
@@ -59,9 +67,9 @@ kernel release 的 `/lib/modules/<release>/updates/rknpu.ko`。包脚本只执�
 2. 尚未完成 NC/NB NPU 开启路径的真实 Armbian CI 构建。
 3. 尚未验证附加 deb 在 Armbian artifact cache hit / miss 两条路径均正确生成、缓存和输出。
 4. 尚未验证 Debian 包的最终内容、依赖关系、安装/卸载和 depmod 行为。
-5. 尚未对 RK3566 实机进行模块加载、NPU probe、IOMMU、PM runtime、OPP、时钟、电源域或推理验证。
+5. 尚未对 RK3566 实机进行模块加载、NPU probe、IOMMU、PM runtime、OPP、时钟、电源域、PVTPLL 或推理验证。
 6. `separate` / `bundle` 交付选择仍未实现；当前 workflow 中 NPU 开启仍 fail-closed。
-7. RKNN Runtime 不包含在本次包内。
+7. RKNN Runtime 和 BL31/SCMI 固件不包含在本次包内。
 
 ## 下一步
 
