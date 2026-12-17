@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Panther X2 minimal RKNPU DTS candidate for the pinned Linux 6.1.194 tree.
+ *
+ * This is an offline research fragment. It is appended to a disposable copy
+ * of rk3566-panther-x2.dts for compilation; it is not an overlay and is not
+ * intended for deployment.
+ *
+ * OPP entries are deliberately absent: frequency/voltage pairs are pending
+ * hardware/vendor-data confirmation. Do not add assigned-clock-rates until
+ * that review is complete.
+ *
+ * SCMI clock provider index 2 is a provisional mapping based on the observed
+ * clk_scmi_npu registration; confirm against the target firmware's SCMI clock
+ * inventory before any runtime use.
+ */
+
+/ {
+	npu_opp_table: npu-opp-table {
+		compatible = "operating-points-v2";
+
+		/*
+		 * TODO(research): Add only verified opp-hz and opp-microvolt
+		 * entries. Empty by design in this compile-only candidate.
+		 */
+	};
+
+	npu: npu@fde40000 {
+		compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";
+		reg = <0x00 0xfde40000 0x00 0x10000>;
+		interrupts = <GIC_SPI 151 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "npu_irq";
+
+		clocks = <&scmi_clk 2>,
+			 <&cru CLK_NPU>,
+			 <&cru ACLK_NPU>,
+			 <&cru HCLK_NPU>;
+		clock-names = "scmi_clk", "clk", "aclk", "hclk";
+
+		assigned-clocks = <&cru CLK_NPU>;
+
+		resets = <&cru SRST_A_NPU>,
+			 <&cru SRST_H_NPU>;
+		reset-names = "srst_a", "srst_h";
+
+		power-domains = <&power RK3568_PD_NPU>;
+		operating-points-v2 = <&npu_opp_table>;
+		rknpu-supply = <&vdd_npu>;
+
+		status = "okay";
+	};
+};
+
+&power {
+	power-domain@RK3568_PD_NPU {
+		reg = <RK3568_PD_NPU>;
+		clocks = <&cru ACLK_NPU_PRE>,
+			 <&cru HCLK_NPU_PRE>,
+			 <&cru PCLK_NPU_PRE>;
+		pm_qos = <&qos_npu>;
+		#power-domain-cells = <0>;
+	};
+};
