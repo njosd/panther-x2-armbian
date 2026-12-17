@@ -1,0 +1,239 @@
+# Panther X2 RK3566 NPU 通用平台差距审计（2026-12-17）
+
+## 1. 审计目的与边界
+
+本报告回答：现有 Panther X2（RK3566）距离可复用、可维护的通用 NPU 平台还有哪些差距；哪些差距需要通过 U-Boot/固件、设备树、Linux 平台层、RKNPU 驱动或 RKNN Runtime 补齐；按什么顺序推进。
+
+本轮仅审查现有仓库文件、候选源码、历史报告、已知 Actions 记录和设备历史日志。未访问设备，未安装/加载模块，未应用 overlay，未修改 U-Boot、固件、内核或设备树，未发送 SCMI RATE_SET，未运行推理。
+
+结论分为：
+- **已验证**：有明确的历史实机记录或精确构建/CI 结果。
+- **源码确认**：从指定版本源码/配置静态确认，尚不等同实机运行验证。
+- **待验证**：当前缺少能闭环证明的证据。
+- **风险线索**：发现可能影响正确性的实现方式，需针对性核实，不直接等同已确认缺陷。
+
+审计对象：
+- Panther NB #44 / Linux 6.1.194，内核源码 commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`。
+- RKNPU driver 0.9.8，候选分支 `work/rknpu-a2b-a3-minimal-recovery-20261217`。
+- Panther 候选设备树 overlay `dts/rk3566-rknpu-overlay.dts`。
+- 未来目标 Linux 6.18：必须作为独立兼容性关卡，不能用 6.1.194 的编译结果替代。
+
+## 2. 总体结论
+
+**目前已有可工作的 RK3566 NPU 驱动/Runtime 历史基础，但还不能称为完整、标准化、可复用的平台支持。**
+
+差距主要集中在：
+
+1. **设备树闭环尚未完成**：NB #44 默认 Panther DTB 缺少 NPU device node、NPU OPP table 和 NPU power-domain 子节点。候选 overlay 已补充这些资源，但精确 NB #44 base DTB + overlay 的 Actions 验收尚无通过证据，且未在实机应用。
+2. **IOMMU 选择有明确的历史技术依据，但需要把 DMA 路径审清楚**：驱动仓库 README 记录 RK3566 IOMMU v2 页表可能被分配到 4GB 以上而导致总线错误，因此当前采用 non-IOMMU。这个设计不是天然“不标准”；关键是 non-IOMMU 下 DMA mask、DMA mapping、cache sync 和 buffer lifetime 必须遵守 DMA API 语义。
+3. **DMA 路径存在需要优先核实的静态风险点**：RK356x 配置声明 32-bit DMA mask；该 mask 明确传给 DRM fake device，但 probe 中未检索到对真实 platform device 显式调用 `dma_set_mask_and_coherent()` 的路径。另有 non-contiguous GEM sync 路径以 `sg_phys()` 作为 `dma_sync_single_range_*` 的 DMA handle。是否安全取决于该设备的 DMA ops/映射关系，不能仅凭当前代码断言正确。应作为下一轮最小定向审计重点。
+4. **驱动生命周期候选已有精确 6.1.194 编译验收，但运行时尚未验收**：A1–A3 的编译证据不能证明真实 IRQ、reset、IOMMU、timeout 和恢复行为。
+5. **RKNN Runtime 真实模型基础路径曾成功，但完整输入/输出语义不完整**：历史 MobileNet V1 推理均依赖 DRM NULL shim；INT8 量化参数、真实图片预处理、输出数值正确性和无 shim 原生初始化未完成。
+6. **U-Boot 暂无升级依据**：现有启动链已能启动 Panther X2 并运行 Linux/NPU 历史验证环境；目前没有证据表明 U-Boot 阻止 NPU 节点枚举或 Runtime 使用。NPU 时钟控制的主要未决点落在 BL31/SCMI 与 Linux clock/power 描述，而不是已证明的 U-Boot 缺陷。应先保留当前 U-Boot，待固件/启动链证据指出具体限制后再评估升级。
+7. **6.18 仍是未验收目标**：当前驱动候选和 overlay 的 NB #44 证据属于 6.1.194。未来 6.18 必须独立检查内核 API、DRM、DMA/IOMMU、devfreq、DT binding 和构建 ABI。
+
+因此当前不应直接升级 U-Boot，也不应立即启用 IOMMU 或大改驱动。最近的高价值工作是完成 overlay 构建闭环，并针对 DMA mask/cache-sync 做一次范围受控的源码核对。
+
+## 3. 分层差距矩阵
+
+| 层次 | 当前证据/状态 | 判定 | 必要工作 |
+|---|---|---|---|
+| U-Boot/SPL | Panther 当前启动链已有可启动记录；未发现 NPU 相关启动失败证据 | **暂不需要升级；NPU 专项待验证** | 仅核实当前 U-Boot 版本、启动介质/DTB 传递、固件交接；若无具体阻断，不升级 |
+| BL31/SCMI | 历史实机 CLOCK_RATE_GET 曾返回 594MHz；源码有 NPU RATE_SET 实现；未实际发送 RATE_SET；set_status callback 为 no-op success | **部分符合** | 审核固件 descriptor/index 与 overlay 一致性；未来授权后再做受控运行时验证 |
+| NB #44 基础 DTB | 有 SCMI clock provider、PMU power controller、qos_npu、vdd_npu；缺 NPU node、OPP、NPU power-domain 子节点 | **不完整（源码确认）** | 使用候选 overlay 或等价板级 DTS 补齐 |
+| 候选 overlay | 已声明 NPU reg/IRQ/clocks/resets/power-domain/OPP/regulator；SCMI NPU index=2；IOMMU 节点 disabled | **静态具备主要资源，编译与实机应用未闭环** | 先完成 exact-base DTB + overlay CI；检查 clocks/OPP/regulator/domain phandle 和最终合成 DT |
+| Linux DMA/IOMMU | 当前选 non-IOMMU；README 记录 RK3566 IOMMU v2 页表 4GB 限制；驱动调用 DMA API，但部分 sync 地址语义需核查 | **部分符合，有高优先级待核实项** | 定向审查真实 device DMA mask、fake_dev、SG DMA address、cache sync、reserved memory 与错误释放 |
+| RKNPU probe/资源生命周期 | 能读取 DT、获取 reset/clock/regulator、映射寄存器、注册 IRQ、power on；devfreq init 返回值未由 probe 检查 | **部分符合** | 不扩展重构；将 probe 成功与 devfreq 注册状态分开；核实设备资源绑定 |
+| RKNPU A1–A3 | 候选代码已编译通过到已记录的特定提交；新提交应以对应 CI 精确确认 | **编译部分已验收，运行时未验收** | 保留当前冻结范围；不重开已收敛的 recovery 设计 |
+| DRM/GEM | 使用 DMA API、SG table、vmap、DMA sync；non-contiguous 路径含 fake device 和 sg_phys 组合 | **需针对性核查** | 只处理可证明的 DMA API 语义错误，不做泛化重构 |
+| RKNN Runtime | Runtime 2.3.2、driver 0.9.8；真实 MobileNet V1 基础推理曾成功但依赖 shim | **基础路径部分验证** | 完成无 shim 初始化、tensor 属性/量化参数、真实图像输入输出正确性 |
+| 多应用复用 | 尚无第二个应用的共享验收记录 | **未验证** | Runtime/驱动稳定后用第二个独立 RKNN 模型或应用验证接口复用；不为 Immich 定制内核 API |
+| Linux 6.18 | 无对应 Panther 精确构建和运行验收 | **未验证** | 6.1.194 阶段收敛后独立建立 6.18 CI/DT/driver gate |
+| 正式交付 | NC 唯一 Armbian-native 构建入口的 ABI/包集成仍未完成 | **未完成** | 最后整合 driver、DT overlay、headers/config/symvers/provenance 和 Debian 包 |
+
+## 4. 设备树与固件审计
+
+### 4.1 NB #44 默认设备树
+
+既有审查记录确认，NB #44 使用的 Panther 基础 DTS 经 `rk3566.dtsi` 等公共 DTSI 引入：
+- SCMI clock provider；
+- PMU power controller；
+- `qos_npu`；
+- NPU regulator `vdd_npu`（板级基础 DTS 已设置 `regulator-always-on`）。
+
+但基础 DTS 没有：
+- NPU device node；
+- NPU OPP table；
+- NPU power-domain 子节点。
+
+所以默认 DTB 本身不足以让当前候选驱动按完整 NPU 资源集合 probe。模块编译成功不等于设备能成功绑定。
+
+### 4.2 候选 overlay 内容
+
+当前候选 `rk3566-rknpu-overlay.dts` 主要声明：
+- NPU 地址 `0xfde40000`、大小 `0x10000`；
+- SPI IRQ 151，level-high；
+- clocks：SCMI NPU、CLK_NPU、ACLK_NPU、HCLK_NPU；
+- clock-names：`scmi_clk`、`clk`、`aclk`、`hclk`；
+- assigned local clock rate 600MHz；
+- 两项 reset：`srst_a`、`srst_h`；
+- NPU power domain；
+- OPP：200/297/400/600/700/800MHz；
+- `rknpu-supply = <&vdd_npu>`；
+- IOMMU 节点存在但状态为 disabled。
+
+基础 DTS 已有的 `vdd_npu` 被 overlay 再次设置 `regulator-always-on`，属于重复声明；并非基础树缺少 regulator。
+
+SCMI NPU clock index 在候选 overlay 中定义为 2，依据是活动 BL31 SCMI descriptor 的 CPU=0、GPU=1、NPU=2、DDR=3 顺序。这个 index 应继续由固件源码证据维持，不要仅凭设备运行时读到的频率推断。
+
+### 4.3 overlay 当前验收状态
+
+Panther workflow 已加入：
+- 构建精确 NB #44 Panther base DTB；
+- 检查 `cru`、`power`、`vdd_npu`、`scmi_clk`、`qos_npu` symbols；
+- 预处理并编译 overlay；
+- 检查 `__fixups__`；
+- 上传 base DTB、DTBO 和 SHA256。
+
+但本轮检查的 PR #14 相关 Actions run 49980997906 在 `Prepare kernel host build tools` 步骤失败，错误为 headers package 中没有 `scripts/mod/modpost` 对应 make target。后续 module build 被跳过。该 run 没有完成 overlay 编译步骤，因此**不能作为 overlay 通过或失败的证据**。需要修复/调整 CI 的 host-tool 构建步骤后，才有资格判断 overlay 构建结果；不应重复已通过的旧模块构建。
+
+### 4.4 U-Boot 是否升级
+
+当前没有证据证明 U-Boot/SPL 是 NPU 支持缺失的原因：
+- 现有启动链可以启动 Panther X2；
+- NPU 设备节点缺失来自 NB #44 默认 DTS，而不是已证明的 U-Boot DT 传递错误；
+- NPU SCMI clock 控制的待决事项集中在 BL31 descriptor/callback 与 Linux clock provider/OPP 使用关系；
+- 尚未发现 U-Boot 对 NPU 资源初始化或 NPU 固件加载存在必需但缺失的环节。
+
+结论：**先不升级 U-Boot**。在确认当前 U-Boot 版本、启动脚本实际选用的 DTB/overlay 机制，以及 BL31 交接信息之前，不应做版本升级试验。若后续发现 U-Boot 不能正确传递最终 DTB、不能加载必需固件或存在明确启动兼容性缺陷，再单独制定升级方案。
+
+## 5. DMA / IOMMU / 内存管理审计
+
+### 5.1 IOMMU 关闭的理由
+
+驱动仓库 README 记录了 RK3566 IOMMU v2 的一个已知限制：IOMMU 页表可能分配在 4GB 以上，而对应硬件无法访问该区域；README 指向内核 `rockchip-iommu` 页表分配路径，并记录曾用 `mem=3840M` 作为规避方法。当前候选因此选择 IOMMU disabled、non-IOMMU DMA 模式。
+
+这是一项具体的平台兼容性取舍，不应简单判定为“不符合 Linux 标准”。Linux DMA API 本身支持没有 IOMMU 的设备；关键在于设备 DMA 地址和 cache ownership 必须正确。
+
+上述 4GB 限制目前属于驱动项目 README 记录的已知问题，本轮没有独立重现，也没有对 NB #44 内核 IOMMU 源码进行完整修复性审计。因此不能把它扩大为所有 RK3566 内核版本都必然存在的结论。
+
+### 5.2 驱动源码观察
+
+- RK356x 配置声明 `dma_mask = DMA_BIT_MASK(32)`。
+- 该 mask 用于创建 DRM fake device 的 `platform_device_info.dma_mask`。
+- 当前 probe 路径中未检索到对真实 RKNPU platform device 显式调用 `dma_set_mask_and_coherent()` 的代码；需要确认真实设备的 DMA mask 是否由父设备/平台总线正确继承或设置。
+- GEM page path 将 pages 转成 SG table，并通过 `dma_map_sg()` / `dma_unmap_sg()` 包装函数进行映射和释放；使用首个 SG entry 的 `sg_dma_address()` 作为 buffer DMA address。
+- 连续 buffer 使用 `dma_alloc_attrs()`，并通过 `dma_get_sgtable_attrs()` 取得 SG table。
+- cache sync 对连续 buffer 使用 `dma_sync_single_range_for_device/cpu()`。
+- non-contiguous sync 路径遍历 SG table，却将 `sg_phys(sg)` 传给 `dma_sync_single_range_for_device/cpu()`，设备参数为 fake_dev。DMA API 通常要求传入对应 device 的 DMA handle，而非未经证明可直接等同的 CPU physical address。
+
+### 5.3 当前风险判断
+
+这并不足以直接认定代码必然错误，因为 fake_dev 的 DMA ops、DMA offset、映射方式以及 non-IOMMU 下物理地址与 DMA 地址是否恒等，都需要结合具体平台配置确认。但它是一个比“是否启用 IOMMU”更值得优先核实的点。
+
+下一轮只需要回答：
+1. 真实 RKNPU device 的 DMA mask 在 NB #44 上最终是多少、由何处设置？
+2. fake_dev 的 DMA ops 和 mask 是否与实际 NPU master 一致？
+3. non-IOMMU non-contiguous buffer 的 `dma_map_sg`、SG DMA address、cache sync 和 unmap 是否在同一 device/同一 mapping 生命周期中闭合？
+4. 若该模式依赖 identity DMA mapping，NB #44 的 DMA ranges/总线配置是否明确保证这一点？
+
+未完成上述核对前，不应切换 IOMMU，也不应贸然改动 GEM 路径。
+
+## 6. 驱动与 Runtime 状态
+
+### 6.1 A1–A3
+
+已有 NB #44 / Linux 6.1.194 精确 headers 编译记录，覆盖驱动候选的 reset/dispatch/IRQ/job cleanup 相关改动。PR #14 仍为 Draft。编译通过仅证明模块可构建、链接、modpost 和 vermagic 对齐，不代表设备运行时行为。
+
+当前范围已经冻结，不重开已收敛的 reset/IRQ recovery 设计；除非出现新的、可复现的运行必经缺陷。
+
+### 6.2 Runtime
+
+历史设备环境：
+- RKNPU driver 0.9.8；
+- RKNN Runtime 2.3.2；
+- MobileNet V1 RKNN 模型；
+- 基础 INT8 NHWC 输入形状 1×224×224×3。
+
+历史模型推理调用曾成功，但所有成功样本均通过 DRM NULL metadata shim。尚缺：
+- 无 shim 原生 DRM/Runtime 初始化；
+- input tensor 的 qnt_type、scale、zero_point 实际值；
+- 与模型量化约定匹配的真实图片预处理；
+- 输出 tensor 数值及预期分类/分数正确性对照；
+- 长时间、多模型、多 Context、多进程和第二个应用复用验收。
+
+Runtime 是统一 RKNN 接口层，不为 Immich 单独设计 NPU API。Immich 是未来首个应用验收对象；底层能力应能被其他兼容 RKNN 的应用复用。
+
+## 7. U-Boot、设备树、驱动和 Runtime 的合理升级策略
+
+### 不建议当前立即升级
+- U-Boot：无已证明的 NPU 阻断缺陷。
+- BL31：RATE_SET 尚未运行时验证，不能仅凭 callback 存在就升级固件。
+- 内核：6.1.194 是当前候选验证基线；6.18 需要单独验收，不应为了版本新而直接切换。
+- IOMMU：现有 RK3566 页表限制是关闭它的依据，先审 DMA API，不强制启用。
+
+### 有明确理由时应完善
+- DTS/overlay：默认 NPU node、OPP、power-domain 缺失，候选 overlay 是必要补齐方向；必须完成编译、合成与实机验证。
+- DMA mask/cache sync：如定向审计证实与 DMA API 语义不符，应做最小通用修复。
+- BL31/SCMI：如固件 index、rate set、clock enable/disable 与 Linux OPP 关系被证实不一致，再修复对应固件/描述。
+- 6.18 适配：以实际编译/API/DT/runtime 失败为依据，维护独立补丁栈。
+
+## 8. 建议的分阶段路线（按依赖顺序）
+
+### 第 1 阶段：完成平台描述闭环（当前最高优先级）
+1. 修复 PR #14 的 CI host-tool 构建问题，复用现有 NB #44 headers 和精确 kernel source，不重建完整内核。
+2. 通过 base DTB + overlay 离线编译与 symbols/fixups 检查。
+3. 对最终合成 DT 做静态核对：地址、IRQ、clocks、resets、power-domain、OPP、regulator、IOMMU status。
+4. 核对 U-Boot 实际加载 DTB/overlay 的配置路径；仅确认现有启动机制，不改设备。
+
+验收标准：有可复现的 base DTB、DTBO、合成关系、SHA256 和 CI 记录。该阶段不要求实机应用。
+
+### 第 2 阶段：完成 DMA 通用性核对
+1. 明确真实设备 DMA mask 与 fake_dev mask。
+2. 审查 non-IOMMU SG DMA mapping/cache sync/unmap 的 device 与 address 语义。
+3. 核对 reserved-memory 是否实际需要、是否有对应 DT 预留区；不要因为 non-IOMMU 就默认必须预留一大块内存。
+4. 若找到确定缺陷，只修运行必经路径，随后用精确 NB #44 编译门禁验证。
+
+验收标准：DMA mask、DMA address、cache ownership、map/unmap 生命周期均有明确且一致的设备语义；不以启用 IOMMU 作为验收目标。
+
+### 第 3 阶段：驱动候选收敛
+1. 保留已完成的 A1–A3 最小候选，不重复审计/编译已验收提交。
+2. 对最新 debugger-path follow-up 使用正确 CI 结果确认，不把旧 run 的通过状态沿用到新 commit。
+3. 将 probe、IRQ、reset、timeout、power、remove 的设备运行时验证留到获授权的集中实机阶段。
+
+### 第 4 阶段：RKNN Runtime 通用验收
+1. 无 shim 初始化与模型加载。
+2. 读取并记录模型 input/output tensor attr，包括量化参数。
+3. 使用官方 RKNN 模型/样本和其匹配预处理，验证真实输入与输出正确性。
+4. 验证 Context 销毁重建、不同模型和第二个 Runtime 使用者。
+5. 再把 Immich 作为第一个真实应用进行接入评估。
+
+### 第 5 阶段：时钟、电源和性能
+在基础推理稳定后，再审查 OPP/devfreq/SCMI RATE_SET 与本地 CCF 时钟关系。当前已知 devfreq 采样窗口/轮询周期不匹配、probe 忽略 devfreq init 返回值，但暂不为此扩大修改；先确保基础 NPU 平台闭环。
+
+### 第 6 阶段：6.18 与 NC 正式交付
+1. 以明确的 6.18 kernel source/config/Module.symvers 建立独立 CI。
+2. 重新验证 driver API、DRM、DMA、overlay、Runtime ABI。
+3. 将驱动与 overlay 纳入 NC 唯一 Armbian-native 构建入口，输出匹配的内核、模块、DTBO、headers/config/symvers/provenance 和 Debian 包。
+4. 再安排安装升级回退与正式实机验收。
+
+## 9. 当前不做事项
+
+- 不升级 U-Boot，除非出现具体且可复现的启动链阻断证据。
+- 不启用 IOMMU，不使用 `mem=3840M` 作为默认方案。
+- 不发送 SCMI RATE_SET，不改 PLL/电压。
+- 不重新打开已冻结的 A1–A3 recovery 设计。
+- 不重复已通过的同一 commit 编译验收。
+- 不安装/加载模块，不应用 overlay，不改系统配置，不重启设备。
+- 不以 Immich 特定接口改造驱动或 Runtime。
+- 不把 6.1.194 的结果标记为 6.18 已兼容。
+
+## 10. 本轮审计结论
+
+当前最短且可靠的推进顺序是：
+
+**先把 NB #44 base DTB + NPU overlay 的 CI 编译闭环完成；随后只读核实真实 DMA mask 与 non-IOMMU cache-sync 语义；再进入 Runtime 无 shim、量化和真实输入输出验收。**
+
+U-Boot 暂不升级；设备树确实需要补齐 NPU 节点资源，候选 overlay 是合理方向，但必须通过精确构建和后续实机验证。IOMMU 不是必须启用的“标准答案”，non-IOMMU 方案只要 DMA API 使用正确，也可以成为长期通用方案。
+
+本报告不授权任何实机写操作或部署。
