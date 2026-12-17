@@ -473,3 +473,34 @@ RFC v8 的参考 DTS 分别设置 CRU `CLK_NPU` 和 SCMI NPU clock，并将 CRU 
 - SCMI set_status no-op 不应被当作硬件时钟启停成功的证据。
 
 以上既有测试和反汇编不重复执行。后续重点转为候选 overlay 的最小静态修正与离线构建闭环；频率写操作仍保持禁止。
+
+
+## 14. overlay CI Run #167 结果与最小修复（2026-12-17）
+
+### 14.1 Run #167 实际执行结果
+
+GitHub Actions Run #167（`50003240816`）使用当时的 workflow 版本执行，结果如下：
+
+- 精确 NB #44 kernel source checkout 成功。
+- 使用完整 kernel source tree + 已有 NB headers 的 native Kbuild `prepare` 成功；没有重建完整内核镜像。
+- Panther base DTB 编译成功，SHA256：`56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37`。
+- NPU overlay DTBO 编译成功，SHA256：`44b48d965d1f47a33ab564eb7dc6a4c1ba2d4bdc5174714f0a223c940533eea7`。
+- overlay 的 `__fixups__` 检查通过。
+- job 最终失败原因是 workflow 执行了 `cp "$overlay_dtbo" "$RUNNER_TEMP/rk3566-rknpu.dtbo"`，而 `overlay_dtbo` 本身已指向该目标路径，导致源和目标为同一文件，`cp` 返回 exit code 1。
+- 因为该步骤失败，后续 RKNPU module build 被跳过。Artifact upload 仍成功，artifact ID 为 `17092431382`。
+
+因此 Run #167 证明当前 Kbuild prepare、base DTB 编译、DTBO 编译和 fixups 存在性检查均已执行成功；它不是完整 job 通过，也不是 module build 通过。旧 Run #499809 的 host-tool 失败与本次不同，不应混为一谈。
+
+### 14.2 最小 workflow 修复
+
+仅删除重复的 DTBO self-copy 行，没有改动 driver、overlay、内核源码或设备配置。
+
+修复提交：`4c9821391ffd1ac9137cb08276370ae5a4bda620`。
+
+该提交通过现有 workflow 文件 push path 自动触发 Run #168（`50008352723`）。本报告更新时该 run 仍在执行，尚无最终结论。
+
+### 14.3 DTC warnings 的边界
+
+Run #167 的 overlay 编译输出包含若干 `dtc` warnings，包括 fragment 内外部 phandle、`reg_format`、默认 address/size cells 等。DTBO 生成和 `__fixups__` 检查均已成功，因此这些 warning 没有导致本次失败；但当前 workflow 只检查 overlay 本体和 fixups，尚未把 DTBO 应用到精确 NB #44 base DTB 并检查合成后的最终设备树。
+
+因此，不能仅凭当前 DTBO 编译成功就宣称最终 overlay 合成结果已验收。是否增加一次精确 base DTB + DTBO 的离线合成与结果检查，应在 Run #168 先完成当前模块构建关卡后再决定，避免把当前一行脚本故障扩大为额外重构。
