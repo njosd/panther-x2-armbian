@@ -22,15 +22,15 @@ The detailed file-level inventory and source provenance are maintained in the dr
 - [RKNPU patch migration ledger](https://github.com/njosd/rknpu-module/blob/work/migrate-panther-rknpu-patches-20261217/docs/development/panther-rknpu-patch-migration.md)
 - [Driver migration draft PR](https://github.com/njosd/rknpu-module/pull/2)
 
-Current disposition:
+Current disposition (2026-12-17; exact NB build passed):
 
 | Panther legacy asset | Driver repository status | Current validation |
 |---|---|---|
-| 0001 devfreq disable | Not migrated; exact NB build compiled `rknpu_devfreq.o` without it, so it is not required for compile compatibility. Runtime devfreq behavior remains unverified. | Compile gate closed |
-| 0002 hrtimer/remove API fix | Absorbed in driver source; do not duplicate | NB 6.1.194 build passed |
-| 0003 DMA-BUF namespace token | Migrated to driver source | NB 6.1.194 build passed |
-| 0004 shared IRQ validation | Migrated to driver source | NB 6.1.194 build passed; runtime IRQ behavior unverified |
-| GEM compatibility script | Core changes absorbed in driver source; keep old script until reference cleanup | NB 6.1.194 build passed |
+| 0001 devfreq disable | NOT MIGRATED — not required for NB compile; `rknpu_devfreq.o` compiled without it. Runtime behavior unverified; retain as provenance only. | Not applied |
+| 0002 hrtimer/remove API fix | RETIRED DUPLICATE; absorbed in driver source; file retained for provenance only | NB 6.1.194 build passed |
+| 0003 DMA-BUF namespace token | RETIRED DUPLICATE; migrated to driver source; file retained for provenance only | NB 6.1.194 build passed |
+| 0004 shared IRQ validation | RETIRED DUPLICATE; migrated to driver source; file retained for provenance only | NB 6.1.194 build passed; runtime IRQ behavior unverified |
+| GEM compatibility script | RETIRED DUPLICATE; core changes absorbed in driver source; script retained for provenance only | NB 6.1.194 build passed |
 
 The A3b IOMMU/reset implementation already lives in the driver repository and is not copied again as part of this legacy patch migration. It is included in the successful NB 6.1.194 module build; this is compile/link evidence only, not runtime validation.
 
@@ -75,7 +75,7 @@ This closes the NB 6.1.194 compile/link gate for the migration branch. It does n
 
 - Driver fixes and driver-local kernel API compatibility belong in `njosd/rknpu-module`.
 - Panther DTS, clocks, power, IOMMU hardware descriptions, kernel-source patches, Armbian integration and system CI remain in `njosd/panther-x2-armbian`.
-- The exact NB 6.1.194 build gate has passed. Keep old Panther patch/script copies until the remaining repository reference cleanup is complete; then retire only duplicate driver-local assets. Preserve historical reports and platform/kernel support.
+- The exact NB 6.1.194 build gate and reference classification are complete. Panther 0002/0003/0004 patch files and the GEM compatibility script are marked retired duplicates and retained for provenance only; 0001 is not migrated and is not required for compile compatibility. The old full-kernel rebuild workflow is manual-only and retired. Preserve historical reports and all platform/kernel support.
 - Keep both PRs Draft and unmerged. No device-side changes or runtime tests are authorized by this audit.
 
 
