@@ -233,7 +233,7 @@ jobs:
           test -s "$PATCH_B64"
           base64 --decode "$PATCH_B64" > "$PATCH_XZ"
           python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
-          echo "6f27c1d5aa6f82a0aabfc8aa618d1a152712001941bdbef85891d8424a6fb801  $PATCH" | sha256sum --check
+          echo "225ddb2bce657342f8042ceb89587afdd9ea85f00239cba5844ac4563b402af6  $PATCH" | sha256sum --check
           git -C rknpu apply --recount --check "$PATCH"
           git -C rknpu apply --recount "$PATCH"
           git -C rknpu diff --check
