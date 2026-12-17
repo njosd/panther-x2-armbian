@@ -70,7 +70,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 | 频率 | 候选 `opp-microvolt` | 初始状态/处理 |
 |---:|---:|---|
 | 200 MHz | 850 mV | 候选，待最终确认 |
-| 297 MHz | 850 mV | 候选；297/300 映射仍待核实 |
+| 297 MHz | 850 mV | 候选；SCMI 请求与 BL31 getter 静态闭环为 297 MHz |
 | 400 MHz | 850 mV | 候选，待最终确认 |
 | 600 MHz | 850 mV | 候选，待最终确认 |
 | 700 MHz | 875 mV | 候选，待最终确认 |
@@ -122,7 +122,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 当前迁移版驱动使用 Linux generic OPP/devfreq：通过 `devm_pm_opp_set_regulators(..., "rknpu")`、`devm_pm_opp_set_clkname(..., "scmi_clk")` 和 `devm_pm_opp_of_add_table()` 初始化，读取标准 `opp-hz` / `opp-microvolt`。职责分层是：Linux OPP 提供频率与电压；SCMI 将目标频率交给 BL31；BL31 根据内部 rate/config table 配置 NPU PVTPLL/CRU。
 
-**判定：** 当前 DTBO 仍不是最终 OPP 表：缺少 900 MHz；297 MHz 是否保留不能仅凭 SCMI 名义列表决定。BL31 对 300 MHz 使用内部表精确匹配；297 MHz 未命中精确项，但 divider fallback 对 297/300 MHz 均计算出 divider 3。Rockchip vendor DTS 也存在 `opp-300000000` 节点名配 `opp-hz = <297000000>` 的写法。后续应保留 297 MHz 作为候选，先厘清 SCMI 请求值与 get_rate 返回值，不擅自改成 300 MHz。十六进制配置字节由 BL31 内部处理，不属于 DTS OPP 表。本轮不直接修改 overlay。
+**判定：** 当前 DTBO 仍不是最终 OPP 表：缺少 900 MHz。297 MHz 不命中 BL31 精确表项，但 fallback 写入 divider 3，getter 静态计算读回 297 MHz；因此 297 MHz 可继续作为有依据的候选，不需要为了匹配 300 MHz 固件表项而强行改频。300 MHz 精确命中配置字节 `0x00` 的表项，走不同处理分支，不执行 fallback divider 写入，不能仅凭该精确表项推断 getter 会返回 300 MHz。Rockchip vendor DTS 也存在 `opp-300000000` 节点名配 `opp-hz = <297000000>` 的既有写法。十六进制配置字节由 BL31 内部处理，不属于 DTS OPP 表。本轮不直接修改 overlay。
 
 ## 4. 动态调频链路现状
 
@@ -138,7 +138,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 | SCMI rate change 在当前 Panther 固件上的实机效果 | 未验证；本轮没有发送写请求 |
 | OPP 电压切换顺序、真实 rail 电压 | 未验证 |
 | devfreq governor / 负载触发频率切换 | 未验证 |
-| 200–900 MHz 七档 OPP 频率完整接入 | 未完成；Run #177 DTBO 缺 300/900 MHz，且使用 297 MHz |
+| 200–900 MHz 七档 OPP 频率完整接入 | 未完成；Run #177 DTBO 缺 900 MHz，297 MHz 保留为候选频点 |
 | 高负载稳定性、推理正确性与温度表现 | 未验证 |
 
 此前只读实机观测（2026-12-14）显示 `clk_npu` 当前 parent 位于 NPLL 路径，`clk_scmi_npu` 约 594 MHz，相关 prepare/enable 计数为 0。该只读快照不构成 rate change 证据。
@@ -147,7 +147,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 1. **构建层：已通过。** NB 6.1.194 的 RKNPU 模块与 candidate overlay 均可构建；stack-protector 配置未被 DTB 构建过程改写。
 2. **平台描述层：部分具备。** NPU 节点、power-domain、SCMI/CRU clocks、reset、regulator、OPP 引用均已进入候选 DTBO；IOMMU 保持禁用。
-3. **OPP 设计层：尚未收敛。** 当前 DTBO 的 297 MHz/缺少 300、900 MHz，以及未体现本轮七档标记值，是明确差异；不能把这份 DTBO 当作最终表。
+3. **OPP 设计层：尚未收敛。** 当前 DTBO 缺少 900 MHz，尚未体现最终八档候选表（其中 1000 MHz 应 disabled）；不能把这份 DTBO 当作最终表。
 4. **动态调频运行层：未验证。** 编译成功、OPP 节点存在、BL31 中有 set_rate 实现，均不能代替实机频率切换和电压联动验证。
 
 ## 6. 下一步（保持最小范围）
@@ -155,7 +155,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 只需围绕当前 OPP 表做定点收敛：
 
 - 已完成 `0xb3 / 0xdb / 0xfb / 0x00` 的 BL31 来源核对：它们是固件内部写入 `GRF_NPUPVTPLL_CON0` 的配置字节，不是 DTS 属性。
-- 补齐 900 MHz；297 MHz 暂保留为候选，不直接改成 300 MHz。需区分 BL31 精确表项与 divider fallback，之后再决定 OPP 的请求频率。电压仍须独立依据 regulator/供电证据确定。
+- 补齐 900 MHz，并按已收敛的八档候选表整理 overlay；297 MHz 暂保留，因其 fallback/getter 静态路径明确返回 297 MHz，不直接替换为 300 MHz。1000 MHz 节点保留并 disabled。电压仍须独立依据 regulator/供电证据确定。
 - 在 Panther X2 的 regulator 与 SCMI rate 路径静态关系未确认前，不把候选表标记为可部署配置。
 - 后续如需重新构建，只针对最终收敛后的 DTS/overlay 变更运行一次对应 CI；不重复本轮已经通过的模块构建验证。
 
@@ -164,7 +164,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 ## 勘误记录（2026-12-17）
 
-本报告初版将用户给出的十六进制值暂记为未定语义的“OPP 档位标记”，并将其缺席列为 DTBO 差异。经恢复活动 BL31 的 NPU rate/config table 后，该表述已被更正：这些值属于固件内部 PVTPLL 配置，不应进入 DTS OPP。当前 DTBO 真正需要修正的只有频率节点与固件支持频率不一致（297 MHz vs 300 MHz，以及缺少 900 MHz）；电压表仍需单独审查。以本节和 `PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md` 为准。
+本报告初版将用户给出的十六进制值暂记为未定语义的“OPP 档位标记”，并将其缺席列为 DTBO 差异。经恢复活动 BL31 的 NPU rate/config table 后，该表述已被更正：这些值属于固件内部 PVTPLL 配置，不应进入 DTS OPP。当前 DTBO 真正需要补齐的是 900 MHz，并按收敛后的 OPP 候选表补入 1000 MHz disabled 节点；297 MHz 保留有其 BL31 fallback/getter 静态依据。电压表仍需单独审查。以本节和 `PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md` 为准。
 
 
 ## 补充勘误：297 MHz 与 300 MHz 的 BL31 处理（2026-12-17）
@@ -173,7 +173,7 @@ Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物�
 
 - BL31 内部 rate/config 表包含 300 MHz 精确项，配置字节为 `0x00`。
 - 297 MHz 不命中该精确项，但会进入 divider fallback：`ceil(1,188,000,000 / requested_rate) - 1`。
-- 297 MHz 与 300 MHz 均计算得到 divider 3；这说明二者可能使用相同分频设置，但不能仅据此断言 SCMI get_rate 对二者返回相同值。
+- 297 MHz 不命中精确项，走 fallback 写入 divider 3，getter 静态换算返回 297 MHz。300 MHz 命中精确表项（配置字节 `0x00`），不执行 fallback divider 写入，不能据此认定 getter 返回 300 MHz。
 - Rockchip vendor DTS 存在节点名 `opp-300000000`、实际 `opp-hz = <297000000>` 的既有写法。
 
 因此 297 MHz 仍应作为有效候选保留，不在本轮直接替换。完整配置表和回退逻辑见 `PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md`。
