@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: njosd/rknpu-module
-          ref: 36cdc2291a5ef8dab077e02a693cc22bd388561d
+          ref: work/rknpu-a2b-a3-minimal-recovery-20261217
           path: rknpu-module
 
       - name: Install matching ARM64 cross compiler
@@ -104,25 +104,27 @@ jobs:
           grep -Fqx 'CONFIG_CC_HAVE_STACKPROTECTOR_SYSREG=y' "$KDIR/.config"
           echo "Native Kbuild prepare completed against the existing NB #44 headers."
 
-      - name: Build NB #44 Panther base DTB and RKNPU overlay
+      - name: Build NB #44 Panther base DTB and combine all three RKNPU overlays
         shell: bash
         run: |
           set -Eeuo pipefail
           source_tree="$GITHUB_WORKSPACE/kernel-source"
-          overlay="$GITHUB_WORKSPACE/rknpu-module/dts/rk3566-rknpu-overlay.dts"
+          overlay_dir="$GITHUB_WORKSPACE/rknpu-module/dts"
           base_dtb="$KDIR/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
-          base_dts="$RUNNER_TEMP/rk3566-panther-x2.base.dts"
-          overlay_pre="$RUNNER_TEMP/rk3566-rknpu-overlay.preprocessed.dts"
-          overlay_dtbo="$RUNNER_TEMP/rk3566-rknpu.dtbo"
 
           grep -Fqx 'CONFIG_OF_OVERLAY=y' "$KDIR/.config"
+          grep -Fqx 'CONFIG_IOMMU_SUPPORT=y' "$KDIR/.config"
+          grep -Fqx 'CONFIG_ROCKCHIP_IOMMU=y' "$KDIR/.config"
+          grep -Fqx 'CONFIG_PM_OPP=y' "$KDIR/.config"
+          grep -Fqx 'CONFIG_PM_DEVFREQ=y' "$KDIR/.config"
+
           make -C "$source_tree" O="$KDIR" ARCH=arm64 \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
             rockchip/rk3566-panther-x2.dtb -j"$(nproc)"
           test -s "$base_dtb"
-          dtc -I dtb -O dts -s -o "$base_dts" "$base_dtb"
 
-          # The overlay relies on these exported labels from the exact NB #44 base DTB.
+          base_dts="$RUNNER_TEMP/rk3566-panther-x2.base.dts"
+          dtc -I dtb -O dts -s -o "$base_dts" "$base_dtb"
           for symbol in cru power vdd_npu scmi_clk qos_npu; do
             grep -Eq "^[[:space:]]+$symbol = " "$base_dts" || {
               echo "::error::Base DTB is missing overlay symbol: $symbol"
@@ -130,22 +132,65 @@ jobs:
             }
           done
 
-          # SCMI_CLK_NPU is defined in the candidate overlay as firmware clock index 2.
-          cpp -nostdinc -I "$source_tree/include" -undef -x assembler-with-cpp \
-            "$overlay" -o "$overlay_pre"
-          dtc -@ -I dts -O dtb -o "$overlay_dtbo" "$overlay_pre"
-          test -s "$overlay_dtbo"
-          dtc -I dtb -O dts -s -o "$RUNNER_TEMP/rk3566-rknpu-overlay.check.dts" "$overlay_dtbo"
-          grep -q '__fixups__' "$RUNNER_TEMP/rk3566-rknpu-overlay.check.dts"
+          build_overlay() {
+            local name="$1"
+            local source="$overlay_dir/$name.dts"
+            local preprocessed="$RUNNER_TEMP/$name.preprocessed.dts"
+            local dtbo="$RUNNER_TEMP/$name.dtbo"
+            test -s "$source"
+            cpp -nostdinc -I "$source_tree/include" -undef -x assembler-with-cpp \
+              "$source" -o "$preprocessed"
+            dtc -@ -I dts -O dtb -o "$dtbo" "$preprocessed"
+            test -s "$dtbo"
+            printf '%s\n' "$dtbo"
+          }
 
+          base_overlay="$(build_overlay rk3566-rknpu-overlay)"
+          iommu_overlay="$(build_overlay rk3566-rknpu-iommu-overlay)"
+          opp_overlay="$(build_overlay rk3566-rknpu-opp-overlay)"
+
+          # Order is intentional: Base Resource exports rknpu; IOMMU and OPP
+          # overlays attach to that symbol and add their own referenced nodes.
+          combined_dtb="$RUNNER_TEMP/rk3566-panther-x2-rknpu-combined.dtb"
+          fdtoverlay -i "$base_dtb" -o "$combined_dtb" \
+            "$base_overlay" "$iommu_overlay" "$opp_overlay"
+          test -s "$combined_dtb"
+
+          # Verify exported labels and the NPU <-> IOMMU phandle connection.
+          for symbol in rknpu rknpu_mmu npu_opp_table; do
+            fdtget -t s "$combined_dtb" /__symbols__ "$symbol" >/dev/null
+          done
+          [[ "$(fdtget -t s "$combined_dtb" /npu@fde40000 status)" == "okay" ]]
+          [[ "$(fdtget -t s "$combined_dtb" /iommu@fde4b000 status)" == "okay" ]]
+          npu_iommu="$(fdtget -t x "$combined_dtb" /npu@fde40000 iommus)"
+          iommu_phandle="$(fdtget -t x "$combined_dtb" /iommu@fde4b000 phandle)"
+          [[ "$npu_iommu" == "$iommu_phandle" ]]
+
+          # Verify every enabled OPP and the intentionally disabled 1 GHz point.
+          for freq in 200000000 297000000 400000000 600000000 700000000 800000000 900000000; do
+            actual="$(fdtget -t u "$combined_dtb" "/npu-opp-table/opp-$freq" opp-hz | awk '{print $NF}')"
+            [[ "$actual" == "$freq" ]]
+          done
+          [[ "$(fdtget -t s "$combined_dtb" /npu-opp-table/opp-1000000000 status)" == "disabled" ]]
+          [[ "$(fdtget -t u "$combined_dtb" /npu@fde40000 assigned-clock-rates | awk '{print $NF}')" == "600000000" ]]
+
+          # Preserve the board's existing NPU supply and QoS resources.
+          vdd_path="$(fdtget -t s "$base_dtb" /__symbols__ vdd_npu)"
+          power_path="$(fdtget -t s "$base_dtb" /__symbols__ power)"
+          fdtget "$combined_dtb" "$vdd_path" regulator-always-on >/dev/null
+          fdtget "$combined_dtb" "$power_path/power-domain@6" pm_qos >/dev/null
+
+          dtc -I dtb -O dts -s -o "$RUNNER_TEMP/rk3566-panther-x2-rknpu-combined.dts" "$combined_dtb"
           {
             echo "NB kernel source: $(git -C "$source_tree" rev-parse HEAD)"
             echo "RKNPU driver source: $(git -C "$GITHUB_WORKSPACE/rknpu-module" rev-parse HEAD)"
             echo "Base DTB: $base_dtb"
-            sha256sum "$base_dtb" "$overlay_dtbo"
+            echo "Overlay order: base -> iommu -> opp"
+            sha256sum "$base_dtb" "$base_overlay" "$iommu_overlay" "$opp_overlay" "$combined_dtb"
           } | tee "$RUNNER_TEMP/rknpu-overlay-build.log"
           cp "$base_dtb" "$RUNNER_TEMP/rk3566-panther-x2.base.dtb"
-          sha256sum "$RUNNER_TEMP/rk3566-panther-x2.base.dtb" "$RUNNER_TEMP/rk3566-rknpu.dtbo" \
+          cp "$combined_dtb" "$RUNNER_TEMP/rk3566-panther-x2-rknpu-combined.dtb"
+          sha256sum "$base_overlay" "$iommu_overlay" "$opp_overlay" "$combined_dtb" \
             > "$RUNNER_TEMP/rknpu-overlay-sha256.txt"
 
       - name: Build RKNPU module through the kernel top-level Makefile
