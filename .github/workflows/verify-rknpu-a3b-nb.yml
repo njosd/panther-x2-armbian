@@ -88,7 +88,8 @@ jobs:
           set -Eeuo pipefail
           # Debian headers omit generated host tools required by external modules.
           # modules_prepare is the kernel-supported preparation target.
-          make -C "$KDIR" ARCH=arm64 modules_prepare
+          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \\
+  CC=aarch64-linux-gnu-gcc-14 modules_prepare
           test -x "$KDIR/scripts/basic/fixdep"
           test -x "$KDIR/scripts/mod/modpost"
 
