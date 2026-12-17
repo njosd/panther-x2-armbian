@@ -21,7 +21,7 @@
 
 - [NB 6.1.194 RKNPU generic OPP 集成核对（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-GENERIC-OPP-INTEGRATION-AUDIT-20261217.md)：确认迁移版驱动已移除 Rockchip 私有 OPP selector，使用 `rknpu` regulator、`scmi_clk` 和 generic OPP；实际读取普通 `opp-microvolt`（即官方表的 L0 目标电压），不执行 PVTM/NVMEM 分档。
 
-- [Panther X2 最小 NPU generic OPP DTS 候选（2026-12-17）](../reports/2026-12/PANTHER-X2-NPU-MINIMAL-OPP-DTS-CANDIDATE-20261217.md)：审查候选 DTS 当前包含 BL31 的八个频点；1000 MHz 使用 Rockchip 官方 RK356x NPU 1.0 V 参考，但保留官方 `status = "disabled"` 和硬件分档未确认状态。其余电压参考 Rockchip RK356x 普通/L0 OPP 列（300 MHz 为待核实推定）；删除本地 CRU assigned rate，使用 SCMI clock ID 2。此前三档候选已通过离线编译和合并验证；七档修订尚待更新 CI 验证，未实机应用。
+- [Panther X2 最小 NPU generic OPP DTS 候选（2026-12-17）](../reports/2026-12/PANTHER-X2-NPU-MINIMAL-OPP-DTS-CANDIDATE-20261217.md)：审查候选 DTS 当前包含 BL31 的八个频点；1000 MHz 使用 Rockchip 官方 RK356x NPU 1.0 V 参考，但保留官方 `status = "disabled"` 和硬件分档未确认状态。其余电压参考 Rockchip RK356x 普通/L0 OPP 列（300 MHz 为待核实推定）；删除本地 CRU assigned rate，使用 SCMI clock ID 2。八项候选（七项可用 + 1000 MHz disabled）已通过 CI run 50035538511 的 CPP/DTC、真实 NB 6.1.194 基础 DTB overlay 合并和语义断言；artifact 17107221770。未实机应用，未验证真实频率/电压/负载稳定性。
 
 ## 当前判定
 
