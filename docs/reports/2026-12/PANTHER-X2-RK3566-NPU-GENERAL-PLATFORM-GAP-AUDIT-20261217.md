@@ -301,3 +301,64 @@ Run 49980997906 的日志显示它检出的仍是旧的 `work/migrate-panther-rk
 5. 再决定 6.1.194 临时基线与 6.18 目标分别采用 non-IOMMU 还是经修复的 IOMMU 模式。
 
 本补充不改变“不操作 Panther 实机、不加载模块、不应用 overlay、不发送 SCMI RATE_SET”的边界。
+
+
+## 12. NB #44 精确源码交叉核对（2026-12-17）
+
+本轮进一步直接读取了 NB #44 精确内核提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb` 的 Panther DTS、`rk356x-base.dtsi`、`drivers/soc/rockchip/pm_domains.c` 和 `drivers/iommu/rockchip-iommu.c`。这带来以下修正和更具体的结论。
+
+### 12.1 NB #44 的 IOMMU 页表分配已经使用 GFP_DMA32
+
+NB #44 当前 Rockchip IOMMU 源码中：
+- 一级 DTE table：`get_zeroed_page(GFP_KERNEL | GFP_DMA32)`；
+- 二级 page table：`get_zeroed_page(GFP_ATOMIC | GFP_DMA32)`；
+- RK3568 专用 compatible `rockchip,rk3568-iommu` 已匹配 v2 ops；
+- 但该 NB #44 v2 ops 的 `dma_bit_mask` 仍为 40-bit。
+
+这说明此前 README 中“RK3568 IOMMU 页表可能分配到 4 GiB 以上”的问题，**不能直接套用到当前 NB #44 6.1.194 源码**：当前源码的两级页表分配都明确使用 GFP_DMA32，已有低 4 GiB 分配约束。RFC v8 的 IOMMU 修复仍值得对照，但它针对的是其基线中缺少该限制的实现；对 NB #44 是否还需补丁，必须继续核对 DMA mapping 结果、DMA mask 和物理/总线地址关系，不能重复引入已经存在的 GFP_DMA32 分配逻辑。
+
+RFC v8 将 RK3568 IOMMU DMA mask 设为 32-bit，而 NB #44 当前 v2 ops 仍为 40-bit，这是一个值得对照的差异；但由于当前 DTE/PT 页本身已用 GFP_DMA32 分配，不能仅凭 mask 不同就判定 NB #44 一定有故障。
+
+对 6.18 必须重新检查目标内核的 `rockchip-iommu.c`，不能把 NB #44 现状外推到 6.18。
+
+### 12.2 Panther 基础 DTS 已将 vdd_npu 设为 always-on / boot-on
+
+NB #44 精确 Panther DTS 的 `vdd_npu: DCDC_REG4` 已包含：
+- `regulator-always-on`；
+- `regulator-boot-on`；
+- min 500000 uV、max 1350000 uV；
+- init 900000 uV。
+
+因此候选 overlay 末尾再次为 `&vdd_npu` 添加 `regulator-always-on` 是重复声明。当前 overlay 注释所述“没有该属性时 regulator framework 可能在启动后关闭”的理由不适用于这份 NB #44 Panther 基础 DTS。此处应从候选 overlay 的必要内容中剔除，避免保留无效/重复的板级覆盖；但在确认当前 PR 和 DTS 的合并策略前不直接修改。
+
+RFC v8 在 ROCK 3B 板级 DTS 中将 vdd_npu 最小电压提高到 825mV，并通过 `domain-supply` 由 power domain 管理供电；这属于 ROCK 3B 的板级供电设计，不应直接复制到 Panther。Panther 当前基线的 regulator 初始电压、最小/最大范围和 regulator 约束已经明确，后续应结合 Panther 实际电源芯片、OPP 和驱动 regulator 使用方式核对。
+
+### 12.3 NB #44 Rockchip PM domain 确实会在关电前保存 pm_qos
+
+NB #44 的 `pm_domains.c` 在 power-off 路径中调用 `rockchip_pmu_save_qos(pd)`，随后才发 idle request 和执行 power-domain 关电；power-on 时则在离开 idle mode 后 restore QoS。
+
+这确认了候选 overlay 中 `pd_npu.pm_qos = <&qos_npu>` 并非一个无效属性，而是会让 Rockchip genpd 访问该 QoS regmap。RFC v8 对 NPU QoS 位于 gated NoC 后面的警告与当前代码路径直接相关。因此该属性必须在 NB #44 的实际 NPU/NoC idle 状态下得到解释；在证明访问安全之前，不能把它作为默认配置。
+
+### 12.4 时钟 assigned 顺序和频率必须重新审查
+
+候选 overlay 目前只设置：
+`assigned-clocks = <&cru CLK_NPU>`
+`assigned-clock-rates = <600000000>`
+
+RFC v8 则将 CRU `CLK_NPU` 放在 SCMI NPU clock 之前配置，并说明顺序重要：`CLK_NPU` 是可写 mux，若先配置 SCMI 时钟再写 CLK_NPU，可能改变父时钟并覆盖固件配置。RFC 的 ROCK 3B stock 值是 AXI `CLK_NPU` 200MHz、SCMI compute clock 200MHz。
+
+Panther 历史 debugfs 曾读到 SCMI NPU 约 594MHz、`clk_npu_src` 约 600MHz，但这些只是历史运行读数，不是推荐 OPP，也不能证明当前 overlay 的 600MHz assigned rate 正确。下一步必须结合 NB #44 CCF clock tree、BL31 SCMI descriptor、实际父子关系和 vendor driver 的 clock index/OPP 使用方式确定：
+- 当前 `CLK_NPU` 对应 AXI bus clock 还是其他时钟路径；
+- 是否必须同时描述 SCMI compute clock；
+- assigned-clock 的顺序是否会影响 SCMI/PVTPLL；
+- 600MHz 是否超过 Panther 可验证的总线时钟设定。
+
+在完成这些核对前，不修改频率，也不发送 SCMI RATE_SET。
+
+### 12.5 本轮修订后的最小结论
+
+- IOMMU：NB #44 页表已经使用 GFP_DMA32；RFC v8 是重要参考，但不能直接据此认定 NB #44 必须补同一补丁。
+- PM QoS：当前 overlay 的 `pm_qos` 是真实生效路径，存在与上游 RFC 明确警告冲突的风险，优先审查。
+- Regulator：Panther base DTS 已 always-on/boot-on，overlay 重复添加 always-on 没有必要。
+- Clock：当前 overlay 的 600MHz 单一 assigned-clock 与 RFC v8 的双时钟、有顺序约束的方案存在明显差异，优先核实但不立即改值。
+- CI：旧 run 499809 仍不能代表当前 workflow 文件的执行结果；当前 overlay 尚未获得有效 CI 通过证据。
