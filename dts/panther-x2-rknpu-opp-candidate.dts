@@ -8,7 +8,9 @@
  * - Use the existing Panther X2 SCMI clock provider, NPU clock ID 2.
  * - Keep SCMI clock and local CRU clocks as separate clock handles.
  * - Let generic Linux OPP manage the "rknpu" regulator and "scmi_clk".
- * - Include the seven firmware-listed rates from 200 through 900 MHz.
+ * - Include the seven currently voltage-backed candidate rates from 200 through 900 MHz.
+ * - The BL31 table also contains 1000 MHz; keep it pending until a board-appropriate
+ *   voltage source and rate-table use are established.
  * - Use Rockchip RK356x ordinary/L0 voltage targets where documented.
  * - Treat 300 MHz voltage as a provisional 850 mV inference from adjacent
  *   official OPP entries; it still requires board-level validation.
