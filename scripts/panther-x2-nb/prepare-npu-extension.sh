@@ -39,6 +39,9 @@ case "$INCLUDE_NPU_SUPPORT" in
     grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$extension_dst"
+    grep -Fq 'PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"' "$extension_dst"
+    grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"' "$extension_dst"
+    grep -Fq 'PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_OVERLAY_ORDER="base-resource,iommu,opp-devfreq"' "$extension_dst"
     ;;
   false)
