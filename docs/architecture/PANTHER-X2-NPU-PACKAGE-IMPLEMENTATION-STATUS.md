@@ -42,14 +42,15 @@ This section is authoritative. The earlier sections below are a historical snaps
 
 - `panther-x2-npu.sh` pins the source commit and all three DTS paths/blob IDs; the artifact digest includes the overlay order and host tool identities (`dtc`, `fdtoverlay`, `fdtget`).
 - `build-npu-package.sh` builds the three DTBOs using the pinned repository Makefile, validates ordered composition against the exact selected base DTB with `fdtoverlay` and `fdtget`, and checks the IOMMU phandle, all OPP frequencies/voltages, disabled 1 GHz point, 600 MHz initial rate, supply policy, and QoS property.
-- The NPU deb is designed to contain `rknpu.ko`, three ordered DTBO files under `/usr/lib/panther-x2-npu/overlays/`, `OVERLAY-ORDER.txt`, and provenance/overlay notes. It does not apply overlays at install time.
+- The NPU deb contains `rknpu.ko`, three ordered DTBOs under `/usr/lib/panther-x2-npu/overlays/`, the complete merged alternative DTB at `/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb`, `OVERLAY-ORDER.txt`, and provenance/overlay notes. The merged DTB already contains all three layers and is used as one FDT; do not apply the individual DTBOs on top of it. Package installation does not apply overlays or replace the active DTB.
 - `control`, `prepare-npu-extension.sh`, and the staging regression test were updated to the three-layer input set.
 - Lightweight regression: [Run #50077252664](https://github.com/njosd/panther-x2-armbian/actions/runs/50077252664) passed against main commit `ddd1cbf8e11bbb8ea24aebcf3c1f7a85294f0d11`; it ran Bash syntax checks and NPU extension staging on/off tests.
+- Debian package callback harness: [Run #50080974442](https://github.com/njosd/panther-x2-armbian/actions/runs/50080974442) passed. It reused the exact NB #44 headers/base DTB and a previously built `rknpu.ko`, built the three DTBOs and full merged DTB, invoked the real package callback, and built/inspected a test `.deb`. Package metadata: `panther-x2-npu-legacy-rockchip64`, version `26.11.0-trunk`, architecture `arm64`, dependency `linux-image-legacy-rockchip64 (= 26.11.0-trunk)`. Test package SHA256: `0d7473341f27fe19638899dd60e8b8c4b6326ed396dd200f170ec3f720efe631`. The package test verified the merged DTB payload hash, three DTBO hashes/order, provenance, no-double-apply guidance, module metadata/hash, and depmod-only maintainer scripts.
 
 ### Still pending
 
-1. Exercise the full NPU package builder through a controlled NB #44 packaging harness; the production NPU guard remains closed.
-2. Verify actual Debian package contents, dependency closure, install/remove scripts, and depmod behavior.
+1. Exercise the complete `panther_x2_npu_build_and_package` extension hook end-to-end inside the pinned Armbian build environment; the current callback harness deliberately bypasses the full hook and the production NPU guard remains closed.
+2. Verify real dpkg install/remove and depmod behavior in a disposable test root. Callback-level `.deb` metadata, payload, dependency, provenance, and maintainer-script checks have passed.
 3. Implement and validate NC separate/bundle delivery and cache hit/miss behavior.
 4. Add the separate RKNN Runtime package. Runtime 2.5.0 is only a candidate; binary source, compatibility, and redistribution permission remain unresolved. Do not commit the SDK binary or publish it in public CI artifacts.
 5. Validate on the Panther X2 TF only after the complete code and package set is frozen. Module load, NPU probe, IOMMU runtime, Devfreq transitions, RKNN inference, and Immich backend remain unverified.
