@@ -60,8 +60,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           aarch64-linux-gnu-gcc-14 --version
+          # Use the repository's supported top-level target. Its Makefile
+          # forwards ARCH/CROSS_COMPILE and invokes the kernel's modules target.
           make V=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            CC=aarch64-linux-gnu-gcc-14 KDIR="$KDIR" modules \
+            CC=aarch64-linux-gnu-gcc-14 KDIR="$KDIR" all \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
           test -s rknpu.ko
           modinfo rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
