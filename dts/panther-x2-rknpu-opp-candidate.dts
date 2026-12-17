@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Panther X2 minimal RKNPU + generic OPP candidate.
+ *
+ * Review-only candidate. Do not apply to a running system yet.
+ *
+ * Design boundary:
+ * - Use the existing Panther X2 SCMI clock provider, NPU clock ID 2.
+ * - Keep SCMI clock and local CRU clocks as separate clock handles.
+ * - Let generic Linux OPP manage the "rknpu" regulator and "scmi_clk".
+ * - Limit the initial OPP table to 200/400/600 MHz.
+ * - Do not force a local CRU assigned-clock-rate or parent selection.
+ * - Do not duplicate the base-DTB vdd_npu always-on/boot-on settings.
+ * - Do not add or enable the NPU IOMMU in this candidate.
+ *
+ * Offline compile command:
+ *   cpp -nostdinc -I ${KDIR}/include -undef -x assembler-with-cpp \
+ *       dts/panther-x2-rknpu-opp-candidate.dts /tmp/panther-npu.dts
+ *   dtc -@ -I dts -O dtb -o /tmp/panther-npu.dtbo /tmp/panther-npu.dts
+ *
+ * The base DTB must provide symbols: power, cru, scmi_clk, qos_npu,
+ * and vdd_npu. This candidate has not yet been applied to hardware.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rk3568-cru.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/power/rk3568-power.h>
+
+/ {
+	fragment@0 {
+		target = <&power>;
+		__overlay__ {
+			pd_npu: power-domain@6 {
+				reg = <RK3568_PD_NPU>;
+				clocks = <&cru ACLK_NPU_PRE>,
+					 <&cru HCLK_NPU_PRE>,
+					 <&cru PCLK_NPU_PRE>;
+				pm_qos = <&qos_npu>;
+				#power-domain-cells = <0>;
+			};
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			npu_opp_table: npu-opp-table {
+				compatible = "operating-points-v2";
+
+				opp-200000000 {
+					opp-hz = /bits/ 64 <200000000>;
+					opp-microvolt = <850000 850000 1000000>;
+				};
+
+				opp-400000000 {
+					opp-hz = /bits/ 64 <400000000>;
+					opp-microvolt = <850000 850000 1000000>;
+				};
+
+				opp-600000000 {
+					opp-hz = /bits/ 64 <600000000>;
+					opp-microvolt = <850000 850000 1000000>;
+				};
+			};
+
+			npu@fde40000 {
+				compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";
+				reg = <0x00 0xfde40000 0x00 0x10000>;
+				interrupts = <GIC_SPI 151 IRQ_TYPE_LEVEL_HIGH>;
+				interrupt-names = "npu_irq";
+				clocks = <&scmi_clk 2>,
+					 <&cru CLK_NPU>,
+					 <&cru ACLK_NPU>,
+					 <&cru HCLK_NPU>;
+				clock-names = "scmi_clk", "clk", "aclk", "hclk";
+				resets = <&cru SRST_A_NPU>, <&cru SRST_H_NPU>;
+				reset-names = "srst_a", "srst_h";
+				power-domains = <&power RK3568_PD_NPU>;
+				operating-points-v2 = <&npu_opp_table>;
+				rknpu-supply = <&vdd_npu>;
+				status = "okay";
+			};
+		};
+	};
+};
