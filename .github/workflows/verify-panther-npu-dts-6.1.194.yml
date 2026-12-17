@@ -1,0 +1,124 @@
+name: Verify Panther X2 minimal NPU DTS candidate (6.1.194)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout research repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install device-tree build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential device-tree-compiler flex gcc-aarch64-linux-gnu libssl-dev
+
+      - name: Fetch exact Linux 6.1.194 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/unifreq/linux-6.1.y.git work/linux
+          git -C work/linux fetch --depth=1 origin 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          git -C work/linux checkout --detach FETCH_HEAD
+          test "$(git -C work/linux rev-parse HEAD)" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          grep -q '^SUBLEVEL = 194$' work/linux/Makefile
+
+      - name: Build baseline and candidate DTBs
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_tree="$GITHUB_WORKSPACE/work/linux"
+          board="$source_tree/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts"
+          candidate="$GITHUB_WORKSPACE/research/npu/6.1.194/rk3566-panther-x2-npu-candidate.dtsi"
+          report="$GITHUB_WORKSPACE/work/report"
+          mkdir -p "$report"
+
+          test -s "$board"
+          test -s "$candidate"
+          cp "$board" "$report/rk3566-panther-x2.original.dts"
+
+          make -C "$source_tree" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+          make -C "$source_tree" -j2 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- rockchip/rk3566-panther-x2.dtb
+          cp "$source_tree/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" "$report/rk3566-panther-x2.baseline.dtb"
+
+          cat "$candidate" >> "$board"
+          make -C "$source_tree" -j2 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- rockchip/rk3566-panther-x2.dtb
+          cp "$source_tree/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb" "$report/rk3566-panther-x2.npu-candidate.dtb"
+          cp "$board" "$report/rk3566-panther-x2.npu-candidate.dts"
+          cp "$report/rk3566-panther-x2.original.dts" "$board"
+
+          dtc -I dtb -O dts -s -o "$report/rk3566-panther-x2.baseline.decompiled.dts" "$report/rk3566-panther-x2.baseline.dtb" 2> "$report/baseline-dtc-warnings.txt"
+          dtc -I dtb -O dts -s -o "$report/rk3566-panther-x2.npu-candidate.decompiled.dts" "$report/rk3566-panther-x2.npu-candidate.dtb" 2> "$report/candidate-dtc-warnings.txt"
+          sha256sum "$report"/*.dtb > "$report/dtb-sha256.txt"
+
+      - name: Check candidate DTB semantics and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          p = Path("work/report/rk3566-panther-x2.npu-candidate.decompiled.dts")
+          dts = p.read_text()
+
+          def node(name):
+              m = re.search(r"(?m)^\\s*" + re.escape(name) + r"\\s*\\{(.*?)^\\s*\\};", dts, re.S)
+              if not m:
+                  raise SystemExit(f"FAIL: missing node {name}")
+              return m.group(1)
+
+          npu = node("npu@fde40000")
+          power = node("power-domain@6")
+          opp = node("npu-opp-table")
+
+          required_npu = [
+              'compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";',
+              'interrupt-names = "npu_irq";',
+              'clock-names = "scmi_clk", "clk", "aclk", "hclk";',
+              'reset-names = "srst_a", "srst_h";',
+              "operating-points-v2 =",
+              "rknpu-supply =",
+              "power-domains =",
+          ]
+          for item in required_npu:
+              if item not in npu:
+                  raise SystemExit(f"FAIL: NPU node missing {item}")
+
+          for item in ['pm_qos =', 'ACLK_NPU_PRE', 'HCLK_NPU_PRE', 'PCLK_NPU_PRE']:
+              if item not in power:
+                  raise SystemExit(f"FAIL: NPU power-domain missing {item}")
+
+          if "qos_npu" not in dts:
+              raise SystemExit("FAIL: qos_npu reference not present in compiled DTB")
+          if "RK3568_PD_NPU" not in dts and "reg = <0x06>" not in power and "reg = <0x6>" not in power:
+              raise SystemExit("FAIL: NPU power-domain ID 6 not found")
+          if "opp-hz" in opp or "opp-microvolt" in opp:
+              raise SystemExit("FAIL: unverified OPP data was added")
+          if "assigned-clock-rates" in npu:
+              raise SystemExit("FAIL: unverified fixed clock rate was added")
+          if "iommu@fde4b000" in dts or "bus-npu" in dts:
+              raise SystemExit("FAIL: out-of-scope IOMMU or bus-npu node found")
+
+          print("PASS: NPU device node and resource links are present")
+          print("PASS: NPU power-domain uses PRE clocks and qos_npu")
+          print("PASS: OPP table exists but contains no unverified frequency/voltage data")
+          print("PASS: no assigned-clock-rates, NPU IOMMU, or bus-npu expansion")
+          print("NOTE: SCMI clock provider index 2 remains provisional and requires firmware inventory confirmation before runtime use")
+          PY
+
+      - name: Upload offline DTB verification artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: panther-x2-npu-dts-6.1.194-offline-verification
+          path: work/report/
+          if-no-files-found: warn
+          retention-days: 14
