@@ -56,7 +56,7 @@ test ! -e "$disabled/userpatches/panther-x2-npu"
 
   PANTHER_INCLUDE_NPU_SUPPORT="yes"
   artifact_kernel_extra_packages__panther_x2_npu
-  [[ "${artifact_map_packages[panther-x2-npu]}" == "panther-x2-npu-legacy-rockchip64" ]]
+  [[ "${artifact_map_packages["panther-x2-npu"]}" == "panther-x2-npu-legacy-rockchip64" ]]
 )
 
 echo "Panther X2 NPU extension preparation tests passed."
