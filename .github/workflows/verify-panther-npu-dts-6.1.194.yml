@@ -71,6 +71,7 @@ jobs:
 
           dts = Path("work/report/rk3566-panther-x2.npu-candidate.decompiled.dts").read_text()
           source = Path("work/report/rk3566-panther-x2.npu-candidate.dts").read_text()
+          fragment = Path("research/npu/6.1.194/rk3566-panther-x2-npu-candidate.dtsi").read_text()
 
           def node(name):
               pattern = r"(?m)^\s*" + re.escape(name) + r"\s*\{(.*?)^\s*\};"
@@ -97,9 +98,11 @@ jobs:
               if item not in npu:
                   raise SystemExit(f"FAIL: NPU node missing {item}")
 
-          for item in ['pm_qos =', 'ACLK_NPU_PRE', 'HCLK_NPU_PRE', 'PCLK_NPU_PRE', '&qos_npu']:
-              if item not in source:
-                  raise SystemExit(f"FAIL: DTS source missing power-domain resource {item}")
+          for item in ['ACLK_NPU_PRE', 'HCLK_NPU_PRE', 'PCLK_NPU_PRE']:
+              if item not in fragment:
+                  raise SystemExit(f"FAIL: candidate fragment missing power-domain clock {item}")
+          if "pm_qos =" in fragment or "&qos_npu" in fragment:
+              raise SystemExit("FAIL: unsafe qos_npu power-domain association found in candidate fragment")
           if '&scmi_clk 2' not in source or '&cru CLK_NPU' not in source:
               raise SystemExit("FAIL: source is missing the SCMI/local NPU clock references")
           if '&cru SRST_A_NPU' not in source or '&cru SRST_H_NPU' not in source:
@@ -107,8 +110,8 @@ jobs:
 
           if "reg =" not in qos:
               raise SystemExit("FAIL: existing qos_npu hardware node is missing")
-          if "pm_qos =" in power or "&qos_npu" in source:
-              raise SystemExit("FAIL: unsafe qos_npu power-domain association found")
+          if "pm_qos =" in power:
+              raise SystemExit("FAIL: compiled NPU power-domain contains a pm_qos association")
           if not re.search(r"reg = <(?:0x0*6|6)>;", power):
               raise SystemExit("FAIL: NPU power-domain ID 6 not found")
           if "opp-hz" in opp or "opp-microvolt" in opp:
