@@ -1,5 +1,12 @@
 # NPU 与 RKNN
 
+## 最终解决方案统一实施计划（2026-12-17）
+
+当前统一路线见 [Panther X2 RK3566 RKNPU 最终解决方案统一实施计划](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-FINAL-SOLUTION-IMPLEMENTATION-PLAN-20261217.md)。该计划统一覆盖 DRM `.date` 正式兼容、INT8 正常应用路径、RKNPU job 生命周期与 reset 恢复、RK3566 devfreq/OPP/SCMI/CRU/电源域研究，以及 NC 正式构建交付。
+
+**总验收原则：** 正式系统必须在移除所有测试专用 shim、hook、临时绕过和探针后仍能正常工作。测试工具只负责验证，不能成为产品功能成立的条件。当前 A2b CI 通过仅代表静态检查、模块构建与 modpost 通过，不代表实机运行时验收。未经单独授权，不进行实机模块替换、推理、reset、频率切换或系统配置变更。
+
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
 ## 当前进度（2026-12-15）
