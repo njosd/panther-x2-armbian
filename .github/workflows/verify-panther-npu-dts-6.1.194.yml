@@ -70,6 +70,7 @@ jobs:
           from pathlib import Path
 
           dts = Path("work/report/rk3566-panther-x2.npu-candidate.decompiled.dts").read_text()
+          source = Path("work/report/rk3566-panther-x2.npu-candidate.dts").read_text()
 
           def node(name):
               pattern = r"(?m)^\s*" + re.escape(name) + r"\s*\{(.*?)^\s*\};"
@@ -96,9 +97,13 @@ jobs:
               if item not in npu:
                   raise SystemExit(f"FAIL: NPU node missing {item}")
 
-          for item in ['pm_qos =', 'ACLK_NPU_PRE', 'HCLK_NPU_PRE', 'PCLK_NPU_PRE']:
-              if item not in power:
-                  raise SystemExit(f"FAIL: NPU power-domain missing {item}")
+          for item in ['pm_qos =', 'ACLK_NPU_PRE', 'HCLK_NPU_PRE', 'PCLK_NPU_PRE', '&qos_npu']:
+              if item not in source:
+                  raise SystemExit(f"FAIL: DTS source missing power-domain resource {item}")
+          if '&scmi_clk 2' not in source or '&cru CLK_NPU' not in source:
+              raise SystemExit("FAIL: source is missing the SCMI/local NPU clock references")
+          if '&cru SRST_A_NPU' not in source or '&cru SRST_H_NPU' not in source:
+              raise SystemExit("FAIL: source is missing the NPU reset references")
 
           qos_phandle = re.search(r"phandle = <(0x[0-9a-fA-F]+|[0-9]+)>;", qos)
           pm_qos = re.search(r"pm_qos = <(0x[0-9a-fA-F]+|[0-9]+)>;", power)
