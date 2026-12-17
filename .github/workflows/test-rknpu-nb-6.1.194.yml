@@ -33,6 +33,16 @@ jobs:
           ref: work/rknpu-a2b-a3-minimal-recovery-20261217
           path: rknpu-module
 
+      - name: Check out current main NPU packaging sources
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: project-main
+
+      - name: Run NPU package staging regression tests
+        shell: bash
+        run: bash project-main/tests/panther-x2-nb/test-npu-extension-preparation.sh
+
       - name: Install matching ARM64 cross compiler
         shell: bash
         run: |
