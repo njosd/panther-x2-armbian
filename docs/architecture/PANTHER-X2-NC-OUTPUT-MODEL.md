@@ -127,7 +127,11 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - Extension 查找优先级包括 `${USERPATCHES_PATH}/extensions`，其次为 Armbian 源码树的 `extensions`。
 - 目录式 extension 的标准形式为 `<extension-root>/<extension-name>/<extension-name>.sh`。
 - 因此 NC 的建议形式是由 NB 准备阶段把受版本控制的 NPU extension 放入实际构建使用的 `userpatches/extensions/<name>/<name>.sh`，并在 Armbian extension manager 初始化前显式启用。不能只在宿主机 export 一个变量后就假定 Docker 内构建环境会继承它。
-- **待核实的注入细节：** 当前 NB workflow 如何把 extension 文件及 `ENABLE_EXTENSIONS` 可靠传入 Armbian Docker 构建环境，仍需沿现有参数传递链确认；未确认前不修改 workflow。
+- **已核实的注入路径：** `prepare-armbian-build.sh` 将 extension 文件复制到 Armbian checkout 的 `userpatches/extensions/`；现有 `panther-x2-eth0` 即采用此方式。
+- Panther 板级配置在 `do_main_configuration` 加载板级配置时执行 `enable_extension`；固定版本 `main-config.sh` 随后才调用 `initialize_extension_manager`。因此板级配置中的 `enable_extension` 调用处于允许加载 extension 的时间窗口。
+- 固定版本 `cli-docker.sh` 明确将宿主机 `USERPATCHES_PATH` bind-mount 到容器内默认位置；不需要依赖宿主机自定义环境变量穿透 Docker，也不需要为 NPU 单独传递 `ENABLE_EXTENSIONS`。
+- **NC 最小注入方案：** 沿用现有模式，由准备脚本把 NPU extension 放入 `userpatches/extensions/panther-x2-npu.sh`（浮动文件形式，与现有 eth0 extension 一致）；在 Panther 板级配置中仅当 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 时调用 `enable_extension "panther-x2-npu"`。NPU 默认关闭，不加载该 extension。
+- **仍待确认：** 上述路径已由固定版本源码静态核实，但尚未通过 NC 实际构建验证；同时还需核实 extension 输入文件如何纳入 Armbian artifact 版本摘要。
 
 ### 8.2 同次内核构建中的 NPU 包生成
 
