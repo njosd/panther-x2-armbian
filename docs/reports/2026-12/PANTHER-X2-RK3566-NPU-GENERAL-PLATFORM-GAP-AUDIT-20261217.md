@@ -237,3 +237,67 @@ Runtime 是统一 RKNN 接口层，不为 Immich 单独设计 NPU API。Immich �
 U-Boot 暂不升级；设备树确实需要补齐 NPU 节点资源，候选 overlay 是合理方向，但必须通过精确构建和后续实机验证。IOMMU 不是必须启用的“标准答案”，non-IOMMU 方案只要 DMA API 使用正确，也可以成为长期通用方案。
 
 本报告不授权任何实机写操作或部署。
+
+
+## 11. 2026-12-17 新增上游参考：RK356x NPU RFC v8（审计补充）
+
+本轮审计发现 Linux 社区于 2026-12-17 发布了 RK3568 NPU 支持 RFC v8（13 patches，基于 Linux v7.4-rc4）。该系列由作者在 Radxa ROCK 3B（RK3568、8 GiB）上验证了 MobileNetV1 INT8 和 conv2d-cal INT8，并报告没有 BUS_ERROR/job timeout。它仍是 RFC，且设备不是 Panther X2；只能作为新的 SoC 级参考，不能标记为主线已合入或 Panther 已验证。
+
+### 11.1 对原报告 IOMMU 判断的修正
+
+原报告将 IOMMU disabled 视为当前合理的保守选择，这对现有 NB #44 内核/驱动组合仍然成立；但不能据此认为长期必须关闭 IOMMU。
+
+RFC v8 对 RK3568 IOMMU v2 的根因给出了更具体的处理：
+- RK3568 IOMMU 的 DTE/PT page walker 通过 32-bit bus 读取页表，因此页表本身必须低于 4 GiB。
+- PTE 仍可表达 40-bit physical address；限制的是页表分配位置及相关 DMA mask，不是所有被映射 buffer 都只能低于 4 GiB。
+- 为 RK3568 IOMMU match data 设置 32-bit DMA mask 和 GFP_DMA32，使页表分配在 4 GiB 以下。
+- 对 32-bit NPU AXI master，NPU GEM buffer backing pages 也需要低于 4 GiB；RFC 对 shmem allocation 做了低内存约束，并处理没有 ZONE_DMA32 时的 fallback/error path。
+
+因此，之前项目 README 记录的“页表可能分配到 4 GiB 以上导致 BUS_ERROR”并非只能通过关闭 IOMMU 或限制整机内存来规避。上游 RFC 提供了值得评估的内核修复方向。**这不代表 NB #44 当前 6.1.194 已包含该修复，也不代表现有 vendor RKNPU 0.9.8 驱动可以直接使用该 RFC 的 Rocket DRM 驱动代码。**
+
+后续应分别确认：
+1. NB #44 的 `rockchip-iommu.c` 是否缺少该 RK3568 专用 ops / GFP_DMA32 / 32-bit DMA mask 修复。
+2. 现有 vendor RKNPU driver 的 IOMMU attach、DMA mask、GEM buffer 和 IOVA 生命周期是否能与该内核修复配合。
+3. Panther X2 实际 RAM 容量和 DMA zone 配置是否支持页表及 NPU buffer 的低 4 GiB 分配。
+4. 在 6.18 基线中该修复是否已进入目标源码；若已进入，优先复用上游实现，不重复维护私有补丁。
+
+在完成源码比对前，仍保持 overlay IOMMU disabled，不做实机切换。
+
+### 11.2 现有候选 overlay 与 RFC v8 的差异
+
+当前候选 overlay `dts/rk3566-rknpu-overlay.dts` 静态可见以下差异，需在后续板级审查中逐项解释：
+
+| 项目 | Panther 当前候选 overlay | RFC v8 参考 | 审计判断 |
+|---|---|---|---|
+| NPU compatible | `rockchip,rk3568-rknpu`, `rockchip,rknpu` | `rockchip,rk3568-rknn-core` | 对应不同驱动栈；不能直接替换 compatible |
+| NPU reg | 单一 0x10000 区域 | 分为 PC/CNA/core 三段各 0x1000 | vendor driver 的寄存器访问模型不同；需以当前驱动资源使用方式为准 |
+| Power-domain clocks | ACLK_NPU_PRE、HCLK_NPU_PRE、PCLK_NPU_PRE | 相同三项 | 一致 |
+| Power-domain QoS | 设置 `pm_qos = <&qos_npu>` | 明确不设置 pm_qos | **高优先级核实项**：RFC 指出 qos_npu 位于 NPU NoC 后面，NoC 未上电时 genpd power-off QoS save 可能访问故障 |
+| assigned-clocks | 只设置 CRU `CLK_NPU=600MHz` | 先设置 CRU `CLK_NPU`，再设置 SCMI NPU clock；参考值均为 200MHz | **高优先级核实项**：CLK_NPU 是可写 mux，赋值顺序可能改变 SCMI/PVTPLL 父时钟；600MHz 也不能直接沿用为推荐值 |
+| NPU regulator | NPU 节点 `rknpu-supply`，并将 `vdd_npu` 设为 always-on | 板级 NPU 节点 `npu-supply`，PD_NPU 使用 `domain-supply` 管理电源轨；RFC v8 不要求 regulator-boot-on | 需要检查 Panther RK809/regulator 与 NB genpd 的供电时序，不能直接复制 ROCK 3B 电压值 |
+| IOMMU compatible | `rockchip,rk3568-iommu`，节点 disabled | 同样采用 RK3568 专用 compatible，节点启用 | compatible 方向一致；当前关闭状态仍是临时保守设置 |
+
+特别注意：RFC v8 的 NPU compatible 和寄存器布局服务于 mainline `rocket` DRM accelerator，而 Panther 当前运行的是 Rockchip vendor RKNPU 0.9.8。RFC 的 Rocket 驱动/UAPI 不是 vendor RKNPU 的直接替代品，RKNN Runtime 也不能假定可直接访问 Rocket UAPI。当前可借鉴的是 SoC 硬件描述、电源/时钟依赖、IOMMU/DMA 限制和通用生命周期设计；是否将来转向 mainline 驱动应作为独立架构决策，不能混入当前最小修复。
+
+### 11.3 overlay 当前必须复核的两个优先项
+
+1. **移除或证明 `pm_qos` 属性安全**：先检查 NB #44 对应 Rockchip genpd 实现中 power-off QoS save 的调用顺序，以及 qos_npu 所在 NoC 的供电/时钟依赖。RFC v8 的警告与当前 overlay 属性直接冲突，不能忽略。
+2. **确认 CLK_NPU / SCMI_CLK_NPU 的配置顺序和频率**：核实 Panther BL31 SCMI descriptor、CCF parent tree、当前驱动 `clks[0]` 的实际含义及历史 debugfs 读数。不要把历史 594/600 MHz 读数直接等同于推荐 OPP，也不要未经验证将频率改成 200 MHz。
+
+这两项属于设备树静态设计审查，不授权当前实机修改或调频。
+
+### 11.4 CI 状态澄清
+
+Run 49980997906 的日志显示它检出的仍是旧的 `work/migrate-panther-rknpu-patches-20261217` driver branch，且执行的是旧版 host-tool 步骤（直接在解包后的 headers 目录构建 `scripts/mod/modpost`）。当前审计分支中的 workflow 文件已改为使用精确 kernel source tree 作为 Kbuild `-C` 输入、NB headers 作为 `O=` 输出目录并执行 `prepare`。因此 Run 49980997906 只能证明旧 workflow 版本失败，不能证明当前 workflow 文件失败，也不能证明当前 overlay 编译通过。
+
+当前分支 workflow 尚需由一次与其版本匹配的 Actions run 完成验证。后续不能再把旧 run 的失败套用到新 workflow，也不能把新 workflow 文件存在等同于 CI 已通过。
+
+### 11.5 更新后的阶段优先级
+
+1. 完成 overlay 静态审查：先处理 `pm_qos`、CLK_NPU/SCMI 顺序与供电时序。
+2. 用当前 workflow 版本完成 NB #44 base DTB + overlay 离线构建验收；确认 base symbols、fixups 和最终 phandle 引用。
+3. 比对 NB #44 的 Rockchip IOMMU 源码与 RFC v8 补丁，判断是否能在不更换 vendor RKNPU driver 的前提下安全启用 IOMMU。
+4. 单独核实当前 vendor driver 的 DMA mask/cache sync 风险。
+5. 再决定 6.1.194 临时基线与 6.18 目标分别采用 non-IOMMU 还是经修复的 IOMMU 模式。
+
+本补充不改变“不操作 Panther 实机、不加载模块、不应用 overlay、不发送 SCMI RATE_SET”的边界。
