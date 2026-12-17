@@ -11,11 +11,11 @@
 
 ## 2. OPP 表决策
 
-按用户确认，将固件支持的频点纳入审查候选。此前候选 DTS 纳入了 200–900 MHz 七档；本轮重新核对完整 BL31 payload 后，发现该 rate table 实际还有 1000 MHz 项（0xb3）。由于目前没有可直接用于 Panther X2 的 1000 MHz NPU 电压依据，先将其列为待补证频点，不臆造电压、不写入可运行 OPP。当前 DTS 仍保持已有七档，不代表固件表只有七档：
+按用户确认，将固件支持的频点纳入审查候选。此前候选 DTS 纳入了 200–900 MHz 七档；本轮重新核对完整 BL31 payload 后，发现该 rate table 实际还有 1000 MHz 项（0xb3）。随后找到 Rockchip 官方 RK356x NPU OPP 对应的 1000 MHz/1000 mV 条目，但该条目带有 `opp-supported-hw = <0xf9 0xffff>` 且明确 `status = "disabled"`。因此将其作为 disabled OPP 纳入候选，保留官方禁用状态，不把它开放为可选频点。当前 DTS 仍保持已有七档，不代表固件表只有七档：
 
 | 频率 | BL31 配置值 | 普通 opp-microvolt 目标值 | 电压依据 |
 |---:|---:|---:|---|
-| 1000 MHz | 0xb3 | 暂不填写 | 固件表存在；缺少 Panther X2/RK356x 可直接采用的同档 NPU 电压依据，待核实 |
+| 1000 MHz | 0xb3 | 1000 mV | Rockchip 官方 RK356x NPU OPP；官方节点带硬件支持掩码且 `status=disabled`，候选中保留禁用 |
 | 200 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
 | 300 MHz | 0x00 | 850 mV | 暂按官方 297 MHz 及相邻档 850 mV 推定，待核实 |
 | 400 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
@@ -28,7 +28,7 @@ DTS 三元组暂采用目标/最小值相同、最大值 1000 mV 的形式；具
 
 300 MHz 是 BL31 firmware rate table 中的明确频点，但 Rockchip 官方 RK356x DTS 使用 297 MHz 而非 300 MHz。当前 850 mV 是依据官方 297 MHz 及相邻 200/400/600 MHz 档位的普通电压作出的候选推定，不是官方 300 MHz OPP 直接数据，必须单独标注并在启用前核实。
 
-当前七档均先作为候选表项纳入；1000 MHz 仅登记为固件表频点，暂不写入 OPP。以上不代表任何档位已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
+当前候选包含八档；1000 MHz 以 `status = "disabled"` 纳入，不允许 generic OPP 将其作为可用频点。以上不代表任何档位已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
 ## 3. 时钟与供电连接
 
 NPU node 时钟顺序：
@@ -131,7 +131,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 
 ## 9. 七档 OPP 候选修订（2026-12-17）
 
-根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。该表实际记录八个频点：1000 MHz/0xb3、900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。1000 MHz 由于缺少可直接采用的同档 NPU 电压依据，暂不进入 DTS OPP 节点。
+根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。该表实际记录八个频点：1000 MHz/0xb3、900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。1000 MHz 使用官方 1000 mV 数据，但在候选 DTS 中保持 `status = "disabled"`；Rockchip 官方节点同时有硬件支持掩码 `<0xf9 0xffff>`，其 Panther X2 分档适用性尚未确认。
 
 电压采用 Rockchip 官方 RK356x NPU OPP 普通/L0 列：200/400/600 MHz 为 850 mV，700 MHz 为 875 mV，800 MHz 为 925 mV，900 MHz 为 975 mV。300 MHz 固件档在官方 DTS 中没有同频 OPP，暂按 850 mV 候选值处理（参考官方 297 MHz 及相邻频点），不得标记为已验证官方电压值。
 
@@ -139,7 +139,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - 已静态发现：BL31 rate table 含八档频率及对应原始配置值。
 - 已有来源：Rockchip 官方 RK356x OPP 的 200/400/600/700/800/900 MHz 普通/L0 电压列。
 - 推定候选：300 MHz 使用 850 mV。
-- 待补证：1000 MHz NPU OPP 的 Panther X2 适用电压及其是否作为正常 DVFS 档位开放。
+- 已有官方参考：1000 MHz/1000 mV，但官方 OPP 本身 disabled，并带有硬件支持掩码；Panther X2 是否满足该档条件未验证。
 - 未验证：Panther X2 各档真实 NPU rail 电压、PMIC 瞬态能力、SCMI RATE_SET 后的真实输出频率、GRF 配置字段含义及负载稳定性。
 - 本次仅更新审查候选 DTS/文档，不应用 overlay、不恢复实机 devfreq、不发送 SCMI 写操作。
 ## 10. GRF_NPUPVTPLL_CON0 手册核对（2026-12-17）
@@ -182,4 +182,19 @@ Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SY
 
 在其前方 `0x47e0–0x48a0` 还存在另一组 0x20-byte rate-like 记录，频率为 800/700/600/400/300/200 MHz，其中前三档记录尾字段为 0x1cb。由于尚未确认引用这组记录的代码路径，本报告不将其归属到 NPU rate table，也不据此推导任何 OPP。
 
-当前处理：只修正固件表完整性记录和候选边界；不添加 1000 MHz OPP，不猜测电压，不应用 overlay，不执行实机 SCMI 写操作。BL31 代码如何遍历这组表、如何把 flag 转换成 GRF 写入值，仍需继续完成可靠的指令/数据引用闭环。
+当前处理：将 1000 MHz/1000 mV 作为 disabled OPP 纳入候选，保留官方 disabled 状态；不移除硬件分档条件的风险提示，不应用 overlay，不执行实机 SCMI 写操作。BL31 代码如何遍历这组表、如何把 flag 转换成 GRF 写入值，仍需继续完成可靠的指令/数据引用闭环。
+
+## 12. 1000 MHz 官方 OPP 状态核对（2026-12-17）
+
+在 Rockchip 官方仓库 `rockchip-linux/kernel` 的提交 `77168c8d5ab82399f65a80e9f807b50ba37cf483` 中，`arch/arm64/boot/dts/rockchip/rk356x.dtsi` 的 RK3568/RK3568M NPU OPP 表包含：
+
+- `opp-hz = <1000000000>`
+- `opp-microvolt = <1000000 1000000 1000000>`
+- `opp-supported-hw = <0xf9 0xffff>`
+- `status = "disabled"`
+
+源码链接：https://github.com/rockchip-linux/kernel/blob/77168c8d5ab82399f65a80e9f807b50ba37cf483/arch/arm64/boot/dts/rockchip/rk356x.dtsi
+
+这为 1000 MHz 提供了同属 RK356x NPU 的官方电压参考，但官方默认禁用该 OPP，且依赖硬件版本掩码。当前 Panther X2 的 NPU silicon/bin 是否满足该掩码尚未验证；候选使用 generic OPP，不实现 Rockchip 私有 `opp-supported-hw` / NVMEM 分档选择，因此不能直接删除禁用条件或开放该档。
+
+固定 NB 6.1.194 的 `drivers/opp/of.c` 使用 `for_each_available_child_of_node()` 遍历 OPP 子节点；因此 `status = "disabled"` 的 1000 MHz 子节点不会被加入运行时 OPP 列表。这使其可以作为文档化的候选占位项保留，而不会成为可选 devfreq 档位。此结论是源码静态确认，仍未在 Panther X2 实机验证。
