@@ -101,7 +101,7 @@
 当前候选 `dts/rk3566-rknpu-overlay.dts` 的静态检查：
 
 - 它补充 NPU device node、OPP table 和 NPU power-domain，并引用基础 DTS 已存在的 `scmi_clk`、`power`、`qos_npu`、`vdd_npu` 及本地 CRU clocks。
-- SCMI NPU clock index 已由活动 BL31 descriptor 审计确认是 2；但 overlay 使用的 `SCMI_CLK_NPU` 没有在该 overlay 或 NB #44 binding headers 中定义，示例 cpp 命令也没有传入该宏。**这是一个明确的 overlay 预处理/编译缺口**，应以最小显式定义修复后再做离线编译。
+- SCMI NPU clock index 已由活动 BL31 descriptor 审计确认是 2。原 overlay 缺少 `SCMI_CLK_NPU` 定义；已在 driver commit `5a9931b4979e0791c4d51dba39c56e8fe6a7d3af` 中增加最小显式定义 `SCMI_CLK_NPU 2`。NB #44 overlay 编译尚待 CI 验收。
 - overlay 对 `vdd_npu` 再次设置 `regulator-always-on`，对 Panther X2 当前基础 DTS 来说是重复声明，不是当前缺失项。
 - NB CCF 源码中 `clk_npu` 的第二 parent 名称 `npu_pvtpll_out` 仍未找到对应 provider；当前历史 live CCF 选择的是第一 parent `clk_npu_pre_ndft`。本轮不修改 parent，也不把 SCMI clock、`clk_npu_pvtpll` 与 `npu_pvtpll_out` 混为一谈。
 
@@ -120,7 +120,7 @@
 | devfreq 采样/轮询周期 | 源码确认 1s / 50ms 不匹配 |
 | devfreq init 错误传播 | 源码确认调用者忽略返回值 |
 | NB #44 默认 DTB 的 NPU 节点/OPP/domain | 缺失；需单独 overlay 或等价 DTS 配置 |
-| 候选 overlay 的 SCMI index 宏 | `SCMI_CLK_NPU` 未定义，离线编译待修复 |
+| 候选 overlay 的 SCMI index 宏 | 已在 driver commit `5a9931b4` 定义为 2；NB #44 离线编译待 CI 验收 |
 | OPP clock name | overlay 顺序为 scmi_clk 首项；实际 overlay 应用与运行时关系未验证 |
 | SCMI RATE_GET | 历史实机已验证 |
 | SCMI RATE_SET / 自动频率变化 | 未验证 |
@@ -130,7 +130,7 @@
 
 1. **`.date` 编译验收已关闭**：不重复构建同一源码提交；设备 ioctl / 无 shim Runtime 验证留待获授权的集中实机阶段。
 2. **补齐 INT8 证据，不重复跑旧探针**：在取得现有 evidence-kit 源码/输入样本的只读副本后，直接审查模型 input attr（含 qnt_type/scale/zero_point）、图片预处理、输入 buffer 和输出后处理；若无法取得这些原始材料，明确记录为证据缺失，不以人工构造 tensor 代替。
-3. **devfreq/DT 下一步**：对候选 overlay 的 `SCMI_CLK_NPU` 做最小显式定义，并针对 NB #44 精确源码离线预处理/编译；同时确认默认 DTB 的 overlay symbols 可用，再复核 clocks、OPP、regulator 和 power-domain phandle。不要先改采样周期或 CCF parent。暂不应用 overlay、发送 SCMI RATE_SET 或进行实机写操作。
+3. **devfreq/DT 下一步**：已增加 `SCMI_CLK_NPU=2` 最小定义，并扩展 NB #44 CI：构建默认 Panther base DTB，检查 `cru/power/vdd_npu/scmi_clk/qos_npu` symbols，再预处理/编译 overlay。等待该 CI 验收后，再决定是否需要修正 clocks/OPP/regulator/power-domain phandle。不要先改采样周期或 CCF parent。暂不应用 overlay、发送 SCMI RATE_SET 或进行实机写操作。
 4. 只有上述源码与构建工作完成、并获得单独授权后，才规划真实图片负载下的 NPU 频率响应、推理正确性、温度/功耗与长时间服务共存测试。
 
 **本报告不授权任何实机写操作、模块替换、SCMI rate change、重启或压力测试。**
