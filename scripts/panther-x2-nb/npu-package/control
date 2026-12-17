@@ -5,10 +5,10 @@ Section: kernel
 Priority: optional
 Maintainer: @MAINTAINER@ <@MAINTAINER_MAIL@>
 Depends: @IMAGE_PACKAGE@ (= @VERSION@)
-Description: Panther X2 Rockchip NPU kernel module and three-layer device-tree set
+Description: Panther X2 Rockchip NPU kernel module, three-layer overlays, and merged alternative DTB
  This package contains the RKNPU kernel module built against the exact
  Armbian kernel artifact identified by @KERNEL_VERSION_FAMILY@.
- The Base Resource, IOMMU, and OPP/Devfreq overlays are included in their
- required application order as data files only; they are not enabled or
+ The Base Resource, IOMMU, and OPP/Devfreq overlays and the complete merged
+ alternative DTB are included as data files only; they are not enabled or
  applied automatically. OPP voltages are reference candidates, not
  Panther X2 validated production operating points. See package documentation.
