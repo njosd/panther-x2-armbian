@@ -23,4 +23,6 @@ jobs:
 
       - name: Run NPU package input regression tests
         shell: bash
-        run: bash -x tests/panther-x2-nb/test-npu-extension-preparation.sh
+        run: |
+          echo "Testing current main NPU package inputs"
+          bash -x tests/panther-x2-nb/test-npu-extension-preparation.sh
