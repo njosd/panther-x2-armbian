@@ -11,7 +11,7 @@
 
 ## 2. OPP 表决策
 
-按用户确认，将固件支持的频点纳入审查候选。此前候选 DTS 纳入了 200–900 MHz 七档；本轮重新核对完整 BL31 payload 后，发现该 rate table 实际还有 1000 MHz 项（0xb3）。随后找到 Rockchip 官方 RK356x NPU OPP 对应的 1000 MHz/1000 mV 条目，但该条目带有 `opp-supported-hw = <0xf9 0xffff>` 且明确 `status = "disabled"`。因此将其作为 disabled OPP 纳入候选，保留官方禁用状态，不把它开放为可选频点。当前 DTS 仍保持已有七档，不代表固件表只有七档：
+按用户确认，将固件支持的频点纳入审查候选。此前候选 DTS 纳入了 200–900 MHz 七档；本轮重新核对完整 BL31 payload 后，发现该 rate table 实际还有 1000 MHz 项（0xb3）。随后找到 Rockchip 官方 RK356x NPU OPP 对应的 1000 MHz/1000 mV 条目，但该条目带有 `opp-supported-hw = <0xf9 0xffff>` 且明确 `status = "disabled"`。因此将其作为 disabled OPP 纳入候选，保留官方禁用状态，不把它开放为可选频点。当前 DTS 已纳入固件表全部八个频点，其中 1000 MHz 保持 disabled：
 
 | 频率 | BL31 配置值 | 普通 opp-microvolt 目标值 | 电压依据 |
 |---:|---:|---:|---|
@@ -122,16 +122,15 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 
 ## 8. 当前结论
 
-原三档候选已完成离线 CPP/DTC 编译和真实 NB 6.1.194 基础 DTB overlay 合并验证。2026-12-17 七档修订目前仅更新了候选 DTS 和文档，尚未重新 CPP/DTC 编译或合并真实基础 DTB；仍是审查候选，不是可部署版本。
+原三档候选和后续八项候选均已完成离线 CPP/DTC 编译及真实 NB 6.1.194 基础 DTB overlay 合并验证。当前候选是八个固件频点，其中七项可用、1000 MHz 明确 disabled；它仍是审查候选，不是可部署版本。
 
-已验证（仅原三档版本）：overlay 可编译、可应用、合并后关键 NPU/OPP/clock/power 属性存在。七档修订：尚未验证编译与合并。
-未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
+已验证：当前八项候选可编译、可应用到固定 NB 6.1.194 基础 DTB，合并后关键 NPU/OPP/clock/power 属性及 1000 MHz disabled 状态存在。未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
 
 此前七档版本的 CI 断言曾因 workflow 仍要求三档而失败；修正 workflow 后，当前八项候选（七项可用 + 1000 MHz disabled）已通过完整 CPP/DTC、固定 NB 6.1.194 基础 DTB overlay 合并及语义断言，详见下方第 13 节。仍不改驱动、不向实机发送 SCMI 写操作。
 
-## 9. 七档 OPP 候选修订（2026-12-17）
+## 9. 最初七档 OPP 候选修订（历史状态，2026-12-17）
 
-根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。该表实际记录八个频点：1000 MHz/0xb3、900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。1000 MHz 使用官方 1000 mV 数据，但在候选 DTS 中保持 `status = "disabled"`；Rockchip 官方节点同时有硬件支持掩码 `<0xf9 0xffff>`，其 Panther X2 分档适用性尚未确认。
+根据当时对 BL31 payload 的初步解析，将原三档候选扩展为七档；后续完整性复核发现 1000 MHz 漏项，已在第 11–13 节补正。该表实际记录八个频点：1000 MHz/0xb3、900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。1000 MHz 使用官方 1000 mV 数据，但在候选 DTS 中保持 `status = "disabled"`；Rockchip 官方节点同时有硬件支持掩码 `<0xf9 0xffff>`，其 Panther X2 分档适用性尚未确认。
 
 电压采用 Rockchip 官方 RK356x NPU OPP 普通/L0 列：200/400/600 MHz 为 850 mV，700 MHz 为 875 mV，800 MHz 为 925 mV，900 MHz 为 975 mV。300 MHz 固件档在官方 DTS 中没有同频 OPP，暂按 850 mV 候选值处理（参考官方 297 MHz 及相邻频点），不得标记为已验证官方电压值。
 
@@ -178,7 +177,7 @@ Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SY
 | 0x49a0 | 0x6c9a0 | 200 MHz | 0x00 |
 | 0x49c0 | 0x6c9c0 | 终止记录 | 0x00（整条记录为零） |
 
-因此，之前把该表概括为七档是遗漏了 1000 MHz 项；当前七档 DTS 是“已有电压依据的候选子集”，不能再称为完整固件频率表。1000 MHz 的 flag 与 900/800 MHz 同为 0xb3，但这并不构成电压依据，也不能单凭相同 flag 推断电压相同。
+因此，之前把该表概括为七档是遗漏了 1000 MHz 项；当时的七档 DTS 是“已有电压依据的候选子集”，不能称为完整固件频率表。当前八项候选状态见第 12–13 节。1000 MHz 的 flag 与 900/800 MHz 同为 0xb3，但这并不构成电压依据，也不能单凭相同 flag 推断电压相同。
 
 在其前方 `0x47e0–0x48a0` 还存在另一组 0x20-byte rate-like 记录，频率为 800/700/600/400/300/200 MHz，其中前三档记录尾字段为 0x1cb。由于尚未确认引用这组记录的代码路径，本报告不将其归属到 NPU rate table，也不据此推导任何 OPP。
 
