@@ -11,20 +11,23 @@
 
 ## 2. OPP 表决策
 
-首轮仅列出 200 / 400 / 600 MHz 三档：
+按用户确认，将 BL31 NPU 频率表中存在的七档全部纳入候选 OPP：
 
-| 频率 | opp-microvolt |
-|---:|---:|
-| 200 MHz | <850000 850000 1000000> |
-| 400 MHz | <850000 850000 1000000> |
-| 600 MHz | <850000 850000 1000000> |
+| 频率 | BL31 配置值 | 普通 opp-microvolt 目标值 | 电压依据 |
+|---:|---:|---:|---|
+| 200 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
+| 300 MHz | 0x00 | 850 mV | 暂按官方 297 MHz 及相邻档 850 mV 推定，待核实 |
+| 400 MHz | 0x00 | 850 mV | Rockchip 官方 RK356x OPP |
+| 600 MHz | 0xfb | 850 mV | Rockchip 官方 RK356x OPP |
+| 700 MHz | 0xdb | 875 mV | Rockchip 官方 RK356x OPP 普通/L0 列 |
+| 800 MHz | 0xb3 | 925 mV | Rockchip 官方 RK356x OPP 普通/L0 列 |
+| 900 MHz | 0xb3 | 975 mV | Rockchip 官方 RK356x OPP 普通/L0 列 |
 
-普通 `opp-microvolt` 三元组沿用已审计 Rockchip RK356x 官方表中的普通电压列，不引入 L0–L3 / PVTM / NVMEM 私有选择机制。generic OPP parser 使用普通属性。
+DTS 三元组暂采用目标/最小值相同、最大值 1000 mV 的形式；具体目标值沿用 Rockchip 官方 RK356x BSP 普通 `opp-microvolt`（即 L0）列。generic OPP 候选不引入 Rockchip 私有 L0–L3 / PVTM / NVMEM selector，因此不会自动执行芯片分档电压选择。
 
-未加入 297 MHz：活动 Panther BL31 SCMI NPU 描述表报告离散频率 100 MHz 递增，包含 300 MHz；Linux 6.1 SCMI clock provider 对 discrete clock 的 `round_rate` 直接返回请求值，不会把 297 MHz 自动归整为 300 MHz。297 MHz 与 firmware 描述频点不一致，因此本轮避免该档。200/400/600 MHz 同时出现在 OPP 参考表和 BL31 描述表中。
+300 MHz 是 BL31 firmware rate table 中的明确频点，但 Rockchip 官方 RK356x DTS 使用 297 MHz 而非 300 MHz。当前 850 mV 是依据官方 297 MHz 及相邻 200/300/400/600/700/800/900 MHz 档位的普通电压作出的候选推定，不是官方 300 MHz OPP 直接数据，必须单独标注并在启用前核实。
 
-未加入 700 MHz 及以上频点，首轮上限为 600 MHz。此处仅定义可用 OPP 集合，不代表已验证 600 MHz 实际运行稳定。
-
+七档均先作为候选表项纳入；这不代表七档已通过 Panther X2 板级供电、实际 SCMI 输出频率或负载稳定性验证。
 ## 3. 时钟与供电连接
 
 NPU node 时钟顺序：
@@ -80,7 +83,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - CI run：`50027409092`，commit `b50544d59532ef551940ce2c7376c3e847b4c21d`，结果 success。
 - 基础 DTB artifact：run `50021439963` 产物 `rk3566-panther-x2.baseline.dtb`，为 NB 6.1.194 固定源码提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb` 的 Panther X2 DTS 构建结果。
 - CPP、DTC overlay 编译、OPP/SCMI 静态断言、`fdtoverlay` 应用和合并后 DTS 断言全部通过。
-- 合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/400/600 MHz 三档 OPP。
+- 合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/300/400/600/700/800/900 MHz 七档 OPP。
 - 合并后 NPU OPP 电压属性实际反编译为 `<0xcf850 0xcf850 0xf4240>`，即 850000 / 850000 / 1000000 µV。
 - 基础 DTB 的 `vdd_npu` regulator 声明范围为 500000–1350000 µV，初始电压 900000 µV；候选 OPP 请求范围 850000–1000000 µV 落在 DTS 声明约束内。这是设备树约束静态匹配，不是 PMIC 实际输出电压或调压成功的实机证据。
 - 合并产物 artifact ID `17101624098`，SHA256 `68fc66d2dbe2ae2578507e9d89920a8af66c9b3e3d15aa885edc2f60a32c7bae`。
@@ -94,7 +97,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 核对固定源码提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb`：
 
 1. `drivers/opp/core.c` 的 `dev_pm_opp_set_rate()` 先对 OPP clock 调用 `clk_round_rate()`，再按目标频率查找 OPP。
-2. `drivers/clk/clk-scmi.c` 的 `scmi_clk_round_rate()` 对 `rate_discrete` 时直接返回请求值。因此 200/400/600 MHz 不会在此层被自动改成其他频率。
+2. `drivers/clk/clk-scmi.c` 的 `scmi_clk_round_rate()` 对 `rate_discrete` 时直接返回请求值。因此 200/300/400/600/700/800/900 MHz 不会在此层被自动改成其他频率。
 3. OPP core 的 `_set_opp()` 在升频时先配置 regulator，再配置 clock；降频时先配置 clock，再降低 regulator。
 4. 单 clock OPP 配置最终调用 `clk_set_rate()`。
 5. SCMI clock provider 的 `scmi_clk_set_rate()` 调用 SCMI protocol `rate_set()`。
@@ -124,3 +127,16 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
 
 下一步只继续核对 BL31 RATE_SET 对 Linux 目标频率的处理约束，以及 generic driver OPP 调用入口是否与该 DTS 的 clock/regulator 命名一致；不改驱动、不向实机发送 SCMI 写操作。
+
+## 9. 七档 OPP 候选修订（2026-12-17）
+
+根据 BL31 payload 中 NPU rate table 的静态解析，将原三档候选扩展为七档。固件表记录为：900 MHz/0xb3、800 MHz/0xb3、700 MHz/0xdb、600 MHz/0xfb、400 MHz/0x00、300 MHz/0x00、200 MHz/0x00。配置值目前仅按原始表值记录，未解码为具体 GRF bit-field 含义。
+
+电压采用 Rockchip 官方 RK356x NPU OPP 普通/L0 列：200/400/600 MHz 为 850 mV，700 MHz 为 875 mV，800 MHz 为 925 mV，900 MHz 为 975 mV。300 MHz 固件档在官方 DTS 中没有同频 OPP，暂按 850 mV 候选值处理（参考官方 297 MHz 及相邻频点），不得标记为已验证官方电压值。
+
+状态边界：
+- 已静态发现：BL31 rate table 含七档频率及对应原始配置值。
+- 已有来源：Rockchip 官方 RK356x OPP 的 200/400/600/700/800/900 MHz 普通/L0 电压列。
+- 推定候选：300 MHz 使用 850 mV。
+- 未验证：Panther X2 各档真实 NPU rail 电压、PMIC 瞬态能力、SCMI RATE_SET 后的真实输出频率、GRF 配置字段含义及负载稳定性。
+- 本次仅更新审查候选 DTS/文档，不应用 overlay、不恢复实机 devfreq、不发送 SCMI 写操作。
