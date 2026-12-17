@@ -81,6 +81,8 @@ function panther_x2_npu_package_callback() {
     -e "s|@PACKAGE_NAME@|${npu_package_name}|g" \
     -e "s|@VERSION@|${artifact_version}|g" \
     -e "s|@ARCH@|${ARCH}|g" \
+    -e "s|@MAINTAINER@|${MAINTAINER}|g" \
+    -e "s|@MAINTAINER_MAIL@|${MAINTAINERMAIL}|g" \
     -e "s|@KERNEL_VERSION_FAMILY@|${kernel_version_family}|g" \
     -e "s|@IMAGE_PACKAGE@|linux-image-${BRANCH}-${LINUXFAMILY}|g" \
     "$USERPATCHES_PATH/panther-x2-npu/control" > "$npu_control_output"
