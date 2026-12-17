@@ -17,6 +17,8 @@
 
 - [RK3566 NPU OPP 候选数据研究（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-CANDIDATE-RESEARCH-20261217.md)：找到 Rockchip 官方 RK356x/RK3568 BSP NPU OPP 与 L0–L3 分档数据；仅形成候选基线，未修改 DTS/overlay、未恢复 devfreq、未生成可运行版本。
 
+- [RK3566 NPU OPP 分档与回退机制源码核对（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-BINNING-AND-FALLBACK-AUDIT-20261217.md)：确认 Rockchip BSP 在分档属性缺失时回退普通 `opp-microvolt`；官方 RK356x NPU 表的普通电压列等于 L0。Panther 实际 NVMEM 内容及目标 NB helper 等价性仍待验证。
+
 ## 当前判定
 
 | 项目 | 状态 |
