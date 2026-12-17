@@ -87,10 +87,10 @@ jobs:
           qos = node("qos@fe180000")
 
           required_npu = [
-              'compatible = "rockchip,rk3568-rknpu", "rockchip,rknpu";',
+              'compatible = "rockchip,rk3568-rknpu, rockchip,rknpu";',
               'interrupt-names = "npu_irq";',
-              'clock-names = "scmi_clk", "clk", "aclk", "hclk";',
-              'reset-names = "srst_a", "srst_h";',
+              'clock-names = "scmi_clk, clk, aclk, hclk";',
+              'reset-names = "srst_a, srst_h";',
               "operating-points-v2 =",
               "rknpu-supply =",
               "power-domains =",
