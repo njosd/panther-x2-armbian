@@ -3,63 +3,77 @@
 # This extension is enabled only when NC/NB explicitly requests NPU support.
 
 readonly PANTHER_NPU_SOURCE_REPO="https://github.com/njosd/rknpu-module.git"
-readonly PANTHER_NPU_SOURCE_COMMIT="3419553ca18188461dee9f4253729324d978d6e8"
-readonly PANTHER_NPU_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
-readonly PANTHER_NPU_OVERLAY_BLOB="6df72cfbe6216dfa850925aa8f1e82c734e720df"
+readonly PANTHER_NPU_SOURCE_COMMIT="8be8d4ad3885b0480a5aae4619392fff89230698"
+readonly PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
+readonly PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"
+readonly PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"
+readonly PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"
+readonly PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"
+readonly PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"
+readonly PANTHER_NPU_OVERLAY_ORDER="base-resource,iommu,opp-devfreq"
 readonly PANTHER_NPU_PACKAGE_ID="panther-x2-npu"
 
 function panther_x2_npu_package_name() {
-  printf 'panther-x2-npu-%s-%s' "${BRANCH}" "${LINUXFAMILY}"
+  printf 'panther-x2-npu-%s-%s' "\${BRANCH}" "\${LINUXFAMILY}"
 }
 
 function panther_x2_npu_input_file() {
   local relative_path="$1"
-  local path="${USERPATCHES_PATH}/panther-x2-npu/${relative_path}"
+  local path="\${USERPATCHES_PATH}/panther-x2-npu/\${relative_path}"
   [[ -s "$path" ]] || exit_with_error "Missing Panther X2 NPU build input: $path"
-  printf '%s\n' "$path"
+  printf '%s\\n' "$path"
 }
 
 function artifact_kernel_version_parts__panther_x2_npu() {
-  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+  [[ "\${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
   local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
-  extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
+  extension_file="\${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
 
   [[ -s "$extension_file" ]] || exit_with_error "Panther X2 NPU extension copy is missing"
-  [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
-  [[ "${PANTHER_NPU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU overlay blob identity"
+  [[ "\${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
+  [[ "\${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
+  [[ "\${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
+  [[ "\${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
   framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is unavailable for NPU build identity"
-  host_tools_identity="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
+  command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is unavailable for NPU build identity"
+  command -v fdtget >/dev/null 2>&1 || exit_with_error "fdtget is unavailable for NPU build identity"
+  host_tools_identity="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1);fdtoverlay:$(command -v fdtoverlay);fdtget:$(command -v fdtget)"
 
-  if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
+  if [[ "\${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
     compiler_identity="clang:$(clang --version | head -n 1)"
   else
-    [[ -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
-    command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
-    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
+    [[ -n "\${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
+    command -v "\${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: \${KERNEL_COMPILER}gcc"
+    compiler_identity="gcc:\${KERNEL_COMPILER}:$("\${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
 
   local input_digest
   input_digest="$(
     {
-      printf '%s\n' "framework_commit=${framework_commit}"
-      printf '%s\n' "source_commit=${PANTHER_NPU_SOURCE_COMMIT}"
-      printf '%s\n' "overlay_path=${PANTHER_NPU_OVERLAY_PATH}"
-      printf '%s\n' "overlay_blob=${PANTHER_NPU_OVERLAY_BLOB}"
-      printf '%s\n' "arch=${ARCH}"
-      printf '%s\n' "kernel_arch=${ARCHITECTURE}"
-      printf '%s\n' "base_dtb=${BOOT_FDT_FILE}"
-      printf '%s\n' "maintainer=${MAINTAINER}"
-      printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
-      printf '%s\n' "compiler=${compiler_identity}"
-      printf '%s\n' "host_tools=${host_tools_identity}"
+      printf '%s\\n' "framework_commit=\${framework_commit}"
+      printf '%s\\n' "source_commit=\${PANTHER_NPU_SOURCE_COMMIT}"
+      printf '%s\\n' "base_overlay_path=\${PANTHER_NPU_BASE_OVERLAY_PATH}"
+      printf '%s\\n' "base_overlay_blob=\${PANTHER_NPU_BASE_OVERLAY_BLOB}"
+      printf '%s\\n' "iommu_overlay_path=\${PANTHER_NPU_IOMMU_OVERLAY_PATH}"
+      printf '%s\\n' "iommu_overlay_blob=\${PANTHER_NPU_IOMMU_OVERLAY_BLOB}"
+      printf '%s\\n' "opp_overlay_path=\${PANTHER_NPU_OPP_OVERLAY_PATH}"
+      printf '%s\\n' "opp_overlay_blob=\${PANTHER_NPU_OPP_OVERLAY_BLOB}"
+      printf '%s\\n' "overlay_order=\${PANTHER_NPU_OVERLAY_ORDER}"
+      printf '%s\\n' "arch=\${ARCH}"
+      printf '%s\\n' "kernel_arch=\${ARCHITECTURE}"
+      printf '%s\\n' "base_dtb=\${BOOT_FDT_FILE}"
+      printf '%s\\n' "maintainer=\${MAINTAINER}"
+      printf '%s\\n' "maintainer_mail=\${MAINTAINERMAIL}"
+      printf '%s\\n' "compiler=\${compiler_identity}"
+      printf '%s\\n' "host_tools=\${host_tools_identity}"
       sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
     } | sha256sum | cut -c1-16
   )"
@@ -67,22 +81,22 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "$input_digest" =~ ^[0-9a-f]{16}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact input digest"
   artifact_version_parts["N"]="$input_digest"
   artifact_version_part_order+=("0085-N")
-  display_alert "Panther X2 NPU artifact identity" "N${input_digest}" "info"
+  display_alert "Panther X2 NPU artifact identity" "N\${input_digest}" "info"
 }
 
 function artifact_kernel_extra_packages__panther_x2_npu() {
-  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+  [[ "\${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   declare -g PANTHER_NPU_PACKAGE_NAME="$(panther_x2_npu_package_name)"
-  artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
+  artifact_map_packages+=(["\${PANTHER_NPU_PACKAGE_ID}"]="\${PANTHER_NPU_PACKAGE_NAME}")
 }
 
 function pre_package_kernel_headers__panther_x2_npu() {
-  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
-  [[ "${KERNEL_HAS_WORKING_HEADERS:-no}" == "yes" ]] || exit_with_error "NPU module packaging requires Armbian working kernel headers"
-  [[ -n "${kernel_work_dir:-}" && -d "${kernel_work_dir}" ]] || exit_with_error "Same-build kernel_work_dir is unavailable"
-  [[ -s "${kernel_work_dir}/.config" ]] || exit_with_error "Same-build kernel .config is missing"
-  [[ -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build Module.symvers is missing"
-  [[ -n "${ARCHITECTURE:-}" && -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "Armbian kernel architecture/toolchain identity is incomplete"
+  [[ "\${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+  [[ "\${KERNEL_HAS_WORKING_HEADERS:-no}" == "yes" ]] || exit_with_error "NPU module packaging requires Armbian working kernel headers"
+  [[ -n "\${kernel_work_dir:-}" && -d "\${kernel_work_dir}" ]] || exit_with_error "Same-build kernel_work_dir is unavailable"
+  [[ -s "\${kernel_work_dir}/.config" ]] || exit_with_error "Same-build kernel .config is missing"
+  [[ -s "\${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build Module.symvers is missing"
+  [[ -n "\${ARCHITECTURE:-}" && -n "\${KERNEL_COMPILER:-}" ]] || exit_with_error "Armbian kernel architecture/toolchain identity is incomplete"
 
   local build_script
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
