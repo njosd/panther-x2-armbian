@@ -1,0 +1,26 @@
+name: Panther X2 NPU package input regression
+
+on:
+  push:
+    branches:
+      - verify/rknpu-a3b-nb-6.1.194
+    paths:
+      - ".github/workflows/test-npu-package-inputs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out current main NPU packaging sources
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Run NPU package input regression tests
+        shell: bash
+        run: bash -x tests/panther-x2-nb/test-npu-extension-preparation.sh
