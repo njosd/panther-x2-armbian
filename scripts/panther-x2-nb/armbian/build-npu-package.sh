@@ -124,6 +124,29 @@ RKNPU overlay DTS blob SHA1: ${npu_overlay_blob}
 Module vermagic: ${npu_actual_vermagic}
 EOF
 
+  cat > "${npu_doc_dir}/NPU-OVERLAY-NOTES.txt" <<EOF
+The DT overlay is installed as a standalone file only.
+It is NOT applied to the base DTB and is NOT enabled by package installation.
+Manual application requires a separate review and explicit user action.
+
+The overlay's OPP voltages are conservative RK356x BSP reference candidates,
+not Panther X2 silicon-bin measurements or validated operating points:
+200/297/400/600 MHz: 850 mV
+700 MHz: 875 mV
+800 MHz: 925 mV
+900 MHz: 975 mV
+1000 MHz: disabled
+
+Panther X2 NPU voltage margin, silicon binning/eFuse calibration, and runtime
+stability have not been verified. Do not treat these candidates as validated
+production settings.
+
+BL31/SCMI PVTPLL set_rate values are a separate firmware mechanism and are
+not represented by opp-microvolt/opp-level properties or delivered by this
+package. The current driver path uses standard OPP v2; PVTM/NVMEM binning
+helpers are not included in this package.
+EOF
+
   sed \
     -e "s|@PACKAGE_NAME@|${npu_package_name}|g" \
     -e "s|@VERSION@|${artifact_version}|g" \
