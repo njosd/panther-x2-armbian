@@ -103,7 +103,6 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
 
-
 ## 7. 正式入口与 Armbian 原生构建集成边界（补充决议）
 
 **NC 是唯一正式用户入口；NB 是 NC 内部复用的基础构建能力，不要求用户先独立运行 NB，再运行 NC。**
@@ -117,3 +116,60 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - TF 卡独立测试与 eMMC 最终交付使用同一套 NC 构建产物和验收流程；存储介质是部署目标/测试维度，不应分叉出两套打包体系。不得默认执行整机迁移或写入 eMMC。
 
 **当前实现状态：** NC 目标规格已确认，但正式 NC workflow 尚未完成。现有 `build-panther-x2-nb.yml` 是 Armbian-native 基础构建实现；现有 `test-rknpu-nb-6.1.194.yml` 是驱动源码/模块编译审计工作流；`package-panther-x2-npu-tf-image.yml` 是历史 TF 测试镜像封装流程。后二者可保留作阶段性验证证据，但都不是 NC 最终生产打包入口。
+
+## 8. Armbian extension 与 NPU 附加包集成设计（2026-12-17）
+
+本节记录对固定 Armbian Build Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的只读源码核查结果。以下是已核实的原生接口与建议设计，不表示 NC extension 已实现或构建已通过。
+
+### 8.1 Extension 注入与启用
+
+- Armbian extension manager 支持通过 `ENABLE_EXTENSIONS`（兼容变量 `EXT`）启用 extension；逗号分隔多个名称。
+- Extension 查找优先级包括 `${USERPATCHES_PATH}/extensions`，其次为 Armbian 源码树的 `extensions`。
+- 目录式 extension 的标准形式为 `<extension-root>/<extension-name>/<extension-name>.sh`。
+- 因此 NC 的建议形式是由 NB 准备阶段把受版本控制的 NPU extension 放入实际构建使用的 `userpatches/extensions/<name>/<name>.sh`，并在 Armbian extension manager 初始化前显式启用。不能只在宿主机 export 一个变量后就假定 Docker 内构建环境会继承它。
+- **待核实的注入细节：** 当前 NB workflow 如何把 extension 文件及 `ENABLE_EXTENSIONS` 可靠传入 Armbian Docker 构建环境，仍需沿现有参数传递链确认；未确认前不修改 workflow。
+
+### 8.2 同次内核构建中的 NPU 包生成
+
+固定 Armbian 版本提供以下集成点：
+
+- `artifact_kernel_extra_packages`：登记额外 kernel artifact Debian 包。
+- `pre_package_kernel_headers`：headers 打包阶段的 extension hook，可访问实际内核构建树及 headers 暂存内容；必须保留并确认 `KERNEL_HAS_WORKING_HEADERS=yes`，否则不能假定该 hook 一定执行。
+- `create_kernel_deb`：使用 Armbian 原生 Debian 包生成流程创建附加包；NPU 包应使用独立暂存目录和独立内容回调，不修改 `linux-headers` 包目录。
+- 附加包登记需要正确建立 artifact package / deb 映射；只登记包名而不生成对应 deb 不构成完整交付。
+- NPU 模块和 DTBO 的编译输入必须来自本次 NB kernel build tree、同次生成的配置/符号资料及对应工具链；禁止使用 DietPi headers 或另一轮构建的同版本 headers 替代。
+
+建议职责分工：
+
+1. `artifact_kernel_extra_packages` 在 artifact 版本准备阶段登记 NPU 附加包。
+2. `pre_package_kernel_headers` 在实际内核树和 headers 材料可用时，构建 RKNPU 模块与 DTBO，并通过 Armbian 的 `create_kernel_deb` 生成独立 NPU deb。
+3. Armbian 原生 artifact 机制负责收集、命名和缓存基础 kernel deb 与附加 NPU deb。
+4. NC 外层只负责将已生成的基础镜像与 NPU 包按 `separate` 或 `bundle` 组织交付，不重复构建内核或驱动。
+
+### 8.3 缓存身份必须包含 NPU 外部输入
+
+Armbian 会依据 artifact 版本决定是否复用缓存。extension hook 函数本身的源码信息会参与相应版本计算，但不能假定 hook 引用的外部仓库源码、DTS 文件或独立构建脚本会自动递归纳入哈希。
+
+因此，NC extension 必须把 NPU 输入身份显式纳入 kernel artifact 版本组成，至少包括：
+
+- RKNPU 外部源码的精确 Git commit（若源码以归档形式提供，则使用归档 SHA-256）；
+- DTBO DTS / overlay 输入内容摘要；
+- NPU 构建脚本、补丁 series、Debian 控制文件摘要；
+- 影响产物的编译参数和工具链身份。
+
+上述摘要必须在 artifact 缓存查找之前确定。NPU 任一输入变化都应改变 artifact 身份，避免复用过期的 NPU deb。缓存命中时复用已包含 NPU deb 的完整 artifact；缓存未命中时才执行内核和 NPU 附加包构建。
+
+### 8.4 当前完成状态与实施边界
+
+| 项目 | 状态 |
+|---|---|
+| Armbian extension manager / `ENABLE_EXTENSIONS` 机制 | 固定版本源码已核实 |
+| extension 标准目录与加载优先级 | 固定版本源码已核实 |
+| `artifact_kernel_extra_packages` / headers hook | 固定版本源码已核实 |
+| Armbian 原生附加 deb 生成机制 | 固定版本源码已核实 |
+| NPU 外部输入纳入 artifact 缓存身份 | 设计要求已明确，尚未实现 |
+| NB workflow 到 Docker 的 extension 注入 | 待核实 |
+| 同次 kernel tree 编译 RKNPU / DTBO | 设计已明确，尚未构建验证 |
+| NC 正式 workflow 与交付 | 尚未实现 |
+
+**下一步顺序：** 先只读确认 NB 准备脚本、workflow 和 Docker 启动参数之间的 extension 文件及 `ENABLE_EXTENSIONS` 传递路径；再确定 NPU artifact 版本摘要的最小实现。两项确认后，才编写单一 NPU extension。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
