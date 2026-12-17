@@ -1,26 +1,129 @@
-# Retired historical workflow.
-#
-# The old workflow rebuilt the kernel and reapplied driver-local patches from
-# Panther. Driver-local fixes now live in njosd/rknpu-module, and the current
-# acceptance workflow reuses the exact NB #44 headers/.config/Module.symvers:
-# .github/workflows/verify-rknpu-a3b-nb.yml
-#
-# Kept at this path for provenance only. It must not be triggered by pushes
-# to legacy patch/report files or reapply the retired patch stack.
-name: RETIRED — legacy RKNPU NB 6.1.194 full rebuild
+name: RKNPU candidate — Panther NB 6.1.194 module build
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/test-rknpu-nb-6.1.194.yml"
+      - "docs/06-npu-rknn/README.md"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  retired:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+      LOCALVERSION: "-legacy-rockchip64"
+      LOCALVERSION_AUTO: "n"
     steps:
-      - name: Explain replacement validation flow
+      - name: Check out RKNPU migration branch
+        uses: actions/checkout@v4
+        with:
+          repository: njosd/rknpu-module
+          ref: work/rknpu-a2b-a3-minimal-recovery-20261217
+          path: rknpu-module
+
+      - name: Install matching ARM64 cross compiler
+        shell: bash
         run: |
-          echo "This historical workflow is retired and does not build or apply the old Panther RKNPU patch stack."
-          echo "Use .github/workflows/verify-rknpu-a3b-nb.yml for exact NB #44 external-module compile validation."
-          echo "This replacement reuses the NB #44 kernel headers and does not rebuild the kernel or image."
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-14-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          compiler="$(aarch64-linux-gnu-gcc-14 -dumpfullversion)"
+          echo "AArch64 GCC: $compiler"
+          [[ "$compiler" == 14.2.0* ]]
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
+          aarch64-linux-gnu-gcc --version
+
+      - name: Download exact NB #44 kernel headers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NB_RUN_ID: "49060568694"
+          NB_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh run download "$NB_RUN_ID" \
+            --repo njosd/panther-x2-armbian \
+            --name "$NB_ARTIFACT" \
+            --dir "$RUNNER_TEMP/nb-debs"
+          mapfile -t headers_debs < <(find "$RUNNER_TEMP/nb-debs" -maxdepth 1 -type f -name 'linux-headers-legacy-rockchip64_*.deb')
+          [[ "${#headers_debs[@]}" -eq 1 ]]
+          dpkg-deb -x "${headers_debs[0]}" "$RUNNER_TEMP/kernel-headers"
+          kdir="$RUNNER_TEMP/kernel-headers/usr/src/linux-headers-6.1.194-legacy-rockchip64"
+          test -s "$kdir/Makefile"
+          test -s "$kdir/.config"
+          test -s "$kdir/Module.symvers"
+          grep -Fx '6.1.194-legacy-rockchip64' "$kdir/include/config/kernel.release"
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$kdir/include/generated/utsrelease.h"
+          grep -Fqx 'CONFIG_ARM64=y' "$kdir/.config"
+          echo "KDIR=$kdir" >> "$GITHUB_ENV"
+
+      - name: Check out exact NB #44 kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: unifreq/linux-6.1.y
+          ref: 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          path: kernel-source
+
+      - name: Prepare the matching NB kernel build tree with native Kbuild
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source_tree="$GITHUB_WORKSPACE/kernel-source"
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          [[ "$(git -C "$source_tree" rev-parse HEAD)" == "$KERNEL_SOURCE_COMMIT" ]]
+          echo "Exact NB #44 kernel source: $(git -C "$source_tree" rev-parse HEAD)"
+          expected_release="$(make -s -C "$source_tree" O="$KDIR" ARCH=arm64 LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" kernelrelease)"
+          echo "Kbuild release: $expected_release"
+          [[ "$expected_release" == "6.1.194-legacy-rockchip64" ]]
+
+          # Use the complete matching source tree and the existing NB headers
+          # package as O=. This is the native Kbuild path proven by the
+          # successful NB #44 module build; it does not rebuild the kernel image.
+          make -C "$source_tree" O="$KDIR" ARCH=arm64 \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            prepare -j"$(nproc)"
+
+          test -x "$KDIR/scripts/basic/fixdep"
+          test -x "$KDIR/scripts/mod/modpost"
+          test -s "$KDIR/Module.symvers"
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KDIR/include/generated/utsrelease.h"
+          echo "Native Kbuild prepare completed against the existing NB #44 headers."
+
+      - name: Build RKNPU module through the kernel top-level Makefile
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source_tree="$GITHUB_WORKSPACE/kernel-source"
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          aarch64-linux-gnu-gcc --version
+          make V=1 -C "$source_tree" O="$KDIR" \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            M="$GITHUB_WORKSPACE/rknpu-module" modules -j"$(nproc)" \
+            2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
+
+          test -s rknpu-module/rknpu.ko
+          modinfo rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
+          readelf -h rknpu-module/rknpu.ko | grep -E 'Class:|Machine:'
+          readelf -h rknpu-module/rknpu.ko | grep -Fq 'AArch64'
+          sha256sum rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-sha256.txt"
+
+      - name: Upload target build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-migration-panther-nb-6.1.194-build-evidence
+          path: |
+            ${{ runner.temp }}/rknpu-build.log
+            ${{ runner.temp }}/rknpu-modinfo.txt
+            ${{ runner.temp }}/rknpu-sha256.txt
+            rknpu-module/rknpu.ko
+          if-no-files-found: ignore
+          retention-days: 14
