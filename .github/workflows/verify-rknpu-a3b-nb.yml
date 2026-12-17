@@ -59,9 +59,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           # Debian headers omit generated host tools required by external modules.
-          make -C "$KDIR" ARCH=arm64 scripts_basic
+          make -C "$KDIR" ARCH=arm64 scripts
           test -x "$KDIR/scripts/basic/fixdep"
-          make -C "$KDIR" ARCH=arm64 scripts/mod/modpost
           test -x "$KDIR/scripts/mod/modpost"
 
       - name: Build RKNPU module against NB #44 headers
