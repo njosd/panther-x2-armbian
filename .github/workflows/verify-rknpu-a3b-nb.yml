@@ -97,6 +97,12 @@ jobs:
           done
           grep -Fq 'hostprogs-always-y' "$KDIR/scripts/mod/Makefile"
           grep -Fq 'modpost-objs' "$KDIR/scripts/mod/Makefile"
+          # This generated-offset helper includes linux/kbuild.h, omitted by the NB headers package.
+          install -d "$KDIR/include/linux"
+          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/include/linux/kbuild.h" \
+            -o "$KDIR/include/linux/kbuild.h"
+          test -s "$KDIR/include/linux/kbuild.h"
+          grep -Fq '#define DEFINE(sym, val)' "$KDIR/include/linux/kbuild.h"
 
       - name: Prepare kernel host build tools
         shell: bash
