@@ -75,17 +75,26 @@ NPU rate/config table：
 
 这说明配置值由固件 rate-set 内部直接消费，不需要也不应该由 Linux DTS 把这些字节传给 generic OPP。
 
-## 5. 297 MHz 与 300 MHz：不能简单判定为不等价
+## 5. 297 MHz 与 300 MHz：BL31 请求/读回路径已静态闭环
 
-Firefly/Rockchip RK3568 BSP DTS 中存在一个值得保留的写法：OPP 节点名为 `opp-300000000`，但 `opp-hz` 写为 297000000。它与 Panther 当前候选 overlay 的 297 MHz 选择相符，不能只根据节点名或 SCMI 名义频率列表就把它判为错误。
+Firefly/Rockchip RK3568 BSP DTS 中存在一个值得保留的写法：OPP 节点名为 `opp-300000000`，但 `opp-hz` 写为 297000000。它与 Panther 当前候选 overlay 的 297 MHz 选择相符。
 
-活动 BL31 rate-set 核心对内部配置表采用精确频率 key 匹配；若未命中，则按 `ceil(1,188,000,000 / requested_rate) - 1` 计算 divider。对 297 MHz：`ceil(1,188,000,000 / 297,000,000) - 1 = 3`；对 300 MHz：`ceil(1,188,000,000 / 300,000,000) - 1 = 3`。两者会得到相同的 divider 编码，但请求值和 getter 计算出的实际频率仍应区分。
+NB 6.1.194 的 Linux SCMI clock provider 对离散频率请求原样传递 rate，不会将 297 MHz 自动改写成 300 MHz。活动 BL31 rate-set 核心对内部配置表采用精确频率 key 匹配；未命中时才按 `ceil(1,188,000,000 / requested_rate) - 1` 计算 divider。
+
+对 297 MHz：
+- 不命中 BL31 内部表精确 key，进入 divider fallback。
+- `ceil(1,188,000,000 / 297,000,000) - 1 = 3`，因此写入 divider 3。
+- 活动 BL31 getter `0x5e29c` 读取 CRU `0xfdd2011c` 的低 4 位分频字段 `D)，返回 `floor(1,188,000,000 / (D + 1))`。
+- divider 3 对应读回 `297,000,000 Hz`。所以 297 MHz 的请求值、fallback divider 和 getter 算法读回值在静态路径上精确一致。
+
+对 300 MHz：
+- 命中内部表精确 key，配置字节为 `0x00`。
+- 精确匹配分支不会执行未命中时的 fallback divider 写入；因此不能将 fallback 公式套用到 300 MHz，也不能仅凭表中有 300 MHz 精确项就推断 getter 一定返回 300 MHz。getter 结果可能取决于请求前 CRU divider 状态。
 
 因此当前证据支持的结论是：
-- 300 MHz 是内部配置表的精确 key，配置字节为 `0x00`。
-- 297 MHz 不命中 300 MHz 精确 key，但会进入 divider fallback，计算结果同样为 divider 3。
-- 不能仅凭这一点断言 297 MHz 请求会被拒绝，也不能断言其返回/实际频率一定是 300 MHz。
-- 297 MHz 可能是按 1.188 GHz 基准分频得到的实际频点；是否保留 297 MHz，应以目标 SCMI rate-set/get_rate 语义及现有 Rockchip DTS 设计为准，不在本轮擅自改成 300 MHz。
+- 297 MHz 是有明确 BL31 请求/读回算法依据的有效候选，当前应保留。
+- 300 MHz 与 297 MHz 不是等价请求；300 MHz 精确项的行为不能替代 297 MHz fallback 的读回闭环。
+- 以上为静态反汇编结论，不代表实机已发送 RATE_SET、验证 CRU 写入、观察真实频率或验证 NPU 稳定性。
 
 ## 6. 对当前 NB 6.1.194 generic OPP 方案的影响
 
@@ -101,8 +110,8 @@ Firefly/Rockchip RK3568 BSP DTS 中存在一个值得保留的写法：OPP 节�
 
 Run #177 DTBO 仍有实际频率表差异：
 - 当前有 200、297、400、600、700、800 MHz；
-- 缺少 300、900 MHz；
-- 297 MHz 与固件列出的 300 MHz 不是相同频点，不应默认为等价。
+- 缺少 900 MHz；
+- 297 MHz 不在 SCMI 名义离散频率列表中，但 Linux SCMI provider 会原样传递请求，BL31 fallback/getter 静态路径明确对应 297 MHz；因此保留 297 MHz 是有依据的候选，不把它标成 300 MHz 等价频点。
 
 本轮不决定每档 `opp-microvolt` 的最终值，也不把固件内部 PVTPLL 配置字节当作电压安全证据。
 
@@ -127,7 +136,7 @@ Run #177 DTBO 仍有实际频率表差异：
 1. 把这些 hex 保留在固件审计记录中，不写入 DTS OPP 属性。
 2. 当前运行档位继续按 200/297（或 300）/400/600/700/800/900 MHz 收敛；1000 MHz OPP 节点保留，但初始设置 `status = "disabled"`，不纳入当前运行档位。
 3. 1000 MHz 在 BL31 内部表中有精确项（配置字节 `0xb3`），但固件表项存在不等于 Panther X2 已验证可运行，不能据此启用。
-4. 不因 297/300 MHz 的表面差异立即改频点；保留 vendor DTS 的 297 MHz 作为候选，后续只核实 SCMI 请求值与 get_rate 返回值的映射。
+4. 297 MHz 的 SCMI 请求传递、BL31 fallback divider 和 getter 读回算法已完成静态闭环；保留 297 MHz 候选。实机 RATE_SET/读回仍未验证，不在本阶段执行。
 5. 另行依据 regulator/供电证据收敛 `opp-microvolt`，不从 PVTPLL config byte 推导电压；当前参考 L0 候选表和 Panther `vdd_npu` regulator 约束，见同目录 NB 6.1.194 RKNPU DTBO CI 审计报告。
 6. 最终 DTS/overlay 改动完成后再运行一次针对性 overlay CI；不重跑已经通过的模块编译。
 7. 在用户明确授权前，不发送 RATE_SET、不加载模块、不应用 overlay、不在 Panther 实机执行调频。
