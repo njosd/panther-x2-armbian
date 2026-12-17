@@ -195,8 +195,8 @@ jobs:
           base64 --decode "$PATCH_B64" > "$PATCH_XZ"
           python3 -c 'import lzma, pathlib, sys; pathlib.Path(sys.argv[2]).write_bytes(lzma.decompress(pathlib.Path(sys.argv[1]).read_bytes()))' "$PATCH_XZ" "$PATCH"
           echo "2f81af8ebe79216772a81b409b596c259570783fa051167c7bf406a39668ba45  $PATCH" | sha256sum --check
-          git -C rknpu apply --recount --check "$PATCH"
-          git -C rknpu apply --recount "$PATCH"
+          git -C rknpu apply --check "$PATCH"
+          git -C rknpu apply "$PATCH"
           git -C rknpu diff --check
           grep -Fq 'enum rknpu_job_state' rknpu/src/include/rknpu_job.h
           grep -Fq 'rknpu_job_detach_locked' rknpu/src/rknpu_job.c
