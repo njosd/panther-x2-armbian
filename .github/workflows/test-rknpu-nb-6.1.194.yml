@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: njosd/rknpu-module
-          ref: f58a6e71794e11eac5154f209ac9d95c0b168501
+          ref: 36cdc2291a5ef8dab077e02a693cc22bd388561d
           path: rknpu-module
 
       - name: Install matching ARM64 cross compiler
