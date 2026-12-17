@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/verify-rknpu-a3b-nb.yml"
+      - "docs/06-npu-rknn/README.md"
 
 permissions:
   contents: read
