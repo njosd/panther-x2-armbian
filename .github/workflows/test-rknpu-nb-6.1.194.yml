@@ -44,12 +44,6 @@ jobs:
           [[ "$compiler" == 14.2.0* ]]
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
           aarch64-linux-gnu-gcc --version
-          {
-            echo "[before-module]"
-            stat -c 'mtime=%y size=%s' "$KDIR/.config"
-            sha256sum "$KDIR/.config"
-            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
-          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
 
       - name: Download exact NB #44 kernel headers
         env:
@@ -181,6 +175,13 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           aarch64-linux-gnu-gcc --version
+
+          {
+            echo "[before-module]"
+            stat -c 'mtime=%y size=%s' "$KDIR/.config"
+            sha256sum "$KDIR/.config"
+            grep -E '^(CONFIG_(STACKPROTECTOR|CC_HAVE_STACKPROTECTOR)|# CONFIG_STACKPROTECTOR)' "$KDIR/.config" || true
+          } | tee -a "$RUNNER_TEMP/rknpu-config-transition.log"
 
           # External-module recursion does not inherit the recipe-time KBUILD_CFLAGS
           # mutation from stack_protector_prepare. Derive the same ARM64 per-task
