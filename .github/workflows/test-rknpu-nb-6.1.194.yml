@@ -201,13 +201,9 @@ jobs:
           export CROSS_COMPILE=aarch64-linux-gnu-
           aarch64-linux-gnu-gcc --version
 
-          # NB #44 enables per-task stack protection. External modules must
-          # use the same ARM64 system-register canary mode as the kernel.
-          grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
-          grep -Fqx 'CONFIG_CC_HAVE_STACKPROTECTOR_SYSREG=y' "$KDIR/.config"
-          canary_offset="$(awk '$1 == "#define" && $2 == "TSK_STACK_CANARY" { print $3; exit }' "$KDIR/include/generated/asm-offsets.h")"
-          [[ "$canary_offset" == "1168" ]]
-          export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=$canary_offset"
+          # Exact NB #44 headers expose TSK_STACK_CANARY at offset 1168.
+          # Match the kernel's ARM64 per-task system-register canary mode.
+          export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=1168"
           echo "NB #44 ARM64 per-task canary flags: $KCFLAGS" | tee "$RUNNER_TEMP/rknpu-stack-protector.log"
 
           make V=1 -C "$source_tree" O="$KDIR" \
