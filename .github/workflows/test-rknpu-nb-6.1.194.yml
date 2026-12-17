@@ -240,8 +240,8 @@ jobs:
           grep -nE "probe_ready|soft_reseting|bypass_irq_handler|bypass_soft_reset" rknpu/src/include/rknpu_drv.h || true
           git -C rknpu diff -- src/include/rknpu_drv.h src/rknpu_drv.c src/rknpu_job.c
           echo "===== END PRE-0012 SOURCE DIAGNOSTICS ====="
-          git -C rknpu apply --recount --check "$PATCH"
-          git -C rknpu apply --recount "$PATCH"
+          git -C rknpu apply --check "$PATCH"
+          git -C rknpu apply "$PATCH"
           git -C rknpu diff --check
           grep -Fq 'READ_ONCE(job->flags) & RKNPU_JOB_DONE' rknpu/src/rknpu_job.c
           grep -Fq 'WRITE_ONCE(job->flags, READ_ONCE(job->flags) | RKNPU_JOB_DONE)' rknpu/src/rknpu_job.c
