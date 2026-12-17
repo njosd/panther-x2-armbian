@@ -120,7 +120,7 @@ GPU 描述记录也指向同一张 12 项频率表。
 
 ## 5. 对 RKNPU 候选驱动的影响
 
-已知候选驱动的 Panther 适配构建排除了 devfreq 对象（`RKNPU_NO_DEVFREQ`），因此当前构建不会通过 devfreq 自动请求 NPU 频率变化。
+**历史状态勘误（2026-12-17）**：此前“Panther 适配构建排除了 devfreq 对象（`RKNPU_NO_DEVFREQ`）”的表述不准确。复核 `njosd/rknpu-module` 当前迁移分支 `work/migrate-panther-rknpu-patches-20261217`（HEAD `8aaf4ff5410d0529d663d61a2ce81e4933c3d6db`）确认：Kbuild 包含 `src/rknpu_devfreq.o`，非 FPGA probe 路径调用 `rknpu_devfreq_init()`，而 `npu_devfreq_target()` 会调用 `dev_pm_opp_set_rate()`。但 probe 未检查 `rknpu_devfreq_init()` 返回值；编译/链接不等于 devfreq 初始化成功或实际运行。当前应记为“驱动包含 devfreq OPP 路径，有编译/链接证据；devfreq 实机初始化、governor 行为和频率切换未验证”。
 
 候选驱动的上电流程会启用 SCMI NPU clock 和本地 CRU clocks，并通过 Linux runtime PM / genpd 处理设备电源状态。结合本次发现：
 
