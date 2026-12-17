@@ -143,7 +143,6 @@ jobs:
             sha256sum "$base_dtb" "$overlay_dtbo"
           } | tee "$RUNNER_TEMP/rknpu-overlay-build.log"
           cp "$base_dtb" "$RUNNER_TEMP/rk3566-panther-x2.base.dtb"
-          cp "$overlay_dtbo" "$RUNNER_TEMP/rk3566-rknpu.dtbo"
           sha256sum "$RUNNER_TEMP/rk3566-panther-x2.base.dtb" "$RUNNER_TEMP/rk3566-rknpu.dtbo" \
             > "$RUNNER_TEMP/rknpu-overlay-sha256.txt"
 
