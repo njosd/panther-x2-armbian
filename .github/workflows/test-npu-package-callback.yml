@@ -1,0 +1,107 @@
+name: Panther X2 NPU Debian package callback validation
+
+on:
+  push:
+    branches:
+      - verify/rknpu-a3b-nb-6.1.194
+    paths:
+      - ".github/workflows/test-npu-package-callback.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package-callback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out current main package sources
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: project-main
+
+      - name: Check out exact Armbian framework
+        uses: actions/checkout@v4
+        with:
+          repository: armbian/build
+          ref: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          path: armbian-framework
+
+      - name: Check out pinned RKNPU source
+        uses: actions/checkout@v4
+        with:
+          repository: njosd/rknpu-module
+          ref: 8be8d4ad3885b0480a5aae4619392fff89230698
+          path: rknpu-module
+
+      - name: Install package validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler kmod gcc-aarch64-linux-gnu
+
+      - name: Download exact NB #44 kernel artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49060568694 \
+            --repo njosd/panther-x2-armbian \
+            --name panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs \
+            --dir "$RUNNER_TEMP/nb-debs"
+
+      - name: Download exact RKNPU build evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50078133141 \
+            --repo njosd/panther-x2-armbian \
+            --name rknpu-migration-panther-nb-6.1.194-build-evidence \
+            --dir "$RUNNER_TEMP/rknpu-evidence"
+
+      - name: Extract exact kernel headers and base DTB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          headers_deb="$(find "$RUNNER_TEMP/nb-debs" -type f -name 'linux-headers-legacy-rockchip64_*.deb' -print -quit)"
+          dtb_deb="$(find "$RUNNER_TEMP/nb-debs" -type f -name 'linux-dtb-legacy-rockchip64_*.deb' -print -quit)"
+          test -s "$headers_deb"
+          test -s "$dtb_deb"
+          dpkg-deb -x "$headers_deb" "$RUNNER_TEMP/kernel-headers"
+          dpkg-deb -x "$dtb_deb" "$RUNNER_TEMP/kernel-dtb"
+          KERNEL_HEADERS_ROOT="$(find "$RUNNER_TEMP/kernel-headers/usr/src" -maxdepth 1 -type d -name 'linux-headers-6.1.194-legacy-rockchip64' -print -quit)"
+          BASE_DTB="$(find "$RUNNER_TEMP/kernel-dtb" -type f -path '*/rockchip/rk3566-panther-x2.dtb' -print -quit)"
+          COMBINED_DTB="$(find "$RUNNER_TEMP/rknpu-evidence" -type f -name 'rk3566-panther-x2-rknpu-combined.dtb' -print -quit)"
+          test -s "$KERNEL_HEADERS_ROOT/.config"
+          test -s "$KERNEL_HEADERS_ROOT/Module.symvers"
+          test -s "$BASE_DTB"
+          test -s "$COMBINED_DTB"
+          {
+            echo "KERNEL_HEADERS_ROOT=$KERNEL_HEADERS_ROOT"
+            echo "BASE_DTB=$BASE_DTB"
+            echo "COMBINED_DTB=$COMBINED_DTB"
+            sha256sum "$BASE_DTB" "$COMBINED_DTB"
+          } | tee "$RUNNER_TEMP/package-inputs.txt"
+          {
+            echo "KERNEL_HEADERS_ROOT=$KERNEL_HEADERS_ROOT"
+            echo "BASE_DTB=$BASE_DTB"
+            echo "COMBINED_DTB=$COMBINED_DTB"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the three DTBOs from the pinned Makefile
+        run: |
+          make -C rknpu-module ARCH=arm64 KDIR="$KERNEL_HEADERS_ROOT" \
+            CROSS_COMPILE=aarch64-linux-gnu- dtbo
+          ls -l rknpu-module/dts/*.dtbo
+
+      - name: Run isolated Debian package callback test
+        env:
+          PROJECT_ROOT: ${{ github.workspace }}/project-main
+          FRAMEWORK_ROOT: ${{ github.workspace }}/armbian-framework
+          KERNEL_HEADERS_ROOT: ${{ env.KERNEL_HEADERS_ROOT }}
+          RKNPU_SOURCE_DIR: ${{ github.workspace }}/rknpu-module
+          RKNPU_EVIDENCE_ROOT: ${{ runner.temp }}/rknpu-evidence
+          BASE_DTB: ${{ env.BASE_DTB }}
+          COMBINED_DTB: ${{ env.COMBINED_DTB }}
+        run: bash project-main/tests/panther-x2-nb/test-npu-package-callback.sh
