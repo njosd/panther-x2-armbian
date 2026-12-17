@@ -82,6 +82,7 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - CPP、DTC overlay 编译、OPP/SCMI 静态断言、`fdtoverlay` 应用和合并后 DTS 断言全部通过。
 - 合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/400/600 MHz 三档 OPP。
 - 合并后 NPU OPP 电压属性实际反编译为 `<0xcf850 0xcf850 0xf4240>`，即 850000 / 850000 / 1000000 µV。
+- 基础 DTB 的 `vdd_npu` regulator 声明范围为 500000–1350000 µV，初始电压 900000 µV；候选 OPP 请求范围 850000–1000000 µV 落在 DTS 声明约束内。这是设备树约束静态匹配，不是 PMIC 实际输出电压或调压成功的实机证据。
 - 合并产物 artifact ID `17101624098`，SHA256 `68fc66d2dbe2ae2578507e9d89920a8af66c9b3e3d15aa885edc2f60a32c7bae`。
 
 与原始基础 DTS 的反编译文本比较时，除新增的 NPU OPP 表、NPU 节点、power-domain 6 和对应 symbols 外，DTC 输出还存在字符串列表的序列化格式差异（例如 NUL 分隔字符串显示为逗号分隔字符串）；这属于反编译文本表示差异，不是对原设备属性的修改。基础根节点原有 `interrupt-parent`，合并后的 NPU 节点继承该根属性。overlay 单独编译时出现的 `Missing interrupt-parent` warning 来自 fragment 编译上下文；最终合并树中根属性存在。
