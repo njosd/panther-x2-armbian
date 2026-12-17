@@ -84,7 +84,7 @@ NB 6.1.194 的 Linux SCMI clock provider 对离散频率请求原样传递 rate�
 对 297 MHz：
 - 不命中 BL31 内部表精确 key，进入 divider fallback。
 - `ceil(1,188,000,000 / 297,000,000) - 1 = 3`，因此写入 divider 3。
-- 活动 BL31 getter `0x5e29c` 读取 CRU `0xfdd2011c` 的低 4 位分频字段 `D)，返回 `floor(1,188,000,000 / (D + 1))`。
+- 活动 BL31 getter `0x5e29c` 读取 CRU `0xfdd2011c` 的低 4 位分频字段 `D`，返回 `floor(1,188,000,000 / (D + 1))`。
 - divider 3 对应读回 `297,000,000 Hz`。所以 297 MHz 的请求值、fallback divider 和 getter 算法读回值在静态路径上精确一致。
 
 对 300 MHz：
