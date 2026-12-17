@@ -18,6 +18,7 @@ function panther_x2_npu_build_and_package() {
   command -v make >/dev/null 2>&1 || exit_with_error "make is required to build the RKNPU module"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is required to preprocess the NPU DT overlay"
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
+  command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to validate the NPU overlay against the selected Panther X2 DTB"
   command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is required to verify the built module vermagic"
 
   if [[ ! -d "${npu_source_dir}/.git" ]]; then
@@ -49,6 +50,18 @@ function panther_x2_npu_build_and_package() {
 
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
+
+  # Validate overlay fixups against the exact DTB selected for this build.
+  # The merged file is temporary validation output only; the package still
+  # ships the standalone overlay and never changes the base DTB or boot config.
+  local npu_base_dtb="${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]}/${BOOT_FDT_FILE}"
+  local npu_overlay_validation_output="${npu_source_dir}/.panther-x2-overlay-validation.dtb"
+  [[ -n "${BOOT_FDT_FILE:-}" && -s "$npu_base_dtb" ]] || exit_with_error "Selected Panther X2 base DTB is unavailable for overlay validation: $npu_base_dtb"
+  rm -f "$npu_overlay_validation_output"
+  fdtoverlay -i "$npu_base_dtb" -o "$npu_overlay_validation_output" "${npu_source_dir}/dts/rk3566-rknpu.dtbo"
+  [[ -s "$npu_overlay_validation_output" ]] || exit_with_error "NPU overlay validation did not produce a merged DTB"
+  rm -f "$npu_overlay_validation_output"
+  display_alert "Panther X2 NPU overlay validation" "overlay applies to ${BOOT_FDT_FILE}" "info"
 
   local npu_expected_release npu_actual_vermagic npu_toolchain_version npu_host_tools_version
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
