@@ -14,6 +14,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+      LOCALVERSION: "-legacy-rockchip64"
+      LOCALVERSION_AUTO: "n"
     steps:
       - name: Check out RKNPU migration branch
         uses: actions/checkout@v4
@@ -32,7 +36,7 @@ jobs:
           echo "AArch64 GCC: $compiler"
           [[ "$compiler" == 14.2.0* ]]
 
-      - name: Download exact NB #44 kernel packages
+      - name: Download exact NB #44 kernel headers
         env:
           GH_TOKEN: ${{ github.token }}
           NB_RUN_ID: "49060568694"
@@ -52,95 +56,59 @@ jobs:
           test -s "$kdir/.config"
           test -s "$kdir/Module.symvers"
           grep -Fx '6.1.194-legacy-rockchip64' "$kdir/include/config/kernel.release"
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$kdir/include/generated/utsrelease.h"
+          grep -Fqx 'CONFIG_ARM64=y' "$kdir/.config"
           echo "KDIR=$kdir" >> "$GITHUB_ENV"
 
-      - name: Restore omitted arm64 host generator
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          # The NB headers package omits this source helper. Restore the exact
-          # file from the kernel commit used to build NB #44; do not rebuild kernel.
-          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
-          source_url="https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/gen-cpucaps.awk"
-          install -d "$KDIR/arch/arm64/tools"
-          curl -fsSL "$source_url" -o "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
-          test -s "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
-          grep -Fq 'gen-cpucaps.awk: arm64 cpucaps header generator' "$KDIR/arch/arm64/tools/gen-cpucaps.awk"
-          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/cpucaps" \
-            -o "$KDIR/arch/arm64/tools/cpucaps"
-          test -s "$KDIR/arch/arm64/tools/cpucaps"
-          grep -Fq 'Internal CPU capabilities constants' "$KDIR/arch/arm64/tools/cpucaps"
-          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/gen-sysreg.awk" \
-            -o "$KDIR/arch/arm64/tools/gen-sysreg.awk"
-          test -s "$KDIR/arch/arm64/tools/gen-sysreg.awk"
-          grep -Fq 'gen-sysreg.awk: arm64 sysreg header generator' "$KDIR/arch/arm64/tools/gen-sysreg.awk"
-          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/sysreg" \
-            -o "$KDIR/arch/arm64/tools/sysreg"
-          test -s "$KDIR/arch/arm64/tools/sysreg"
-          grep -Fq 'System register metadata' "$KDIR/arch/arm64/tools/sysreg"
-          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/arch/arm64/tools/cpucaps" -o "$KDIR/arch/arm64/tools/cpucaps"
-          test -s "$KDIR/arch/arm64/tools/cpucaps"
-          grep -Fq 'Internal CPU capabilities constants' "$KDIR/arch/arm64/tools/cpucaps"
+      - name: Check out exact NB #44 kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: unifreq/linux-6.1.y
+          ref: 617de09a01778f2dd32faab2a3dc2630bded7eeb
+          path: kernel-source
 
-      - name: Restore omitted modpost host sources
+      - name: Prepare the matching NB kernel build tree with native Kbuild
         shell: bash
         run: |
           set -Eeuo pipefail
-          # NB headers omit scripts/mod sources. Restore this small host-tool
-          # directory from the exact source commit used for NB #44.
-          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
-          install -d "$KDIR/scripts/mod"
-          for file in Makefile devicetable-offsets.c empty.c file2alias.c list.h mk_elfconfig.c modpost.c modpost.h sumversion.c; do
-            curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/scripts/mod/${file}" \
-              -o "$KDIR/scripts/mod/${file}"
-            test -s "$KDIR/scripts/mod/${file}"
-          done
-          grep -Fq 'hostprogs-always-y' "$KDIR/scripts/mod/Makefile"
-          grep -Fq 'modpost-objs' "$KDIR/scripts/mod/Makefile"
-          # This generated-offset helper includes linux/kbuild.h, omitted by the NB headers package.
-          install -d "$KDIR/include/linux"
-          curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/include/linux/kbuild.h" \
-            -o "$KDIR/include/linux/kbuild.h"
-          test -s "$KDIR/include/linux/kbuild.h"
-          grep -Fq '#define DEFINE(sym, val)' "$KDIR/include/linux/kbuild.h"
+          source_tree="$GITHUB_WORKSPACE/kernel-source"
+          [[ "$(git -C "$source_tree" rev-parse HEAD)" == "$KERNEL_SOURCE_COMMIT" ]]
+          echo "Exact NB #44 kernel source: $(git -C "$source_tree" rev-parse HEAD)"
+          expected_release="$(make -s -C "$source_tree" O="$KDIR" ARCH=arm64 LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" kernelrelease)"
+          echo "Kbuild release: $expected_release"
+          [[ "$expected_release" == "6.1.194-legacy-rockchip64" ]]
 
-      - name: Prepare kernel host build tools
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          # The headers package has no built fixdep executable. Restore only
-          # its exact source inputs from the NB #44 kernel commit, then build it.
-          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
-          install -d "$KDIR/scripts/basic"
-          for file in Makefile fixdep.c; do
-            curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/scripts/basic/${file}" \
-              -o "$KDIR/scripts/basic/${file}"
-            test -s "$KDIR/scripts/basic/${file}"
-          done
-          make -C "$KDIR" ARCH=arm64 HOSTCC=gcc scripts/basic/fixdep
+          # Use the complete matching source tree and the existing NB headers
+          # package as O=. This is the native Kbuild path proven by the
+          # successful NB #44 module build; it does not rebuild the kernel image.
+          make -C "$source_tree" O="$KDIR" ARCH=arm64 \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            prepare -j"$(nproc)"
+
           test -x "$KDIR/scripts/basic/fixdep"
-
-          # Build only the modpost directory; do not enter prepare0's unrelated
-          # archprepare/scripts recursion.
-          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            HOSTCC=gcc CC=aarch64-linux-gnu-gcc-14 NM=aarch64-linux-gnu-nm AWK=awk \
-            srctree="$KDIR" objtree="$KDIR" \
-            -f "$KDIR/scripts/Makefile.build" obj=scripts/mod scripts/mod/
           test -x "$KDIR/scripts/mod/modpost"
+          test -s "$KDIR/Module.symvers"
+          grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KDIR/include/generated/utsrelease.h"
+          echo "Native Kbuild prepare completed against the existing NB #44 headers."
 
-      - name: Build RKNPU module against NB #44 headers
+      - name: Build RKNPU module through the kernel top-level Makefile
         shell: bash
-        working-directory: rknpu-module
         run: |
           set -Eeuo pipefail
+          source_tree="$GITHUB_WORKSPACE/kernel-source"
           aarch64-linux-gnu-gcc-14 --version
-          make V=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            CC=aarch64-linux-gnu-gcc-14 KDIR="$KDIR" all \
+          make V=1 -C "$source_tree" O="$KDIR" \
+            ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC=aarch64-linux-gnu-gcc-14 \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            M="$GITHUB_WORKSPACE/rknpu-module" modules -j"$(nproc)" \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
-          test -s rknpu.ko
-          modinfo rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
-          readelf -h rknpu.ko | grep -E 'Class:|Machine:'
-          sha256sum rknpu.ko | tee "$RUNNER_TEMP/rknpu-sha256.txt"
+
+          test -s rknpu-module/rknpu.ko
+          modinfo rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
+          readelf -h rknpu-module/rknpu.ko | grep -E 'Class:|Machine:'
+          readelf -h rknpu-module/rknpu.ko | grep -Fq 'AArch64'
+          sha256sum rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-sha256.txt"
 
       - name: Upload target build evidence
         if: always()
