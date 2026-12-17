@@ -38,14 +38,6 @@ The A3b IOMMU/reset implementation already lives in the driver repository and is
 
 The eventual unified NC packaging flow should build the Armbian kernel/system once, export the exact headers and symbol versions from that same build, then build and package the matching `rknpu.ko` from `njosd/rknpu-module`. This document does not authorize implementing the final NC workflow yet; finish the current driver migration and validation first.
 
-## A2b/A3 minimum recovery patch candidate (2026-12-17)
-
-- Driver candidate: [Draft PR #3](https://github.com/njosd/rknpu-module/pull/3), branch `work/rknpu-a2b-a3-minimal-recovery-20261217`.
-- The candidate centralizes reset-and-cancel handling for timeout recovery and manual reset. Manual reset is accepted only when all NPU cores are idle; timeout recovery freezes dispatch, synchronizes registered IRQ handlers, detaches active/queued jobs, releases job IOMMU references, signals fences/waiters, and only then reopens dispatch.
-- Failures in reset, IOMMU reattachment, reset ownership, or bypass remain fail-closed. A retained job owns a private submit-argument copy so it does not reference expired ioctl storage.
-- This is source-only candidate work. Exact NB #44 / Linux 6.1.194 compile validation is pending for this candidate; the earlier successful run 49985799206 applies only to the migration/A3b baseline.
-- No module load, NPU inference, timeout injection, reset test, or Panther device modification has been performed.
-
 ## Safety and validation limits
 
 - Current work is repository/CI-only; no Panther X2 device changes or runtime tests have been performed.
