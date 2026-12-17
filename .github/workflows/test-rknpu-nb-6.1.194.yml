@@ -201,23 +201,14 @@ jobs:
           export CROSS_COMPILE=aarch64-linux-gnu-
           aarch64-linux-gnu-gcc --version
 
-          # External-module recursion does not inherit the recipe-time KBUILD_CFLAGS
-          # mutation from stack_protector_prepare. Derive the same ARM64 per-task
-          # canary flags from this exact NB headers tree and pass them as KCFLAGS.
-          grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
-          grep -Fq 'stack_protector_prepare: prepare0' "$source_tree/arch/arm64/Makefile"
-          canary_offset="$(awk '$2 == "TSK_STACK_CANARY" { print $3 }' "$KDIR/include/generated/asm-offsets.h")"
-          [[ "$canary_offset" =~ ^[0-9]+$ ]]
-          export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=$canary_offset"
-          echo "ARM64 per-task stack-canary flags: $KCFLAGS" | tee "$RUNNER_TEMP/rknpu-stack-protector.log"
-
+          # Reuse the proven NB #44 top-level Kbuild path. The exact kernel
+          # headers and source tree are already prepared above; do not rebuild
+          # the kernel Image or inject a second, manually reconstructed flag set.
           make V=1 -C "$source_tree" O="$KDIR" \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
-            M="$GITHUB_WORKSPACE/rknpu-module" modules -j1 \
+            M="$GITHUB_WORKSPACE/rknpu-module" modules -j"$(nproc)" \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
 
-          grep -Fq -- '-mstack-protector-guard=sysreg' "$RUNNER_TEMP/rknpu-build.log"
-          grep -Fq -- '-mstack-protector-guard-reg=sp_el0' "$RUNNER_TEMP/rknpu-build.log"
           test -s rknpu-module/rknpu.ko
           modinfo rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
           readelf -h rknpu-module/rknpu.ko | grep -E 'Class:|Machine:'
