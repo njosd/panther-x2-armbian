@@ -174,8 +174,8 @@ Armbian 会依据 artifact 版本决定是否复用缓存。固定版本 `artifa
 | `artifact_kernel_extra_packages` / headers hook | 固定版本源码已核实 |
 | Armbian 原生附加 deb 生成机制 | 固定版本源码已核实 |
 | NPU 外部输入纳入 artifact 缓存身份 | 设计要求已明确，尚未实现 |
-| NB workflow 到 Docker 的 extension 注入 | 待核实 |
+| NB workflow 到 Docker 的 extension 注入 | 固定版本源码及现有 eth0 路径已静态核实；NC 尚未构建验证 |
 | 同次 kernel tree 编译 RKNPU / DTBO | 设计已明确，尚未构建验证 |
 | NC 正式 workflow 与交付 | 尚未实现 |
 
-**下一步顺序：** 先只读确认 NB 准备脚本、workflow 和 Docker 启动参数之间的 extension 文件及 `ENABLE_EXTENSIONS` 传递路径；再确定 NPU artifact 版本摘要的最小实现。两项确认后，才编写单一 NPU extension。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
+**下一步顺序：** extension 文件注入路径已经核实，无需再追查 Docker 环境变量传递。下一步只需收敛 NPU artifact 摘要的文件清单和版本字段，再确定单一 NPU extension 的三个 hook（`artifact_kernel_version_parts`、`artifact_kernel_extra_packages`、`pre_package_kernel_headers`）及最小参数接口。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
