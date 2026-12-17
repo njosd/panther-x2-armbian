@@ -72,11 +72,10 @@ jobs:
           dpkg-deb -x "$dtb_deb" "$RUNNER_TEMP/kernel-dtb"
           KERNEL_HEADERS_ROOT="$(find "$RUNNER_TEMP/kernel-headers/usr/src" -maxdepth 1 -type d -name 'linux-headers-6.1.194-legacy-rockchip64' -print -quit)"
           BASE_DTB="$(find "$RUNNER_TEMP/kernel-dtb" -type f -path '*/rockchip/rk3566-panther-x2.dtb' -print -quit)"
-          COMBINED_DTB="$(find "$RUNNER_TEMP/rknpu-evidence" -type f -name 'rk3566-panther-x2-rknpu-combined.dtb' -print -quit)"
+          COMBINED_DTB="$GITHUB_WORKSPACE/rknpu-module/dts/rk3566-panther-x2-npu.dtb"
           test -s "$KERNEL_HEADERS_ROOT/.config"
           test -s "$KERNEL_HEADERS_ROOT/Module.symvers"
           test -s "$BASE_DTB"
-          test -s "$COMBINED_DTB"
           {
             echo "KERNEL_HEADERS_ROOT=$KERNEL_HEADERS_ROOT"
             echo "BASE_DTB=$BASE_DTB"
@@ -93,7 +92,12 @@ jobs:
         run: |
           make -C rknpu-module ARCH=arm64 KDIR="$KERNEL_HEADERS_ROOT" \
             CROSS_COMPILE=aarch64-linux-gnu- dtbo
-          ls -l rknpu-module/dts/*.dtbo
+          fdtoverlay -i "$BASE_DTB" -o "$COMBINED_DTB" \
+            rknpu-module/dts/rk3566-rknpu-overlay.dtbo \
+            rknpu-module/dts/rk3566-rknpu-iommu-overlay.dtbo \
+            rknpu-module/dts/rk3566-rknpu-opp-overlay.dtbo
+          test -s "$COMBINED_DTB"
+          ls -l rknpu-module/dts/*.dtbo "$COMBINED_DTB"
 
       - name: Run isolated Debian package callback test
         env:
