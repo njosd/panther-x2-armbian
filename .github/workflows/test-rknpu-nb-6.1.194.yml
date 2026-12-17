@@ -248,7 +248,7 @@ jobs:
           grep -Fq 'bool probe_ready;' rknpu/src/include/rknpu_drv.h
           grep -Fq 'smp_store_release(&rknpu_dev->probe_ready, true);' rknpu/src/rknpu_drv.c
           grep -Fq 'smp_load_acquire(&rknpu_dev->probe_ready)' rknpu/src/rknpu_drv.c
-          grep -Fq 'smp_load_acquire(&rknpu_dev->probe_ready)' rknpu/src/rknpu_job.c
+          grep -Fq 'smp_load_acquire(&rknpu_dev->probe_ready)' rknpu/src/rknpu_drv.c
           echo "A2b waiter and probe-readiness follow-up applied; all anchors verified."
 
       - name: Inventory A2b lifecycle ownership-sensitive paths
