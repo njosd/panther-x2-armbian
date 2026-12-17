@@ -116,8 +116,8 @@ jobs:
               raise SystemExit("FAIL: NPU power-domain ID 6 not found")
           if "opp-hz" in opp or "opp-microvolt" in opp:
               raise SystemExit("FAIL: unverified OPP data was added")
-          if "assigned-clock-rates" in npu:
-              raise SystemExit("FAIL: unverified fixed clock rate was added")
+          if "assigned-clock-rates" in npu or "assigned-clocks" in npu:
+              raise SystemExit("FAIL: fixed clock assignment was added before rate review")
           if "iommu@fde4b000" in dts or "bus-npu" in dts:
               raise SystemExit("FAIL: out-of-scope IOMMU or bus-npu node found")
 
@@ -125,7 +125,7 @@ jobs:
           print("PASS: power-domain PRE clocks resolve; existing qos_npu is deliberately not attached")
           print("PASS: OPP table exists without unverified frequency/voltage data")
           print("PASS: no fixed clock rate, NPU IOMMU, or bus-npu expansion")
-          print("NOTE: SCMI clock provider index 2 remains provisional; confirm firmware clock inventory before runtime use")
+          print("NOTE: SCMI clock ID 2 is the documented SCMI_CLK_NPU mapping; clock-rate programming remains deferred")
           PY
 
       - name: Upload offline DTB verification artifacts
