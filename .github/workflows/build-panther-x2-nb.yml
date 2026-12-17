@@ -42,7 +42,7 @@ on:
           - "JP-TvBox U-Boot"
           - "116 U-Boot"
       include_npu_support:
-        description: "是否额外构建 NPU 功能安装包（包流程验证完成前选择是会安全停止）"
+        description: "是否额外构建 NPU 功能安装包（正式构建验证完成前选择是会安全停止）"
         type: boolean
         required: true
         default: false
@@ -122,15 +122,19 @@ jobs:
             exit 2
           }
 
-      # Keep the NPU opt-in path fail-closed until the package pipeline is
-      # validated by a dedicated NC build. The extension is staged below.
+      - name: Run NPU extension staging regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      # Keep production NPU builds fail-closed until the full NC package and
+      # delivery path has passed a dedicated build validation.
       - name: Guard incomplete NPU package pipeline
         if: env.INCLUDE_NPU_SUPPORT == 'true'
         shell: bash
         run: |
           set -Eeuo pipefail
-          echo "::error::NPU package generation is not yet cleared for a production build."
-          echo "The extension is staged for static validation; the guard remains until NC closure."
+          echo "::error::NPU package generation is implemented but not yet cleared for a production build."
+          echo "Static staging tests run above; NC build, package artifact and delivery validation remain pending."
           exit 2
 
       - name: Run kernel source resolver regression tests
