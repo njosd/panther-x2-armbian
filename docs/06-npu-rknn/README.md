@@ -17,7 +17,7 @@
 
 - 候选驱动分支：[work/rknpu-a2b-a3-minimal-recovery-20261217](https://github.com/njosd/rknpu-module/tree/work/rknpu-a2b-a3-minimal-recovery-20261217)，Draft PR [#3](https://github.com/njosd/rknpu-module/pull/3)。
 - 已实现候选改动：dispatch/reset gate 与队列入队/领取/IRQ 完成同步；保存并同步注册 IRQ；共用 reset-and-cancel 收尾路径，timeout 恢复可取消旧任务，用户手动 reset 仅在所有 core 空闲时接受；job 脱离和 IOMMU 引用释放后才开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout/cancel 结果及 fence 错误。
-- 候选 driver head `886349fd`（包含异步 submit/cleanup handoff 修复）已通过 NB 6.1.194 编译/链接验收：[run 49993600516](https://github.com/njosd/panther-x2-armbian/actions/runs/49993600516)。之后追加的 debugger reset 错误返回修复 commit `63d74ae6` 尚待编译验收。**静态生命周期复核仍在进行**，不代表运行时恢复已验证。
+- 本节最初记录的 `886349fd` / run `49993600516` 是历史中间检查点，已由上方最新 head `e092d9b` / run `49999922032` 取代；后续 debugger、IRQ continuation、reset-resource 与 manual-reset gate 修复均已包含在最新候选并通过编译验收。**源码静态复核已收敛并冻结**，不代表运行时恢复已验证。
 - reset/bypass/锁竞争或 IOMMU 重新 attach 失败时保持 fail-closed；设备端测试、模块加载和推理均留待集中实机阶段。
 
 ## 当前非实机工作清单（2026-12-17）
