@@ -113,7 +113,7 @@ jobs:
           grep -q 'clock-names = "scmi_clk", "clk", "aclk", "hclk"' <<< "$npu"
           grep -q 'rknpu-supply' <<< "$npu"
           ! grep -q 'assigned-clock-rates' <<< "$npu"
-          echo "PASS: merged NPU node, regulator, SCMI clock names and seven OPP frequencies"
+          echo "PASS: merged NPU node, regulator, SCMI clock names and eight OPP entries (1000 MHz disabled)"
           echo "PASS: no assigned-clock-rates added to the NPU node"
 
       - name: Upload compiled and merged candidate
