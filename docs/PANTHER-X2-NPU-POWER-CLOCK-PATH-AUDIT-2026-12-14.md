@@ -91,7 +91,7 @@ overlay 文件注释给出的 cpp 命令也没有 `-D SCMI_CLK_NPU=2`。因此�
 
 `rknpu_power_off()` 则先 `pm_runtime_put_sync(dev)`，再 disable/unprepare 四个 clocks，最后 disable regulator。
 
-当前候选构建定义 `RKNPU_NO_DEVFREQ`，排除了 devfreq 对象。因而本构建不会通过 devfreq 主动改变 NPU 频率；`clk_scmi_npu` 仍可用于 rate query，但当前没有经过实机验证的频率切换请求。
+**历史状态勘误（2026-12-17）**：本节此前记载候选构建定义 `RKNPU_NO_DEVFREQ`、排除 devfreq 对象；该结论与当前迁移分支源码不符。复核 `njosd/rknpu-module` 分支 `work/migrate-panther-rknpu-patches-20261217`（HEAD `8aaf4ff5410d0529d663d61a2ce81e4933c3d6db`）确认，`Kbuild` 已包含 `src/rknpu_devfreq.o`，非 FPGA probe 路径调用 `rknpu_devfreq_init()`，目标频率回调通过 `dev_pm_opp_set_rate()` 请求 OPP 切换。probe 未检查 devfreq init 返回值；目前只有编译/链接和静态调用路径证据，devfreq 初始化成功、governor 实际运行及 SCMI 频率切换仍未实机验证。
 
 ## 5. NB 6.1.194 genpd 对 NPU domain 的处理
 
