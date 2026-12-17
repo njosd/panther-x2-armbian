@@ -22,6 +22,7 @@
 - 除模块 vermagic 外，还要求 kernel tree 的 kernelrelease 与 Armbian 的 kernel_version_family 完全一致，避免模块安装目录和实际 vermagic 不一致。
 - RKNPU repo、commit、overlay 路径和 blob 身份统一由 extension 常量提供，构建脚本不再维护重复的硬编码副本。
 - RKNPU Makefile 的 all/clean/dtbo 目标及 Kbuild 的 rknpu.ko 输出路径已静态核对；尚未在 Armbian runner 上实际编译。
+- 本轮在临时目录对 Bash 语法、NPU staging 开启/关闭路径、包输入复制及 artifact package ID 注册进行了本地复现检查，结果通过。该检查不是 GitHub Actions，也不代表 Armbian 模块/DTBO 构建成功。
 
 ## NPU OPP 与 BL31 PVTPLL 的状态边界
 
@@ -34,7 +35,7 @@
 
 ## 未验证事项
 
-1. staging regression test 已扩展到 opt-in package ID 注册，但尚未由 Actions 执行。
+1. staging regression test 尚未由 GitHub Actions 实际执行。
 2. 尚无 NPU-enabled Armbian kernel artifact 的实际构建结果；因此 fdtoverlay 对选定 base DTB 的兼容性检查也尚未执行。
 3. 尚未验证 NPU deb 的生成、包内容、依赖、安装/卸载和 cache hit/miss。
 4. separate / bundle 交付尚未实现。
