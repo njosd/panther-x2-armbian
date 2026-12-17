@@ -117,7 +117,7 @@ jobs:
           # Build only the modpost directory; do not enter prepare0's unrelated
           # archprepare/scripts recursion.
           make -C "$KDIR" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            CC=aarch64-linux-gnu-gcc-14 NM=aarch64-linux-gnu-nm AWK=awk \
+            HOSTCC=gcc CC=aarch64-linux-gnu-gcc-14 NM=aarch64-linux-gnu-nm AWK=awk \
             srctree="$KDIR" objtree="$KDIR" \
             -f "$KDIR/scripts/Makefile.build" obj=scripts/mod scripts/mod/
           test -x "$KDIR/scripts/mod/modpost"
