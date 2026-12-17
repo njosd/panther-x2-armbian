@@ -47,8 +47,11 @@ function panther_x2_npu_build_and_package() {
 
   local npu_expected_release npu_actual_vermagic npu_toolchain_version npu_host_tools_version
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
+  [[ -n "$npu_expected_release" && "$npu_expected_release" == "${kernel_version_family}" ]] || {
+    exit_with_error "Armbian package/kernel release mismatch: package expects ${kernel_version_family}; kernel tree reports ${npu_expected_release}"
+  }
   npu_actual_vermagic="$(modinfo -F vermagic "${npu_source_dir}/rknpu.ko")"
-  [[ -n "$npu_expected_release" && "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
+  [[ "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
     exit_with_error "RKNPU module vermagic mismatch: expected ${npu_expected_release}; got ${npu_actual_vermagic}"
   }
 
