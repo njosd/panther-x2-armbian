@@ -25,7 +25,6 @@ function panther_x2_npu_build_and_package() {
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
   command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to validate the NPU overlay against the selected Panther X2 DTB"
   command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is required to verify the built module vermagic"
-  command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to compose the NPU overlay set"
   command -v fdtget >/dev/null 2>&1 || exit_with_error "fdtget is required to verify the merged NPU device tree"
 
   if [[ ! -d "${npu_source_dir}/.git" ]]; then
@@ -68,6 +67,7 @@ function panther_x2_npu_build_and_package() {
   local npu_base_dtb="${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]}/${BOOT_FDT_FILE}"
   local npu_overlay_validation_output="${npu_source_dir}/.panther-x2-overlay-validation.dtb"
   local npu_vdd_path npu_power_path npu_iommu_phandle npu_attached_iommu_phandle
+  local npu_opp_table_path npu_opp_phandle npu_attached_opp_phandle
   local npu_actual_opp_hz npu_actual_opp_uv npu_expected_opp_uv
   [[ -n "${BOOT_FDT_FILE:-}" && -s "$npu_base_dtb" ]] || exit_with_error "Selected Panther X2 base DTB is unavailable for overlay validation: $npu_base_dtb"
   rm -f "$npu_overlay_validation_output"
@@ -79,9 +79,14 @@ function panther_x2_npu_build_and_package() {
 
   [[ "$(fdtget -t s "$npu_overlay_validation_output" /npu@fde40000 status)" == "okay" ]] || exit_with_error "Merged NPU node is not enabled"
   [[ "$(fdtget -t s "$npu_overlay_validation_output" /iommu@fde4b000 status)" == "okay" ]] || exit_with_error "Merged NPU IOMMU node is not enabled"
+  [[ "$(fdtget -t s "$npu_overlay_validation_output" /iommu@fde4b000 compatible)" == "rockchip,rk3568-iommu" ]] || exit_with_error "Merged NPU IOMMU compatible does not select the RK3568 IOMMU v2 driver"
   npu_iommu_phandle="$(fdtget -t x "$npu_overlay_validation_output" /iommu@fde4b000 phandle)"
   npu_attached_iommu_phandle="$(fdtget -t x "$npu_overlay_validation_output" /npu@fde40000 iommus)"
   [[ "$npu_iommu_phandle" == "$npu_attached_iommu_phandle" ]] || exit_with_error "Merged NPU IOMMU phandle does not match the NPU iommus property"
+  npu_opp_table_path="$(fdtget -t s "$npu_overlay_validation_output" /__symbols__ npu_opp_table)"
+  npu_opp_phandle="$(fdtget -t x "$npu_overlay_validation_output" "$npu_opp_table_path" phandle)"
+  npu_attached_opp_phandle="$(fdtget -t x "$npu_overlay_validation_output" /npu@fde40000 operating-points-v2)"
+  [[ "$npu_opp_phandle" == "$npu_attached_opp_phandle" ]] || exit_with_error "Merged NPU operating-points-v2 does not reference the OPP table"
 
   for npu_expected_opp_hz in 200000000 297000000 400000000 600000000 700000000 800000000 900000000; do
     npu_actual_opp_hz="$(fdtget -t u "$npu_overlay_validation_output" "/npu-opp-table/opp-${npu_expected_opp_hz}" opp-hz | awk '{print $NF}')"
