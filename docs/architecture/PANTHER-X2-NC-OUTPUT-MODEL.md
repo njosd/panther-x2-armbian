@@ -152,7 +152,9 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 
 ### 8.3 缓存身份必须包含 NPU 外部输入
 
-Armbian 会依据 artifact 版本决定是否复用缓存。extension hook 函数本身的源码信息会参与相应版本计算，但不能假定 hook 引用的外部仓库源码、DTS 文件或独立构建脚本会自动递归纳入哈希。
+Armbian 会依据 artifact 版本决定是否复用缓存。固定版本 `artifact_kernel_prepare_version()` 的执行顺序已核实：先计算内核源码、补丁、配置和通用 hook 哈希，再调用 `artifact_kernel_version_parts`，随后才登记 `artifact_kernel_extra_packages`，最后形成 artifact 版本。因而 NPU 输入摘要必须在 `artifact_kernel_version_parts` 中加入，才能在缓存查找前生效。
+
+需要特别注意：固定版本内建的 `hash_hooks` 列表包含 `pre_package_kernel_image`、`kernel_copy_extra_sources`、`pre_package_kernel_headers` 和 `kernel_extra_create_patches`，**不包含 `artifact_kernel_version_parts` 本身**。所以不能依赖该版本 hook 函数自动进入通用 hook hash；必须显式计算并加入摘要值。hook 函数中调用的外部脚本、控制文件、DTS 或其他仓库源码也不会因此自动递归纳入哈希。
 
 因此，NC extension 必须把 NPU 输入身份显式纳入 kernel artifact 版本组成，至少包括：
 
