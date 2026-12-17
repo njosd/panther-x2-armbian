@@ -20,12 +20,23 @@
 | 文件 | 用途 |
 |---|---|
 | `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` | Armbian extension；添加 NPU artifact 版本摘要、附加包登记和 headers 阶段构建 hook |
-| `scripts/panther-x2-nb/armbian/build-npu-package.sh` | 获取固定 RKNPU commit；用同次 kernel tree 编译模块和 DTBO；检查 vermagic；生成带 ABI provenance 的 deb |
+| `scripts/panther-x2-nb/armbian/build-npu-package.sh` | 获取固定 RKNPU commit；清理旧模块/DTBO 输出；用同次 kernel tree 编译模块和 DTBO；检查内核包 release 与 vermagic；生成带 ABI provenance 的 deb |
 | `scripts/panther-x2-nb/npu-package/control` | NPU Debian 包控制模板 |
 | `scripts/panther-x2-nb/prepare-npu-extension.sh` | 将 NPU extension、构建脚本和 control 文件注入 Armbian `userpatches`；关闭时只写入 `no` 且不复制 NPU 文件 |
 | `config/armbian/panther-x2.conf` | 根据 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 条件启用 extension |
 | `.github/workflows/build-panther-x2-nb.yml` | 增加 staging regression test 和准备步骤；保留 NPU build fail-closed guard |
-| `tests/panther-x2-nb/test-npu-extension-preparation.sh` | 静态检查 shell 语法，并验证开启/关闭两种 staging 路径 |
+| `tests/panther-x2-nb/test-npu-extension-preparation.sh` | 静态检查 shell 语法，验证开启/关闭 staging 路径和 opt-in artifact package ID 注册 |
+
+## Armbian 固定版本接口核对
+
+固定 Armbian commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+
+- `artifact_kernel_version_parts` 在 artifact cache 查询前执行；NPU 独立版本字段 `N` 在此加入。
+- `artifact_kernel_extra_packages` 在同一准备阶段执行。固定版本框架只要求 extension 增加 `artifact_map_packages[id]=package-name`，随后由 Armbian 自动生成 `artifact_map_debs` 和 reversioned map；无需 extension 手工写第二张映射表。
+- 固定版本 `create_kernel_deb` 接受 package name、输出目录、callback 和 artifact deb ID；`dpkg_deb_build` 按 artifact deb ID 从两张映射表取最终包名和输出路径。
+- `pre_package_kernel_headers` 在 headers 包回调中执行。当前 NPU 构建从该 hook 内嵌套调用 `create_kernel_deb`；固定版本 callback 所需的 package directory、DEBIAN 目录、kernel release 等变量由 Bash 动态作用域提供。构建脚本保存并恢复调用前工作目录。
+- Armbian 的 `KERNEL_COMPILER` 在 arm64 source config 中预先设定为 `aarch64-linux-gnu-` 默认值；它不是等到内核编译时才产生。NPU 版本摘要因此可在缓存查询前读取编译器身份。
+- 以上为固定版本源码静态核对，尚未通过一次真实 NC/NB 构建验证。
 
 ## 构建输入身份与 ABI 边界
 
@@ -37,7 +48,8 @@
 - `artifact_kernel_extra_packages` 注册唯一附加包 ID：`panther-x2-npu`。
 - `pre_package_kernel_headers` 要求 `KERNEL_HAS_WORKING_HEADERS=yes`，并检查本次 `kernel_work_dir/.config` 和 `Module.symvers`。
 - GCC 模式显式传入 Armbian `KERNEL_COMPILER`；Clang 模式传入 `CC=clang LLVM=1 CROSS_COMPILE=`。
-- 模块和 DTBO 使用同一内核源码树；模块构建后检查 vermagic 的 release 部分与该内核树的 `kernelrelease` 一致。
+- 模块和 DTBO 使用同一内核源码树；每次构建前清理 RKNPU 仓库内旧模块和 DTBO 输出。
+- 构建脚本同时检查内核树 `kernelrelease` 与 Armbian `kernel_version_family` 完全一致，再检查模块 vermagic 的 release 部分；避免模块 release 与包内安装目录不一致。
 - NPU 包通过 Armbian `create_kernel_deb` 生成，不另建 Debian 打包体系。
 - 包内 `NPU-BUILD-PROVENANCE.txt` 记录 Armbian framework commit、kernel source commit/release、架构、编译器、host build tools、最终 `.config` SHA-256、`Module.symvers` SHA-256、RKNPU commit、overlay blob 和模块 vermagic。
 
@@ -63,7 +75,7 @@ kernel release 的 `/lib/modules/<release>/updates/rknpu.ko`。包脚本只执�
 
 ## 尚未完成 / 禁止宣称已验证
 
-1. NPU staging regression test 尚未由 Actions 实际执行。
+1. 新增 staging regression test 已接入 workflow，但尚未由 Actions 实际执行。
 2. 尚未完成 NC/NB NPU 开启路径的真实 Armbian CI 构建。
 3. 尚未验证附加 deb 在 Armbian artifact cache hit / miss 两条路径均正确生成、缓存和输出。
 4. 尚未验证 Debian 包的最终内容、依赖关系、安装/卸载和 depmod 行为。
@@ -73,7 +85,7 @@ kernel release 的 `/lib/modules/<release>/updates/rknpu.ko`。包脚本只执�
 
 ## 下一步
 
-1. 对本轮新增脚本做静态语法与控制流复核，尤其确认 Armbian hook 作用域、附加 deb 映射和工作目录恢复。
-2. 不重建内核，先完成 staging 测试与 workflow YAML 静态校验。
-3. 在明确安排的一次 NC CI 中验证同次内核树模块构建、DTBO 生成、vermagic 和 deb 输出。
+1. 继续静态检查包内 maintainer scripts、Debian control 依赖及 NPU 模块 Makefile 的实际输入输出。
+2. 完成 staging test 和 workflow YAML 的静态验证；不触发完整内核构建。
+3. 另行安排一次 NC 构建验证同次内核树模块构建、DTBO 生成、release/vermagic 和 deb 输出。
 4. CI 通过后，再实现 separate / bundle 交付；最后才考虑解除 guard。
