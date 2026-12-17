@@ -48,7 +48,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "overlay_blob=${PANTHER_NPU_OVERLAY_BLOB}"
       printf '%s\n' "arch=${ARCHITECTURE}"
       printf '%s\n' "compiler=${compiler_identity}"
-      sha256sum "$extension_file" "$build_script" "$control_file"
+      sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
     } | sha256sum | cut -c1-16
   )"
 
