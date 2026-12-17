@@ -24,5 +24,5 @@ jobs:
       - name: Run NPU package input regression tests
         shell: bash
         run: |
-          echo "Testing current main NPU package inputs"
+          echo "Testing current main NPU package inputs, including pinned overlay blob identities"
           bash -x tests/panther-x2-nb/test-npu-extension-preparation.sh
