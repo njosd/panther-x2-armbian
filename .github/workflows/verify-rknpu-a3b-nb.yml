@@ -1,0 +1,20 @@
+# RETIRED DUPLICATE: the NB 6.1.194 candidate acceptance workflow lives at
+# .github/workflows/test-rknpu-nb-6.1.194.yml because that path already exists
+# on the default branch and can trigger pull_request validation.
+name: RETIRED - duplicate RKNPU NB candidate workflow
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notice:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Show current acceptance workflow
+        run: |
+          echo "Use .github/workflows/test-rknpu-nb-6.1.194.yml."
+          echo "This duplicate workflow is retained only as provenance."
+          echo "No kernel build or module build is performed here."

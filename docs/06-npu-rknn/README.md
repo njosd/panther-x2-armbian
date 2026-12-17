@@ -1,8 +1,51 @@
 # NPU 与 RKNN
 
+## 当前迁移与验证状态（2026-12-17）
+
+- RKNPU driver-local 兼容修改已迁移至 [`njosd/rknpu-module`](https://github.com/njosd/rknpu-module)；迁移台账：[Panther RKNPU patch migration](https://github.com/njosd/rknpu-module/blob/work/migrate-panther-rknpu-patches-20261217/docs/development/panther-rknpu-patch-migration.md)。
+- NB #44 / Linux `6.1.194-legacy-rockchip64` 目标构建已通过：[CI run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206)。复用了现有 headers、`.config` 和 `Module.symvers`，未重建内核或整机镜像。
+- 已编译并链接 `rknpu.ko`；`modinfo`、AArch64 ELF 与 vermagic 检查通过。SHA-256：`fe1c8df252b78139b290872e744374a9f1d4bb79ea7185ae55b92bdad2a6a617`。
+- NB 构建实际编译了 `rknpu_devfreq.o`，因此旧 `0001-disable-devfreq` 补丁不是模块编译所必需；devfreq 运行时行为仍未验证，不据此宣称已安全启用。
+- A3b 已包含在本次目标内核模块构建中并通过编译/链接验证；实机加载、NPU probe、推理、timeout 与 soft-reset 恢复仍未验证。
+- 旧 0002/0003/0004 patch 与 GEM 兼容脚本已标记为 RETIRED DUPLICATE，仅保留作历史来源，不再应用/执行；0001 未迁移且不需要用于 NB 6.1.194 编译，devfreq 运行时仍未验证。历史报告中的引用仅作来源记录。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
+- 当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
+
+历史进度快照见下节，不作为当前状态。
+
+## A2b/A3 最小恢复补丁进度（2026-12-17）
+
+- 候选驱动分支：[work/rknpu-a2b-a3-minimal-recovery-20261217](https://github.com/njosd/rknpu-module/tree/work/rknpu-a2b-a3-minimal-recovery-20261217)，Draft PR [#3](https://github.com/njosd/rknpu-module/pull/3)。
+- 已实现候选改动：dispatch/reset gate 与队列入队/领取/IRQ 完成同步；保存并同步注册 IRQ；共用 reset-and-cancel 收尾路径，timeout 恢复可取消旧任务，用户手动 reset 仅在所有 core 空闲时接受；job 脱离和 IOMMU 引用释放后才开放 dispatch；每个 job 使用私有 submit 参数副本；初始化所有 per-core list head；同步等待路径传播 timeout/cancel 结果及 fence 错误。
+- 当前仍是源码候选，尚未通过 NB 6.1.194 编译验收；不代表运行时恢复已验证。
+- reset/bypass/锁竞争或 IOMMU 重新 attach 失败时保持 fail-closed；设备端测试、模块加载和推理均留待集中实机阶段。
+
+## 当前非实机工作清单（2026-12-17）
+
+本清单取代下方 2026-12-15 历史计划表中的旧“未实现”状态。当前阶段只做源码、构建和交付流程工作；设备加载、推理、timeout 注入及 reset 验证留待集中实机测试。
+
+| 工作项 | 当前状态 | 下一步边界 |
+|---|---|---|
+| A1 共享 IRQ 有效性检查 | **源码已迁入驱动仓库；NB 6.1.194 编译/链接通过** | 运行时 IRQ 行为留待集中实机验证；不再应用 Panther 旧 patch 0004。 |
+| A2a IOMMU domain 引用所有权 | **现有代码已有 per-job 一次性持有/释放标记** | 随 A2b 生命周期修复核对其 acquire/release 路径；不另做泛化重构。 |
+| A2b 单核 timeout/abort 生命周期 | **未完成；当前 driver source 仍存在待修复路径** | 最小修复 core0 job slot、todo_list/task_num、IRQ 并发和 IOMMU 引用的终结所有权；不做多核 Panther 专项扩展。 |
+| A3a 最小 dispatch freeze | **未完成；完整通用 recovery framework 已明确延期** | 只关闭 abort/reset 期间新任务从队列进入硬件的窗口；不实现 saved IRQ registry 或通用 dispatch-inflight 框架，除非证明必需。 |
+| A3b reset/IOMMU fail-closed | **已有实现；NB 6.1.194 编译/链接通过** | 不重复源码审计；reset、IOMMU 恢复和失败保持冻结的运行时结果留待集中实机验证。 |
+| A4 同步/NONBLOCK 全面统一 | **延期，不是当前任务** | 只有出现具体单核必经缺陷才考虑最小局部修复。 |
+| P0 / NC 正式交付入口 | **规格已确认，生产 workflow 和同次构建 ABI 交接未完成** | 后续实现 NC 唯一入口、同次导出 release/config/Module.symvers/headers/provenance，再构建 RKNPU Debian 包及分离/整合 artifacts。 |
+| 6.18 内核兼容 | **不在本轮验收范围** | 等 NB 6.1.194 lifecycle patch 栈收敛后，再以明确的 6.18 基线单独评估。 |
+
+### 当前已关闭与明确不做
+
+- NB 6.1.194 exact-header rknpu.ko 编译/链接验收已通过；不重复构建同一目标。
+- 0002/0003/0004 与 GEM 兼容脚本为 **RETIRED DUPLICATES / PROVENANCE ONLY**；保留历史文件，不再应用或执行。
+- 0001 devfreq-disable patch 不属于 NB 编译依赖；devfreq runtime 未验证，不在当前补丁任务中恢复。
+- A2b 多核 peer-slot/peer-queue 专项修复、A3a 完整 recovery state machine、saved IRQ registry、泛化 dispatch-inflight 框架、A4 广泛 sync/NONBLOCK 重构均不在当前最小范围。
+- 实机验证集中安排；当前不安装、不加载、不重启、不进行推理或故障注入。
+
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
-## 当前进度（2026-12-15）
+## 历史进度快照（2026-12-15）
 
 - [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 patch 0004 已通过 strict patch apply、目标 kernel build、RKNPU module compile 与 modpost（run 49513911309）；尚未完成 IRQ 隔离运行时验证；A2 源码审计完成；已按 RK3566 单核目标收敛范围，并确认需与 A3 reset gate 配合，暂不提交独立 A2 patch；A3 源码审计与 A2 联合设计已完成，尚未制作代码补丁；A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
 - [P0 构建基线静态审计（2026-12-15）](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：已固定上游源码、NB kernel commit、Panther config 和两条历史成功 CI；记录补丁应用来源不一致、构建流程差异和可重复构建待闭环事项。
@@ -15,7 +58,7 @@
 - [活动 BL31 SCMI NPU callback 审计](../PANTHER-X2-ACTIVE-BL31-SCMI-NPU-CALLBACK-AUDIT-2026-12-14.md)：记录 BL31 NPU SCMI callback 的源码边界。
 - [RK3566 Runtime 缺失与实机推理前置检查（历史快照）](../reports/2026-12/PANTHER-X2-RK3566-RKNN-RUNTIME-PREFLIGHT-20261214.md)：记录较早的 Runtime 安装前检查；后续状态以 12-15 新报告为准。
 
-## 当前判定
+## 历史实机能力判定快照（2026-12-15；不是当前修复进度）
 
 | 项目 | 状态 |
 |---|---|
@@ -31,7 +74,7 @@
 | 无 DRM NULL shim 的 Runtime 行为 | 未验证 |
 | devfreq 动态调频 | 当前构建明确禁用，暂不恢复 |
 
-## 修复实施状态
+## 历史修复计划快照（2026-12-15；旧状态由上方 2026-12-17 清单更新）
 
 正式实施计划见 [RKNPU 故障修复实施计划](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)。
 
@@ -57,11 +100,9 @@ NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MOD
 
 ## A1 候选补丁（2026-12-15）
 
-- [A1 共享 IRQ 与 irq_entry 修复设计](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
-- Patch：`patches/rknpu/0004-fix-shared-irq-validation-before-job-entry.patch`
-- Patch commit：`dd361153f8d3f9248d15d54f048d161628d25eb9`
-- Strict build workflow 已纳入 patch 0004：commit `0339f7992556cf11d65be377f291326eb858ba01`
-- CI run：`49513600030`（pending；未判定应用或编译通过）
+- [A1 共享 IRQ 与 irq_entry 修复设计（历史来源记录）](../reports/2026-12/PANTHER-X2-RKNPU-A1-SHARED-IRQ-PATCH-DESIGN-20261215.md)
+- 旧 patch `0004` 已迁移至驱动仓库并通过 NB 6.1.194 模块构建；Panther 副本标记为 RETIRED DUPLICATE，仅保留历史来源，不再应用。
+- 目标构建：[NB 6.1.194 migration run 49985799206](https://github.com/njosd/panther-x2-armbian/actions/runs/49985799206)；仅编译/链接验证，运行时 IRQ 行为仍未验证。
 - P0 NC ABI/DEB 接口静态审计补充：commit `f3b8b57eb061bd8dfbe7bf8e7df30b07807276ec`
 
 
