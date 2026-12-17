@@ -10,6 +10,7 @@
 - 旧 0002/0003/0004 patch 与 GEM 兼容脚本已标记为 RETIRED DUPLICATE，仅保留作历史来源，不再应用/执行；0001 未迁移且不需要用于 NB 6.1.194 编译，devfreq 运行时仍未验证。历史报告中的引用仅作来源记录。Panther DTS、平台时钟/电源/IOMMU 描述和内核侧支持继续由本仓库维护。
 - reset/IRQ 恢复补丁范围已冻结：不再追加推测性并发防御、完整恢复状态机、多核 Panther 专项或 A4 广泛重构。NPU 功能工作继续推进，当前优先级为 DRM `.date` 元数据修复、INT8 输入/量化元数据核验、RK3566 devfreq/OPP/SCMI 与本地 CCF 时钟路径验证。
 - reset/IRQ 候选源码已通过 NB #44 编译；DRM `.date` 修复已追加到驱动分支（commit `b20a7ff5`），等待下一次 NB #44 编译验收。INT8 量化元数据链路和 devfreq 运行时调频仍未完成。设备加载、probe、推理、timeout/reset 运行时行为尚未验证。当前 PR 均保持 Draft；没有安装、加载或修改 Panther X2 实机。
+- 新增[真实工作负载与 devfreq 专项审查](../reports/2026-12/PANTHER-X2-RK3566-REAL-WORKLOAD-AND-DEVFREQ-AUDIT-20261217.md)：重新定级 MobileNet V1 4/4（成功样本均使用 DRM NULL shim）；INT8 量化参数/真实预处理/输出正确性仍缺证据。Linux 6.1.194 使用 `simple_ondemand`，源码采样周期 1s 与轮询 50ms 不匹配；devfreq init 返回值被 probe 忽略；SCMI RATE_SET 与动态调频尚未验证。
 
 历史进度快照见下节，不作为当前状态。
 
