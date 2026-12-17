@@ -82,6 +82,22 @@ jobs:
           test -s "$KDIR/arch/arm64/tools/cpucaps"
           grep -Fq 'Internal CPU capabilities constants' "$KDIR/arch/arm64/tools/cpucaps"
 
+      - name: Restore omitted modpost host sources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # NB headers omit scripts/mod sources. Restore this small host-tool
+          # directory from the exact source commit used for NB #44.
+          source_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          install -d "$KDIR/scripts/mod"
+          for file in Makefile devicetable-offsets.c empty.c file2alias.c list.h mk_elfconfig.c modpost.c modpost.h sumversion.c; do
+            curl -fsSL "https://raw.githubusercontent.com/unifreq/linux-6.1.y/${source_commit}/scripts/mod/${file}" \
+              -o "$KDIR/scripts/mod/${file}"
+            test -s "$KDIR/scripts/mod/${file}"
+          done
+          grep -Fq 'hostprogs-always-y' "$KDIR/scripts/mod/Makefile"
+          grep -Fq 'modpost-objs' "$KDIR/scripts/mod/Makefile"
+
       - name: Prepare kernel host build tools
         shell: bash
         run: |
