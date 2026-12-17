@@ -362,3 +362,22 @@ Panther 历史 debugfs 曾读到 SCMI NPU 约 594MHz、`clk_npu_src` 约 600MHz�
 - Regulator：Panther base DTS 已 always-on/boot-on，overlay 重复添加 always-on 没有必要。
 - Clock：当前 overlay 的 600MHz 单一 assigned-clock 与 RFC v8 的双时钟、有顺序约束的方案存在明显差异，优先核实但不立即改值。
 - CI：旧 run 499809 仍不能代表当前 workflow 文件的执行结果；当前 overlay 尚未获得有效 CI 通过证据。
+
+
+### 12.6 vendor driver 对 clock[0] 的实际使用
+
+对当前 RKNPU vendor driver 候选源码的进一步检查确认：
+- `devm_clk_bulk_get_all()` 按设备树提供的 clock 列表获取时钟；
+- overlay 列表第一项是 `scmi_clk`；
+- 驱动的 `RKNPU_GET_FREQ` 通过 `rknpu_dev->clks[0].clk` 读取频率；
+- devfreq 路径也以该首项作为 NPU 主频控制对象。
+
+因此当前 overlay 的第一个 clock 是 SCMI compute clock，而 overlay 的 `assigned-clocks` 只给 CRU `CLK_NPU` 赋 600MHz，并没有显式给 SCMI NPU clock 设置 assigned rate。历史 594MHz 读数很可能正是 driver 所读取的首项时钟，但还需要对照 BL31 和 CCF 实际父子关系确认。
+
+RFC v8 对 CRU `CLK_NPU` 与 SCMI compute clock 分别设置，并强调先后顺序，是当前最有价值的对照依据。下一轮时钟审计应直接追踪：
+1. `clks[0]` SCMI provider 的 parent、enable 和 set-rate 实现；
+2. CRU `CLK_NPU` 与 ACLK/HCLK 的实际连接关系；
+3. OPP/devfreq 的目标频率是否只作用于 SCMI compute clock；
+4. AXI bus clock 应采用什么安全固定频率。
+
+当前不能直接把 RFC v8 的 200MHz 值套到 Panther，也不能保留 600MHz 作为既定正确值；先完成 clock tree 静态映射，再决定设备树属性。
