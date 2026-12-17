@@ -110,4 +110,4 @@ jobs:
           COMBINED_DTB: ${{ env.COMBINED_DTB }}
         run: |
           echo "Checking package metadata, merged DTB, and no-double-apply boot guidance"
-          bash project-main/tests/panther-x2-nb/test-npu-package-callback.sh
+          bash -x project-main/tests/panther-x2-nb/test-npu-package-callback.sh
