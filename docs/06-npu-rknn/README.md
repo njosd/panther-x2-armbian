@@ -21,6 +21,7 @@
 
 - [NB 6.1.194 RKNPU generic OPP 集成核对（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-GENERIC-OPP-INTEGRATION-AUDIT-20261217.md)：确认迁移版驱动已移除 Rockchip 私有 OPP selector，使用 `rknpu` regulator、`scmi_clk` 和 generic OPP；实际读取普通 `opp-microvolt`（即官方表的 L0 目标电压），不执行 PVTM/NVMEM 分档。
 - [NB 6.1.194 RKNPU devfreq / DTBO CI 核查（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-DEVFREQ-DTBO-CI-AUDIT-20261217.md)：记录 Run `50048922726` 模块与 overlay 构建通过、stack-protector 配置保持，以及当前 DTBO OPP 档位与本轮七档目标的差异；实机动态调频仍未验证。
+- [RK3566 NPU PVTPLL rate 配置表核查（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md)：从活动 BL31 `atf-2` 恢复七档频率对应的 `0xb3/0xdb/0xfb/0x00`，确认它们是写入 `GRF_NPUPVTPLL_CON0` 的固件内部配置字节，不是 DTS OPP 属性；并更正 297/300 MHz 对齐要求。
 
 ## 当前判定
 
