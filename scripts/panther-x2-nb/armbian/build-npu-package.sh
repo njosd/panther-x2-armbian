@@ -45,14 +45,13 @@ function panther_x2_npu_build_and_package() {
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
 
-  local npu_expected_release npu_actual_vermagic
+  local npu_expected_release npu_actual_vermagic npu_toolchain_version
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
   npu_actual_vermagic="$(modinfo -F vermagic "${npu_source_dir}/rknpu.ko")"
   [[ -n "$npu_expected_release" && "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
     exit_with_error "RKNPU module vermagic mismatch: expected ${npu_expected_release}; got ${npu_actual_vermagic}"
   }
 
-  local npu_toolchain_version
   if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
     npu_toolchain_version="$(clang --version | head -n 1)"
   else
@@ -70,12 +69,36 @@ function panther_x2_npu_package_callback() {
   local npu_overlay_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-rknpu.dtbo"
   local npu_module_dir="${package_directory}/lib/modules/${kernel_version_family}/updates"
   local npu_overlay_dir="${package_directory}/usr/lib/panther-x2-npu"
+  local npu_doc_dir="${package_directory}/usr/share/doc/${npu_package_name}"
   local npu_control_output="${package_DEBIAN_dir}/control"
+  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit
 
   [[ -s "$npu_module_source" && -s "$npu_overlay_source" ]] || exit_with_error "NPU package inputs disappeared before Debian packaging"
-  install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir"
+  [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
+  [[ "${PANTHER_KERNEL_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Panther kernel source commit is unavailable for NPU provenance"
+
+  npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
+  npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
+  npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
+
+  install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir" "$npu_doc_dir"
   install -m 0644 "$npu_module_source" "${npu_module_dir}/rknpu.ko"
   install -m 0644 "$npu_overlay_source" "${npu_overlay_dir}/rk3566-rknpu.dtbo"
+
+  cat > "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt" <<EOF
+Armbian framework commit: ${npu_framework_commit}
+Kernel source commit: ${PANTHER_KERNEL_COMMIT}
+Kernel release: ${npu_expected_release}
+Kernel architecture: ${ARCHITECTURE}
+Kernel compiler: ${KERNEL_COMPILER}
+Kernel compiler version: ${npu_toolchain_version}
+Kernel .config SHA256: ${npu_config_sha256}
+Kernel Module.symvers SHA256: ${npu_symvers_sha256}
+RKNPU source repository: https://github.com/njosd/rknpu-module
+RKNPU source commit: ${npu_commit}
+RKNPU overlay DTS blob SHA1: 6df72cfbe6216dfa850925aa8f1e82c734e720df
+Module vermagic: ${npu_actual_vermagic}
+EOF
 
   sed \
     -e "s|@PACKAGE_NAME@|${npu_package_name}|g" \
