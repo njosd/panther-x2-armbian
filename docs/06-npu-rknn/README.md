@@ -21,6 +21,8 @@
 
 - [NB 6.1.194 RKNPU generic OPP 集成核对（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-GENERIC-OPP-INTEGRATION-AUDIT-20261217.md)：确认迁移版驱动已移除 Rockchip 私有 OPP selector，使用 `rknpu` regulator、`scmi_clk` 和 generic OPP；实际读取普通 `opp-microvolt`（即官方表的 L0 目标电压），不执行 PVTM/NVMEM 分档。
 
+- [Panther X2 最小 NPU generic OPP DTS 候选（2026-12-17）](../reports/2026-12/PANTHER-X2-NPU-MINIMAL-OPP-DTS-CANDIDATE-20261217.md)：新增仅供审查的 200/400/600 MHz DTS overlay 候选；删除本地 CRU assigned rate，使用 SCMI clock ID 2；尚未 cpp/dtc 编译、合并 DTB 或实机应用。
+
 ## 当前判定
 
 | 项目 | 状态 |
