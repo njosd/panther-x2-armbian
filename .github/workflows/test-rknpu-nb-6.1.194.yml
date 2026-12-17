@@ -132,22 +132,16 @@ jobs:
             }
           done
 
-          build_overlay() {
-            local name="$1"
-            local source="$overlay_dir/$name.dts"
-            local preprocessed="$RUNNER_TEMP/$name.preprocessed.dts"
-            local dtbo="$RUNNER_TEMP/$name.dtbo"
-            test -s "$source"
-            cpp -nostdinc -I "$source_tree/include" -undef -x assembler-with-cpp \
-              "$source" -o "$preprocessed"
-            dtc -@ -I dts -O dtb -o "$dtbo" "$preprocessed"
-            test -s "$dtbo"
-            printf '%s\n' "$dtbo"
-          }
+          # Use the same Makefile target as the NC/NB package builder.
+          rknpu_dir="$GITHUB_WORKSPACE/rknpu-module"
+          make -C "$rknpu_dir" ARCH=arm64 KDIR="$KDIR" CROSS_COMPILE=aarch64-linux-gnu- dtbo
 
-          base_overlay="$(build_overlay rk3566-rknpu-overlay)"
-          iommu_overlay="$(build_overlay rk3566-rknpu-iommu-overlay)"
-          opp_overlay="$(build_overlay rk3566-rknpu-opp-overlay)"
+          base_overlay="$rknpu_dir/dts/rk3566-rknpu-overlay.dtbo"
+          iommu_overlay="$rknpu_dir/dts/rk3566-rknpu-iommu-overlay.dtbo"
+          opp_overlay="$rknpu_dir/dts/rk3566-rknpu-opp-overlay.dtbo"
+          test -s "$base_overlay"
+          test -s "$iommu_overlay"
+          test -s "$opp_overlay"
 
           # Order is intentional: Base Resource exports rknpu; IOMMU and OPP
           # overlays attach to that symbol and add their own referenced nodes.
