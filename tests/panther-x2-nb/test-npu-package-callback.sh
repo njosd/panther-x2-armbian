@@ -99,6 +99,29 @@ bash -n "$work_dir/control/postrm"
 grep -Fq 'depmod -a "6.1.194-legacy-rockchip64"' "$work_dir/control/postinst"
 grep -Fq 'depmod -a "6.1.194-legacy-rockchip64"' "$work_dir/control/postrm"
 
+dpkg-deb -x "$deb_path" "$work_dir/extracted"
+overlay_dir="$work_dir/extracted/usr/lib/panther-x2-npu/overlays"
+doc_dir="$work_dir/extracted/usr/share/doc/$package_name"
+provenance_file="$doc_dir/NPU-BUILD-PROVENANCE.txt"
+notes_file="$doc_dir/NPU-OVERLAY-NOTES.txt"
+
+grep -Fqx '1. 00-rk3566-rknpu-base.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
+grep -Fqx '2. 10-rk3566-rknpu-iommu.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
+grep -Fqx '3. 20-rk3566-rknpu-opp.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
+grep -Fq "RKNPU source commit: $npu_commit" "$provenance_file"
+grep -Fq "RKNPU Base Resource overlay DTS blob SHA1: $npu_base_overlay_blob" "$provenance_file"
+grep -Fq "RKNPU IOMMU overlay DTS blob SHA1: $npu_iommu_overlay_blob" "$provenance_file"
+grep -Fq "RKNPU OPP/Devfreq overlay DTS blob SHA1: $npu_opp_overlay_blob" "$provenance_file"
+grep -Fq "Base DTB SHA256: $npu_base_dtb_sha256" "$provenance_file"
+grep -Fq "Merged validation DTB SHA256: $npu_validation_dtb_sha256" "$provenance_file"
+grep -Fq 'Package installation does NOT apply overlays' "$notes_file"
+grep -Fq '1000 MHz disabled' "$notes_file"
+[[ "$(modinfo -F version "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko")" == "0.9.8" ]]
+[[ "$(sha256sum "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko" | cut -d' ' -f1)" == "$(sha256sum "$module_source" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/00-rk3566-rknpu-base.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-overlay.dtbo" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/10-rk3566-rknpu-iommu.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-iommu-overlay.dtbo" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/20-rk3566-rknpu-opp.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-opp-overlay.dtbo" | cut -d' ' -f1)" ]]
+
 echo "NPU package callback regression passed."
 dpkg-deb -f "$deb_path" Package Version Architecture Depends
 echo "Package SHA256: $(sha256sum "$deb_path" | cut -d' ' -f1)"
