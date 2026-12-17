@@ -22,7 +22,7 @@ function panther_x2_npu_input_file() {
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
-  local extension_file build_script control_file compiler_identity
+  local extension_file build_script control_file compiler_identity framework_commit
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
@@ -30,6 +30,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ -s "$extension_file" ]] || exit_with_error "Panther X2 NPU extension copy is missing"
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
   [[ "${PANTHER_NPU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU overlay blob identity"
+  framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
 
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
@@ -43,6 +44,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   local input_digest
   input_digest="$(
     {
+      printf '%s\n' "framework_commit=${framework_commit}"
       printf '%s\n' "source_commit=${PANTHER_NPU_SOURCE_COMMIT}"
       printf '%s\n' "overlay_path=${PANTHER_NPU_OVERLAY_PATH}"
       printf '%s\n' "overlay_blob=${PANTHER_NPU_OVERLAY_BLOB}"
