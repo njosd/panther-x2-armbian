@@ -140,3 +140,23 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - 推定候选：300 MHz 使用 850 mV。
 - 未验证：Panther X2 各档真实 NPU rail 电压、PMIC 瞬态能力、SCMI RATE_SET 后的真实输出频率、GRF 配置字段含义及负载稳定性。
 - 本次仅更新审查候选 DTS/文档，不应用 overlay、不恢复实机 devfreq、不发送 SCMI 写操作。
+## 10. GRF_NPUPVTPLL_CON0 手册核对（2026-12-17）
+
+Rockchip RK3568 TRM Part 1 Rev 1.1 §3.7.2 将 `GRF_NPUPVTPLL_CON0` 定义为 SYS_GRF offset `0x0740`，列出以下字段：
+
+| 位 | 手册字段 |
+|---:|---|
+| 31:16 | write_enable（低 16 位逐 bit 写使能） |
+| 15 | reserved |
+| 14:11 | PVTPLL clock divider count |
+| 10:8 | oscillator ring selection |
+| 7:3 | ring length selection |
+| 2 | output polarity |
+| 1 | oscillator enable |
+| 0 | PVTPLL start |
+
+这确认了 NPU PVTPLL 控制寄存器及字段布局，但**还不能直接把 BL31 表中的 0xb3 / 0xdb / 0xfb 当作该寄存器的完整写入值或按低 8 位直接解释**：必须先由经过校准的 BL31 指令映射确认写入前的掩码、移位、write-enable 组合和实际寄存器写入值。尤其手册对 ring length 的编码描述与字段宽度文字存在不完全一致之处，不能仅凭表面位宽反推这些固件 flag 的含义。
+
+因此本轮只增加一项已验证静态证据：NPU PVTPLL register offset 与字段定义已从 Rockchip TRM 找到；BL31 flag 到寄存器字段的精确映射仍未闭环。参考：Rockchip RK3568 TRM Part 1 Rev 1.1，§3.7.2，GRF_NPUPVTPLL_CON0，PDF page 403（文档印刷页码）。https://dl.radxa.com/rock3/docs/hw/datasheet/Rockchip%20RK3568%20TRM%20Part1%20V1.1-20210301.pdf
+
+本轮未向实机读取或写入 GRF，也未执行 SCMI RATE_SET。
