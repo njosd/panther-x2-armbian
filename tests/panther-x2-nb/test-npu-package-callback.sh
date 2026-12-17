@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+: "${PROJECT_ROOT:?PROJECT_ROOT is required}"
+: "${FRAMEWORK_ROOT:?FRAMEWORK_ROOT is required}"
+: "${KERNEL_HEADERS_ROOT:?KERNEL_HEADERS_ROOT is required}"
+: "${RKNPU_SOURCE_DIR:?RKNPU_SOURCE_DIR is required}"
+: "${RKNPU_EVIDENCE_ROOT:?RKNPU_EVIDENCE_ROOT is required}"
+: "${BASE_DTB:?BASE_DTB is required}"
+: "${COMBINED_DTB:?COMBINED_DTB is required}"
+
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+export SRC="$FRAMEWORK_ROOT"
+export USERPATCHES_PATH="$work_dir/userpatches"
+mkdir -p "$SRC/cache/sources/panther-x2-rknpu-module/dts"
+mkdir -p "$USERPATCHES_PATH/panther-x2-npu"
+
+cp "$PROJECT_ROOT/scripts/panther-x2-nb/npu-package/control" "$USERPATCHES_PATH/panther-x2-npu/control"
+
+# Source the exact pinned identities used by the production extension.
+# shellcheck disable=SC1091
+source "$PROJECT_ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+
+[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse HEAD)" == "$PANTHER_NPU_SOURCE_COMMIT" ]]
+[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_BASE_OVERLAY_PATH}")" == "$PANTHER_NPU_BASE_OVERLAY_BLOB" ]]
+[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_IOMMU_OVERLAY_PATH}")" == "$PANTHER_NPU_IOMMU_OVERLAY_BLOB" ]]
+[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_OPP_OVERLAY_PATH}")" == "$PANTHER_NPU_OPP_OVERLAY_BLOB" ]]
+
+module_source="$(find "$RKNPU_EVIDENCE_ROOT" -type f -name rknpu.ko -print -quit)"
+[[ -s "$module_source" && -s "$BASE_DTB" && -s "$COMBINED_DTB" ]]
+cp "$module_source" "$SRC/cache/sources/panther-x2-rknpu-module/rknpu.ko"
+cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
+cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-iommu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
+cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-opp-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
+
+# Recreate the relevant Armbian package callback scope without running a
+# kernel build or installing anything on a target device.
+ARCH="arm64"
+ARCHITECTURE="arm64"
+BRANCH="legacy"
+LINUXFAMILY="rockchip64"
+KERNEL_COMPILER="aarch64-linux-gnu-"
+MAINTAINER="Panther X2 CI"
+MAINTAINERMAIL="npu-package-test@example.invalid"
+artifact_version="26.11.0-trunk"
+kernel_version_family="6.1.194-legacy-rockchip64"
+kernel_work_dir="$KERNEL_HEADERS_ROOT"
+BOOT_FDT_FILE="rockchip/rk3566-panther-x2.dtb"
+PANTHER_KERNEL_COMMIT="617de09a01778f2dd32faab2a3dc2630bded7eeb"
+
+npu_expected_release="$kernel_version_family"
+npu_actual_vermagic="$(modinfo -F vermagic "$SRC/cache/sources/panther-x2-rknpu-module/rknpu.ko")"
+npu_toolchain_version="$(aarch64-linux-gnu-gcc --version | head -n 1)"
+npu_host_tools_version="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
+npu_repo="$PANTHER_NPU_SOURCE_REPO"
+npu_commit="$PANTHER_NPU_SOURCE_COMMIT"
+npu_base_overlay_path="$PANTHER_NPU_BASE_OVERLAY_PATH"
+npu_base_overlay_blob="$PANTHER_NPU_BASE_OVERLAY_BLOB"
+npu_iommu_overlay_path="$PANTHER_NPU_IOMMU_OVERLAY_PATH"
+npu_iommu_overlay_blob="$PANTHER_NPU_IOMMU_OVERLAY_BLOB"
+npu_opp_overlay_path="$PANTHER_NPU_OPP_OVERLAY_PATH"
+npu_opp_overlay_blob="$PANTHER_NPU_OPP_OVERLAY_BLOB"
+npu_overlay_order="$PANTHER_NPU_OVERLAY_ORDER"
+npu_base_dtb_sha256="$(sha256sum "$BASE_DTB" | cut -d' ' -f1)"
+npu_validation_dtb_sha256="$(sha256sum "$COMBINED_DTB" | cut -d' ' -f1)"
+
+package_name="panther-x2-npu-legacy-rockchip64"
+package_directory="$work_dir/package"
+package_DEBIAN_dir="$package_directory/DEBIAN"
+mkdir -p "$package_DEBIAN_dir"
+
+# shellcheck disable=SC1091
+source "$PROJECT_ROOT/scripts/panther-x2-nb/armbian/build-npu-package.sh"
+panther_x2_npu_package_callback
+
+deb_path="$work_dir/${package_name}_${artifact_version}_${ARCH}.deb"
+dpkg-deb --build --root-owner-group "$package_directory" "$deb_path"
+
+[[ "$(dpkg-deb -f "$deb_path" Package)" == "$package_name" ]]
+[[ "$(dpkg-deb -f "$deb_path" Version)" == "$artifact_version" ]]
+[[ "$(dpkg-deb -f "$deb_path" Architecture)" == "$ARCH" ]]
+[[ "$(dpkg-deb -f "$deb_path" Depends)" == "linux-image-legacy-rockchip64 (= 26.11.0-trunk)" ]]
+
+contents="$(dpkg-deb -c "$deb_path")"
+grep -Fq "lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko" <<<"$contents"
+grep -Fq "usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" <<<"$contents"
+grep -Fq "usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" <<<"$contents"
+grep -Fq "usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" <<<"$contents"
+grep -Fq "usr/lib/panther-x2-npu/overlays/OVERLAY-ORDER.txt" <<<"$contents"
+grep -Fq "NPU-BUILD-PROVENANCE.txt" <<<"$contents"
+grep -Fq "NPU-OVERLAY-NOTES.txt" <<<"$contents"
+! grep -Eq '/boot/|librknnrt\.so|rknn_server' <<<"$contents"
+
+dpkg-deb -e "$deb_path" "$work_dir/control"
+bash -n "$work_dir/control/postinst"
+bash -n "$work_dir/control/postrm"
+grep -Fq 'depmod -a "6.1.194-legacy-rockchip64"' "$work_dir/control/postinst"
+grep -Fq 'depmod -a "6.1.194-legacy-rockchip64"' "$work_dir/control/postrm"
+
+echo "NPU package callback regression passed."
+dpkg-deb -f "$deb_path" Package Version Architecture Depends
+echo "Package SHA256: $(sha256sum "$deb_path" | cut -d' ' -f1)"
+echo "Package content list:"
+printf '%s\n' "$contents"
