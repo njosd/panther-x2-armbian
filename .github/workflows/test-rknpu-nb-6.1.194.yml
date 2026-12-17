@@ -115,6 +115,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           source_tree="$GITHUB_WORKSPACE/kernel-source"
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
           overlay="$GITHUB_WORKSPACE/rknpu-module/dts/rk3566-rknpu-overlay.dts"
           base_dtb="$KDIR/arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dtb"
           base_dts="$RUNNER_TEMP/rk3566-panther-x2.base.dts"
