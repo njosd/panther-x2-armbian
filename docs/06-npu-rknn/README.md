@@ -20,6 +20,7 @@
 - [RK3566 NPU OPP 分档与回退机制源码核对（2026-12-17）](../reports/2026-12/PANTHER-X2-RK3566-NPU-OPP-BINNING-AND-FALLBACK-AUDIT-20261217.md)：确认 Rockchip BSP 在分档属性缺失时回退普通 `opp-microvolt`；官方 RK356x NPU 表的普通电压列等于 L0。Panther 实际 NVMEM 内容及目标 NB helper 等价性仍待验证。
 
 - [NB 6.1.194 RKNPU generic OPP 集成核对（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-GENERIC-OPP-INTEGRATION-AUDIT-20261217.md)：确认迁移版驱动已移除 Rockchip 私有 OPP selector，使用 `rknpu` regulator、`scmi_clk` 和 generic OPP；实际读取普通 `opp-microvolt`（即官方表的 L0 目标电压），不执行 PVTM/NVMEM 分档。
+- [NB 6.1.194 RKNPU devfreq / DTBO CI 核查（2026-12-17）](../reports/2026-12/PANTHER-X2-NB-6.1.194-RKNPU-DEVFREQ-DTBO-CI-AUDIT-20261217.md)：记录 Run `50048922726` 模块与 overlay 构建通过、stack-protector 配置保持，以及当前 DTBO OPP 档位与本轮七档目标的差异；实机动态调频仍未验证。
 
 ## 当前判定
 
