@@ -81,7 +81,7 @@ jobs:
               return match.group(1)
 
           # dtc serializes multi-string properties as NUL-separated strings.
-          npu = node("npu@fde40000").replace("\\0", ", ")
+          npu = node("npu@fde40000").replace(chr(92) + "0", ", ")
           power = node("power-domain@6")
           opp = node("npu-opp-table")
           qos = node("qos@fe180000")
