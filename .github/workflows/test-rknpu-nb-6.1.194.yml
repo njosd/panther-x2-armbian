@@ -1,6 +1,12 @@
 name: RKNPU candidate — Panther NB 6.1.194 module build
 
 on:
+  push:
+    branches:
+      - verify/rknpu-a3b-nb-6.1.194
+    paths:
+      - ".github/workflows/test-rknpu-nb-6.1.194.yml"
+      - "docs/06-npu-rknn/README.md"
   workflow_dispatch:
   pull_request:
     paths:
