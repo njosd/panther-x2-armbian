@@ -54,6 +54,15 @@ jobs:
           grep -Fx '6.1.194-legacy-rockchip64' "$kdir/include/config/kernel.release"
           echo "KDIR=$kdir" >> "$GITHUB_ENV"
 
+      - name: Prepare kernel host build tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # The Debian headers package carries sources but not generated host tools.
+          # Build fixdep with the runner's native compiler before external modules.
+          make -C "$KDIR" ARCH=arm64 scripts_basic
+          test -x "$KDIR/scripts/basic/fixdep"
+
       - name: Build A3b module against NB #44 headers
         shell: bash
         working-directory: rknpu-module
