@@ -42,15 +42,15 @@ function panther_x2_npu_build_and_package() {
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
 
+  [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
+  [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
+
   local npu_expected_release npu_actual_vermagic
   npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
   npu_actual_vermagic="$(modinfo -F vermagic "${npu_source_dir}/rknpu.ko")"
   [[ -n "$npu_expected_release" && "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
     exit_with_error "RKNPU module vermagic mismatch: expected ${npu_expected_release}; got ${npu_actual_vermagic}"
   }
-
-  [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
-  [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
 
   local npu_toolchain_version
   if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
