@@ -60,10 +60,14 @@ jobs:
           set -euo pipefail
           src=work-panther-npu-opp-candidate.preprocessed.dts
           grep -nE 'opp-hz|clocks = <&scmi_clk' "$src"
-          test "$(grep -c 'opp-hz = ' "$src")" -eq 3
+          test "$(grep -c 'opp-hz = ' "$src")" -eq 7
           grep -Eq 'opp-hz = /bits/ 64 <200000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <300000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <400000000>' "$src"
           grep -Eq 'opp-hz = /bits/ 64 <600000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <700000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <800000000>' "$src"
+          grep -Eq 'opp-hz = /bits/ 64 <900000000>' "$src"
           grep -Eq 'clocks = <&scmi_clk 2>' "$src"
           ! grep -q 'assigned-clock' "$src"
           ! grep -q 'rockchip,pvtm' "$src"
@@ -96,12 +100,16 @@ jobs:
           grep -q 'npu-opp-table' "$dts"
           grep -q 'power-domain@6' "$dts"
           grep -Eq 'opp-hz = <0x0*0 0xbebc200>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x11e1a300>' "$dts"
           grep -Eq 'opp-hz = <0x0*0 0x17d78400>' "$dts"
           grep -Eq 'opp-hz = <0x0*0 0x23c34600>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x29b92700>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x2faf0800>' "$dts"
+          grep -Eq 'opp-hz = <0x0*0 0x35a4e900>' "$dts"
           grep -q 'clock-names = "scmi_clk", "clk", "aclk", "hclk"' <<< "$npu"
           grep -q 'rknpu-supply' <<< "$npu"
           ! grep -q 'assigned-clock-rates' <<< "$npu"
-          echo "PASS: merged NPU node, regulator, SCMI clock names and three OPP frequencies"
+          echo "PASS: merged NPU node, regulator, SCMI clock names and seven OPP frequencies"
           echo "PASS: no assigned-clock-rates added to the NPU node"
 
       - name: Upload compiled and merged candidate
