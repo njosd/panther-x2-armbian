@@ -3,8 +3,10 @@
 
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
-  local npu_repo="https://github.com/njosd/rknpu-module.git"
-  local npu_commit="3419553ca18188461dee9f4253729324d978d6e8"
+  local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
+  local npu_commit="${PANTHER_NPU_SOURCE_COMMIT:?NPU source commit is not configured}"
+  local npu_overlay_path="${PANTHER_NPU_OVERLAY_PATH:?NPU overlay path is not configured}"
+  local npu_overlay_blob="${PANTHER_NPU_OVERLAY_BLOB:?NPU overlay blob identity is not configured}"
   local npu_control_template="${USERPATCHES_PATH}/panther-x2-npu/control"
   local npu_previous_pwd="$PWD"
   local npu_make_args=()
@@ -28,7 +30,7 @@ function panther_x2_npu_build_and_package() {
   git -C "$npu_source_dir" fetch --depth=1 origin "$npu_commit"
   git -C "$npu_source_dir" checkout --detach FETCH_HEAD
   [[ "$(git -C "$npu_source_dir" rev-parse HEAD)" == "$npu_commit" ]] || exit_with_error "RKNPU source checkout does not match the pinned commit"
-  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:dts/rk3566-rknpu-overlay.dts")" == "6df72cfbe6216dfa850925aa8f1e82c734e720df" ]] || exit_with_error "RKNPU overlay DTS blob identity mismatch"
+  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:${npu_overlay_path}")" == "$npu_overlay_blob" ]] || exit_with_error "RKNPU overlay DTS blob identity mismatch"
 
   npu_make_args+=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}")
   if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
@@ -102,9 +104,10 @@ Kernel compiler version: ${npu_toolchain_version}
 Host build tools: ${npu_host_tools_version}
 Kernel .config SHA256: ${npu_config_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
-RKNPU source repository: https://github.com/njosd/rknpu-module
+RKNPU source repository: ${npu_repo}
 RKNPU source commit: ${npu_commit}
-RKNPU overlay DTS blob SHA1: 6df72cfbe6216dfa850925aa8f1e82c734e720df
+RKNPU overlay DTS path: ${npu_overlay_path}
+RKNPU overlay DTS blob SHA1: ${npu_overlay_blob}
 Module vermagic: ${npu_actual_vermagic}
 EOF
 
