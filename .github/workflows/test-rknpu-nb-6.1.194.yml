@@ -160,10 +160,28 @@ jobs:
           # External-module recursion does not inherit the recipe-time KBUILD_CFLAGS
           # mutation from stack_protector_prepare. Derive the same ARM64 per-task
           # canary flags from this exact NB headers tree and pass them as KCFLAGS.
-          grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
-          grep -Fq 'stack_protector_prepare: prepare0' "$source_tree/arch/arm64/Makefile"
-          canary_offset="$(awk '$2 == "TSK_STACK_CANARY" { print $3 }' "$KDIR/include/generated/asm-offsets.h")"
-          [[ "$canary_offset" =~ ^[0-9]+$ ]]
+          if ! grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"; then
+            echo "::error::NB headers do not enable CONFIG_STACKPROTECTOR_PER_TASK"
+            exit 1
+          fi
+          if ! grep -Fq 'stack_protector_prepare: prepare0' "$source_tree/arch/arm64/Makefile"; then
+            echo "::error::Exact NB kernel source lacks the expected ARM64 stack-protector prepare rule"
+            exit 1
+          fi
+
+          offsets_file="$KDIR/include/generated/asm-offsets.h"
+          if [[ ! -s "$offsets_file" ]]; then
+            echo "::error::Generated ARM64 offsets header is missing or empty: $offsets_file"
+            exit 1
+          fi
+          echo "TSK_STACK_CANARY definition in $offsets_file:"
+          grep -nE '^[[:space:]]*#define[[:space:]]+TSK_STACK_CANARY([[:space:]]|$)' "$offsets_file" || true
+          canary_offset="$(awk '$2 == "TSK_STACK_CANARY" { print $3; exit }' "$offsets_file")"
+          echo "Parsed TSK_STACK_CANARY offset: ${canary_offset:-<empty>}"
+          if [[ ! "$canary_offset" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not parse a numeric TSK_STACK_CANARY offset from $offsets_file"
+            exit 1
+          fi
           export KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=$canary_offset"
           echo "ARM64 per-task stack-canary flags: $KCFLAGS" | tee "$RUNNER_TEMP/rknpu-stack-protector.log"
 
