@@ -91,3 +91,24 @@ The Panther X2 target is RK3566 with one NPU core and one NPU IRQ (num_irqs=1, c
 The controlling minimal sequence is: close the valid single-core IRQ entry; prevent new dispatch while abort/recovery owns the device; detach the affected core0 job and account for its queue/slot/task state exactly once; wait for an already-running IRQ handler where required; perform and check reset/IOMMU restoration; release job/domain/task resources only when hardware access is known to be stopped. If recovery cannot be proven safe, remain fail-closed and retain any resources that may still be DMA-referenced.
 
 This decision retires design scope, not generic driver support or historical evidence. Do not delete old reports, commits, or patch files as part of this decision. Any legacy active patch/script retirement remains gated on the exact NB 6.1.194 module build and reference search.
+
+
+## Explicit deferred / out-of-scope register — do not repeat the audit (2026-12-17)
+
+These items are deliberately retained as historical/design evidence, but are **not active work** in the current migration. Reopen only if new, concrete NB 6.1.194 build evidence or a demonstrated Panther single-core runtime-path defect makes the item necessary.
+
+| Item | Status | Boundary |
+|---|---|---|
+| A2b multi-core peer-slot / peer-queue cleanup | **OUT OF SCOPE — DO NOT REOPEN** | Panther is RK3566 single-core; retain generic multi-SoC support without adding Panther-specific peer-core work. |
+| A3a full recovery state machine / saved IRQ registry / generic dispatch-inflight framework | **DEFERRED — DO NOT IMPLEMENT / RE-AUDIT** | No framework expansion. Only the smallest proven single-core dispatch gate remains in scope. |
+| A4 broad sync/NONBLOCK unification | **DEFERRED — DO NOT REOPEN** | No broad refactor. |
+| Synchronous argument deep-copy | **CONDITIONAL — NOT AN ACTIVE TASK** | Reconsider only if a job demonstrably outlives ioctl return while retaining caller-owned arguments. |
+| Detailed A3b correctness review | **DEFERRED UNTIL MIGRATION CLOSEOUT** | Existing driver implementation is the baseline; do not repeat its review during legacy asset migration. |
+| 0001 devfreq-disable patch | **NOT MIGRATED — EVIDENCE GATE** | Apply only if exact NB 6.1.194 module compilation demonstrates a devfreq API/symbol blocker. |
+| Old 0002/0003/0004 patch files and GEM compatibility script | **RETIREMENT PENDING — DO NOT DELETE YET** | Driver-side equivalents are present. Retain until exact NB build passes and reference searches prove safe retirement. |
+
+### Latest CI checkpoint
+
+Run 49976880412 remains in progress at the latest check. Preparation of kernel host build tools is still running; the RKNPU module compile and evidence upload are pending. No driver-source failure has been reported. Do not launch a duplicate build or change driver code based on this incomplete host-preparation step.
+
+These labels prevent repeated audit; they do not indicate runtime validation and do not authorize deletion, merge, packaging, or device changes.
