@@ -16,6 +16,7 @@ function panther_x2_npu_build_and_package() {
   command -v make >/dev/null 2>&1 || exit_with_error "make is required to build the RKNPU module"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is required to preprocess the NPU DT overlay"
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
+  command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is required to verify the built module vermagic"
 
   if [[ ! -d "${npu_source_dir}/.git" ]]; then
     mkdir -p "$npu_source_dir"
@@ -30,8 +31,9 @@ function panther_x2_npu_build_and_package() {
   [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:dts/rk3566-rknpu-overlay.dts")" == "6df72cfbe6216dfa850925aa8f1e82c734e720df" ]] || exit_with_error "RKNPU overlay DTS blob identity mismatch"
 
   npu_make_args+=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}")
-  if [[ "${KERNEL_COMPILER}" == *clang* ]]; then
+  if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
     npu_make_env+=("CC=clang" "LLVM=1")
+    npu_make_args+=("CROSS_COMPILE=")
   else
     npu_make_args+=("CROSS_COMPILE=${KERNEL_COMPILER}")
   fi
@@ -40,11 +42,18 @@ function panther_x2_npu_build_and_package() {
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
 
+  local npu_expected_release npu_actual_vermagic
+  npu_expected_release="$(make -s -C "${kernel_work_dir}" ARCH="${ARCHITECTURE}" LOCALVERSION="-${BRANCH}-${LINUXFAMILY}" kernelrelease)"
+  npu_actual_vermagic="$(modinfo -F vermagic "${npu_source_dir}/rknpu.ko")"
+  [[ -n "$npu_expected_release" && "${npu_actual_vermagic%% *}" == "$npu_expected_release" ]] || {
+    exit_with_error "RKNPU module vermagic mismatch: expected ${npu_expected_release}; got ${npu_actual_vermagic}"
+  }
+
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
 
   local npu_toolchain_version
-  if [[ "${KERNEL_COMPILER}" == *clang* ]]; then
+  if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
     npu_toolchain_version="$(clang --version | head -n 1)"
   else
     npu_toolchain_version="$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
