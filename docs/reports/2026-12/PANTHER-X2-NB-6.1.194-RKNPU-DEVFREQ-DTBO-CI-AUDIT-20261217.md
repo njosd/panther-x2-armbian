@@ -50,9 +50,9 @@ Artifact：`rknpu-migration-panther-nb-6.1.194-build-evidence.zip`（ID `1711438
 
 ### OPP 表与本轮目标的差异
 
-Run #177 实际编译出的 DTBO 中包含以下六档：
+Run #177 实际编译出的 DTBO 中包含以下六档（这是已构建产物，不是最终目标表）：
 
-| DTBO 当前表项 | `opp-microvolt` 目标值 |
+| DTBO 当前表项 | `opp-microvolt` |
 |---:|---:|
 | 200 MHz | 850 mV |
 | 297 MHz | 850 mV |
@@ -61,7 +61,37 @@ Run #177 实际编译出的 DTBO 中包含以下六档：
 | 700 MHz | 875 mV |
 | 800 MHz | 925 mV |
 
-静态核查确认：**当前产物没有 300 MHz 和 900 MHz 项；使用的是 297 MHz，而不是 300 MHz。** 因此它没有完整体现本轮讨论的 200/300/400/600/700/800/900 MHz 七档 OPP 频率目标。
+静态核查确认：**当前产物没有 300 MHz、900 MHz 和 1000 MHz 项；使用的是 297 MHz，而不是 300 MHz。**
+
+### 收敛中的 OPP 电压候选表（非运行配置）
+
+依据前序核查的 Rockchip/Firefly RK356x NPU OPP L0 电压列，当前候选表扩展为八档。1000 MHz 保留节点但明确禁用；它在 Panther X2 BL31 内部表中存在（配置字节 `0xb3`），这只证明固件有对应表项，不证明该频率在本板可稳定运行。
+
+| 频率 | 候选 `opp-microvolt` | 初始状态/处理 |
+|---:|---:|---|
+| 200 MHz | 850 mV | 候选，待最终确认 |
+| 297 MHz | 850 mV | 候选；297/300 映射仍待核实 |
+| 400 MHz | 850 mV | 候选，待最终确认 |
+| 600 MHz | 850 mV | 候选，待最终确认 |
+| 700 MHz | 875 mV | 候选，待最终确认 |
+| 800 MHz | 925 mV | 候选，待最终确认 |
+| 900 MHz | 975 mV | 候选，待最终确认 |
+| **1000 MHz** | **1000 mV** | **保留 OPP 节点，`status = "disabled"`** |
+
+1000 MHz 的 1000 mV 是参考 RK356x OPP L0 电压列的候选值，不是 Panther X2 实测值或专属验证值。不得因 BL31 有 1000 MHz rate/config 表项而启用该档。
+
+### Panther X2 的 NPU regulator 板级证据
+
+原厂 Panther X2 DTS 中，RK809 `DCDC_REG4` 定义为 `vdd_npu`，其约束为：
+
+- `regulator-min-microvolt = <500000>`
+- `regulator-max-microvolt = <1350000>`
+- `regulator-init-microvolt = <900000>`
+- `regulator-always-on`、`regulator-boot-on`
+
+来源：[Panther X2 原厂 DTS（rk3566-panther-x2.dts）](https://github.com/Lyric-c/panther-x2/blob/2ceb614fc294b4832268ec3e50716e7e9d3f1e8b/userpatches/kernel/rk35xx-vendor-6.1/dt/rk3566-panther-x2.dts)。
+
+这证明候选电压落在 DTS 声明的 regulator 范围内，且启动初始电压为 900 mV；**不证明 PMIC/电感/PCB 在 NPU 动态负载下的供电能力，也不构成各档电压的 Panther X2 安全性验证。** L0 固定电压表是保守的参考候选，不代表芯片分档已被识别或验证。
 
 **勘误：** 用户指定的 `0xb3 / 0xdb / 0xfb / 0x00` 并非 OPP 节点属性。它们来自 Panther X2 活动 BL31（FIT 内 `atf-2`）内部 NPU rate/config table，按目标频率由 BL31 rate-set 路径选取，并写入 `GRF_NPUPVTPLL_CON0`（`0xfdc60740`）。它们不是 `opp-supported-hw`、电压值或 generic OPP 可消费字段，因此不应写进 DTBO。完整静态核查见 [NPU PVTPLL rate 配置表报告](PANTHER-X2-RK3566-NPU-PVTPLL-RATE-CONFIG-AUDIT-20261217.md)。
 
