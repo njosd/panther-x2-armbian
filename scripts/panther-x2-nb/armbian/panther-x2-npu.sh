@@ -7,7 +7,10 @@ readonly PANTHER_NPU_SOURCE_COMMIT="3419553ca18188461dee9f4253729324d978d6e8"
 readonly PANTHER_NPU_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
 readonly PANTHER_NPU_OVERLAY_BLOB="6df72cfbe6216dfa850925aa8f1e82c734e720df"
 readonly PANTHER_NPU_PACKAGE_ID="panther-x2-npu"
-readonly PANTHER_NPU_PACKAGE_NAME="panther-x2-npu-${BRANCH}-${LINUXFAMILY}"
+
+function panther_x2_npu_package_name() {
+  printf 'panther-x2-npu-%s-%s' "${BRANCH}" "${LINUXFAMILY}"
+}
 
 function panther_x2_npu_input_file() {
   local relative_path="$1"
@@ -28,13 +31,13 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
   [[ "${PANTHER_NPU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU overlay blob identity"
 
-  if [[ "${KERNEL_COMPILER:-}" == *clang* ]]; then
+  if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
     compiler_identity="clang:$(clang --version | head -n 1)"
   else
     [[ -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
     command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
-    compiler_identity="gcc:$(${KERNEL_COMPILER}gcc --version | head -n 1)"
+    compiler_identity="gcc:$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
 
   local input_digest
@@ -57,7 +60,8 @@ function artifact_kernel_version_parts__panther_x2_npu() {
 
 function artifact_kernel_extra_packages__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
-  artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
+  declare -g PANTHER_NPU_PACKAGE_NAME="$(panther_x2_npu_package_name)"
+  artifact_map_packages+=([ "${PANTHER_NPU_PACKAGE_ID}" ]="${PANTHER_NPU_PACKAGE_NAME}")
 }
 
 function pre_package_kernel_headers__panther_x2_npu() {
