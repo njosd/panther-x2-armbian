@@ -22,7 +22,7 @@ function panther_x2_npu_input_file() {
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
-  local extension_file build_script control_file compiler_identity framework_commit
+  local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
@@ -31,6 +31,11 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
   [[ "${PANTHER_NPU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU overlay blob identity"
   framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
+
+  command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
+  command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
+  command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is unavailable for NPU build identity"
+  host_tools_identity="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
 
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
@@ -50,6 +55,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "overlay_blob=${PANTHER_NPU_OVERLAY_BLOB}"
       printf '%s\n' "arch=${ARCHITECTURE}"
       printf '%s\n' "compiler=${compiler_identity}"
+      printf '%s\n' "host_tools=${host_tools_identity}"
       sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
     } | sha256sum | cut -c1-16
   )"
