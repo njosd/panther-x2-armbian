@@ -60,12 +60,12 @@ jobs:
         run: |
           set -Eeuo pipefail
           aarch64-linux-gnu-gcc-14 --version
-          make V=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-gcc-14- \
-            KDIR="$KDIR" modules 2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
+          make V=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC=aarch64-linux-gnu-gcc-14 KDIR="$KDIR" modules \
+            2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
           test -s rknpu.ko
           modinfo rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
           readelf -h rknpu.ko | grep -E 'Class:|Machine:'
-          grep -E '^rknpu ' "$KDIR/Module.symvers" >/dev/null || true
           sha256sum rknpu.ko | tee "$RUNNER_TEMP/rknpu-sha256.txt"
 
       - name: Upload target build evidence
