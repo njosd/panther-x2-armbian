@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Build and package the RKNPU module and DT overlay against this exact Armbian kernel.
+
+function panther_x2_npu_build_and_package() {
+  local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
+  local npu_repo="https://github.com/njosd/rknpu-module.git"
+  local npu_commit="3419553ca18188461dee9f4253729324d978d6e8"
+  local npu_control_template="${USERPATCHES_PATH}/panther-x2-npu/control"
+  local npu_previous_pwd="$PWD"
+  local npu_make_args=()
+  local npu_make_env=()
+
+  [[ -d "${SRC}/cache/sources" ]] || exit_with_error "Armbian source cache directory is missing"
+  [[ -s "$npu_control_template" ]] || exit_with_error "Panther X2 NPU Debian control template is missing"
+  command -v git >/dev/null 2>&1 || exit_with_error "git is required to obtain the pinned RKNPU source"
+  command -v make >/dev/null 2>&1 || exit_with_error "make is required to build the RKNPU module"
+  command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is required to preprocess the NPU DT overlay"
+  command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
+
+  if [[ ! -d "${npu_source_dir}/.git" ]]; then
+    mkdir -p "$npu_source_dir"
+    git -C "$npu_source_dir" init
+    git -C "$npu_source_dir" remote add origin "$npu_repo"
+  else
+    git -C "$npu_source_dir" remote set-url origin "$npu_repo"
+  fi
+  git -C "$npu_source_dir" fetch --depth=1 origin "$npu_commit"
+  git -C "$npu_source_dir" checkout --detach FETCH_HEAD
+  [[ "$(git -C "$npu_source_dir" rev-parse HEAD)" == "$npu_commit" ]] || exit_with_error "RKNPU source checkout does not match the pinned commit"
+  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:dts/rk3566-rknpu-overlay.dts")" == "6df72cfbe6216dfa850925aa8f1e82c734e720df" ]] || exit_with_error "RKNPU overlay DTS blob identity mismatch"
+
+  npu_make_args+=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}")
+  if [[ "${KERNEL_COMPILER}" == *clang* ]]; then
+    npu_make_env+=("CC=clang" "LLVM=1")
+  else
+    npu_make_args+=("CROSS_COMPILE=${KERNEL_COMPILER}")
+  fi
+
+  display_alert "Building Panther X2 RKNPU module" "same kernel tree: ${kernel_work_dir}" "info"
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
+
+  [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
+  [[ -s "${npu_source_dir}/dts/rk3566-rknpu.dtbo" ]] || exit_with_error "RKNPU overlay build did not produce rk3566-rknpu.dtbo"
+
+  local npu_toolchain_version
+  if [[ "${KERNEL_COMPILER}" == *clang* ]]; then
+    npu_toolchain_version="$(clang --version | head -n 1)"
+  else
+    npu_toolchain_version="$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
+  fi
+  display_alert "Panther X2 RKNPU toolchain" "$npu_toolchain_version" "info"
+
+  create_kernel_deb "${PANTHER_NPU_PACKAGE_NAME}" "${SRC}/cache/sources" panther_x2_npu_package_callback "${PANTHER_NPU_PACKAGE_ID}"
+  cd "$npu_previous_pwd" || exit_with_error "Unable to restore working directory after NPU package creation"
+}
+
+function panther_x2_npu_package_callback() {
+  local npu_package_name="${package_name}"
+  local npu_module_source="${SRC}/cache/sources/panther-x2-rknpu-module/rknpu.ko"
+  local npu_overlay_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-rknpu.dtbo"
+  local npu_module_dir="${package_directory}/lib/modules/${kernel_version_family}/updates"
+  local npu_overlay_dir="${package_directory}/usr/lib/panther-x2-npu"
+  local npu_control_output="${package_DEBIAN_dir}/control"
+
+  [[ -s "$npu_module_source" && -s "$npu_overlay_source" ]] || exit_with_error "NPU package inputs disappeared before Debian packaging"
+  install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir"
+  install -m 0644 "$npu_module_source" "${npu_module_dir}/rknpu.ko"
+  install -m 0644 "$npu_overlay_source" "${npu_overlay_dir}/rk3566-rknpu.dtbo"
+
+  sed \
+    -e "s|@PACKAGE_NAME@|${npu_package_name}|g" \
+    -e "s|@VERSION@|${artifact_version}|g" \
+    -e "s|@ARCH@|${ARCH}|g" \
+    -e "s|@KERNEL_VERSION_FAMILY@|${kernel_version_family}|g" \
+    -e "s|@IMAGE_PACKAGE@|linux-image-${BRANCH}-${LINUXFAMILY}|g" \
+    "$USERPATCHES_PATH/panther-x2-npu/control" > "$npu_control_output"
+
+  cat > "${package_DEBIAN_dir}/postinst" <<EOF
+#!/bin/sh
+set -e
+if command -v depmod >/dev/null 2>&1; then
+  depmod -a "${kernel_version_family}"
+fi
+exit 0
+EOF
+  chmod 0755 "${package_DEBIAN_dir}/postinst"
+
+  cat > "${package_DEBIAN_dir}/postrm" <<EOF
+#!/bin/sh
+set -e
+if command -v depmod >/dev/null 2>&1; then
+  depmod -a "${kernel_version_family}"
+fi
+exit 0
+EOF
+  chmod 0755 "${package_DEBIAN_dir}/postrm"
+}
