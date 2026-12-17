@@ -89,9 +89,9 @@ jobs:
           echo "Kbuild release: $expected_release"
           [[ "$expected_release" == "6.1.194-legacy-rockchip64" ]]
 
-          # Use the complete matching source tree and the existing NB headers
-          # package as O=. This is the native Kbuild path proven by the
-          # successful NB #44 module build; it does not rebuild the kernel image.
+          # Prepare the existing NB headers tree. The module build repeats the
+          # prepare target in the same Kbuild invocation so ARM64 per-task
+          # stack-protector flags remain active while compiling the module.
           make -C "$source_tree" O="$KDIR" ARCH=arm64 \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
             prepare -j"$(nproc)"
@@ -100,6 +100,8 @@ jobs:
           test -x "$KDIR/scripts/mod/modpost"
           test -s "$KDIR/Module.symvers"
           grep -Fqx '#define UTS_RELEASE "6.1.194-legacy-rockchip64"' "$KDIR/include/generated/utsrelease.h"
+          grep -Fqx 'CONFIG_STACKPROTECTOR_PER_TASK=y' "$KDIR/.config"
+          grep -Fqx 'CONFIG_CC_HAVE_STACKPROTECTOR_SYSREG=y' "$KDIR/.config"
           echo "Native Kbuild prepare completed against the existing NB #44 headers."
 
       - name: Build NB #44 Panther base DTB and RKNPU overlay
@@ -154,11 +156,15 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           aarch64-linux-gnu-gcc --version
+          # Keep prepare and modules in one Kbuild process: ARM64 adds the
+          # per-task stack-canary register flags during stack_protector_prepare.
           make V=1 -C "$source_tree" O="$KDIR" \
             LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
-            M="$GITHUB_WORKSPACE/rknpu-module" modules -j"$(nproc)" \
+            M="$GITHUB_WORKSPACE/rknpu-module" prepare modules -j"$(nproc)" \
             2>&1 | tee "$RUNNER_TEMP/rknpu-build.log"
 
+          grep -Fq -- '-mstack-protector-guard=sysreg' "$RUNNER_TEMP/rknpu-build.log"
+          grep -Fq -- '-mstack-protector-guard-reg=sp_el0' "$RUNNER_TEMP/rknpu-build.log"
           test -s rknpu-module/rknpu.ko
           modinfo rknpu-module/rknpu.ko | tee "$RUNNER_TEMP/rknpu-modinfo.txt"
           readelf -h rknpu-module/rknpu.ko | grep -E 'Class:|Machine:'
