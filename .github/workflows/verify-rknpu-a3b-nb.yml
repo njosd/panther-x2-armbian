@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: njosd/rknpu-module
-          ref: work/migrate-panther-rknpu-patches-20261217
+          ref: work/rknpu-a2b-a3-minimal-recovery-20261217
           path: rknpu-module
 
       - name: Install matching ARM64 cross compiler
