@@ -83,8 +83,8 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 - CI run：`50027409092`，commit `b50544d59532ef551940ce2c7376c3e847b4c21d`，结果 success。
 - 基础 DTB artifact：run `50021439963` 产物 `rk3566-panther-x2.baseline.dtb`，为 NB 6.1.194 固定源码提交 `617de09a01778f2dd32faab2a3dc2630bded7eeb` 的 Panther X2 DTS 构建结果。
 - CPP、DTC overlay 编译、OPP/SCMI 静态断言、`fdtoverlay` 应用和合并后 DTS 断言全部通过。
-- 合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/300/400/600/700/800/900 MHz 七档 OPP。
-- 合并后 NPU OPP 电压属性实际反编译为 `<0xcf850 0xcf850 0xf4240>`，即 850000 / 850000 / 1000000 µV。
+- 原三档版本的合并 DTB 中确认 NPU 节点、power-domain 6、SCMI clock ID 2、本地 CRU clocks、regulator supply 和 200/400/600 MHz OPP。此记录中的 CI run/artifact 仅对应原三档版本，不可作为本次七档修订的验证证据。
+- 原三档版本合并后 NPU OPP 电压属性实际反编译为 `<0xcf850 0xcf850 0xf4240>`，即 850000 / 850000 / 1000000 µV。七档版本尚未重新生成合并 DTB。
 - 基础 DTB 的 `vdd_npu` regulator 声明范围为 500000–1350000 µV，初始电压 900000 µV；候选 OPP 请求范围 850000–1000000 µV 落在 DTS 声明约束内。这是设备树约束静态匹配，不是 PMIC 实际输出电压或调压成功的实机证据。
 - 合并产物 artifact ID `17101624098`，SHA256 `68fc66d2dbe2ae2578507e9d89920a8af66c9b3e3d15aa885edc2f60a32c7bae`。
 
@@ -121,12 +121,12 @@ SCMI NPU clock ID 2 已由活动 BL31 描述表与实机 CLOCK_RATE_GET 记录�
 
 ## 8. 当前结论
 
-该候选已完成离线 CPP/DTC 编译和真实 NB 6.1.194 基础 DTB overlay 合并验证，可作为继续做静态审查的 DTS 候选；它仍不是可部署版本。
+原三档候选已完成离线 CPP/DTC 编译和真实 NB 6.1.194 基础 DTB overlay 合并验证。2026-12-17 七档修订目前仅更新了候选 DTS 和文档，尚未重新 CPP/DTC 编译或合并真实基础 DTB；仍是审查候选，不是可部署版本。
 
-已验证：overlay 可编译、可应用、合并后关键 NPU/OPP/clock/power 属性存在。
+已验证（仅原三档版本）：overlay 可编译、可应用、合并后关键 NPU/OPP/clock/power 属性存在。七档修订：尚未验证编译与合并。
 未验证：PMIC 电压可接受性、generic RKNPU driver 运行时是否按预期触发 OPP、SCMI RATE_SET 实机调用及硬件真实频率变化。
 
-下一步只继续核对 BL31 RATE_SET 对 Linux 目标频率的处理约束，以及 generic driver OPP 调用入口是否与该 DTS 的 clock/regulator 命名一致；不改驱动、不向实机发送 SCMI 写操作。
+七档修订后的下一步：先对该 DTS 重新执行 CPP/DTC、应用到固定 NB 6.1.194 基础 DTB，并检查合并后七个 OPP 节点及各档电压；不改驱动、不向实机发送 SCMI 写操作。
 
 ## 9. 七档 OPP 候选修订（2026-12-17）
 
