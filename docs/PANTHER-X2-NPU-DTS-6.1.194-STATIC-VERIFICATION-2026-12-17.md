@@ -43,7 +43,7 @@
 
 固定的 `unifreq/linux-6.1.y` 6.1.194 源码树中没有 `drivers/rknpu/`，也没有 RKNPU platform driver 源文件。因此本次 CI 只能验证 DTB 编译和静态结构，不能证明该固定内核源码本身会绑定 NPU 设备。
 
-作为兼容性参考，公开的 Rockchip/Armbian RKNPU driver 使用 `rockchip,rk3568-rknpu` / `rockchip,rknpu` 匹配，并以 `devm_clk_bulk_get_all()` 获取设备节点 clocks；其频率查询读取 clock list 的第一个时钟。因此候选把 SCMI clock 放在 clocks 列表首位，与该参考实现的预期顺序一致。该参考源码不是本次固定 Linux commit 的组成部分，也不替代项目已转移出去的驱动适配工作。
+项目当前选定的外置驱动源码位于 `njosd/rknpu-module`，分支 `work/migrate-panther-rknpu-patches-20261217`。该驱动直接匹配 `rockchip,rk3568-rknpu` / `rockchip,rknpu`，通过 `devm_clk_bulk_get_all()` 获取设备节点 clocks，频率读取使用 `clks[0]`。其 devfreq 初始化明确调用 `devm_pm_opp_set_regulators(dev, { "rknpu" })`、`devm_pm_opp_set_clkname(dev, "scmi_clk")` 和 `devm_pm_opp_of_add_table(dev)`；调频目标调用 `dev_pm_opp_set_rate()`。因此当前候选的 compatible、`rknpu-supply`、`clock-names = "scmi_clk"` 及 SCMI clock 首位顺序，与项目当前 driver source 的接口要求相符。该驱动源码属于独立仓库；本任务只作只读接口核对，不修改驱动。
 
 ## OPP / 动态调频结论
 
@@ -70,3 +70,16 @@
 ## 下一步
 
 只继续核实 Panther X2 可用的 NPU OPP 数据来源及目标 driver 所需的 OPP 表格式；不修改驱动、不应用 overlay、不刷机、不执行任何时钟/电压写操作。
+
+
+### 当前项目 driver 分支的 OPP 接口补充核对（2026-12-17）
+
+当前外置 driver 分支的 `Kbuild` 已包含 `src/rknpu_devfreq.o`，且没有应用旧的 `RKNPU_NO_DEVFREQ` 禁用补丁。driver probe 路径调用 `rknpu_devfreq_init()`。该函数按顺序设置 regulator、指定 `scmi_clk` 为 OPP 管理时钟、读取 DT 的 OPP table，再根据当前 SCMI clock rate 查找推荐 OPP，最后注册 devfreq device。
+
+由此确认：
+- 空的 `npu-opp-table` 不能作为运行时最终配置；`devm_pm_opp_of_add_table()` 需要可用 OPP 条目，随后还要以当前频率成功找到推荐 OPP。
+- OPP framework 管理的是 `scmi_clk`，而不是本地 `&cru CLK_NPU`。本地 CRU clock 与 SCMI clock 仍是不同对象。
+- 当前候选将 SCMI clock 放在首位并命名为 `scmi_clk`，同时提供 `rknpu-supply`，符合当前 driver OPP 初始化接口。
+- 该分支源码编译包含 devfreq object；是否在 NB #44 运行内核实际进入 devfreq 分支，还取决于该内核的 `CONFIG_PM_DEVFREQ` 和设备 probe/runtime 状态，不能以对象编译成功替代运行时验证。
+- 当前 driver branch 已经迁移到独立仓库；本记录不重新审计或修改其 A1/A2/A3 生命周期工作。
+
