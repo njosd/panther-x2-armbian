@@ -1355,3 +1355,62 @@ Run #145（ID `49779021547`，commit `20dec14e53c9d3480e0ae57f2da9de1eee8835e4`�
 
 **缓存结论：** Run #144首次成功构建并保存缓存；Run #145已实证命中同一缓存键，跳过完整内核构建，只编译RKNPU模块。后续A2b迭代可复用该构建树，大幅缩短反馈周期。
 
+
+
+## 35. A2b 0009–0012 冻结与最终构建记录
+
+日期：2026-12-17  
+目标：Panther X2 / RK3566 / 单 NPU core / 单 IRQ / 单 queue / 单 active slot
+
+### 最终候选与CI结果
+
+A2b最小terminal ownership候选由patch 0009、0010、0011、0012组成，现冻结，不再追加非必要补丁：
+
+- 最终分支：`work/rknpu-a2b-combined-ci-20261217`
+- 最终候选提交：`ac5f6e77aafd00ed32fea6b1c6cb483e7c7affe5`
+- GitHub Actions Run ID：`49952757747`（成功）
+- 构建证据artifact ID：`17070891296`
+- 最终精确驱动源码artifact ID：`17070111744`
+- 模块：`rknpu.ko`
+- 模块SHA256：`f9cd9f51dc2fb9cb91d10bbadd6fed82c0dbf893a346607114408bcc95ea8079`
+- vermagic：`6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`
+- modinfo version：`0.9.8`；srcversion：`012A7FE2A38D711509A7968`
+
+CI已完成A2b补丁应用、静态生命周期断言、精确源码导出及RKNPU模块编译；strict modpost通过，没有未解析符号警告/错误。构建日志确认复用了NB 6.1.194内核构建缓存，完整内核构建跳过，仅编译RKNPU模块。
+
+### 最终源码复核
+
+对CI导出的最终源码和模块进行了第二轮定点复核，覆盖同步waiter与recovery唤醒、DONE发布/等待、probe_ready发布及DRM ioctl准入、IRQ临时job引用、统一detach/accounting/IOMMU one-shot、abort与timeout终结权、queued-only timeout、recovery失败quarantine及异步cleanup引用关系。未发现足以支持追加补丁的新增确定性缺陷。
+
+当前实际构建模块走DRM GEM路径；misc/DMA_HEAP路径不作为本次实机验收范围。RK3566目标仍按单core、单IRQ、单queue、单active slot验证，不引入多核/多IRQ测试设计。
+
+### 验证边界
+
+**已验证：**
+- 候选补丁在CI固定NB 6.1.194构建环境中成功应用并编译。
+- strict modpost及模块vermagic检查通过。
+- 最终源码二次定点复核未发现新增确定性阻塞项。
+
+**未验证：**
+- Panther X2实机加载及运行；
+- 单次/连续推理、同步等待与异步fence运行时行为；
+- 任务完成后的软复位状态恢复及再次提交；
+- active timeout、queued-only timeout的真实运行行为；
+- IOMMU引用释放、异常恢复及quarantine运行时行为。
+
+本次没有在Panther X2上安装/加载候选模块、卸载现有模块、刷写TF/eMMC、修改系统配置或执行推理。CI通过不等于实机运行正确。
+
+### 集中实机验证计划（仅计划，未执行）
+
+执行前先核对当前运行内核release、架构、设备树及现有RKNPU模块来源；确认候选模块vermagic完全匹配。获授权后才备份现有模块与相关配置，准备可实际执行的回滚路径，再替换/加载候选模块。
+
+按低风险顺序一次性验收：
+1. **环境匹配与模块识别**：记录内核release、模块路径/版本/hash、NPU设备节点及驱动日志。任一版本不匹配或出现probe错误即停止，不继续推理。
+2. **首次单次推理**：使用已知可运行的最小模型/既有测试入口，记录返回值、耗时、IRQ及内核日志；失败即停止。
+3. **紧接着第二次推理**：不重启、不重新加载模块，连续执行相同任务，重点确认第一次任务完成后状态已恢复、第二次可正常完成。这是关键验收项。
+4. **同步任务与异步fence**：分别验证同步提交返回及异步FENCE_OUT可正常等待；错误路径必须能收到错误终结，不得永久等待。
+5. **正常完成后的恢复与再次提交**：任务完成后观察reset/recovery状态及IOMMU状态，再提交同一任务，确认没有残留冻结状态。
+6. **timeout分支**：先只验证可控的queued-only timeout，不应触发硬件reset；active timeout仅在有可控、可恢复的测试条件时安排，不人为制造不可控硬件hang。
+7. **recovery失败/quarantine**：只有存在安全、可控的故障注入和恢复手段时才验证；否则明确记录为未验证，不在常用设备上强行制造故障。
+
+每一步保存dmesg、驱动状态、测试返回值及必要的计数/日志。出现oops、hung task、IOMMU异常、设备状态无法恢复、重复IRQ/超时或数据完整性风险，立即停止后续步骤并按回滚方案恢复。任何模块替换、加载、卸载、reset、推理或设备配置操作均须另获用户明确授权；本清单本身不构成执行授权。
