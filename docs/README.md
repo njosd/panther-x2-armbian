@@ -1,6 +1,6 @@
 # 文档总索引
 
-> **当前执行主线：NB 独立完成 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证；随后 NC 在 NB 已验证能力上集成 NPU，并按 L1–L4 分段复用完成原生打包与整体/分包交付。** 唯一阶段顺序见 [执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)。项目 A/B 均已关闭归档。
+> **当前执行主线：NB #44 / Linux 6.1.194 基础软件包 Armbian 原生构建、打包及 eMMC 实机基础验收已 CLOSED / VERIFIED；当前推进 NC-L1，随后 NC-L2–L4 在该已验证基础上集成 NPU 并完成原生打包与整体/分包交付。** 唯一阶段顺序见 [执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)。项目 A/B 均已关闭归档。
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
@@ -11,7 +11,7 @@
 
 ## 当前执行控制与 NB / NC 主线
 
-- [Panther X2 NB / NC 构建与分段验证执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)：NB 基础软件包原生构建验证 → NC-L1 → NC-L2 → NC-L3 → NC-L4 → 单独授权的实机验证。每轮只推进当前阶段，复用未变化的上游产物。
+- [Panther X2 NB / NC 构建与分段验证执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)：NB #44 / 6.1.194（CLOSED / VERIFIED）→ NC-L1 → NC-L2 → NC-L3 → NC-L4 → 单独授权的 NC 实机验证。每轮只推进当前阶段，复用未变化的上游产物。
 - [PR #3 Linux 6.1.194 L2 验证记录](00-project/PR3-L2-6.1.194-VALIDATION.md)：独立 workflow 的历史/辅助验证记录，不是 NC-L2 最终生产实现。
 
 ## Armbian 内核源码快照研究（当前）
