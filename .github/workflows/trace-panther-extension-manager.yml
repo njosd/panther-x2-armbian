@@ -99,7 +99,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          cat > "$RUNNER_TEMP/Dockerfile.panther-trace" <<'EOF'
+          mkdir -p "$RUNNER_TEMP/panther-trace-image"
+          cat > "$RUNNER_TEMP/panther-trace-image/Dockerfile" <<'EOF'
           FROM ubuntu:24.04
           ENV DEBIAN_FRONTEND=noninteractive
           RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -108,8 +109,8 @@ jobs:
               make dialog whiptail && \
               rm -rf /var/lib/apt/lists/*
           EOF
-          docker build --pull -f "$RUNNER_TEMP/Dockerfile.panther-trace" \
-            -t panther-extension-trace:ubuntu-24.04 "$RUNNER_TEMP"
+          docker build --pull -f "$RUNNER_TEMP/panther-trace-image/Dockerfile" \
+            -t panther-extension-trace:ubuntu-24.04 "$RUNNER_TEMP/panther-trace-image"
 
       - name: Run both profiles with container networking disabled
         id: trace
