@@ -1563,3 +1563,15 @@ A real local validation was attempted by cloning the pinned Armbian Framework co
 - trace command runtime: **NOT RUN**.
 
 Static inspection confirms the two unified-diff hunk counts now match their contents. This is not a substitute for applying and parsing the patch. No production Framework, Workflow, driver, or device was changed.
+
+
+### 21.25 Rechecked patch context against the pinned upstream file
+
+Fetched `armbian/build/lib/functions/cli/commands.sh` directly at Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` and compared it with the research patch context.
+
+Confirmed by source content:
+- The command registry is `ARMBIAN_COMMANDS_TO_HANDLERS_DICT`, and the `build` / `distccd` / `flash` entries occur in the expected location for the first hunk.
+- The file ends after `ARMBIAN_CLI_RELAUNCH_CONFIGS=()` and the closing function brace, matching the second hunk's end-of-file context.
+- The handler naming convention documented above matches the CLI dispatch comments in this exact file.
+
+This improves confidence in patch context compatibility, but still does **not** establish `git apply --check` or Bash parser success. No CI workflow was added or triggered; the remaining executable validation is still pending.
