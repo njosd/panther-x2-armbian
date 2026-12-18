@@ -20,7 +20,7 @@ display_alert() {
 
 bash -n "$EXTENSION"
 mkdir -p "$TMP/storage" "$TMP/rootfs" "$TMP/bin" "$TMP/userpatches/panther-x2-npu"
-printf '#!/bin/sh\\necho runtime-helper-fixture\\n' > "$TMP/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
+printf '%s\n' '#!/bin/sh' 'echo runtime-helper-fixture' > "$TMP/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
 printf 'same-build NPU package fixture\n' > "$TMP/storage/npu.deb"
 printf 'same-build kernel package fixture\n' > "$TMP/storage/kernel.deb"
 
