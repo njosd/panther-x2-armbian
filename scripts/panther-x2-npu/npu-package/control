@@ -4,7 +4,7 @@ Architecture: @ARCH@
 Section: kernel
 Priority: optional
 Maintainer: @MAINTAINER@ <@MAINTAINER_MAIL@>
-Depends: @IMAGE_PACKAGE@ (= @VERSION@)
+Depends: @IMAGE_PACKAGE@ (= @VERSION@), kmod
 Description: Panther X2 Rockchip NPU kernel module, three-layer overlays, and merged alternative DTB
  This package contains the RKNPU kernel module built against the exact
  Armbian kernel artifact identified by @KERNEL_VERSION_FAMILY@.
