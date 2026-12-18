@@ -66,6 +66,7 @@ jobs:
           grep -Fq 'sha256sum -c SHA256SUMS' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'Verified staged NPU package SHA256' .github/workflows/build-panther-x2-npu-armbian-native.yml
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
+          bash tests/panther-x2-npu/test-runtime-helper-static.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
@@ -134,6 +135,8 @@ jobs:
           test -s "$temp/userpatches/panther-x2-npu/build-npu-package.sh"
           test -s "$temp/userpatches/panther-x2-npu/control"
           test -s "$temp/userpatches/panther-x2-npu/armbian-framework-commit"
+          test -x "$temp/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
+          bash -n "$temp/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
           test "$(cat "$temp/userpatches/panther-x2-npu/armbian-framework-commit")" = "$(git -C "$temp" rev-parse HEAD)"
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' "$temp/userpatches/extensions/panther-x2-npu.sh"
 
