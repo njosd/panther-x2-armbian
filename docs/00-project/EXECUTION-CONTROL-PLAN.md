@@ -42,7 +42,35 @@ S1–S4 按固定 Armbian Framework 的真实 `compile_kernel()` 生命周期划
 | **S1 — Source Prepare** | 固定 Framework、Kernel repo/commit；准备源码 Git 元数据和精确源码工作树；生成可跨 Job 恢复的源码快照 | `kernel_prepare_git`；输出精确源码身份、完整目标 commit 对象及可验证快照 | **VERIFIED**：真实 Panther 6.1.194 源码 S1，Run #50240498282 |
 | **S2 — Patch Prepare** | 从 S1 快照恢复；按 Armbian 原生顺序注入 extra sources、执行清理语义、应用 Panther/NC patch stack；导出补丁后源码快照 | `kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`；输出补丁后源码树及 patch/input manifest | **PENDING**：真实源码 Hook 和 patch apply 尚未运行 |
 | **S3 — Toolchain & Config** | 从 S2 补丁后快照恢复；确定工具链、架构/编译参数，执行 Armbian 内核配置；导出最终 `.config` 和配置身份 | `kernel_determine_toolchain`、`kernel_config`；输出工具链身份、最终配置及其 Hash | **PENDING**：尚无 NC S3 实际阶段产物验收 |
-| **S4 — Native Kernel Build & ABI Export** | 从 S3 已验证输入恢复，在同一 Armbian 构建树内执行原生内核/DTB/模块构建和基础内核包产出；导出与该次构建严格对应的 ABI/平台材料，供 NC-L2/L3/L4 消费 | 以固定 Framework 的 `compile_kernel()` 原生编译与打包生命周期为边界；输出 kernel release、Image、DTB、模块/Headers、最终 `.config`、`Module.symvers`、工具链及 provenance。具体 hook 停止点和打包回调顺序须在实现前按固定 Framework 源码逐项锁定 | **PENDING / BOUNDARY TO VERIFY**：这是按既定总体交付序列归纳的 S4 责任，不表示当前已验证或已实现 |
+| **S4 — Native Kernel Build & ABI Export** | 从 S3 已验证输入恢复，在同一 Armbian 构建树内执行原生内核/DTB/模块构建和基础内核包产出；导出与该次构建严格对应的 ABI/平台材料，供 NC-L2/L3/L4 消费 | 以固定 Framework 的 `compile_kernel()` 原生编译与打包生命周期为边界；输出 kernel release、Image、DTB、模块/Headers、最终 `.config`、`Module.symvers`、工具链及 provenance。具体 hook 停止点和打包回调顺序须在实现前按固定 Framework 源码逐项锁定 | **STATIC_REVIEWED / NOT_RUN**：固定 Framework 的连续 build/install/package 生命周期已静态核实；NC S4 实际实现、Hook 执行、ABI 导出及跨 Job Artifact 尚未验证 |
+
+### 固定 Armbian Framework 的 S4 生命周期核实（commit 3f3849bf50bfadff94d0d488eb968bdaf970dc72）
+
+本轮已只读核查该固定 Framework 的以下源码：
+- lib/functions/compilation/kernel.sh
+- lib/functions/compilation/kernel-make.sh
+- lib/functions/compilation/kernel-config.sh
+- lib/functions/compilation/kernel-debs.sh
+- lib/functions/artifacts/artifact-kernel.sh
+
+核实到的关键执行顺序：
+
+1. artifact_kernel_prepare_version() 先计算内核 artifact 身份、输入摘要和包映射；随后 artifact_kernel_build_from_sources() 调用 compile_kernel()。因此 NPU 外部输入必须在 artifact version 阶段进入版本组成，不能等到 package hook 才计算。
+2. compile_kernel() 顺序为：准备 bare Git/ORAS 源 → kernel_prepare_git → kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching →（PATCH_ONLY / CREATE_PATCHES 可提前返回）→ kernel_determine_toolchain → kernel_config →（DTS_VALIDATE / kernel-config CLI 可提前返回）→ kernel_prepare_build_and_package。
+3. 正常构建时，kernel_prepare_build_and_package() 创建临时 kernel_dest_install_dir，调用 kernel_build()，随后紧接调用 kernel_package()，最后才 done_with_temp_dir() 清理临时安装目录。
+4. kernel_build() 在同一 kernel worktree 中执行构建目标（默认 all 加 Image 类型），再执行安装目标（install、modules_install、headers_install，以及启用时 dtbs_install）。这是内核/DTB/模块/Headers 安装材料产生的实际边界。
+5. kernel_package() 随后调用 prepare_kernel_packaging_debs()。基础 Image、DTB、Headers、libc-dev 包均在这里生成；Headers callback 从实际 kernel worktree 复制 .config，并将 Module.symvers、include、scripts 等文件纳入 headers 包。pre_package_kernel_headers 在 headers 暂存目录已建立后调用，可用于同次构建的附加包生成/处理。
+6. artifact_kernel_extra_packages 在 artifact package map 构建时登记额外包名；其文档要求对应包必须在 kernel packaging 期间通过 create_kernel_deb() 生成，并且其输入必须改变 artifact version。
+
+#### S4 的正确实现边界与限制
+
+- S4 是一个原生连续阶段：Kernel Build/Install + Kernel Debian Packaging + ABI/Provenance Export。它不能只把 make 成功当作完成；必须包含同一次构建的基础包生成和所需 ABI 材料校验。
+- 固定 Framework 没有在 kernel_build() 与 kernel_package() 之间提供现成的、可跨 Job 截断并自动保留 kernel_dest_install_dir 的阶段接口。临时安装目录会在打包后清理。因此 NC 不得把 build/install 和 package 拆成两个独立 Job，却只传 kernel worktree；若要跨 Job 分割，必须先设计并验证对临时安装树、打包输入及 provenance 的完整持久化契约。
+- 当前更稳妥的 NC 设计是：S4 在单个构建 Job 内连续完成原生 build/install/package；在受控的 Armbian hook / package callback 中导出附加 ABI manifest，并在阶段结束前验证/归档必要文件。跨 Job 复用以 S4 最终 Artifact 为边界，而不是复用 Runner 临时目录。
+- S4 最终至少应验证并导出：kernel release/version、Framework commit、Kernel commit、最终 .config、Module.symvers、Headers 包（或等价完整构建头文件材料）、Image、DTB、模块包、工具链身份、Armbian artifact version、各包 SHA-256 和 Stage Manifest。对外提供的 Module.symvers 必须来自本次 kernel worktree，且与 headers / release 一致。
+- Headers package callback 的 pre_package_kernel_headers 发生在 headers 暂存目录准备期间，适合构建/登记依赖同次内核构建树的 NPU 附加包；但它本身不替代 artifact 输入哈希，也不代表 NPU 包已经通过完整生命周期验收。
+- PATCH_ONLY、CREATE_PATCHES、DTS_VALIDATE、kernel-config 是 Framework 自身的提前返回模式，不应直接等同 NC 的 S1–S4 阶段 API。NC 阶段截断必须由自己的编排/产物契约实现，并保持与 Armbian 生命周期兼容。
+- 状态：STATIC_REVIEWED。 本轮仅完成固定 Framework 源码审查；没有运行 NC S4、没有构建内核/DEB，也没有验证 hook 实际执行或 Artifact 导出。
 
 ### S1–S4 的阶段契约
 
