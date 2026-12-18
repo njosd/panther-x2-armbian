@@ -485,3 +485,22 @@ The generic ARM64 defconfig at this exact commit contains `ARCH_ROCKCHIP=y`, `RO
 - No full build was dispatched and no Panther X2 hardware was touched.
 
 Conclusion: no hook-timing or config-path redesign is indicated by the pinned Armbian source. The existing pre-package-headers hook is the correct stage. The next meaningful gate is to run the existing short preflight and inspect its exact 6.1.195 config artifact before authorizing any long build.
+
+
+### Manual preflight Run #4 — current PR head verified — 2026-12-18
+
+The manual preflight was completed successfully against current PR head `92da17104a396da8f60782412e001cac39547118`.
+
+- Actions run #4: `50292183711`; job `preflight` (`155124849339`) completed with conclusion `success`; all steps passed.
+- Exact Linux source resolved: `unifreq/linux-6.1.y@13199b9faf2472900137cfd7384a8ad4c26c1293`, Makefile version `6.1.195`.
+- Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- Selected DTS/U-Boot: `kernel_default` / `jp_tvbox`.
+- The generated preflight input config was checked for all nine required values and passed: `IOMMU_SUPPORT=y`, `OF_IOMMU=y`, `IOMMU_DMA=y`, `ROCKCHIP_IOMMU=y`, `PM_GENERIC_DOMAINS_OF=y`, `PM_OPP=y`, `PM_DEVFREQ=y`, `DMA_SHARED_BUFFER=y`, `DRM_GEM_SHMEM_HELPER=m`.
+- Input config SHA256: `66585329b782f9099f3956b848f52d1c1e0b6c2f243b3dda3d7ff8fe99ceb4c4`.
+- NPU source revision staged and checked: `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`.
+- NPU extension, package builder and Debian control input were staged successfully. The extension checks for the required hook and config values passed.
+- Evidence artifact `panther-x2-npu-6.1.195-preflight-evidence` uploaded (artifact ID `17223954032`; ZIP SHA256 `643c64b3ed13d85513be54567e127c5bd6fb859d6b84e638cd7e9badfbf646a4`). The artifact was downloaded for inspection.
+
+**Interpretation / boundary:** this closes the short source-resolution, generated *input-config*, extension-staging and provenance-upload preflight gate on the current PR head. It does not resolve the full-build tree's final `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, or `Module.symvers`; those checks run only after Armbian's native kernel build. No `compile.sh build`, kernel/module compilation, Debian package creation, image creation, package lifecycle test, or hardware operation was performed. This does not establish that RKNPU compiles or that RKNN inference/hardware acceleration works.
+
+**Next gate:** continue source-level review of the pinned RKNPU revision, kernel API compatibility, DTBO/merged-DTB contents and OPP values; then review the native build workflow and acceptance gates. Any full Armbian build remains a separate operation requiring explicit authorization. No Panther X2 hardware action is authorized by this preflight.
