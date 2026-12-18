@@ -65,7 +65,7 @@ PR #3 综合范围：
 - 已验证模块编译/链接/modpost、模块元数据、AArch64 ELF，以及三层 DTBO 编译、叠加和结构断言。
 - 精确测试源码为 `8be8d4ad3885b0480a5aae4619392fff89230698`；PR #3 head 后续提交中有文档更新。该证据仍只覆盖 6.1.194 编译与静态结构，不是实机运行验证。
 
-**PR #3 暂不合并，继续保持 Draft。** 原因是其修改 reset、timeout、IRQ、job ownership 和 IOMMU 生命周期路径，目前缺少 Panther X2 实机的模块加载、NPU probe、IOMMU/DMA、Devfreq/SCMI、RKNN inference、timeout recovery 和 reset 验证。并且最终交付内核必须达到 6.1.195 或更高；当前 6.1.194 仅为历史编译基线。完成相应审查、最终内核基线 CI 和经授权的运行验证后，再决定是否转 Ready for review 并合并。
+**PR #3 的合并门槛不包含实机验证。** 所有 RKNPU 驱动功能目前均尚未进行 Panther X2 实机验证；正式包正是后续实机验收的输入，因此不得以“尚未实机验证”为由阻止源码整合或正式打包。当前正确顺序为：完成 PR #3 综合源码审查与必要修正 → 完成驱动/平台 CI 和正式 Debian 包验收 → 在源码与包审查通过且无已知阻断问题后，将 PR 转为 Ready for review 并合并 → 核对合并后的 main 源码身份并更新 Panther 包 pin → 生成最终目标内核基线的正式包 → 经用户明确授权后开展实机验证。实机验证项目包括模块加载与 NPU probe、IOMMU/DMA、OPP/Devfreq/SCMI、RKNN inference、timeout recovery 和 reset。当前 6.1.194 证据仅为历史编译基线；最终交付仍须达到 6.1.195 或更高。
 
 当前 PR 入口：[rknpu-module PR #3](https://github.com/njosd/rknpu-module/pull/3)。PR #1、#2 仅作为已关闭的历史记录保留。
 
@@ -81,23 +81,21 @@ PR #3 综合范围：
 未经明确授权，不安装软件、不修改实机系统配置、内核、驱动或网络服务；不影响现有服务和正在进行的存储测试。
 
 
-## 7. RKNPU driver-source mainline integration — current blocker (2026-12-18)
+## 7. RKNPU driver-source mainline integration — consolidated PR #3 (2026-12-18)
 
-The Panther legacy driver-fix migration has passed its exact NB 6.1.194 compile/link gate, but **has not yet been merged into `njosd/rknpu-module:main`**. Do not describe the driver fixes as mainline-integrated until the merge and post-merge checks are complete.
+The driver repository has been reorganized. PR #1 and PR #2 are **closed as superseded**; their commits remain ancestors of the sole retained consolidated candidate, PR #3. Neither #1 nor #2 should be reopened or merged separately.
 
 | Item | Current state | Required next action |
 |---|---|---|
-| Driver A3b PR #1 | Draft / Open; base `main`; head `work/a3b-iommu-fail-closed-20261217`; head SHA `1a5f5f096d0a4d5a5c5cdfed774c7f130126789f` | Review and close its merge gate first. |
-| Legacy migration PR #2 | Draft / Open; base `work/a3b-iommu-fail-closed-20261217`; head `work/migrate-panther-rknpu-patches-20261217`; head SHA `3419553ca18188461dee9f4253729324d978d6e8` | It depends on PR #1. After #1 is merged, retarget #2 to `main`, inspect the resulting diff for duplication/conflicts, then complete its own review and merge gate. |
-| NB 6.1.194 module build | Passed in Panther run `49985799206` using the migration branch | Do not repeat this identical compile test unless the merge changes source or build inputs. |
-| Panther NPU package source pin | `8be8d4ad3885b0480a5aae4619392fff89230698` | Keep the pin explicit; after driver changes are merged, compare this pin with the final mainline commit and update only after validating the exact source identity and package inputs. |
+| PR #1 — A3b IOMMU fail-closed / soft-reset recovery | Closed, not merged; head 1a5f5f096d0a4d5a5c5cdfed774c7f130126789f is an ancestor of PR #3 | Historical/superseded only. |
+| PR #2 — Panther legacy driver fixes migration | Closed, not merged; head 3419553ca18188461dee9f4253729324d978d6e8 is an ancestor of PR #3 | Historical/superseded only. |
+| PR #3 — consolidated candidate | Open, Draft, base main, head faa9d47198ca50170caea711e2f353ecc8ae69a8; mergeable at last check | Complete consolidated source review, resolve findings, run applicable CI and package acceptance; then Ready/review/merge. |
+| NB 6.1.194 module build | Passed in Panther run 49985799206; later consolidated build/DTBO evidence in run 50075500590 | Historical compile/structural evidence only; do not repeat identical tests without changed inputs. |
+| Panther NPU package source pin | 8be8d4ad3885b0480a5aae4619392fff89230698 | After PR #3 merge, compare against final driver main and update the pin only after source identity and package inputs are validated. |
 
-Migration inventory: 0002 hrtimer/remove, 0003 DMA-BUF namespace, 0004 shared-IRQ validation and GEM compatibility are migrated into driver source and the Panther copies are provenance-only. 0001 devfreq-disable is not migrated because `rknpu_devfreq.o` compiled without it; devfreq runtime remains unverified. Keep board DTS, platform clock/power/IOMMU descriptions and kernel-side support in the Panther repository.
+Migration inventory: 0002 hrtimer/remove, 0003 DMA-BUF namespace, 0004 shared-IRQ validation and GEM compatibility are migrated into driver source; Panther copies remain provenance-only. 0001 devfreq-disable is not migrated because rknpu_devfreq.o compiled without it; devfreq runtime remains unverified. Keep board DTS, platform clock/power/IOMMU descriptions and kernel-side support in the Panther repository.
 
-**Merge order is mandatory:** PR #1 → retarget/review PR #2 against `main` → merge PR #2 → verify final `main` source and CI → only then reconcile the Panther package source pin. Do not merge either PR merely because the prior feature-branch build passed. Do not perform device/runtime tests or package deployment as part of this repository closeout.
-
-The two PRs are tracked here: [rknpu-module PR #1](https://github.com/njosd/rknpu-module/pull/1) and [rknpu-module PR #2](https://github.com/njosd/rknpu-module/pull/2).
-
+**Correct merge/validation order:** consolidated source review → required CI and formal Debian package acceptance → merge PR #3 when source review and CI/package gates pass → verify final driver main identity and reconcile the Panther package pin → build the final package against the selected delivery kernel (6.1.195 or later) → only after explicit user authorization, perform Panther X2 hardware validation. The lack of hardware validation is expected at this stage and is **not** a pre-merge or pre-package blocker. No device access, installation, overlay application, firmware write, SCMI RATE_SET or deployment is authorized by this repository work.
 
 ## 8. Kernel security release floor — CVE-2026-145930 (2026-12-18)
 
