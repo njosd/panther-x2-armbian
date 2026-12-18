@@ -58,7 +58,8 @@ jobs:
           bash -n scripts/panther-x2-npu/armbian/*.sh
           bash -n tests/panther-x2-npu/*.sh
           grep -Fq 'post_post_debootstrap_tweaks__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'PACKAGES_HASHED_STORAGE' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'DEB_STORAGE' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'artifact_map_debs_reversioned' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_map_debs' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
