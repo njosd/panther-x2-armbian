@@ -19,7 +19,7 @@ grep -Fq '0cc4fce2ed7e688d9497859288ccc277469d58a5' "$HELPER"
 grep -Fq 'I ACCEPT THE ROCKCHIP RKNN SDK LICENSE FOR MY OWN USE' "$HELPER"
 grep -Fq 'rknn_api.h' "$HELPER"
 accept_line="$(grep -Fn '[[ "$answer" == "$ACCEPT_TEXT" ]]' "$HELPER" | cut -d: -f1)"
-download_line="$(grep -n 'curl --fail' "$HELPER" | cut -d: -f1)"
+download_line="$(grep -n 'curl --fail' "$HELPER" | head -n 1 | cut -d: -f1)"
 [[ -n "$accept_line" && -n "$download_line" && "$accept_line" -lt "$download_line" ]]
 
 # Runtime binaries must never be downloaded by CI or embedded in this repo.
