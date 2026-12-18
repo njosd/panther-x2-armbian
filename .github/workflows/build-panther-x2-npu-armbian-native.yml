@@ -132,6 +132,8 @@ jobs:
           test -s armbian-build/userpatches/panther-x2-npu/rknn-api-smoke-test.c
           test -x armbian-build/userpatches/panther-x2-npu/build-rknn-smoke-test.sh
           test -x armbian-build/userpatches/panther-x2-npu/run-rknn-smoke-test.sh
+          test -x armbian-build/userpatches/panther-x2-npu/prepare-mobilenetv2-int8.sh
+          test -s armbian-build/userpatches/panther-x2-npu/convert-mobilenetv2-int8.py
 
       - name: Build image and packages with Armbian native compile.sh
         working-directory: armbian-build
@@ -297,6 +299,12 @@ jobs:
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/rknn-api-smoke-test.c" "$staged_npu_dir/rknn-api-smoke-test.c"
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/build-rknn-smoke-test.sh" "$staged_npu_dir/build-rknn-smoke-test.sh"
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/run-rknn-smoke-test.sh" "$staged_npu_dir/run-rknn-smoke-test.sh"
+          test -x "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
+          test -s "$staged_npu_dir/convert-mobilenetv2-int8.py"
+          bash -n "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
+          python3 -m py_compile "$staged_npu_dir/convert-mobilenetv2-int8.py"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh" "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/convert-mobilenetv2-int8.py" "$staged_npu_dir/convert-mobilenetv2-int8.py"
           grep -Fq 'NOT' "$staged_npu_dir/README.txt"
           staged_npu_sha="$(sha256sum "$staged_npu_deb" | cut -d' ' -f1)"
           uploaded_npu_sha="$(sha256sum "$npu_package" | cut -d' ' -f1)"
