@@ -106,6 +106,7 @@ jobs:
           temp="$RUNNER_TEMP/armbian-staging-fixture"
           mkdir -p "$temp/config/boards"
           git -C "$temp" init -q
+          git -C "$temp" -c user.name="Panther X2 CI" -c user.email="ci@example.invalid" commit --allow-empty -m "staging fixture baseline" -q
           cp config/armbian/panther-x2.conf "$temp/config/boards/panther-x2.conf"
           bash scripts/panther-x2-npu/prepare-npu-extension.sh "$temp" true
           grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$temp/config/boards/panther-x2.conf"
