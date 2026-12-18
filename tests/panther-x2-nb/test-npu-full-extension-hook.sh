@@ -134,6 +134,7 @@ Description: Disposable dependency fixture for Panther X2 NPU package lifecycle 
 EOF
 : > "$dummy_kernel/lib/modules/$kernel_release/modules.order"
 : > "$dummy_kernel/lib/modules/$kernel_release/modules.builtin"
+: > "$dummy_kernel/lib/modules/$kernel_release/modules.builtin.modinfo"
 dpkg-deb --build --root-owner-group "$dummy_kernel" "$work_dir/dummy-kernel.deb" >/dev/null
 
 sudo dpkg --root="$dpkg_root" --force-architecture --install "$work_dir/dummy-kernel.deb"
@@ -146,9 +147,10 @@ test -s "$installed_modules_dep"
 grep -Fq "updates/rknpu.ko:" "$installed_modules_dep"
 echo "Disposable dpkg install + real depmod indexing passed."
 
-sudo dpkg --root="$dpkg_root" --force-architecture --remove "$package_name"
+npu_package_name="$(dpkg-deb -f "$NPU_TEST_PACKAGE" Package)"
+sudo dpkg --root="$dpkg_root" --force-architecture --remove "$npu_package_name:arm64"
 test ! -e "$installed_module"
-test -s "$installed_modules_dep"
+test -f "$installed_modules_dep"
 ! grep -Fq "updates/rknpu.ko" "$installed_modules_dep"
 echo "Disposable dpkg remove + real depmod cleanup passed."
 
