@@ -77,6 +77,7 @@ jobs:
           grep -Fq '0cc4fce2ed7e688d9497859288ccc277469d58a5' scripts/panther-x2-npu/acquire-rknn-runtime.sh
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
           bash tests/panther-x2-npu/test-runtime-helper-static.sh
+          bash tests/panther-x2-npu/test-rknn-c-harness-syntax.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
