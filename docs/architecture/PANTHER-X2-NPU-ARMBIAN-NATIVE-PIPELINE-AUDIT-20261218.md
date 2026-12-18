@@ -126,3 +126,18 @@ Before dispatching the long 6.1.195 build:
 4. Only then authorize the full Armbian native build.
 
 The independent workflow file is intentionally manual-only. It does not edit or invoke `.github/workflows/build-panther-x2-nb.yml`.
+
+
+### Additional preflight separation
+
+A separate `.github/workflows/preflight-panther-x2-npu-armbian.yml` now provides a short manual-only gate. It resolves the 6.1.195 source, runs the exact-source `defconfig`/NPU prerequisite configuration merge, stages the independent NPU extension, and uploads the generated config and provenance manifest. It deliberately does not call `compile.sh build`, build kernel images/modules, or touch hardware.
+
+The expected sequence is therefore:
+1. PR static validation (shell/YAML/staging/no-NB-dependency).
+2. Manual preflight (exact 6.1.195 source resolution and config generation only).
+3. Review preflight manifest/config and package integration assumptions.
+4. Only then, a separately authorized manual dispatch of the full native Armbian build.
+
+The full build workflow produces a matched delivery set: a native Armbian `.img.xz` image plus a separate matching NPU Debian extra package and native kernel Debian packages. The NPU package is intentionally not auto-installed into the image; after installing the package, the user may opt into the overlays through Armbian's `user_overlays=` setting. This preserves a safe default boot configuration and avoids silently enabling unverified NPU OPP/voltage settings.
+
+Current branch head at this checkpoint: `2dde70954ca0ad85895069e53b9a5b6769753a75` (the PR may advance as further review fixes are committed).
