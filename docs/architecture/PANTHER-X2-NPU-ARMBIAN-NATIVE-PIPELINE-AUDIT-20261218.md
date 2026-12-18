@@ -195,3 +195,17 @@ The native build workflow's output gate was tightened on the repair branch:
 - These are CI artifact/package checks only. They do not flash or modify Panther X2 hardware.
 
 Not yet verified: the exact U-Boot payload bytes at the raw image's 32 KiB and 8 MiB offsets, and the boot/root filesystem's default DTB/overlay/boot-environment state. The next static run must validate the latest workflow edits before any manual preflight is considered.
+
+
+### Read-only final-image acceptance added — 2026-12-18
+
+The native build workflow now includes CI-only checks against the completed compressed image:
+
+- Decompresses the image to a runner temporary file and attaches it with a read-only loop device.
+- Extracts the byte ranges at 32 KiB and 8 MiB and compares them byte-for-byte with the `idbloader.img` and `u-boot.itb` files from the selected Panther X2 U-Boot Debian package.
+- Mounts image partitions read-only (preferring `ro,noload`) and locates `armbianEnv.txt`.
+- Rejects default `overlays=` or `user_overlays=` entries that enable NPU overlays.
+- Rejects RKNPU DTBO/DTB payloads in the base image; these remain in the separate NPU package.
+- If `fdtfile=` is explicitly set, verifies that the selected DTB exists in the image's boot DTB tree.
+
+The check uses temporary runner files and read-only loop/mount operations. It does not access Panther X2 hardware or alter the image. The first static Actions run after this workflow change must pass before the image-inspection logic is considered syntactically validated. Runtime behavior remains unverified until an authorized full build produces an image.
