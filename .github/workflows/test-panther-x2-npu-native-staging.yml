@@ -71,6 +71,7 @@ jobs:
           grep -Fq 'rknn_run' scripts/panther-x2-npu/rknn-api-smoke-test.c
           grep -Fq 'rknn_outputs_get' scripts/panther-x2-npu/rknn-api-smoke-test.c
           grep -Fq 'c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5' scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh
+          grep -Fq 'ONNX-LICENSE.txt' scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh
           grep -Fq 'do_quantization=True' scripts/panther-x2-npu/convert-mobilenetv2-int8.py
           grep -Fq 'target_platform="rk3566"' scripts/panther-x2-npu/convert-mobilenetv2-int8.py
           grep -Fq '0cc4fce2ed7e688d9497859288ccc277469d58a5' scripts/panther-x2-npu/acquire-rknn-runtime.sh
