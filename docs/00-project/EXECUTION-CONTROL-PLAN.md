@@ -171,7 +171,7 @@ NC 正式入口必须先按所选阶段驱动 S1–S4 原生构建流水线，�
 
 NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED），不再安排 NB 审计、补验或重建。
 
-当前唯一任务：在 NC 单一正式入口的设计中落实 S2 受控 patch-only 阶段，并满足研究报告第 14 节的 S2 实际补丁应用前验收门。S1 已验证源码快照直接复用，不重跑；S2 实际 patch apply 与补丁后快照跨 Runner 恢复仍为 PENDING。当前 NB workflow 的命令是完整 `./compile.sh build`，不是 S2-only 入口；不得 dispatch 现有 NB workflow 来冒充 S2 验证。生产 NPU guard 保持 fail-closed，S2 patch-only 验证不构成解除 guard 的依据。S3、S4 和 L1–L4 继续按既定顺序推进；不触发 Actions，除非用户明确授权。
+当前唯一任务：按真实 Framework 静态证据，将 NC 单一正式入口的阶段路由与 S2 原生 patch-only 执行设计落实为实现方案。S2 首选固定 Framework CLI `./compile.sh kernel-patches-to-git`：其原生设置 `PATCH_ONLY=yes` 并在 `kernel_main_patching` 后停止，不进入 toolchain/config/build/package；但它同时设置 `PATCHES_TO_GIT=yes`，会在临时 Runner 本地提交 patch commits，且必须断言 `PUSH_TO_REPO` / `PUSH_TO_GITHUB` 为空。S1 已验证快照直接复用，不重跑。完整 CLI 离线 fail-closed、S2 Artifact 导出/跨 Runner 恢复仍为 NOT_RUN。未来只保留一个 NC workflow，以 `target_stage` 统一路由 S1–S4/L1–L4，并通过父 Artifact/Stage Manifest 复用；当前不实现或触发 Actions，生产 NPU guard 保持 fail-closed。
 
 本轮文档统一涉及的权威文件包括：本执行计划、NC 输出模型、CI 验证标准、项目 C 架构、NPU 包状态、PR #3 辅助验证说明、仓库协同说明、项目 README/索引及历史实现快照。后续新文档必须引用本计划，不再复制一套优先级。
 
