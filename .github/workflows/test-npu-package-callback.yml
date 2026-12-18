@@ -109,24 +109,18 @@ jobs:
       - name: Build exact-kernel Kbuild host helpers for the headers fixture
         run: |
           set -euxo pipefail
-          # The packaged headers omit host-side build helpers that exist in
-          # Armbian's live kernel_work_dir. Recreate only these helpers from
-          # the exact matching kernel source; do not build Image or modules.
+          # Recreate the host-side Kbuild helpers omitted from the packaged
+          # headers by using the kernel's normal top-level prepare target.
+          # prepare -> archprepare -> scripts, then explicitly scripts/mod.
+          # This initializes NM/AWK and all other Kbuild tool variables;
+          # it does not build the kernel Image or external modules.
           cp "$KERNEL_HEADERS_ROOT/.config" kernel-source/.config
           cp "$KERNEL_HEADERS_ROOT/Module.symvers" kernel-source/Module.symvers
           mkdir -p kernel-source/include/generated kernel-source/include/config
           cp -a "$KERNEL_HEADERS_ROOT/include/generated/." kernel-source/include/generated/
           cp -a "$KERNEL_HEADERS_ROOT/include/config/." kernel-source/include/config/
-          mkdir -p kernel-source/scripts/basic
-          gcc -O2 -Wall -Wextra \
-            -o kernel-source/scripts/basic/fixdep \
-            kernel-source/scripts/basic/fixdep.c
-          # modpost lives in scripts/mod, which is only included in the
-          # scripts clean traversal, not the generic "scripts" target.
-          # Invoke its Kbuild directory with explicit in-tree paths.
           make -C kernel-source ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            HOSTCC=gcc HOSTCXX=g++ LOCALVERSION=-legacy-rockchip64 \
-            srctree=. objtree=. -f scripts/Makefile.build obj=scripts/mod
+            HOSTCC=gcc HOSTCXX=g++ LOCALVERSION=-legacy-rockchip64 prepare
           test -x kernel-source/scripts/basic/fixdep
           test -x kernel-source/scripts/mod/modpost
           install -D -m 0755 kernel-source/scripts/basic/fixdep \
