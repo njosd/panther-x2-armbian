@@ -206,6 +206,15 @@ jobs:
           test -s "$uboot_dir/u-boot.itb"
           (cd "$uboot_dir" && sha256sum -c UBOOT-ASSETS-SHA256SUMS)
 
+          npu_package="${npu_debs[0]}"
+          test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
+          test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
+          npu_version="$(dpkg-deb -f "$npu_package" Version)"
+          image_version="$(dpkg-deb -f "$image_deb" Version)"
+          test "$npu_version" = "$image_version"
+          npu_depends="$(dpkg-deb -f "$npu_package" Depends)"
+          grep -Fq "linux-image-legacy-rockchip64 (= $image_version)" <<<"$npu_depends"
+
           # Read-only verification of the exact U-Boot bytes written by the
           # pinned Armbian Rockchip image writer (32 KiB and 8 MiB offsets).
           raw_image="$(mktemp --suffix=.img)"
@@ -241,6 +250,47 @@ jobs:
               rmdir "$mountpoint"
             fi
           done < <(lsblk -lnpo NAME "$loop_device")
+          # Verify the same-build NPU package is present in the image rootfs.
+          staged_npu_debs=()
+          staged_npu_dirs=()
+          for mountpoint in "${mounted_parts[@]}"; do
+            stage_dir="$mountpoint/root/panther-x2-npu"
+            if [[ -d "$stage_dir" ]]; then
+              staged_npu_dirs+=("$stage_dir")
+              while IFS= read -r -d '' staged_deb; do
+                staged_npu_debs+=("$staged_deb")
+              done < <(find "$stage_dir" -maxdepth 1 -type f -name '*.deb' -print0)
+            fi
+          done
+          [[ "${#staged_npu_dirs[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one /root/panther-x2-npu staging directory; found ${#staged_npu_dirs[@]}"
+            exit 1
+          }
+          [[ "${#staged_npu_debs[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one staged NPU .deb; found ${#staged_npu_debs[@]}"
+            exit 1
+          }
+          staged_npu_deb="${staged_npu_debs[0]}"
+          staged_npu_dir="${staged_npu_dirs[0]}"
+          [[ "$(basename "$staged_npu_deb")" == "$(basename "$npu_package")" ]] || {
+            echo "::error::Staged NPU package filename mismatch"
+            exit 1
+          }
+          test "$(dpkg-deb -f "$staged_npu_deb" Package)" = "panther-x2-npu-legacy-rockchip64"
+          test "$(dpkg-deb -f "$staged_npu_deb" Version)" = "$image_version"
+          test "$(dpkg-deb -f "$staged_npu_deb" Architecture)" = "arm64"
+          cmp "$npu_package" "$staged_npu_deb"
+          (cd "$staged_npu_dir" && sha256sum -c SHA256SUMS)
+          test -s "$staged_npu_dir/README.txt"
+          grep -Fq 'NOT' "$staged_npu_dir/README.txt"
+          staged_npu_sha="$(sha256sum "$staged_npu_deb" | cut -d' ' -f1)"
+          uploaded_npu_sha="$(sha256sum "$npu_package" | cut -d' ' -f1)"
+          [[ "$staged_npu_sha" == "$uploaded_npu_sha" ]] || {
+            echo "::error::Staged NPU .deb SHA256 differs from uploaded package"
+            exit 1
+          }
+          echo "Verified staged NPU package SHA256: $staged_npu_sha"
+
           boot_env=""
           for mountpoint in "${mounted_parts[@]}"; do
             for candidate in "$mountpoint/boot/armbianEnv.txt" "$mountpoint/armbianEnv.txt"; do
@@ -284,14 +334,6 @@ jobs:
           loop_device=""
           rm -rf "$root_mount" "$uboot_payload" "$raw_image"
           trap - EXIT
-          npu_package="${npu_debs[0]}"
-          test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
-          test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
-          npu_version="$(dpkg-deb -f "$npu_package" Version)"
-          image_version="$(dpkg-deb -f "$image_deb" Version)"
-          test "$npu_version" = "$image_version"
-          npu_depends="$(dpkg-deb -f "$npu_package" Depends)"
-          grep -Fq "linux-image-legacy-rockchip64 (= $image_version)" <<<"$npu_depends"
           package_listing="$(dpkg-deb -c "$npu_package")"
           grep -Fq './boot/overlay-user/00-rk3566-rknpu-base.dtbo' <<<"$package_listing"
           grep -Fq './boot/overlay-user/10-rk3566-rknpu-iommu.dtbo' <<<"$package_listing"
