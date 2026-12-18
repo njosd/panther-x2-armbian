@@ -1582,3 +1582,15 @@ This improves confidence in patch context compatibility, but still does **not** 
 The latest patch and the exact pinned upstream `commands.sh` were fetched again. The newly added handler block was extracted from the patch and passed `bash -n` in the local analysis runtime (exit status 0).
 
 An attempted `git apply --check` against a small synthetic file containing the expected hunk context did not apply. That fixture did not reproduce the complete upstream file and its exact line layout, so this result is **not** evidence that the patch itself is invalid; equally, it cannot establish that the patch applies. Full-file `git apply --check` remains pending. No production checkout, workflow, CI run, or device was changed.
+
+
+### 21.27 Corrected an actual EOF-context mismatch in the research patch
+
+A full line-by-line hunk comparison against the fetched pinned Framework file found that the second patch hunk was not actually aligned: its context omitted the existing comment `# Keep a running array of config files needed for relaunch.` and therefore did not match the upstream EOF region. This was missed by the earlier visual/context review.
+
+Corrected `research/armbian-extension-manager-trace-command.patch`:
+- EOF hunk changed from `@@ -169,3 +171,81 @@` to `@@ -168,4 +170,82 @@`;
+- restored the existing comment as an unchanged context line;
+- retained the handler body unchanged.
+
+Re-ran an exact hunk comparison against Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`: both hunks now have matching declared/actual old and new line counts, and every context/removal line matches the pinned source. This is a deterministic source-context check, **not** an actual `git apply --check`; the latter and full-file `bash -n` remain pending. Updated patch commit: `3dffe2de15376f4d3f2fb0c1c2852ec25c8a8133`.
