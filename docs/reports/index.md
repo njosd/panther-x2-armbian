@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 Armbian Hook 1：kernel_copy_extra_sources 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下 Panther 当前 extension 集合没有该 Hook 实现，故当前为 no-op；其后 kernel_maybe_clean / kernel_main_patching 会清理早期复制内容。SOURCE AUDIT PASS，实际 Hook 未执行；下一项审查 kernel_maybe_clean。
+
 - [Panther X2 Armbian 真实内核源码快照 S1/S2 验收（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：Actions Run #50240498282 的真实 NB #44 / Linux 6.1.194 源码快照 S1 与独立 Runner S2 均 PASS；79,130 个目标 blob 完整，S1/S2 Artifact digest 一致。关闭真实源码跨 Job 快照门禁；下一步审查 kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching，不启动内核编译。
 
 - [RKNPU P0 构建基线静态审计（2026-12-15）](2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：固定 RKNPU/NB kernel 源码身份、Panther config、现有兼容层及两条成功 CI；发现 patch 0003 与 workflow 内嵌修改双轨、构建流程和工具链尚未统一，P0 暂时阻塞。
