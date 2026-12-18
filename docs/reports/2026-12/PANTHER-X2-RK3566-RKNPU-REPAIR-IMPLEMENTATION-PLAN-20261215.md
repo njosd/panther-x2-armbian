@@ -408,3 +408,15 @@ A3a/A2/A3b 必须在旧 abort 无条件 free 路径被替换后作为可测试�
 ### IOMMU API 返回值语义校正（2026-12-15）
 
 Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查；`iommu_attach_device()` 返回 `int`，当前驱动未检查其结果。A3b 的验收应检查 attach 错误并核验可观察到的 domain 状态；不能将 detach 作为可检查返回码的操作描述。
+
+
+## 18. 真实 NB #44 内核源码快照 S1/S2 门禁通过（2026-12-18）
+
+- 研究报告：[真实 Panther 内核源码快照 S1/S2 验收](PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)。
+- Actions Run [#50240498282](https://github.com/njosd/panther-x2-armbian/actions/runs/50240498282)：workflow_dispatch / main，整体 success。
+- S1 Job `154951697598`：真实 `unifreq/linux-6.1.y` commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`，Linux `6.1.194`，完整历史 + `blob:none`，79,130 个目标文件 blob；快照 Artifact `17200858421` 上传成功。
+- S2 Job `154952167683`：独立 Runner 下载 S1 快照，下载 digest 与上传 digest 一致；`REAL_SOURCE_S2_PASS`，验证清单 Artifact `17201588247` 上传成功。
+- S1/S2 两阶段均 PASS；无需重复合成 Git 测试或真实源码快照测试。
+- 该结果只关闭真实源码跨 Job 快照与原生 checkout 门禁，不代表 patch apply、kernel build、RKNPU module/modpost 或 NC 同次构建 ABI 链通过。
+- **下一项：** 以固定源码身份为基线，逐项审查真实补丁前置 Hook：`kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`。确认每一步输入、输出、副作用、清理范围和 patch 顺序后，再建立补丁后快照机制。
+- 继续遵守 P0/NC 原则：独立 RKNPU CI 是验证工具；正式交付仍须在同次 Armbian kernel build 中导出并消费精确 `.config`、headers、`Module.symvers` 和 kernel release。当前不启动内核编译、不操作 Panther 实机。
