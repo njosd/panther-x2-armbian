@@ -66,12 +66,10 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   local module="$driver_dir/rknpu.ko"
   [[ -s "$module" ]] || exit_with_error "External Kbuild completed without producing rknpu.ko"
   command -v readelf >/dev/null 2>&1 || exit_with_error "readelf is unavailable for L2 ELF validation"
-  command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is unavailable for L2 vermagic validation"
-
   local elf_class elf_machine module_vermagic
   elf_class="$(readelf -h "$module" | awk -F: '/Class:/{gsub(/[[:space:]]/,"",$2); print $2}')"
   elf_machine="$(readelf -h "$module" | awk -F: '/Machine:/{sub(/^[[:space:]]*/,"",$2); print $2}')"
-  module_vermagic="$(modinfo -F vermagic "$module")"
+  module_vermagic="$(readelf -p .modinfo "$module" | sed -n 's/.*vermagic=//p' | head -n 1)"
   [[ "$elf_class" == "ELF64" ]] || exit_with_error "Unexpected module ELF class: $elf_class"
   [[ "$elf_machine" == "AArch64" ]] || exit_with_error "Unexpected module ELF machine: $elf_machine"
   [[ "${module_vermagic%% *}" == "$expected_kernel_release" ]] || exit_with_error "Module vermagic does not match $expected_kernel_release"
