@@ -167,7 +167,7 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   local model_convert="${USERPATCHES_PATH}/panther-x2-npu/convert-mobilenetv2-int8.py"
   local package_name package_version package_arch image_package expected_image_version package_depends
 
-  [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
+  [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from the preserved pre-reversion staging path: ${source_deb}"
   [[ -s "${runtime_helper}" ]] || exit_with_error "Pinned RKNN Runtime acquisition helper is missing: ${runtime_helper}"
   [[ -s "${smoke_source}" && -s "${smoke_build}" && -s "${smoke_run}" ]] || exit_with_error "RKNN C API smoke-test assets are incomplete"
   [[ -s "${model_prepare}" && -s "${model_convert}" ]] || exit_with_error "Pinned MobileNetV2 model preparation assets are incomplete"
