@@ -518,3 +518,37 @@ A read-only identity check was completed before considering a module-only build:
 
 **Next controlled gate:** a module-only build against the exact 6.1.195 kernel source/build tree, without image creation or hardware access, is the appropriate next executable validation. It must be a separate explicitly authorized operation; no such build was started in this checkpoint.
 
+
+
+### Isolated Linux 6.1.195 kernel artifact and RKNPU module workflow — 2026-12-18
+
+The explicit authorization for a kernel-only validation was received. A separate workflow was added:
+
+- Workflow: `.github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml`.
+- Trigger: manual `workflow_dispatch` only.
+- Kernel source: `unifreq/linux-6.1.y@13199b9faf2472900137cfd7384a8ad4c26c1293`.
+- Armbian framework: `armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- RKNPU source: `njosd/rknpu-module@30c0facabe8a7bd44dfa821bdc9b034c53b8483a`.
+- Fixed target selection: DTS `kernel_default`, U-Boot metadata `jp_tvbox`.
+
+#### Framework command boundary verified from the pinned source
+
+The pinned Armbian framework registers the `kernel` CLI shortcut as an artifact with `WHAT=kernel`. Its kernel artifact path calls `compile_kernel`, which resolves/paches the kernel source, runs `kernel_config`, and then calls `kernel_prepare_build_and_package`. That path builds the kernel's `all` and configured image targets, installs kernel modules, headers and DTBs into temporary artifact directories, then packages the kernel artifacts.
+
+This is **not** the full `build` command: it does not enter the full-build `full_build_packages_rootfs_and_image` path, and it does not request rootfs or OS image creation. It does produce kernel Debian artifacts as part of Armbian's kernel artifact lifecycle, including the NPU package produced by the existing extension hook. These are expected kernel/package outputs, not an Armbian system image.
+
+The existing NPU `pre_package_kernel_headers` hook runs after the kernel compilation and consumes the same `kernel_work_dir`. It verifies final `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, and `Module.symvers`, then invokes the pinned RKNPU build script against that exact kernel tree. The script performs the external-module make, checks the AArch64 ELF and kernel vermagic, and also compiles/validates the three optional DTBO layers as part of the existing package integration.
+
+#### Workflow evidence design
+
+The new workflow is configured to:
+- resolve and verify the exact Linux 6.1.195 source commit before invoking Armbian;
+- stage the existing NPU extension without changing the full-build workflow;
+- invoke only `./compile.sh kernel`, never `./compile.sh build`;
+- reject an unexpected `output/images` directory;
+- verify the exact kernel and RKNPU commits in the generated package provenance;
+- extract and preserve the actual final kernel configuration, Kbuild sidecars, `Module.symvers`, `rknpu.ko`, kernel-only build log and SHA256 manifest as one evidence artifact.
+
+The static validation workflow was extended to parse the new workflow and assert that it invokes the `kernel` artifact, contains no `compile.sh build` invocation, and has no automatic push/PR/workflow-call trigger.
+
+**Current status at this documentation checkpoint:** workflow and static regression updates have been committed, but no kernel build result is claimed yet. The new workflow is manual-dispatch-only; the available GitHub connection supports repository reads and file commits but does not expose a workflow-dispatch action. The workflow must therefore be started from the GitHub Actions UI. No full rootfs/image build, Panther X2 hardware operation, installation, deployment or PR merge is authorized.
