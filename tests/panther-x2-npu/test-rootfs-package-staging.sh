@@ -60,13 +60,17 @@ declare -gA artifact_map_debs=(
   [panther-x2-npu]="npu.deb"
   [linux-image]="kernel.deb"
 )
+declare -gA artifact_map_debs_reversioned=(
+  [panther-x2-npu]="npu.deb"
+  [linux-image]="kernel.deb"
+)
 declare -gA artifact_map_packages=(
   [panther-x2-npu]="panther-x2-npu-legacy-rockchip64"
   [linux-image]="linux-image-legacy-rockchip64"
 )
 PANTHER_INCLUDE_NPU_SUPPORT=yes
 PANTHER_NPU_PACKAGE_ID=panther-x2-npu
-PACKAGES_HASHED_STORAGE="$TMP/storage"
+DEB_STORAGE="$TMP/storage"
 SDCARD="$TMP/rootfs"
 BRANCH=legacy
 LINUXFAMILY=rockchip64
