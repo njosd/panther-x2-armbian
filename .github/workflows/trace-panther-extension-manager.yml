@@ -1,0 +1,205 @@
+name: Panther X2 — Extension Manager runtime trace
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version_mode:
+        description: "与 NB 一致的内核源码版本选择"
+        type: choice
+        required: true
+        default: latest
+        options:
+          - latest
+          - manual
+      kernel_version_number:
+        description: "仅 manual 使用：填写 6.1. 后面的数字"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-extension-manager-trace
+  cancel-in-progress: false
+
+jobs:
+  trace:
+    name: Capture native Extension Manager traces (A/B)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+      KERNEL_VERSION_MODE: ${{ inputs.kernel_version_mode || 'latest' }}
+      KERNEL_VERSION_NUMBER: ${{ inputs.kernel_version_number || '' }}
+
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Resolve the same immutable kernel source identity as NB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nb/resolve-kernel-source.sh \
+            "$KERNEL_VERSION_MODE" \
+            "$KERNEL_VERSION_NUMBER" \
+            "$RUNNER_TEMP/panther-kernel-resolver" \
+            "$RUNNER_TEMP/panther-kernel.env"
+          # shellcheck disable=SC1090
+          source "$RUNNER_TEMP/panther-kernel.env"
+          [[ "$kernel_source_commit" =~ ^[0-9a-f]{40}$ ]]
+          {
+            echo "PANTHER_KERNEL_COMMIT=$kernel_source_commit"
+            echo "PANTHER_KERNEL_VERSION=$kernel_version"
+          } >> "$GITHUB_ENV"
+          {
+            echo "Framework commit: $ARMBIAN_COMMIT"
+            echo "Kernel version: $kernel_version"
+            echo "Kernel commit: $kernel_source_commit"
+          } | tee "$GITHUB_WORKSPACE/trace-inputs.txt"
+
+      - name: Prepare two disposable pinned Framework checkouts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for profile in A B; do
+            dir="$GITHUB_WORKSPACE/armbian-trace-$profile"
+            git clone --filter=blob:none --no-checkout https://github.com/armbian/build.git "$dir"
+            git -C "$dir" checkout --detach "$ARMBIAN_COMMIT"
+            [[ "$(git -C "$dir" rev-parse HEAD)" == "$ARMBIAN_COMMIT" ]]
+
+            cp config/armbian/panther-x2.conf "$dir/config/boards/panther-x2.conf"
+            sed -i \
+              -e "s/__PANTHER_KERNEL_COMMIT__/$PANTHER_KERNEL_COMMIT/g" \
+              -e "s/__PANTHER_UBOOT_VARIANT__/jp_tvbox/g" \
+              -e "s/__PANTHER_INCLUDE_NPU_SUPPORT__/no/g" \
+              "$dir/config/boards/panther-x2.conf"
+
+            mkdir -p "$dir/userpatches/extensions"
+            install -m 0644 \
+              scripts/panther-x2-nb/armbian/panther-x2-eth0.sh \
+              "$dir/userpatches/extensions/panther-x2-eth0.sh"
+
+            git -C "$dir" apply --check \
+              "$GITHUB_WORKSPACE/research/armbian-extension-manager-trace-command.patch"
+            git -C "$dir" apply \
+              "$GITHUB_WORKSPACE/research/armbian-extension-manager-trace-command.patch"
+            bash -n "$dir/lib/functions/cli/commands.sh"
+
+            ! grep -Eq '__PANTHER_(KERNEL_COMMIT|UBOOT_VARIANT|INCLUDE_NPU_SUPPORT)__' \
+              "$dir/config/boards/panther-x2.conf"
+            grep -Fq "PANTHER_KERNEL_COMMIT=\"$PANTHER_KERNEL_COMMIT\"" \
+              "$dir/config/boards/panther-x2.conf"
+          done
+
+      - name: Build a small disposable trace container
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > "$RUNNER_TEMP/Dockerfile.panther-trace" <<'EOF'
+          FROM ubuntu:24.04
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+              bash ca-certificates curl git jq python3 python3-yaml \
+              bc rsync file gettext-base uuid-runtime util-linux gawk \
+              make dialog whiptail && \
+              rm -rf /var/lib/apt/lists/*
+          EOF
+          docker build --pull -f "$RUNNER_TEMP/Dockerfile.panther-trace" \
+            -t panther-extension-trace:ubuntu-24.04 "$RUNNER_TEMP"
+
+      - name: Run both profiles with container networking disabled
+        id: trace
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          run_profile() {
+            local profile="$1"
+            local args
+            if [[ "$profile" == "A" ]]; then
+              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes'
+            else
+              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes NETWORKING_STACK=none'
+            fi
+
+            set +e
+            docker run --rm --network none \
+              --volume "$GITHUB_WORKSPACE:/workspace" \
+              --workdir "/workspace/armbian-trace-$profile" \
+              panther-extension-trace:ubuntu-24.04 \
+              bash -lc "$args" \
+              > "$GITHUB_WORKSPACE/trace-$profile.log" 2>&1
+            local result=$?
+            set -e
+            echo "Profile $profile exit status: $result"
+            return "$result"
+          }
+
+          status_a=0
+          status_b=0
+          run_profile A || status_a=$?
+          run_profile B || status_b=$?
+
+          trace_a="$(find "$GITHUB_WORKSPACE/armbian-trace-A" -type f -path '*/panther-extension-trace/resolved-config.txt' -print -quit || true)"
+          trace_b="$(find "$GITHUB_WORKSPACE/armbian-trace-B" -type f -path '*/panther-extension-trace/resolved-config.txt' -print -quit || true)"
+
+          {
+            cat "$GITHUB_WORKSPACE/trace-inputs.txt"
+            echo "Profile A (NB default networking) exit: $status_a"
+            echo "Profile B (NETWORKING_STACK=none) exit: $status_b"
+            echo "Profile A trace: ${trace_a:-MISSING}"
+            echo "Profile B trace: ${trace_b:-MISSING}"
+            echo "Container network: none during both trace invocations"
+            echo "No kernel source fetch/build, U-Boot build, package build, rootfs or image build is requested."
+          } > "$GITHUB_WORKSPACE/trace-manifest.txt"
+
+          validate_trace() {
+            local profile="$1"
+            local config="$2"
+            local expected_network="$3"
+            local trace_dir
+            trace_dir="$(dirname "$config")"
+            test -s "$config"
+            test -s "$trace_dir/extension-manager-maps.bash"
+            grep -Fq 'initialize_extension_manager_counter=1' "$config"
+            grep -Eq "NETWORKING_STACK.*$expected_network" "$config"
+            find "$trace_dir/extension-manager-files" -type f -name 'hook_point_calls.txt' -print -quit | grep -q .
+          }
+
+          if [[ "$status_a" -eq 0 && -n "$trace_a" ]]; then
+            validate_trace A "$trace_a" 'network-manager' || status_a=1
+          else
+            status_a=1
+          fi
+          if [[ "$status_b" -eq 0 && -n "$trace_b" ]]; then
+            validate_trace B "$trace_b" 'none' || status_b=1
+          else
+            status_b=1
+          fi
+
+          {
+            echo "Final profile A validation: $status_a"
+            echo "Final profile B validation: $status_b"
+          } >> "$GITHUB_WORKSPACE/trace-manifest.txt"
+
+          [[ "$status_a" -eq 0 && "$status_b" -eq 0 ]]
+
+      - name: Upload Extension Manager traces and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-extension-manager-trace-${{ github.run_id }}
+          path: |
+            trace-inputs.txt
+            trace-manifest.txt
+            trace-A.log
+            trace-B.log
+            armbian-trace-A/output/panther-extension-trace/
+            armbian-trace-B/output/panther-extension-trace/
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 14
