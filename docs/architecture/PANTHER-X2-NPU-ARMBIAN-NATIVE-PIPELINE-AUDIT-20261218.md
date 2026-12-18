@@ -400,3 +400,30 @@ The next static run passed:
 The full-build workflow's resolver output checks now run in a separate step after the producer step. The static regression test explicitly rejects references to `steps.prepare.outputs.*` inside the producer step and requires the subsequent step to consume both outputs and compare the resolver checkout's HEAD.
 
 **Current gate status:** the corrected build workflow has passed the static validation gate. The successful Preflight Run #2 remains the only executed manual preflight. No full Armbian build, kernel/module compilation, Debian package build, image build, package lifecycle test, or hardware operation has been run. The full build still requires separate explicit authorization.
+
+
+### Armbian framework identity inside the native Docker build — 2026-12-18
+
+The failed build exposed two independent calls to `git -C "$SRC" rev-parse HEAD`: one in the NPU artifact-version callback and one in the NPU Debian package provenance callback. Removing only the first would have deferred the same failure until package creation.
+
+The pinned Armbian framework source at `3f3849bf50bfadff94d0d488eb968bdaf970dc72` was inspected, specifically `lib/functions/host/docker.sh`:
+
+- The Docker launcher explicitly bind-mounts the host `USERPATCHES_PATH` at `/armbian/userpatches` in the container.
+- The framework source tree is added to the Docker build context with `.git` excluded by default. A separate `DOCKER_PASS_GIT=yes` path is required to copy Git metadata into the image; this workflow does not set it.
+- Therefore the NPU extension and its staged input files are available inside the container, while relying on `$SRC/.git` is not valid for this workflow.
+
+Correction committed:
+- The host-side staging script obtains the already-checked-out Armbian framework HEAD and writes it to `userpatches/panther-x2-npu/armbian-framework-commit`.
+- This file is available in the container through Armbian's existing native userpatches bind mount; no custom Docker arguments, environment forwarding, or altered native build invocation are introduced.
+- The NPU artifact input digest now includes this identity file, so changing the pinned framework commit changes the NPU artifact version identity.
+- The Debian package provenance callback reads and validates the staged 40-character commit instead of querying `$SRC/.git`.
+- Static regression checks now require the staged identity to match the framework checkout HEAD in the staging fixture and reject the former `git -C "$SRC" rev-parse HEAD` dependency.
+
+Commits for this correction:
+- `21def20e`: stage the verified framework identity.
+- `a27607f0`: ensure the identity file is written as one line.
+- `47d9812b`: include framework identity in NPU artifact input hashing.
+- `07b93ddf`: use staged identity in package provenance.
+- `621c1416`: add static regression assertions.
+
+**Validation status:** source-level Docker mount behavior has been verified against the pinned Armbian source. The new static Actions run has not yet completed. No full Armbian build has been dispatched; no kernel/module compilation, Debian package creation, image creation, or hardware operation has occurred. The next required result is the static validation workflow, including the staging fixture.
