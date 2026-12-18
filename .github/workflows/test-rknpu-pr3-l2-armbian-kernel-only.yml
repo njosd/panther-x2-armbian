@@ -60,9 +60,6 @@ jobs:
             jp_tvbox \
             "$GITHUB_WORKSPACE/armbian-build/output/l2-manifest/BUILD-MANIFEST.txt"
 
-          test "${{ steps.prepare.outputs.kernel_source_commit }}" = "$KERNEL_COMMIT"
-          test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.194"
-
           # L2 is kernel-only; NPU image/package extensions are explicitly off.
           bash scripts/panther-x2-nb/prepare-npu-extension.sh \
             "$GITHUB_WORKSPACE/armbian-build" false
@@ -89,6 +86,16 @@ jobs:
             echo "L3 DTBO build: excluded"
             echo "NB workflow: not invoked or modified"
           } >> armbian-build/output/l2-manifest/BUILD-MANIFEST.txt
+
+      - name: Assert exact resolved kernel baseline
+        shell: bash
+        env:
+          RESOLVED_KERNEL_COMMIT: ${{ steps.prepare.outputs.kernel_source_commit }}
+          RESOLVED_KERNEL_VERSION: ${{ steps.prepare.outputs.kernel_version }}
+        run: |
+          set -Eeuo pipefail
+          test "$RESOLVED_KERNEL_COMMIT" = "$KERNEL_COMMIT"
+          test "$RESOLVED_KERNEL_VERSION" = "6.1.194"
 
       - name: Stage exact PR #3 driver source for Armbian hook
         shell: bash
