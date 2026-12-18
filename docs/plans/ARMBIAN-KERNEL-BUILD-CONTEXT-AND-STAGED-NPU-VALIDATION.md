@@ -1268,3 +1268,69 @@ Therefore the stage command must determine its extension policy **before** `prep
 - Whether `rkbin-tools` or another family extension must be loaded for any kernel-specific native operation.
 
 **Next validation:** in a disposable pinned Framework checkout, run only the native configuration preparation for the exact Panther NB parameter set with filesystem/network side-effect monitoring, capture the extension list and hook trace, and compare the result against the proposed stage allowlist. This is a build-host research test only; it does not touch the Panther device or trigger the production workflow.
+
+
+### 21.7 Hook ordering and execution semantics
+
+The pinned manager does not implement a simple "last extension wins" model.
+
+- It discovers hook points from functions named `<hook_point>__<implementation>`.
+- Implementations without a numeric prefix are normalized to sort prefix `500_`.
+- Implementations are sorted by the numeric/name key using general numeric sort, case-insensitive.
+- Every implementation for a hook point is invoked sequentially in that order.
+- Each invocation receives `EXTENSION`, `EXTENSION_DIR`, `EXTENSION_FILE`, `HOOK_ORDER`, and `HOOK_POINT_TOTAL_FUNCS`.
+- Because these functions execute in the same shell and may mutate globals, later implementations observe earlier mutations. A variable assignment can effectively overwrite an earlier value, but that is ordinary sequential shell behavior, not a manager-level last-wins policy.
+- A pre-existing function with the exact hook-point name causes the generated extension hook composition to be ignored with a warning; this is a conflict condition that the stage audit must detect.
+
+The resolved hook manifest must therefore preserve the ordered implementation list, not merely a set of hook names. Function implementation identity should include the source file digest and the normalized function name.
+
+### 21.8 Direct hook audit for the current Panther profile
+
+The following is based on the actual pinned Framework extension files and the current Panther extension files.
+
+| Extension | Hook(s) found | Effect if invoked during configuration / stage preparation | S1/S2/S3 relevance |
+|---|---|---|---|
+| `panther-x2-eth0` | `post_post_debootstrap_tweaks__panther_x2_eth0` | Writes a systemd .link file into the target rootfs; requires `SDCARD` | None; must not run in Resolve/S1/S2/S3 |
+| `panther-x2-npu` | `artifact_kernel_version_parts__...`, `artifact_kernel_extra_packages__...`, `pre_package_kernel_headers__...` | Artifact identity hook probes tools and hashes inputs; package hook mutates artifact package map; headers hook builds module/DTBO and Debian package using live kernel/install staging | None in `prep_conf_main_minimal_ni`; artifact identity hook belongs to artifact resolution, package build hook is L4/full-build packaging only |
+| `rkbin-tools` | `fetch_sources_tools__...`, `build_host_tools__...` | Fetches rkbin source; installs host executables under `/usr/local/bin` when its host-tool hook runs | Not a config hook; must not execute in Resolve/S1/S2/S3 |
+| `armbian-config` | `custom_apt_repo__...`, `post_armbian_repo_customize_image__...` | Writes target-rootfs APT source and installs package in chroot | Image/rootfs only; not S1/S2/S3 |
+| `uboot-binman-fix-pkg-resources` | `pre_config_uboot_target__...` | Edits U-Boot source `tools/binman/control.py` if legacy import exists | U-Boot preparation only; not S1/S2/S3 |
+| `uboot-fix-pylibfdt-swig` | `pre_config_uboot_target__...` | Edits U-Boot pylibfdt source files if old calls exist | U-Boot preparation only; not S1/S2/S3 |
+| `net-network-manager` | `extension_prepare_config__...`, `pre_install_kernel_debs__...` | Adds image packages during config; later changes target services/config files | Config hook is unrelated to kernel source/patch/config and should be excluded from a kernel-only resolver |
+| `net-chrony` | `extension_prepare_config__...` | Adds the chrony image package | Unrelated to S1/S2/S3 |
+
+Important distinctions:
+- The `rkbin-tools` extension is enabled by the RK35xx family, but its source fetch and host-tool installation are separate hooks. Merely sourcing its extension file and registering those hooks does not itself fetch or install rkbin.
+- The two U-Boot compatibility extensions define `pre_config_uboot_target` hooks. Their presence in the Extension Manager does not imply those hooks run during kernel-only stages.
+- `net-network-manager` and `net-chrony` are the only directly identified extensions in this profile that define `extension_prepare_config` implementations. They mutate image package configuration, not kernel build inputs.
+- `panther-x2-npu` has no `extension_prepare_config`, kernel config, kernel patch, kernel make, or source-copy hook in its current implementation.
+- `panther-x2-eth0` has no configuration or kernel hook; its only hook is a target-rootfs write during later image customization.
+
+### 21.9 Configuration-stage side effects and implications for a stage resolver
+
+For the current profile, `prep_conf_main_minimal_ni()` invokes the native `extension_prepare_config` hook after user_config. This runs the NetworkManager and Chrony package-list mutations. The current extension set does not show a Panther-specific S1/S2/S3 hook being executed at this point.
+
+There are still non-Extension side effects in the native configuration lifecycle:
+- `config_early_init()` changes the process umask to 002 and initializes configuration tracking.
+- `prep_conf_main_minimal_ni()` creates/uses Framework logging and extension-manager temporary directories.
+- `do_main_configuration()` changes process working directory to `${SRC}`, resolves output/cache paths, and can inspect host timezone and proxy environment.
+- If an APT proxy variable is present, the configuration code may perform a TCP reachability probe to that proxy and may unset proxy environment variables if the probe fails.
+- It derives host DNS information from resolver files.
+- The extension manager creates generated hook definitions and cleanup files under its temporary directory.
+- The native family and board configuration files are executable shell code; they are not declarative data.
+
+Therefore, even after excluding image-only extensions, native configuration preparation is not a pure, side-effect-free resolver. A safe stage adapter needs an explicit side-effect policy and a disposable workspace. For a kernel-only mode it should avoid enabling `net-network-manager` and `net-chrony` where possible, while preserving the native values required by the kernel path. It must also preserve the board/family hooks that resolve Panther's pinned kernel identity.
+
+### 21.10 Extension audit conclusion
+
+The source audit now establishes the direct hook inventory and ordering rules for the statically known Panther NB profile. It does **not** establish the complete recursive extension closure or actual runtime invocation trace; the Extension Manager trace is still required to close that gap.
+
+A practical next implementation experiment is now narrower:
+1. Create a disposable checkout of Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+2. Inject the current Panther board and userpatches files without changing their content.
+3. Run the exact NB configuration parameter set in an isolated runner/container, with no kernel source fetch/build command.
+4. Capture enabled extension file paths/digests, recursively enabled dependencies, defined hook functions, hook call order/source maps, environment/config deltas, filesystem writes, and outbound network attempts.
+5. Compare normal NB config preparation with a proposed kernel-stage profile that omits image-only extensions.
+6. Do not run `fetch_sources_tools`, `build_host_tools`, U-Boot preparation, `compile_kernel()`, artifact packaging, or any rootfs/image hook.
+
+This experiment is not yet run. No CI workflow, Framework code, production extension, driver source, or Panther device has been modified as part of this audit.
