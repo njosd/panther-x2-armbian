@@ -1575,3 +1575,10 @@ Confirmed by source content:
 - The handler naming convention documented above matches the CLI dispatch comments in this exact file.
 
 This improves confidence in patch context compatibility, but still does **not** establish `git apply --check` or Bash parser success. No CI workflow was added or triggered; the remaining executable validation is still pending.
+
+
+### 21.26 Isolated handler syntax check
+
+The latest patch and the exact pinned upstream `commands.sh` were fetched again. The newly added handler block was extracted from the patch and passed `bash -n` in the local analysis runtime (exit status 0).
+
+An attempted `git apply --check` against a small synthetic file containing the expected hunk context did not apply. That fixture did not reproduce the complete upstream file and its exact line layout, so this result is **not** evidence that the patch itself is invalid; equally, it cannot establish that the patch applies. Full-file `git apply --check` remains pending. No production checkout, workflow, CI run, or device was changed.
