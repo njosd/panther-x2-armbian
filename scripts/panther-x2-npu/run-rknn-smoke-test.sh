@@ -7,6 +7,10 @@ PREFIX="/usr/local/lib/panther-x2-rknn-runtime-2.5.0"
 [[ -s "$MODEL" ]] || { echo "Model file is missing or empty: $MODEL" >&2; exit 1; }
 [[ -s "$PREFIX/RUNTIME-MANIFEST.txt" ]] || { echo "RKNN Runtime v2.5.0 is not installed." >&2; exit 1; }
 
+# Verify both installed libraries and the header against the acquisition
+# manifest before compiling or executing anything.
+bash "$ROOT/acquire-rknn-runtime.sh" status
+
 bash "$ROOT/build-rknn-smoke-test.sh"
 BIN="$ROOT/rknn-api-smoke-test"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
