@@ -1,5 +1,12 @@
 # NPU 与 RKNN
 
+## 构建与验证流程标准（2026-12-18）
+
+- 当前统一依据：[Panther X2 CI 验证标准](../00-project/PANTHER-X2-CI-VERIFICATION-STANDARD.md)，尤其是第 9 节 RKNPU Armbian Extension / Kbuild 生命周期标准。
+- L1–L4 各阶段统一采用 Armbian 官方构建框架；L2 使用官方 Extension + 同次 kernel_work_dir 的 Kbuild build-only；L4 才负责正式 Debian 包交付及生命周期。DKMS 是可选机制，不是当前 Panther 路径的强制依赖。
+- 旧独立 headers 解包 / modules_prepare workflow 已标记为历史路径，不再作为正式 L2 验收入口。当前 PR #3 HEAD 的官方 L2 构建及成功产物导出尚待验证。
+
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
 ## 当前进度（2026-12-15）
