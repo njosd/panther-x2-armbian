@@ -16,8 +16,8 @@
 - [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收报告](docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)
 - [NA / Linux 6.1.193 TF 历史构建与硬件核查报告](docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)
 - [Panther X2 硬件与启动设备基准（含 Linux/U-Boot MMC 编号、eMMC/TF 分区及 U-Boot ext4 读取实测）](docs/hardware/PANTHER-X2-HARDWARE-INVENTORY.md)
-- 当前构建工作流：`.github/workflows/build-panther-x2-nb.yml`（NB）；NA workflow 保留为历史/参考。
-- 当前构建脚本：`scripts/panther-x2-nb/`
+- NB 基础软件包构建实现：`.github/workflows/build-panther-x2-nb.yml` 与 `scripts/panther-x2-nb/`；它不是 NC 正式入口。
+- NB / NC 职责、L1–L4 分段复用和唯一执行顺序以 [执行控制计划](docs/00-project/EXECUTION-CONTROL-PLAN.md) 为准。
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 - Kernel：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
 - 实际 kernel release：`6.1.194-legacy-rockchip64`
@@ -25,9 +25,9 @@
 - 主 Etcher Artifact：`16656182204`
 - 当前实机验证介质：eMMC，6.1.194 已成功启动；旧系统数据状态未验证。
 
-## NC 构建与交付模型
+## NB / NC 构建与交付模型
 
-- [NC：NB 扩展构建与三种交付形式](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NPU 默认关闭；开启后支持基础镜像与 NPU 包分离交付，或将两者封装为一个整合下载包。该文档是已确认的目标规格，workflow 与 NPU 包流程尚待实现。
+- [NB / NC 构建模型](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NB 独立完成 Linux 6.1.y 基础软件包原生构建与打包验证；NC 在此基础上集成 NPU，并通过 L1–L4 阶段复用完成原生 Debian 包及整体/分包交付。NC 正式入口和完整端到端流程尚待实现。
 
 - [Armbian 真实内核源码快照研究（2026-12-18）](docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成 Git 跨 Job S1/S2 已验证；真实 NB #44 / 6.1.194 源码 S1/S2 workflow 已建立，待运行。
 
