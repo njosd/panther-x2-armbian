@@ -156,7 +156,7 @@ function panther_x2_npu_package_callback() {
 
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
-  npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
+  npu_framework_commit="${PANTHER_NPU_ARMBIAN_FRAMEWORK_COMMIT:?Pinned Armbian framework identity is unavailable}"
 
   install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir" "$npu_dtb_dir" "$npu_doc_dir"
   install -m 0644 "$npu_module_source" "${npu_module_dir}/rknpu.ko"
