@@ -55,6 +55,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           bash -n scripts/panther-x2-npu/*.sh
+          python3 -m py_compile scripts/panther-x2-npu/convert-mobilenetv2-int8.py
           bash -n scripts/panther-x2-npu/armbian/*.sh
           bash -n tests/panther-x2-npu/*.sh
           grep -Fq 'post_post_debootstrap_tweaks__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
@@ -69,6 +70,9 @@ jobs:
           grep -Fq 'rknn_inputs_set' scripts/panther-x2-npu/rknn-api-smoke-test.c
           grep -Fq 'rknn_run' scripts/panther-x2-npu/rknn-api-smoke-test.c
           grep -Fq 'rknn_outputs_get' scripts/panther-x2-npu/rknn-api-smoke-test.c
+          grep -Fq 'c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5' scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh
+          grep -Fq 'do_quantization=True' scripts/panther-x2-npu/convert-mobilenetv2-int8.py
+          grep -Fq 'target_platform="rk3566"' scripts/panther-x2-npu/convert-mobilenetv2-int8.py
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
           bash tests/panther-x2-npu/test-runtime-helper-static.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
