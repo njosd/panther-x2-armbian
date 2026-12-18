@@ -1,7 +1,7 @@
 # Panther X2 Armbian 真实内核源码快照研究（2026-12-18）
 
 更新日期：2026-12-18  
-状态：**合成仓库 S1/S2 已验证；真实 Panther 6.1.194 源码 S1/S2 workflow 已建立，等待 Actions 实际运行。**  
+状态：**真实 Panther 6.1.194 源码 S1/S2 均已通过独立 Runner Actions 验收（Run #50240498282）；进入补丁阶段前的验收门已关闭。**  
 范围：仅 GitHub Actions 临时 Runner；不修改 Panther 实机、生产 NB workflow、内核配置、DTS、驱动或网络服务。
 
 ## 1. 目标与边界
@@ -109,3 +109,47 @@ GitHub API 报告该源码仓库大小约 354,434 KB；采用 `blob:none` 是为
 - 不修改 `.github/workflows/build-panther-x2-nb.yml`、NB #44 生产输入或当前生产 kernel pin。
 - 不重复已经通过的合成 Git Full/Shallow 测试。
 - 当前结论只覆盖源码 Git 元数据快照和原生 checkout，不代表真实 Armbian kernel build 或 NPU 模块 ABI 已验证。
+
+
+## 9. 真实源码 S1/S2 Actions 实际验收（2026-12-18）
+
+**总结果：PASS。** GitHub Actions Run [#50240498282](https://github.com/njosd/panther-x2-armbian/actions/runs/50240498282) 在 `main` 分支由 `workflow_dispatch` 触发，run conclusion 为 `success`。本次运行对应仓库 HEAD `f345e3ee9e4356f05a36cfc80ca77a62183c220f`。
+
+### S1 — 真实源码准备与快照导出：PASS
+
+- Job：`154951697598`，所有步骤 success。
+- 使用 NB #44 固定源码源 `https://github.com/unifreq/linux-6.1.y.git`。
+- 真实源码 commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`；Makefile version：`6.1.194`。
+- 克隆形态：完整历史（`shallow=false`）+ `partial_filter=blob:none`。
+- 目标 commit 历史提交数：694；目标 commit 文件 blob 数：79,130。
+- S1 日志明确输出 `REAL_SOURCE_S1_PASS`。
+- 上传 Artifact：`panther-real-kernel-source-snapshot-s1`，ID `17200858421`，大小 264,448,910 bytes。
+- Artifact ZIP SHA-256：`1f4cba837498c209c2170afef2ca38809f1e042758417d2486cea974bc8c07d1`。
+
+### S2 — 独立 Runner 恢复与离线原生 checkout：PASS
+
+- Job：`154952167683`，所有步骤 success。
+- S2 使用独立 Runner（与 S1 不同云区域/执行环境），成功下载 S1 Artifact。
+- 下载后 ZIP SHA-256 与 S1 上传摘要完全一致：`1f4cba837498c209c2170afef2ca38809f1e042758417d2486cea974bc8c07d1`。
+- 固定 Armbian Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+- S2 日志明确输出 `REAL_SOURCE_S2_PASS`，恢复后源码 commit、版本、partial-clone 状态、79,130 个目标 blob 与 S1 一致。
+- S2 上传验证清单 Artifact：`panther-real-kernel-source-snapshot-s2-validation`，ID `17201588247`，大小 342 bytes；ZIP SHA-256：`c7ebfb6db2686c0fcbeec1398dbb08681d028e6a73aa5b31a494d0a091686689`。
+
+### 验收判定
+
+| 验收项 | 结果 |
+|---|---|
+| 真实 NB #44 Panther 6.1.194 源码，而非合成仓库 | PASS |
+| S1 完整历史 + blob:none 真实缓存形态 | PASS |
+| 固定 commit / Makefile version / 目标文件 blob 完整性 | PASS |
+| S1 快照 Artifact 上传 | PASS |
+| 独立 Runner 下载与 ZIP digest 一致 | PASS |
+| S2 无网络补齐前提下恢复并调用 Armbian 原生 checkout | PASS |
+| S2 验证清单上传 | PASS |
+| 内核编译 / patch stack 执行 | NOT RUN（符合本阶段边界） |
+
+**阶段结论：真实源码 S1/S2 已通过。** 此结果关闭“真实源码跨 Job 快照与原生 checkout”门禁；它不代表补丁已应用、patch stack 已验证、内核已编译或 NPU 模块 ABI 已验收。当前无需重跑合成 Git 测试或本次 S1/S2。
+
+### 下一步边界
+
+进入补丁阶段前，先以本次固定的源码 commit `617de09a...`、NB #44 身份和 Framework commit 为输入，逐项审查并执行真实补丁前置 Hook 的可移植性与副作用：`kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`。每个 Hook 独立核对输入、输出、清理范围、patch 顺序及可重复性；通过后再设计补丁后源码快照。**本次 PASS 不授权启动 kernel build，也不授权实机操作。**
