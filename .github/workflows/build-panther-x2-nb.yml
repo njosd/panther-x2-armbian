@@ -57,6 +57,7 @@ on:
   push:
     branches:
       - main
+      - validation/rknpu-pr3-native-6.1.194-20261218
     paths:
       - ".github/workflows/build-panther-x2-nb.yml"
       - "config/armbian/**"
@@ -75,12 +76,12 @@ concurrency:
 env:
   KERNEL_SOURCE_LABEL: ${{ inputs.kernel_source || '通用 Linux 6.1.y — https://github.com/unifreq/linux-6.1.y' }}
   KERNEL_SOURCE: "https://github.com/unifreq/linux-6.1.y"
-  KERNEL_VERSION_MODE: ${{ inputs.kernel_version_mode == '手动指定版本' && 'manual' || 'latest' }}
-  KERNEL_VERSION_NUMBER: ${{ inputs.kernel_version_number || '' }}
+  KERNEL_VERSION_MODE: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'manual' || (inputs.kernel_version_mode == '手动指定版本' && 'manual' || 'latest') }}
+  KERNEL_VERSION_NUMBER: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && '194' || (inputs.kernel_version_number || '') }}
   DTS_CHOICE: ${{ inputs.dts_choice == '使用 Panther X2 DTS A 版' && 'a_version' || 'kernel_default' }}
   UBOOT_VARIANT: ${{ inputs.uboot_choice == '116 U-Boot' && 'uboot_116' || 'jp_tvbox' }}
-  INCLUDE_NPU_SUPPORT: ${{ inputs.include_npu_support || false }}
-  NPU_DELIVERY_MODE: ${{ inputs.npu_delivery_mode || 'separate' }}
+  INCLUDE_NPU_SUPPORT: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'true' || (inputs.include_npu_support || false) }}
+  NPU_DELIVERY_MODE: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'separate' || (inputs.npu_delivery_mode || 'separate') }}
   ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
 
 jobs:
@@ -129,7 +130,7 @@ jobs:
       # Keep production NPU builds fail-closed until the full NC package and
       # delivery path has passed a dedicated build validation.
       - name: Guard incomplete NPU package pipeline
-        if: env.INCLUDE_NPU_SUPPORT == 'true'
+        if: env.INCLUDE_NPU_SUPPORT == 'true' && github.ref != 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218'
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -187,6 +188,18 @@ jobs:
             "$GITHUB_WORKSPACE/armbian-build" \
             "$INCLUDE_NPU_SUPPORT"
 
+      - name: Assert exact PR3 validation inputs
+        if: github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$INCLUDE_NPU_SUPPORT" = "true"
+          test "$KERNEL_VERSION_MODE" = "manual"
+          test "$KERNEL_VERSION_NUMBER" = "194"
+          test "$PANTHER_KERNEL_VERSION" = "6.1.194"
+          test "$PANTHER_KERNEL_COMMIT" = "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+          grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="c8209d42f7d35ffda13980ac871acce70d01db3c"' scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
         shell: bash
@@ -201,6 +214,37 @@ jobs:
             KERNEL_CONFIGURE=no \
             UBOOT_CONFIGURE=no \
             COMPRESS_OUTPUTIMAGE=sha,img,xz
+
+      - name: Verify exact PR3 NPU package output
+        if: success() && github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218'
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mapfile -t packages < <(find output/debs -maxdepth 1 -type f -name 'panther-x2-npu-legacy-rockchip64_*.deb' -print)
+          test "${#packages[@]}" -eq 1
+          package="${packages[0]}"
+          test "$(dpkg-deb -f "$package" Package)" = "panther-x2-npu-legacy-rockchip64"
+          test "$(dpkg-deb -f "$package" Architecture)" = "arm64"
+          extract="$RUNNER_TEMP/pr3-npu-package"
+          mkdir -p "$extract"
+          dpkg-deb -x "$package" "$extract"
+          provenance="$extract/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+          test -s "$provenance"
+          grep -Fqx 'RKNPU source commit: c8209d42f7d35ffda13980ac871acce70d01db3c' "$provenance"
+          grep -Fqx 'Kernel source commit: 617de09a01778f2dd32faab2a3dc2630bded7eeb' "$provenance"
+          grep -Fqx 'Kernel release: 6.1.194-legacy-rockchip64' "$provenance"
+          module="$extract/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko"
+          test -s "$module"
+          test "$(modinfo -F version "$module")" = "0.9.8"
+          test "$(modinfo -F vermagic "$module" | cut -d' ' -f1)" = "6.1.194-legacy-rockchip64"
+          {
+            echo "RKNPU Debian package: $(basename "$package")"
+            echo "RKNPU Debian package SHA256: $(sha256sum "$package" | cut -d' ' -f1)"
+            echo "RKNPU module SHA256: $(sha256sum "$module" | cut -d' ' -f1)"
+            echo "RKNPU source commit: c8209d42f7d35ffda13980ac871acce70d01db3c"
+            echo "Target kernel: 6.1.194-legacy-rockchip64"
+          } | tee output/nb-manifest/PR3-RKNPU-VALIDATION.txt
 
       - name: Finalize build provenance and checksums
         working-directory: armbian-build
@@ -227,7 +271,7 @@ jobs:
           find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
 
       - name: Upload flashable compressed image
-        if: success()
+        if: success() && github.ref != 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218'
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
@@ -236,6 +280,7 @@ jobs:
             armbian-build/output/images/*.img.xz.sha
             armbian-build/output/images/*.img.txt
             armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/nb-manifest/PR3-RKNPU-VALIDATION.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
