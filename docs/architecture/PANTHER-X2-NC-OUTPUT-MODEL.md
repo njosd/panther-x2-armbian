@@ -140,15 +140,15 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 6. **交付组织：** separate 发布独立产物；bundle 只封装已验证产物，不重建上游阶段。
 7. **实机验证：** 另行计划并取得具体操作授权后执行。
 
-## 7. 当前状态
+## 7. 当前状态（2026-12-18 口径）
 
-- **已确认：** NB 是唯一基础镜像构建主线；NC 只增加可选 NPU 附加构建。
-- **已确认：** 三种交付形式为“基础镜像”“基础镜像 + NPU 包（分离）”“一个整合压缩包（内部仍含两个独立产物）”。
-- **已确认：** NPU 选项默认关闭；关闭时 NB 行为不变。
-- **已确认：** 不采用 `armbian-install` 将 TF 系统整体迁移到 eMMC。
-- **已实现（第一步）：** NB workflow 已增加 `include_npu_support`（默认 `false`）与 `npu_delivery_mode`（`separate` / `bundle`）两个手动触发输入；NPU 选项开启时目前会 fail-closed 停止，避免误用独立审计 workflow 的固定版本模块。
-- **待实现：** 从同一次 Armbian-native NB 构建中导出最终 `.config`、`Module.symvers`、kernel release / ABI provenance，并让 RKNPU 包流程消费这些材料；随后实现 NPU Debian 包、分离/整合 artifact 发布。
-- **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
+- **NB 职责：** 独立完成 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证；现有 NB #44 / 6.1.194 证据是基础基线，不自动代表所有 ABI 导出与软件包复用接口均已验收。
+- **NC 职责：** 在 NB 已验证能力上集成 RKNPU，并通过同一套 NC 构建实现中的 L1–L4 阶段完成审查、模块编译、平台集成、原生 Debian 打包和交付。
+- **交付形式：** 基础交付、NPU 分包交付、整体封装交付；整体封装只组织已验证产物，不重新构建上游阶段。
+- **已完成的局部证据：** 三层 DTBO / base DTB 组合、NPU staging、package callback harness 等按各自精确输入引用；它们不等于 NC 正式 Armbian 端到端构建和最终包交付通过。
+- **待实现/验证：** NC 正式入口、L1–L4 阶段截断与 Hash 复用、NPU-enabled Armbian 原生端到端打包、完整 separate/bundle 发布闭环。
+- **Runtime：** RKNN Runtime 独立管理；版本、来源、兼容性、许可和推理验证仍需单独闭合。
+- **设备安全：** 不采用 `armbian-install` 将 TF 系统整体迁移到 eMMC；设备端安装、模块加载和 Overlay 应用均需单独授权。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
 
 ## 7. NC 构建入口与 Armbian 原生构建集成边界
