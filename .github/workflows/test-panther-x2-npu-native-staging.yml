@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-npu/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
@@ -68,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); puts "workflow YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
 
       - name: Confirm no long build or hardware action is part of this validation
         shell: bash
