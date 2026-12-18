@@ -11,7 +11,9 @@ test -s "$KERNEL_HEADERS_ROOT/.config"
 test -s "$KERNEL_HEADERS_ROOT/Module.symvers"
 test -s "$BASE_DTB"
 
-work_dir="$(mktemp -d)"
+work_base="${GITHUB_WORKSPACE:-${TMPDIR:-/tmp}}"
+mkdir -p "$work_base"
+work_dir="$(mktemp -d "$work_base/.npu-full-hook.XXXXXX")"
 cleanup() {
   if [[ -d "$work_dir" ]]; then
     sudo rm -rf "$work_dir" 2>/dev/null || rm -rf "$work_dir"
