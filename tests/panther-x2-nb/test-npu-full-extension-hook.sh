@@ -12,7 +12,12 @@ test -s "$KERNEL_HEADERS_ROOT/Module.symvers"
 test -s "$BASE_DTB"
 
 work_dir="$(mktemp -d)"
-trap 'rm -rf "$work_dir"' EXIT
+cleanup() {
+  if [[ -d "$work_dir" ]]; then
+    sudo rm -rf "$work_dir" 2>/dev/null || rm -rf "$work_dir"
+  fi
+}
+trap cleanup EXIT
 
 export SRC="$FRAMEWORK_ROOT"
 export USERPATCHES_PATH="$work_dir/userpatches"
@@ -85,7 +90,66 @@ test -s "$work_dir/extracted/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-bas
 test -s "$work_dir/extracted/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
 test -s "$work_dir/extracted/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
 
+# Exercise the generated package through real dpkg install/remove in a disposable
+# chroot root. Only /bin/sh and depmod are copied into the root; no target device
+# or host package database is touched. The installed module is indexed by the
+# real depmod binary during postinst and removed from the index during postrm.
+dpkg_root="$work_dir/dpkg-root"
+kernel_release="6.1.194-legacy-rockchip64"
+mkdir -p "$dpkg_root"/{var/lib/dpkg,bin,sbin,dev,etc/depmod.d,lib/modules/"$kernel_release"}
+touch "$dpkg_root/var/lib/dpkg/status" "$dpkg_root/dev/null"
+chmod 0666 "$dpkg_root/dev/null"
+
+copy_binary_runtime() {
+  local source_binary="$1"
+  local target_path="$2"
+  local resolved library
+  resolved="$(readlink -f "$source_binary")"
+  install -D -m 0755 "$resolved" "$dpkg_root/$target_path"
+  while IFS= read -r library; do
+    [[ -n "$library" && -e "$library" ]] || continue
+    install -D -m 0644 "$library" "$dpkg_root$library"
+  done < <(ldd "$resolved" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\\//) print $i }' | sort -u)
+}
+
+copy_binary_runtime "$(command -v sh)" bin/sh
+copy_binary_runtime "$(command -v depmod)" sbin/depmod
+
+# Satisfy the exact kernel-image dependency with a harmless metadata package.
+# It creates only the module-index directory; no kernel files are installed.
+dummy_kernel="$work_dir/dummy-kernel"
+mkdir -p "$dummy_kernel/DEBIAN" "$dummy_kernel/lib/modules/$kernel_release"
+cat > "$dummy_kernel/DEBIAN/control" <<EOF
+Package: linux-image-legacy-rockchip64
+Version: 26.11.0-trunk
+Architecture: all
+Section: kernel
+Priority: optional
+Maintainer: Panther X2 CI <npu-test@example.invalid>
+Description: Disposable dependency fixture for Panther X2 NPU package lifecycle test
+EOF
+: > "$dummy_kernel/lib/modules/$kernel_release/modules.order"
+: > "$dummy_kernel/lib/modules/$kernel_release/modules.builtin"
+dpkg-deb --build --root-owner-group "$dummy_kernel" "$work_dir/dummy-kernel.deb" >/dev/null
+
+sudo dpkg --root="$dpkg_root" --install "$work_dir/dummy-kernel.deb"
+sudo dpkg --root="$dpkg_root" --force-architecture --install "$NPU_TEST_PACKAGE"
+
+installed_module="$dpkg_root/lib/modules/$kernel_release/updates/rknpu.ko"
+installed_modules_dep="$dpkg_root/lib/modules/$kernel_release/modules.dep"
+test -s "$installed_module"
+test -s "$installed_modules_dep"
+grep -Fq "updates/rknpu.ko:" "$installed_modules_dep"
+echo "Disposable dpkg install + real depmod indexing passed."
+
+sudo dpkg --root="$dpkg_root" --force-architecture --remove "$package_name"
+test ! -e "$installed_module"
+test -s "$installed_modules_dep"
+! grep -Fq "updates/rknpu.ko" "$installed_modules_dep"
+echo "Disposable dpkg remove + real depmod cleanup passed."
+
 echo "Panther X2 NPU full extension-hook build passed."
+echo "Panther X2 NPU disposable dpkg install/remove lifecycle passed."
 echo "Artifact version input digest: ${artifact_version_parts[N]}"
 echo "Package SHA256: $(sha256sum "$NPU_TEST_PACKAGE" | cut -d' ' -f1)"
 dpkg-deb -f "$NPU_TEST_PACKAGE" Package Version Architecture Depends
