@@ -196,6 +196,8 @@ jobs:
           test "$INCLUDE_NPU_SUPPORT" = "true"
           test "$DTS_CHOICE" = "a_version"
           test "$PANTHER_DTS_CHOICE" = "a_version"
+          grep -Fqx 'DTS choice: a_version' armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          grep -Fqx 'DTS source blob SHA1: 5d0ce802558c20ee5d142197a4cb24313bd8277d' armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
           test "$KERNEL_VERSION_MODE" = "manual"
           test "$KERNEL_VERSION_NUMBER" = "194"
           test "$PANTHER_KERNEL_VERSION" = "6.1.194"
@@ -238,6 +240,14 @@ jobs:
           grep -Fqx 'Kernel release: 6.1.194-legacy-rockchip64' "$provenance"
           module="$extract/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko"
           test -s "$module"
+          overlay_dir="$extract/usr/lib/panther-x2-npu/overlays"
+          merged_dtb="$extract/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$overlay_dir/00-rk3566-rknpu-base.dtbo"
+          test -s "$overlay_dir/10-rk3566-rknpu-iommu.dtbo"
+          test -s "$overlay_dir/20-rk3566-rknpu-opp.dtbo"
+          test -s "$overlay_dir/OVERLAY-ORDER.txt"
+          test -s "$merged_dtb"
+          grep -Fqx 'IOMMU and OPP/Devfreq are part of the default set.' "$extract/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt"
           test "$(modinfo -F version "$module")" = "0.9.8"
           test "$(modinfo -F vermagic "$module" | cut -d' ' -f1)" = "6.1.194-legacy-rockchip64"
           {
