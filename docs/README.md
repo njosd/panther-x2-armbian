@@ -1,6 +1,6 @@
 # 文档总索引
 
-> **当前实机平台项目：项目 C（NB #44 / Linux 6.1.194）。跨仓库 RKNPU 驱动 PR #3 验证/合并工作另按 [执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md) 管理，当前优先完成 L2 CI，再推进 PR #3 合并；整体打包与实机验证排在其后。** 项目 A/B 均已关闭归档。
+> **当前执行主线：NB 独立完成 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证；随后 NC 在 NB 已验证能力上集成 NPU，并按 L1–L4 分段复用完成原生打包与整体/分包交付。** 唯一阶段顺序见 [执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)。项目 A/B 均已关闭归档。
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
@@ -9,10 +9,10 @@
 - [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收（2026-12-12）](reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)：Armbian-native NB 构建、Etcher 写入、eMMC 启动、板型识别、根分区、内存及 DHCPv4 结果。
 - [NA / Linux 6.1.193 构建与 TF 实机核查（2026-12-11，历史）](reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)：保留此前 NA 流程的构建与硬件记录，不代表当前 eMMC 状态。
 
-## 当前执行控制与 RKNPU PR #3 主线
+## 当前执行控制与 NB / NC 主线
 
-- [Panther X2 构建与 RKNPU 项目执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)：固定当前优先级为 RKNPU PR #3 L2 CI → PR #3 合并 → 整体 Armbian 打包 → 单独授权的实机验证。每轮按当前阶段执行，不擅自扩展或跳阶段。
-- [PR #3 Linux 6.1.194 L2 验证记录](00-project/PR3-L2-6.1.194-VALIDATION.md)：修正后的手动 L2 workflow 已静态回读，尚待新的实际运行；旧尝试止于 modules_prepare，未进入外部模块编译。
+- [Panther X2 NB / NC 构建与分段验证执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)：NB 基础软件包原生构建验证 → NC-L1 → NC-L2 → NC-L3 → NC-L4 → 单独授权的实机验证。每轮只推进当前阶段，复用未变化的上游产物。
+- [PR #3 Linux 6.1.194 L2 验证记录](00-project/PR3-L2-6.1.194-VALIDATION.md)：独立 workflow 的历史/辅助验证记录，不是 NC-L2 最终生产实现。
 
 ## Armbian 内核源码快照研究（当前）
 
