@@ -28,8 +28,7 @@ chmod 0755 "$TMP/userpatches/panther-x2-npu/build-rknn-smoke-test.sh" "$TMP/user
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$TMP/userpatches/panther-x2-npu/prepare-mobilenetv2-int8.sh"
 printf '%s\n' '# model converter fixture' > "$TMP/userpatches/panther-x2-npu/convert-mobilenetv2-int8.py"
 chmod 0755 "$TMP/userpatches/panther-x2-npu/prepare-mobilenetv2-int8.sh"
-printf 'same-build NPU package fixture\n' > "$TMP/storage/npu.deb"
-printf 'same-build kernel package fixture\n' > "$TMP/storage/kernel.deb"
+printf 'same-build NPU package fixture\n' > "$TMP/source/output/npu-manifest/panther-x2-npu-same-build.deb"
 
 cat > "$TMP/bin/dpkg-deb" <<'EOF'
 #!/usr/bin/env bash
@@ -43,6 +42,7 @@ case "$file" in
       Package) echo panther-x2-npu-legacy-rockchip64 ;;
       Version) echo 26.12.0-test195 ;;
       Architecture) echo arm64 ;;
+      Depends) echo "linux-image-legacy-rockchip64 (= 26.12.0-test195)" ;;
       *) exit 2 ;;
     esac
     ;;
