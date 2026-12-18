@@ -8,7 +8,7 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   local expected_driver_commit="c8209d42f7d35ffda13980ac871acce70d01db3c"
   local expected_kernel_commit="617de09a01778f2dd32faab2a3dc2630bded7eeb"
   local expected_kernel_release="6.1.194-legacy-rockchip64"
-  local driver_dir="${SRC}/userpatches/panther-x2-rknpu-module"
+  local driver_dir="${USERPATCHES_PATH}/panther-x2-rknpu-module"
   local evidence_dir="${SRC}/output/rknpu-pr3-l2"
   local actual_release=""
 
@@ -27,6 +27,9 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   [[ "$(git -C "$driver_dir" rev-parse HEAD)" == "$expected_driver_commit" ]] || exit_with_error "PR #3 driver checkout is not the exact pinned commit"
   git -C "$driver_dir" diff --quiet || exit_with_error "PR #3 driver working tree is modified"
   git -C "$driver_dir" diff --cached --quiet || exit_with_error "PR #3 driver index is modified"
+  [[ -z "$(git -C "$driver_dir" status --porcelain)" ]] || exit_with_error "PR #3 driver checkout contains untracked or modified files"
+  [[ "$(git -C "$driver_dir" remote get-url origin)" == "https://github.com/njosd/rknpu-module.git" ]] || exit_with_error "PR #3 driver remote URL mismatch"
+  [[ "$(git -C "${kernel_work_dir}" rev-parse HEAD)" == "$expected_kernel_commit" ]] || exit_with_error "Armbian Kbuild source checkout does not match the pinned kernel commit"
   git -C "$driver_dir" diff --check || exit_with_error "PR #3 driver source has whitespace errors"
 
   mkdir -p "$evidence_dir"
@@ -56,6 +59,9 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   # framework's host environment; do not reconstruct these flags here.
   set -o pipefail
   run_kernel_make_long_running "M=$driver_dir" modules 2>&1 | tee "$evidence_dir/module-build.log"
+  if grep -E "WARNING: modpost:|ERROR: modpost:" "$evidence_dir/module-build.log"; then
+    exit_with_error "RKNPU external module emitted modpost warnings or errors"
+  fi
 
   local module="$driver_dir/rknpu.ko"
   [[ -s "$module" ]] || exit_with_error "External Kbuild completed without producing rknpu.ko"
