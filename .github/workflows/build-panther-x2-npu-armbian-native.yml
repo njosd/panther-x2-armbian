@@ -128,6 +128,10 @@ jobs:
             "$GITHUB_WORKSPACE/armbian-build" true
           grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' armbian-build/config/boards/panther-x2.conf
           test -s armbian-build/userpatches/extensions/panther-x2-npu.sh
+          test -x armbian-build/userpatches/panther-x2-npu/acquire-rknn-runtime.sh
+          test -s armbian-build/userpatches/panther-x2-npu/rknn-api-smoke-test.c
+          test -x armbian-build/userpatches/panther-x2-npu/build-rknn-smoke-test.sh
+          test -x armbian-build/userpatches/panther-x2-npu/run-rknn-smoke-test.sh
 
       - name: Build image and packages with Armbian native compile.sh
         working-directory: armbian-build
@@ -285,6 +289,14 @@ jobs:
           test -x "$staged_npu_dir/acquire-rknn-runtime.sh"
           bash -n "$staged_npu_dir/acquire-rknn-runtime.sh"
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/acquire-rknn-runtime.sh" "$staged_npu_dir/acquire-rknn-runtime.sh"
+          test -s "$staged_npu_dir/rknn-api-smoke-test.c"
+          test -x "$staged_npu_dir/build-rknn-smoke-test.sh"
+          test -x "$staged_npu_dir/run-rknn-smoke-test.sh"
+          bash -n "$staged_npu_dir/build-rknn-smoke-test.sh"
+          bash -n "$staged_npu_dir/run-rknn-smoke-test.sh"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/rknn-api-smoke-test.c" "$staged_npu_dir/rknn-api-smoke-test.c"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/build-rknn-smoke-test.sh" "$staged_npu_dir/build-rknn-smoke-test.sh"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/run-rknn-smoke-test.sh" "$staged_npu_dir/run-rknn-smoke-test.sh"
           grep -Fq 'NOT' "$staged_npu_dir/README.txt"
           staged_npu_sha="$(sha256sum "$staged_npu_deb" | cut -d' ' -f1)"
           uploaded_npu_sha="$(sha256sum "$npu_package" | cut -d' ' -f1)"
