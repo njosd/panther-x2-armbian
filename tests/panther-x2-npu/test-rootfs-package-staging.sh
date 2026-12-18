@@ -46,14 +46,6 @@ case "$file" in
       *) exit 2 ;;
     esac
     ;;
-  */kernel.deb)
-    case "$field" in
-      Package) echo linux-image-legacy-rockchip64 ;;
-      Version) echo 26.12.0-test195 ;;
-      Architecture) echo arm64 ;;
-      *) exit 2 ;;
-    esac
-    ;;
   *) exit 3 ;;
 esac
 EOF
@@ -64,17 +56,8 @@ export PATH
 # Source the real extension and provide the Armbian globals used by its hook.
 # shellcheck disable=SC1090
 source "$EXTENSION"
-declare -gA artifact_map_debs=(
-  [panther-x2-npu]="npu.deb"
-  [linux-image]="kernel.deb"
-)
-declare -gA artifact_map_debs_reversioned=(
-  [panther-x2-npu]="npu.deb"
-  [linux-image]="kernel.deb"
-)
 declare -gA artifact_map_packages=(
   [panther-x2-npu]="panther-x2-npu-legacy-rockchip64"
-  [linux-image]="linux-image-legacy-rockchip64"
 )
 PANTHER_INCLUDE_NPU_SUPPORT=yes
 # PANTHER_NPU_PACKAGE_ID is readonly and is defined by the sourced extension.
