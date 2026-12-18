@@ -778,3 +778,52 @@ Sources:
 - https://github.com/airockchip/rknn_model_zoo/commit/837db8e992815ff8647eadb709f07067f4bc3a71
 - https://github.com/airockchip/rknn_model_zoo/blob/v2.5.0/README.md
 - https://github.com/airockchip/rknn_model_zoo/blob/v2.5.0/docs/Compilation_Environment_Setup_Guide.md
+
+
+### Test-only TF image packaging preflight — 2026-12-18
+
+This is a preflight proposal for an isolated Runtime compatibility test, not authorization to build, flash, or boot the image. The prior user constraint requires checklist review before formal packaging/flashing.
+
+**Recommended controlled baseline**
+
+Use the exact NB #44 Armbian image and matching 6.1.194 driver artifacts, rather than mixing the new 6.1.195 module evidence into a 6.1.194 root filesystem. This deliberately holds the kernel/driver/DT baseline constant with the historical Panther X2 Runtime 2.3.2 failure; the candidate userspace Runtime is the variable under test.
+
+| Input | Immutable source | Identity |
+|---|---|---|
+| Base TF image | NB #44 run 49060568694, artifact 16656182204 | artifact ZIP SHA256 `3b6d247363cd3b8e2f3d76d04d2dfe2ecebb8d13804984262e53a35e8023b88c`; NB #44 succeeded |
+| Kernel headers / build sidecars | NB #44 run 49060568694, artifact 16656840085 | artifact ZIP SHA256 `40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461` |
+| NPU merged DTB | overlay audit run 49191292280, artifact 16708645723 | artifact ZIP SHA256 `d17d974e8fbd160b44f0ab18075c5e8ecaee0aa8de4b8247942695c13b5adf03`; merged DTB SHA256 `a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f` |
+| RKNPU driver package | module run 49214553767, artifact 16717219448 | artifact ZIP SHA256 `ee3dbbea61636e0f7da052add04c4d362df13e2af4ef18f0c829d0e923c58c6a`; expected .deb SHA256 `934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7`; package version `0.9.8+nb6.1.194-1` |
+| Target | Panther X2 / RK3566 | `6.1.194-legacy-rockchip64`, JP-TvBox boot baseline |
+
+All listed source artifacts were observed as unexpired on 2026-12-18 (their current expiry dates are recorded in the GitHub Actions artifact metadata). The proposed packager must re-check artifact availability and verify every file hash at execution time; artifact ZIP hashes are not substitutes for the internal file hashes.
+
+**Why not use the 6.1.195 kernel-only artifact here?**
+
+Run 50310560915 validates the 6.1.195 kernel and matching external module/package ABI, but its artifact is kernel/module build evidence, not a complete bootable rootfs/TF image. Combining its module with the NB #44 6.1.194 image would create a kernel/module mismatch. Do not mix these generations and do not rebuild the kernel Image for this controlled test.
+
+**Proposed output and exclusions**
+
+- One Etcher-ready compressed raw image, with a manifest and SHA256SUMS, assembled only from the pinned NB #44 base image and the matching 6.1.194 NPU artifacts.
+- The merged NPU DTB is installed into the image; the RKNPU .deb is staged under `/root/panther-npu/`, not automatically installed or loaded. The first boot therefore does not silently activate the driver.
+- Runtime v2.5.0, Toolkit-Lite2, `rknn_server`, and any proprietary SDK binaries are excluded due the unresolved redistribution permission. The user must acquire Runtime through the official license-acceptance process separately. The MobileNetV2 INT8 RKNN model and a test harness are also not part of the current image artifacts and must be separately prepared and hash-pinned before inference.
+- No kernel Image rebuild, no full Armbian rootfs/OS build, no persistent U-Boot environment modification, no eMMC access, no SN64G access, and no physical TF write/flash or device boot by this workflow.
+- Intended physical target after approval: only the separate 8G SU08G TF card. Do not use the 64G SN64G source/test card.
+
+**Preflight review checklist — all must be accepted before manual workflow dispatch**
+
+1. [ ] Confirm this is a temporary test-only image, not a production/Armbian-native release.
+2. [ ] Confirm target is the isolated 8G SU08G only; SN64G, eMMC, current system and persistent U-Boot environment remain untouched.
+3. [ ] Confirm the deliberate test baseline is NB #44 / kernel 6.1.194 / matching RKNPU 0.9.8 / merged NPU DTB, not 6.1.195.
+4. [ ] Confirm the output is only an Etcher-ready artifact and manifest; no physical card flashing or device boot is included in this action.
+5. [ ] Confirm Runtime v2.5.0 and model binaries are excluded from the public image/artifact; their separate acquisition and hashes will be handled under the SDK license.
+6. [ ] Confirm the existing legacy image-assembly workflow is allowed for this one-off test-only artifact despite not being accepted as the production delivery path.
+
+**Execution gate**
+
+Only after explicit checklist approval, manually dispatch `.github/workflows/package-panther-x2-npu-tf-image.yml` on the reviewed PR branch. Before dispatch, re-audit the workflow against the checklist and ensure it downloads only the exact run/artifact IDs above, validates all hashes, emits the Etcher image plus manifest/SHA256, and never invokes a device-side write. Keep PR #20 Draft/open and do not merge.
+
+**Status**
+- Verified: all four source runs completed successfully where applicable; artifacts were unexpired at preflight; exact workflow input identities and expected package/DTB hashes are pinned in the existing packager.
+- Not yet verified: a newly assembled output image, its output SHA256, successful first boot from SU08G, NPU driver load, Runtime 2.5.0 inference.
+- Not performed: package workflow dispatch, image assembly, TF write, eMMC/SN64G access, or Panther X2 device operation.
