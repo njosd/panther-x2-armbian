@@ -255,3 +255,18 @@ The latest PR head `16ab1544e447c60fd9b6422104540c29b5bddc19` was validated by A
 The preflight workflow was also re-read at this head. It is a manual-only workflow and its scope is limited to resolving the pinned Armbian/kernel source, generating the requested kernel configuration, staging the NPU extension, checking the input config symbols, and uploading a manifest/config artifact. It does not invoke `compile.sh build`, compile the kernel or RKNPU module, install packages, or touch Panther X2 hardware.
 
 The preflight has not been dispatched. The GitHub connector available in this session does not expose a workflow-dispatch action, so execution requires a manual Actions run by the repository owner. For the intended validation, select branch `fix/npu-workflow-gates-20261218`, DTS `kernel_default`, and U-Boot `jp_tvbox` unless the owner explicitly wants a different candidate.
+
+### Preflight run #2 failure and correction — 2026-12-18
+
+Run #2 (`50283911382`, job `155096855966`) used the intended inputs:
+- branch `fix/npu-workflow-gates-20261218`
+- DTS `kernel_default`
+- U-Boot `jp_tvbox`
+
+The source resolver succeeded and identified Linux `6.1.195`, repository `unifreq/linux-6.1.y`, commit `13199b9faf2472900137cfd7384a8ad4c26c1293`. Kernel defconfig generation and the NPU/RGA config resolution completed. The job then failed immediately after the prepare script printed its completion message; extension staging and evidence upload were skipped.
+
+Root cause: the prepare step attempted to read `${{ steps.prepare.outputs.* }}` from within the same step that declares `id: prepare`. GitHub Actions step outputs are only available to subsequent steps, not to the producing step itself. This was a workflow expression-scope bug, not a kernel source/configuration failure.
+
+Correction committed as `3df3dd6dc86125080a54618f60a48c0dd7de69e8`: moved output assertions into a separate `Verify resolved kernel source outputs` step and passed the outputs through that step's environment. This preserves validation of the exact resolved version and checkout commit without relying on same-step output visibility.
+
+Run #2 did not complete preflight. No artifact was uploaded. No kernel/module/image build or Panther X2 hardware operation occurred. The corrected workflow still requires a fresh manual `workflow_dispatch` run; do not proceed to full build until that run passes.
