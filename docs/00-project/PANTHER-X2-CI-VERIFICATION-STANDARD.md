@@ -169,71 +169,88 @@ NB/NC 是项目构建工作流名称，不应各自维护不同的驱动实现�
 本标准不授权设备部署、刷写、安装软件、修改内核/驱动/网络配置或执行其他实机操作。
 
 
-## 9. RKNPU 的 Armbian 官方 Extension / DKMS 生命周期标准
+## 9. RKNPU 的 Armbian 官方 Extension / Kbuild 生命周期标准
 
-本节是当前 Panther X2 Linux 6.1.194 RKNPU 工作流的具体执行标准。接口依据固定的 Armbian Build Framework commit 3f3849bf50bfadff94d0d488eb968bdaf970dc72，不得用滚动分支的同名文件替代本次源码依据。
+本节规定 Panther X2 Linux 6.1.194 RKNPU 的统一构建入口。接口依据固定的 Armbian Build Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`。不得用滚动分支同名文件替代固定版本源码证据。
 
-### 9.1 已由固定 Framework 源码确认的生命周期
+### 9.1 官方接入点与实际构建树
 
-- lib/functions/rootfs/distro-agnostic.sh 先安装 linux-image、linux-dtb，并在 INSTALL_HEADERS=yes 时安装 linux-headers；随后调用 post_install_kernel_debs，再安装 BSP。
-- 该 Hook 的定义说明其运行时目标 rootfs 中的内核及 headers 已安装，且 BSP 尚未安装。Extension 在宿主侧执行；对目标 rootfs 的命令应通过 Framework 的 chroot_sdcard / 对应 helper 执行，宿主侧文件定位使用 ${SDCARD}。
-- lib/functions/compilation/kernel-debs.sh 从实际 kernel_work_dir 生成 headers package；headers package 安装后会运行 /etc/kernel/header_postinst.d。DKMS 提供的 header hook 会在 headers 树配置完成后触发 DKMS build。
-- 官方 extensions/r8125-dkms.sh 和 extensions/v4l2loopback-dkms.sh 证明 Armbian Extension 可以在 post_install_kernel_debs 中准备 DKMS、源码并在目标 rootfs 中执行 DKMS 命令。R8125 示例还使用 if_error_find_files_sdcard 收集失败日志。
+- Panther 当前已实现的官方 Extension 接入点是 `pre_package_kernel_headers__panther_x2_npu`。固定 Framework 的 Extension hook 调度会在 headers package 构建阶段调用该 hook。
+- 该阶段可直接访问 Armbian 本次构建的 `${kernel_work_dir}`、`.config`、`Module.symvers`、`${ARCHITECTURE}`、`${KERNEL_COMPILER}` 和目标 `${kernel_version_family}`。
+- Armbian headers package 本身由该真实 kernel worktree 生成。外部模块构建应直接使用这个 worktree 的 Kbuild 接口，不得把 headers Debian 包解压目录误当成可重新运行完整 `modules_prepare` 的源码树。
+- 固定 Framework 的 `create_kernel_deb` 是 Panther 附加 NPU Debian 包应复用的官方打包入口；不得另建一套平行 Debian 打包系统。
+- Armbian 的 DKMS Extension 示例（如 `r8125-dkms.sh`）证明 DKMS 是 Framework 支持的可选模块交付机制，但不是本项目必须强制采用的唯一方式。Panther 当前已有同次 kernel worktree + Kbuild + `create_kernel_deb` 集成，优先延续该路径，避免引入不必要的第二套模块构建机制。
 
-上述内容是固定 Framework 源码静态审查结论；尚不等于 Panther RKNPU Extension 已经运行验证。
+以上为固定 Framework 源码和 Panther 现有 Extension 的静态审查结论；不是当前 PR #3 HEAD 的 L2 通过证明。
 
-### 9.2 L2：官方流程中的 build-only
+### 9.2 L2：Armbian 原生 Extension 中的 build-only
 
-L2 必须由 Armbian 原生 compile.sh 构建触发，使用 Extension 生命周期，不再以“下载 headers Debian 包后在独立 runner 中重新执行 modules_prepare”作为正式验收路径。
+L2 必须由固定 Armbian Framework 的原生构建流程触发，并在 `pre_package_kernel_headers` Extension hook 内使用本次 `${kernel_work_dir}` 构建。正式 L2 不使用独立 runner 下载 headers 后重新执行 `modules_prepare` 的旁路。
 
-L2 Extension 的目标动作：
+L2 build-only 的边界：
 
-1. 在配置阶段确保目标 headers 会被 Armbian 生成并安装（按固定 Framework 接口设置 INSTALL_HEADERS=yes，并检查目标内核确实有可用 headers）。
-2. 在 post_install_kernel_debs 中将锁定 commit 的 RKNPU 源码放入目标 rootfs 的 /usr/src/rknpu-0.9.8。
-3. 确保 DKMS 在目标 rootfs 可用；执行 dkms add -m rknpu -v 0.9.8。
-4. 明确指定目标 kernel release 执行 dkms build -m rknpu -v 0.9.8 -k <target-kver>。
-5. **L2 禁止执行 dkms install，也不得把模块安装到目标 rootfs 的模块目录。** dkms.conf 中的 AUTOINSTALL=yes 是正式 DKMS 生命周期配置，不代表 L2 可以越过 build-only 边界；Extension 必须显式控制本次只执行 add/build。
-6. 验证 build 结果、模块文件、模块身份和 vermagic；导出构建日志、DKMS 状态、模块文件、输入身份和 SHA256 manifest。
-7. 在 Extension 返回前，将需要保留的文件从目标 rootfs 复制到宿主侧独立证据目录；GitHub Actions 在后续步骤上传该目录为 artifact。
+1. 锁定 RKNPU 驱动精确 commit、Armbian Framework commit、kernel source commit、目标 kernel release、配置、架构及工具链。
+2. 在 Extension hook 中获取固定 RKNPU 源码，并校验源码 commit 和三个 overlay DTS blob identity。
+3. 使用 `make ARCH=... KDIR="${kernel_work_dir}" CROSS_COMPILE=...`（按 Armbian GCC/Clang 选择对应参数）构建外部模块；模块编译和 modpost 必须使用同次 kernel worktree 的 ABI 输入。
+4. 在同一构建入口构建三层 DTBO，并对本次目标 Panther X2 base DTB 按 Base Resource -> IOMMU -> OPP/Devfreq 顺序执行结构验证。
+5. 检查 `.ko`、ELF 架构、模块版本、vermagic、必要符号及构建退出状态。
+6. 导出 `.ko`、三层 DTBO、合并验证 DTB、完整日志、输入 SHA256、工具链身份及 manifest。
+7. **L2 build-only 不执行 `dkms install`，不执行 `dpkg -i`，不安装模块到 rootfs，也不修改启动配置或应用 DTBO。** L2 可以生成临时测试包以验证包回调，但临时包测试不等于正式交付。
 
-DKMS 官方配置变量 ${kernel_source_dir} 在当前目标 rootfs 中的实际取值、RKNPU 的实际 .ko 生成路径和日志路径，必须由首次官方 L2 执行记录确认。不得在未验证前把某个 DKMS 版本的内部目录结构写死为标准。可先通过 DKMS 输出、状态及对 /var/lib/dkms/rknpu/0.9.8 的定向文件清单确认实际路径，再将稳定路径固化到 Extension。
+L2 的正式验收入口应调用实际 Armbian Extension hook，而不是单独复制一份模块构建逻辑。允许用已有、来源可验证的 Armbian kernel build artifact 做针对性复验，但必须证明其 `.config`、`Module.symvers`、kernel release、架构和 Kbuild 文件与目标构建完全匹配。
 
-### 9.3 证据导出与失败诊断
+### 9.3 L3：平台结构集成
 
-- if_error_find_files_sdcard 是 Framework 失败诊断文件收集机制；它不能代替成功路径的 artifact 导出。
-- 成功路径必须由 Extension 主动从 ${SDCARD} 导出产物到宿主侧证据目录。
-- 上传内容至少包括：RKNPU .ko、完整 DKMS build log、DKMS status、dkms.conf、驱动 commit、Framework commit、kernel source commit、kernel release、headers/config/Module.symvers 身份（可取得时记录 SHA256）、模块架构/vermagic 检查结果及总 manifest。
-- 失败路径应保留 DKMS 日志和 Extension 错误上下文；不得仅以“DKMS 命令返回非零”作为唯一诊断信息。
-- 产物导出目录、清理时机和 Actions 上传路径须在首次 L2 实际运行中验证。当前只确认 Extension 可访问目标 rootfs 与宿主工作目录的设计路径，尚未证明 Panther 专用实现已完成。
+- L3 复用同一个 Extension 构建入口和同一组锁定源码。
+- 三层 DTBO 的构建顺序固定为 Base Resource -> IOMMU -> OPP/Devfreq。
+- 必须对目标 base DTB 应用全部三层，检查 NPU/IOMMU 节点状态、compatible、IOMMU phandle、OPP phandle、OPP 频率/电压表、禁用的 1 GHz OPP、初始 600 MHz clock rate、供电及 QoS 属性。
+- L3 只证明构建和设备树结构一致，不证明 Panther X2 实机 NPU、IOMMU、Devfreq 或推理运行正常。
 
-### 9.4 L3 与 L4 的边界
+### 9.4 L4：正式 Debian 包交付
 
-- L3 使用同一 Armbian Extension 集成入口，验证 Panther Base DTB、RKNPU 相关 DTBO 的构建/顺序/结构，以及驱动与板级资源描述的对应关系。L3 不等同于实机 NPU 运行验证。
-- L4 才验证正式模块安装、DKMS 安装/自动重建、Debian 包内容及安装/升级/卸载行为。L4 必须使用正式 Armbian 构建/打包生命周期，不得把 L2 build-only 结果冒充正式交付。
-- L2 与 L4 可共用源码、dkms.conf 和 Extension 基础设施，但执行分支和验收结果必须分离。L2 不安装；L4 按正式交付设计执行安装与包生命周期检查。
+- L4 复用 L2/L3 已构建并验证的模块和 DTBO，不再另行编译出不同输入的产物。
+- 使用 Armbian `create_kernel_deb` 和 Extension package callback 生成 Panther NPU Debian package。
+- 检查包名、版本、架构、精确 kernel package dependency、模块路径、DTBO 文件顺序、provenance、maintainer scripts。
+- 在隔离 CI root 中执行真实 dpkg install/remove 和 depmod 索引验证。
+- 包安装不得自动应用 overlay、替换活动 DTB、修改 boot config 或自动加载模块，除非未来另有明确批准的部署设计。
+- DKMS 只有在未来明确选择 DKMS 交付方式时才需要纳入 L4；不能把 DKMS 安装作为当前 Panther package 设计的隐含要求。
 
-### 9.5 当前旧路径处置
+### 9.5 证据导出
 
-.github/workflows/test-rknpu-pr3-l2-6.1.194.yml 是独立 runner 从 headers Debian 包解压后再次执行 modules_prepare 的历史验证路径。该方法在当前 headers package 上遇到缺失的 arch/arm64/tools/gen-cpucaps.awk 构建依赖；这不证明 Armbian 完整 kernel worktree 缺文件，而是说明不能把裁剪后的 headers package 当作可重新执行完整准备步骤的源码构建树。
+成功路径必须由 Extension/测试脚本主动将产物复制到宿主侧可保留目录，再由 GitHub Actions 上传 artifact。失败诊断 helper 不能替代成功产物导出。
+
+至少保留：
+- RKNPU `.ko`、三层 DTBO、合并验证 DTB；
+- 完整 build/modpost/overlay validation log；
+- driver commit、Framework commit、kernel source commit、kernel release；
+- `.config`、`Module.symvers` SHA256；
+- 架构、编译器及关键 host tools 版本；
+- 模块 ELF 架构、version、vermagic；
+- 所有产物 SHA256 和总 manifest；
+- 如执行 L4，再保存 Debian package、control metadata、payload list、install/remove/depmod 结果。
+
+产物导出路径和清理时机必须由实际 Actions run 验证，不得仅凭静态推测宣称已验证。
+
+### 9.6 旧独立 workflow 的处置
+
+`.github/workflows/test-rknpu-pr3-l2-6.1.194.yml` 是独立 runner 解压 headers Debian package 后再次执行 `modules_prepare` 的历史路径。它遇到缺失的 `arch/arm64/tools/gen-cpucaps.awk` 构建依赖；这说明该解压目录不能被当成完整 kernel source worktree 重新运行完整准备步骤，不代表 Armbian 原生 kernel worktree 缺文件。
 
 因此：
-- 该独立 workflow 不再作为正式 L2 验收入口；保留文件、日志和旧报告作为历史证据，不删除、不再重复修补这条旁路。
-- 正式 L2 迁移到 Armbian 原生构建 + Extension + DKMS build-only。
-- 旧 workflow 文件目前仍保留在仓库中；本次标准文档变更不触发、也不修改其运行状态。是否最终归档或禁用，另在确认新官方 L2 通过后处理。
-- 历史其他分支或不同 driver SHA 的成功编译，只能作为对应输入的历史证据，不能替代当前 PR #3 HEAD 的 L2 结果。
+- 该 workflow 不再作为正式 L2 验收入口；保留文件、日志和报告作为历史证据，不删除、不再沿这条旁路重复修补。
+- 正式 L2 使用 Panther 现有 Armbian Extension 的同次 `kernel_work_dir` + Kbuild build-only。
+- 旧 workflow 文件暂时保留，待新官方路径对当前 PR #3 HEAD 通过后再归档/禁用。
+- 旧 SHA 或不同分支的成功编译只能证明对应输入，不得替代当前 PR #3 HEAD 的目标 L2 结果。
 
-### 9.6 当前验证状态
+### 9.7 当前验证状态
 
 | 项目 | 状态 |
 |---|---|
-| 固定 Framework 的 headers 生成及 postinst DKMS hook | 静态审查确认 |
-| post_install_kernel_debs 调用顺序 | 静态审查确认 |
-| Armbian 官方 DKMS Extension 范例 | 静态审查确认 |
-| RKNPU dkms.conf 与 Kbuild 变量/目标对应 | 静态审查确认；实际 DKMS 变量展开待验证 |
-| Panther RKNPU 官方 L2 Extension | 尚未实现/运行验证 |
-| RKNPU DKMS 实际 build 路径、log 路径 | 待首次官方 L2 验证 |
-| 成功产物导出与 Actions artifact 上传 | 设计已明确，尚未运行验证 |
-| L3 Extension / DTBO 完整集成 | 按目标 PR 范围待验证 |
-| L4 正式安装与 Debian 包生命周期 | 未实现/未验证 |
+| 固定 Framework 的 Extension hook 与 `kernel_work_dir` 可用性 | 静态审查确认 |
+| Panther 现有 Extension 通过 Kbuild 使用同次 kernel worktree | 静态审查确认；当前 PR #3 HEAD 待验证 |
+| RKNPU 当前 PR #3 HEAD 的目标 6.1.194 L2 | 待验证 |
+| 三层 DTBO 对 NB #44 base DTB 的旧 SHA 验证 | 已有历史证据；不能替代当前 HEAD 的 L2/L3 |
+| 完整 Extension hook 对当前 PR #3 HEAD 的构建 | 待验证 |
+| Debian 包及隔离 dpkg install/remove | 旧 SHA 有历史测试；当前 HEAD 待验证 |
+| Panther X2 实机运行 | 未执行，须另行授权 |
 
-在官方 L2 实际通过之前，不得把“官方流程设计完成”写成“L2 已通过”，也不得更新生产驱动 pin、合并驱动 PR 或进行设备侧操作。
+在当前 PR #3 HEAD 的目标 L2 通过前，不得更新生产 driver pin、标记 PR Ready 或合并；也不得将旧 SHA 的包测试写成当前 HEAD 已通过。
