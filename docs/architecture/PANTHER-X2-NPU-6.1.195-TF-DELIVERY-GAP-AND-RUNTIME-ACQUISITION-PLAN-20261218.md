@@ -198,7 +198,7 @@ Added:
 
 The Model Zoo v2.5.0 release is pinned to commit `837db8e992815ff8647eadb709f07067f4bc3a71`. Its MobileNet example lists RK3566 support, defaults to INT8 quantization, and uses the same ONNX model source. The generated `.rknn` file is not yet produced or hash-pinned because the conversion has not been run on a licensed Linux x86_64 Toolkit2 host.
 
-The rootfs hook now stages these scripts and the C source under `/root/panther-x2-npu/`. The full-image read-only verifier checks their presence, executable bits, shell/Python syntax, and byte identity against the source workspace. The rootfs fixture and short static workflow also contain staging/source assertions.
+The rootfs hook now stages these scripts and the C source under `/root/panther-x2-npu/`. The full-image read-only verifier checks their presence, executable bits, shell/Python syntax, and byte identity against the source workspace. The short static workflow also contains a C syntax-only check against a small API-surface stub; this is not an ABI check against the downloaded proprietary header and has not yet run. The rootfs fixture and short static workflow contain staging/source assertions.
 
 ### Validation boundary
 
