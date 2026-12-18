@@ -77,7 +77,7 @@ declare -gA artifact_map_packages=(
   [linux-image]="linux-image-legacy-rockchip64"
 )
 PANTHER_INCLUDE_NPU_SUPPORT=yes
-PANTHER_NPU_PACKAGE_ID=panther-x2-npu
+# PANTHER_NPU_PACKAGE_ID is readonly and is defined by the sourced extension.
 DEB_STORAGE="$TMP/storage"
 USERPATCHES_PATH="$TMP/userpatches"
 SDCARD="$TMP/rootfs"
