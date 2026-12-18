@@ -153,3 +153,56 @@ GitHub API 报告该源码仓库大小约 354,434 KB；采用 `blob:none` 是为
 ### 下一步边界
 
 进入补丁阶段前，先以本次固定的源码 commit `617de09a...`、NB #44 身份和 Framework commit 为输入，逐项审查并执行真实补丁前置 Hook 的可移植性与副作用：`kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`。每个 Hook 独立核对输入、输出、清理范围、patch 顺序及可重复性；通过后再设计补丁后源码快照。**本次 PASS 不授权启动 kernel build，也不授权实机操作。**
+
+
+## 10. Hook 1 — `kernel_copy_extra_sources` 静态审查（2026-12-18）
+
+**判定：当前 Panther 配置路径 NO-OP CONFIRMED（源码静态证据）；Hook 执行本身 NOT RUN。** 不需要为当前 NPU/DTB 方案增加此 Hook。
+
+### 10.1 调用位置与时序
+
+固定 Framework `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 `lib/functions/compilation/kernel.sh` 中，`compile_kernel()` 顺序为：
+
+1. `kernel_prepare_git` 完成源码 checkout；
+2. `call_extension_method "kernel_copy_extra_sources"`；
+3. `kernel_maybe_clean`；
+4. `kernel_main_patching`；
+5. PATCH_ONLY / CREATE_PATCHES 判断；
+6. 后续才进入 toolchain/config/build/package。
+
+Extension manager 的 `call_extension_method()` 仅在已经注册的同名 hook 函数存在时调用；没有实现时不执行任何复制动作。
+
+### 10.2 Panther 当前实现核对
+
+- Panther board config 只启用 `panther-x2-eth0`，以及 NPU opt-in 时的 `panther-x2-npu`。
+- `panther-x2-eth0` 只实现 `post_post_debootstrap_tweaks__panther_x2_eth0`。
+- `panther-x2-npu` 只实现 `artifact_kernel_version_parts__panther_x2_npu`、`artifact_kernel_extra_packages__panther_x2_npu`、`pre_package_kernel_headers__panther_x2_npu`。
+- Panther 仓库当前无 `kernel_copy_extra_sources__*` 实现；固定 Framework 的 Rockchip64 family 配置也没有该 Hook 实现。
+- 因此按当前 NB/NC Panther extension 集合，Hook 被调用时没有对应函数，行为是 no-op；不会复制额外源码，也不会改写 kernel tree。
+
+### 10.3 关键副作用：该 Hook 不适合直接放入需要保留的源码
+
+固定 Framework 的后续清理语义：
+
+- `kernel_maybe_clean()`：当 `CLEAN_LEVEL` 包含 `make-kernel` 时，在 kernel worktree 执行 `git clean -xfdq`，会删除未跟踪和 ignored 文件。
+- `kernel_main_patching_python()`：调用固定 `lib/tools/patching.py`；其 `prepare_clean_git_tree_for_patching()` 将 worktree reset 到 `BASE_GIT_REVISION`，重建 patch branch，并移除 untracked files。
+- 所以在 `kernel_copy_extra_sources` 中复制的 tracked 文件修改会被 reset；普通 untracked 文件会被 patching clean 删除；ignored 文件也不能抵御前置的 `git clean -xfdq`（当该 CLEAN_LEVEL 生效时）。
+
+结论：不能把该 Hook 当作“复制后即可供后续 patch/config/build 使用”的持久源码注入点。需要进入最终 kernel tree 的修改应由可追溯 patch/userpatches 管理，或放到 patching 之后、配置读取之前且具有明确 artifact hash 的适当 Hook；不能仅靠早期 copy hook。
+
+### 10.4 验收状态
+
+| 项目 | 状态 |
+|---|---|
+| 固定 Framework 调用顺序 | SOURCE AUDIT PASS |
+| Extension manager 无实现时的行为 | SOURCE AUDIT PASS |
+| Panther 当前启用 extension 的 Hook 清单 | SOURCE AUDIT PASS |
+| 早期复制内容受后续 reset/clean 影响 | SOURCE AUDIT PASS |
+| 在真实 Armbian build 中实际调用该 Hook | NOT RUN |
+| 任何源码复制/内核编译 | NOT RUN |
+
+**本项结论：** 当前 Panther 构建不需要实现或运行 `kernel_copy_extra_sources`；保留为 no-op 即可。该 Hook 不作为 NPU 驱动、DTS 或其他必须保留源码的注入路径。没有创建测试补丁，没有运行 kernel build，没有接触实机。
+
+### 10.5 下一项
+
+继续审查 `kernel_maybe_clean`：核实 `CLEAN_LEVEL` 的实际 NB/NC 取值来源、`git clean -xfdq` 的确切清理范围，以及其是否会破坏源码快照/补丁前后产物。未完成该项前不执行该清理命令。
