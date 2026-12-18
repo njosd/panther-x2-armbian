@@ -6,6 +6,7 @@ readonly ONNX_COMMIT="8e893eb39b131f6d3970be6ebd525327d3df34ea"
 readonly ONNX_SHA256="c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5"
 readonly ONNX_SIZE="13964571"
 readonly ONNX_URL="https://media.githubusercontent.com/media/onnx/models/${ONNX_COMMIT}/vision/classification/mobilenet/model/mobilenetv2-12.onnx"
+readonly ONNX_LICENSE_URL="https://raw.githubusercontent.com/onnx/models/${ONNX_COMMIT}/LICENSE"
 readonly LICENSE_URL="https://github.com/airockchip/rknn-toolkit2/blob/2c723177a94fac65cbc036d722907ddbc91980cf/LICENSE"
 readonly ACCEPT_TEXT="I ACCEPT THE ROCKCHIP RKNN SDK LICENSE FOR MY OWN USE"
 
@@ -53,6 +54,8 @@ actual_sha="$(sha256sum "$ONNX" | awk '{print $1}')"
 [[ "$actual_size" == "$ONNX_SIZE" ]] || { echo "ONNX size mismatch: $actual_size" >&2; exit 1; }
 [[ "$actual_sha" == "$ONNX_SHA256" ]] || { echo "ONNX SHA256 mismatch: $actual_sha" >&2; exit 1; }
 [[ ! -e "$OUTPUT" ]] || { echo "Refusing to overwrite existing model: $OUTPUT" >&2; exit 1; }
+curl --fail --location --silent --show-error --retry 3 "$ONNX_LICENSE_URL" -o "$WORK/ONNX-LICENSE.txt"
+grep -Fq 'Apache License' "$WORK/ONNX-LICENSE.txt" || { echo "Pinned ONNX license file did not match Apache License 2.0." >&2; exit 1; }
 
 # Create a small deterministic synthetic calibration set. It is suitable only
 # for a runtime/driver execution smoke test, not accuracy evaluation.
@@ -98,6 +101,8 @@ python3 "$ROOT/convert-mobilenetv2-int8.py" --onnx "$ONNX" --dataset "$DATASET" 
   echo "ONNX repository commit: $ONNX_COMMIT"
   echo "ONNX size: $actual_size"
   echo "ONNX SHA256: $actual_sha"
+  echo "ONNX license: Apache License 2.0; saved as $WORK/ONNX-LICENSE.txt"
+  echo "ONNX license SHA256: $(sha256sum "$WORK/ONNX-LICENSE.txt" | awk '{print $1}')"
   echo "Calibration: 12 deterministic synthetic RGB PNGs; smoke-only, not accuracy-grade"
   echo "RKNN model size: $(stat -c %s "$OUTPUT")"
   echo "RKNN model SHA256: $(sha256sum "$OUTPUT" | awk '{print $1}')"
