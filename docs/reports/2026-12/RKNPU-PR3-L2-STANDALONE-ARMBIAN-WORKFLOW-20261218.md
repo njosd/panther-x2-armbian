@@ -41,6 +41,8 @@ Reviewed the exact pinned Armbian source files at `3f3849bf50bfadff94d0d488eb968
 - `lib/functions/compilation/kernel-debs.sh`: after Kbuild `install`, `modules_install`, `headers_install` and `dtbs_install` have completed, `prepare_kernel_packaging_debs` calls `pre_package_kernel_headers` while both `kernel_work_dir` and `headers_target_dir` are in scope.
 - `lib/functions/compilation/kernel-make.sh`: `run_kernel_make_long_running` delegates to Armbian's `run_kernel_make_internal`, which supplies the framework's `ARCH`, `LOCALVERSION`, compiler prefix or `LLVM=1`, and sanitized make environment.
 - `lib/functions/general/extensions.sh`: `enable_extension` searches `${USERPATCHES_PATH}/extensions` and supports the floating `panther-x2-rknpu-l2.sh` form; extension methods use the `<hook>__<extension>` naming convention.
+- `lib/functions/host/docker.sh`: the Docker invocation bind-mounts the host `${USERPATCHES_PATH}` to the container's standard `userpatches` directory, so the staged driver checkout and extension are visible at `${USERPATCHES_PATH}/...` inside the build container.
+- Driver commit `c8209d42f7d35ffda13980ac871acce70d01db3c`: its root `Kbuild` declares `obj-m := rknpu.o`; invoking `M=<driver-dir> modules` uses that Kbuild file and does not invoke the top-level Makefile's DTBO targets.
 
 **One real implementation defect was found and fixed:** Armbian invokes the headers hook while the current directory can be the staged headers tree's `tools/` directory. The original module command did not change to the actual kernel Kbuild tree. The hook now runs the Armbian make wrapper from `${kernel_work_dir}` in a subshell, preserving the packaging caller's working directory.
 
@@ -48,9 +50,8 @@ The workflow also runs `bash -n` on the staged extension before the expensive ke
 
 ## Remaining checks before dispatch
 
-- Confirm the staged `userpatches` mount is present in the Armbian Docker invocation; the hook path is deliberately based on Armbian's `${USERPATCHES_PATH}` rather than a host path.
-- Confirm GitHub Actions accepts the workflow YAML after the PR is made available on the default branch.
-- Do not dispatch until the PR is approved/merged by the user. Runtime L2 result remains pending.
+- GitHub Actions' server-side workflow validation/availability still requires the workflow file to be present on the default branch; this PR remains Draft and has not been merged.
+- Runtime L2 result remains pending. No kernel build or packaging has been run from this PR.
 
 ## Expected outcome
 
