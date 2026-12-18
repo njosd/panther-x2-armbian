@@ -1166,3 +1166,105 @@ The current branch's `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` was inspe
 - The existing packaging hook is opt-in gated by `PANTHER_INCLUDE_NPU_SUPPORT=yes`. A resolver or S1/S2/S3-only run must not enter `pre_package_kernel_headers`; a stage dispatcher should reject any fallthrough to `obtain_complete_artifact()` / full kernel packaging.
 
 **Verified scope:** no Panther-specific source-copy, patch-generation, Kconfig, or make-parameter hook is present in this extension file at the current reviewed branch. **Not verified:** the complete set of globally enabled Armbian extensions and all functions they may register for this board/family; that requires auditing the resolved Extension manager inventory in the pinned build environment.
+
+
+## 21. Extension Manager resolution for the current Panther X2 NB build profile
+
+This audit follows the pinned Framework's Extension Manager and the current Panther board config/workflow. It identifies extensions that are statically enabled by the current build profile and separates them from extensions that depend on runtime configuration. It does not claim to be a captured runtime extension trace.
+
+### 21.1 How the Extension Manager constructs the active set
+
+The pinned Framework's `enable_extension()`:
+- searches `${USERPATCHES_PATH}/extensions` before `${SRC}/extensions`;
+- sources the selected extension file immediately;
+- records functions newly defined by that file;
+- recursively enables extensions requested by the sourced extension;
+- rejects attempts to enable more extensions after `initialize_extension_manager()` has run.
+
+`initialize_extension_manager()` then scans the currently defined Bash functions for names containing `__`, groups them by hook point, orders implementations by their numeric/name sort key, and generates the composite hook functions. Therefore the final hook inventory is a function of **all extension files sourced before initialization**, not just the board's explicit `enable_extension` statements.
+
+The manager exposes runtime trace data under `EXTENSION_MANAGER_TMP_DIR`, including hook call order and per-hook source/line maps. This runtime trace is the authoritative way to confirm the actual set and execution order for a given resolved build profile.
+
+### 21.2 Panther board and family extensions
+
+Current project board config `config/armbian/panther-x2.conf` is copied into the pinned Framework as `config/boards/panther-x2.conf`. It explicitly enables:
+
+| Extension | Condition | Evidence / role |
+|---|---|---|
+| `panther-x2-eth0` | Always | Panther stable onboard Ethernet naming extension |
+| `panther-x2-npu` | Only when `PANTHER_INCLUDE_NPU_SUPPORT=yes` | NPU package/artifact integration; current NB production workflow fail-closes before the full build when NPU is requested |
+
+The board declares `BOARDFAMILY=rk35xx`. The pinned `rk35xx.conf` sources `rockchip64_common.inc`, which enables `rkbin-tools`, and also sources `rockchip_vendor_common.inc`. This is a family-level dependency even though the board's late hook changes `LINUXFAMILY` to `rockchip64`; `BOARDFAMILY` and `LINUXFAMILY` have different roles and both must be represented in the resolved context.
+
+The board's `post_family_config` hook pins the generic 6.1 source, kernel commit, config/patch selectors and U-Boot metadata anchor. This hook executes during the family configuration lifecycle, before the late family hook/default validation.
+
+### 21.3 Extensions enabled by the current NB workflow's configuration
+
+The current workflow passes:
+- `BUILD_DESKTOP=no`
+- `BUILD_MINIMAL=no`
+- `RELEASE=noble`
+- `KERNEL_CONFIGURE=no`
+- `UBOOT_CONFIGURE=no`
+
+For this profile, the pinned Framework's main configuration:
+- always enables `armbian-config`;
+- always enables `uboot-binman-fix-pkg-resources`;
+- always enables `uboot-fix-pylibfdt-swig`;
+- defaults `ROOTFS_TYPE=ext4`, which does not add a filesystem extension;
+- defaults `NETWORKING_STACK=network-manager` when `BUILD_MINIMAL=no`, and therefore enables `net-network-manager` and `net-chrony`;
+- leaves `KERNEL_CVE_PATCHES=no` by default; even if enabled, the current Panther source is a vendor kernel URL rather than the Framework mainline kernel source, so the CVE extension is not enabled by this branch of the logic.
+
+Thus, the statically derivable extension set for the current normal NB profile is:
+
+- Board: `panther-x2-eth0`
+- Family: `rkbin-tools`
+- Main config: `armbian-config`, `uboot-binman-fix-pkg-resources`, `uboot-fix-pylibfdt-swig`
+- Networking defaults: `net-network-manager`, `net-chrony`
+- Optional NPU: `panther-x2-npu` only for opt-in (the current workflow intentionally stops before build when selected)
+
+Each of these extension files may itself call `enable_extension` and add transitive dependencies. The table above is therefore the directly established set, not yet a proven transitive closure.
+
+### 21.4 Why a stage-only resolver must not blindly reuse the full image extension set
+
+S1/S2/S3 need the native board/family/kernel configuration and any extensions that actually affect:
+- kernel source/ref and patch selection;
+- kernel config hooks;
+- kernel make parameters/toolchain;
+- kernel artifact identity inputs.
+
+They do not inherently need rootfs/image/networking extensions such as `panther-x2-eth0`, `net-network-manager`, `net-chrony`, or `armbian-config`. Loading these can define unrelated hooks and execute configuration-time code even if no image is built.
+
+However, skipping an extension merely because its name sounds image-related is unsafe: an extension may also define kernel-related hooks. The correct filtering rule is based on hook inventory and declared dependencies, not extension name.
+
+Recommended adapter behavior:
+1. Preserve the board/family config source and the native values/hooks needed for kernel resolution.
+2. Build a deterministic extension allowlist for Resolve/S1/S2/S3, including `rkbin-tools` only if the pinned family lifecycle requires it for kernel configuration (its current known purpose is Rockchip binary/U-Boot support and its kernel relevance must be checked).
+3. Include the Panther NPU extension only if a specific stage requires its artifact identity or NPU hook definitions; do not run its packaging callback in S1-S3.
+4. Record every loaded extension name, resolved file path, content digest, recursive dependency edge, and the hook functions it defines.
+5. Record the runtime `hook_point_calls.txt` plus hook function trace maps for each stage invocation.
+6. Fail closed if an unexpected extension is loaded or a kernel-affecting hook differs from the approved inventory.
+
+Do not implement this allowlist by disabling arbitrary Extension Manager internals. Prefer a Panther stage-mode config contract that resolves the needed extension set before manager initialization, while leaving ordinary full image builds unchanged.
+
+### 21.5 Important correction: native configuration can load extensions before manager initialization
+
+The board file and family files call `enable_extension()` before `initialize_extension_manager()`. The manager is initialized inside `do_main_configuration()`, after board and family sourcing and after several core configuration-time extensions are enabled. `ENABLE_EXTENSIONS` / `EXT` are also auto-enabled when the manager initializes.
+
+Therefore the stage command must determine its extension policy **before** `prep_conf_main_minimal_ni()` reaches `do_main_configuration()`. Filtering after the manager initializes is too late: the hook composites have already been generated, and `enable_extension()` explicitly rejects later additions.
+
+### 21.6 Current status and next evidence needed
+
+**Source-verified:**
+- Extension Manager loading order, recursive enablement, hook discovery/composition and runtime trace facilities.
+- Panther board's direct extension enables and optional NPU gate.
+- `rk35xx` → `rockchip64_common.inc` → `rkbin-tools`.
+- Current workflow's explicit build profile and the corresponding directly enabled main/networking extensions.
+
+**Not yet verified:**
+- Full recursive dependency closure for every extension in the profile.
+- Exact hooks defined by all extensions in that closure and whether any alter S1/S2/S3.
+- Actual runtime extension/hook trace for a clean pinned Framework build with the Panther board injected.
+- Whether `rkbin-tools` or another family extension must be loaded for any kernel-specific native operation.
+
+**Next validation:** in a disposable pinned Framework checkout, run only the native configuration preparation for the exact Panther NB parameter set with filesystem/network side-effect monitoring, capture the extension list and hook trace, and compare the result against the proposed stage allowlist. This is a build-host research test only; it does not touch the Panther device or trigger the production workflow.
