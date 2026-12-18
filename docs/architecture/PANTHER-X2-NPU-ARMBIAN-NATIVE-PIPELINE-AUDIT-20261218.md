@@ -230,3 +230,16 @@ A focused review of the post-build inline acceptance shell found two maintainabi
 - The mocked-`depmod` lifecycle test now runs in a subshell. Its temporary PATH and `DEPMOD_CALL_LOG` environment no longer leak into the remainder of the build acceptance step.
 
 This is a code-review correction only. The inline acceptance shell has not yet been executed against a real Armbian image or generated NPU .deb. The static workflow must pass again before considering the updated workflow syntax validated.
+
+### Static validation after final acceptance-shell corrections — 2026-12-18
+
+The automatic PR static workflow passed on head commit `b209abf679e9ff3b9896543963cb5de378a0e277`:
+
+- Actions run #23: `50282881673`.
+- Job `static-validation`: SUCCESS.
+- NB isolation check: PASS.
+- Shell syntax and Armbian integration contract checks: PASS.
+- Independent NPU extension staging fixture: PASS.
+- Workflow YAML parsing: PASS.
+
+The log confirms these static checks ran successfully. It does **not** execute the native build workflow's inline post-build acceptance block. In particular, U-Boot raw-sector comparison, read-only loop/mount image inspection, and the generated Debian package maintainer-script smoke test remain unexecuted pending an authorized full build. Manual preflight has also not been dispatched.
