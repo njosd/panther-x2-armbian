@@ -1,0 +1,91 @@
+name: Research - Armbian Kernel Git Snapshot S1-S2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: armbian-kernel-git-snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  s1-export:
+    name: S1 export Full and Shallow snapshots
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Armbian Framework
+        env:
+          FRAMEWORK_COMMIT: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/armbian-build"
+          git -C "$RUNNER_TEMP/armbian-build" remote add origin https://github.com/armbian/build.git
+          git -C "$RUNNER_TEMP/armbian-build" fetch --depth=1 origin "$FRAMEWORK_COMMIT"
+          git -C "$RUNNER_TEMP/armbian-build" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/armbian-build" rev-parse HEAD)" = "$FRAMEWORK_COMMIT"
+
+      - name: Run native S1 export for Full and Shallow
+        env:
+          FRAMEWORK_DIR: ${{ runner.temp }}/armbian-build
+          ARTIFACT_DIR: ${{ runner.temp }}/snapshot-artifacts
+        run: |
+          set -euo pipefail
+          bash -n scripts/research/validate-armbian-kernel-git-snapshot.sh
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s1 full
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s1 shallow
+
+      - name: Upload S1 snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: armbian-kernel-git-snapshot-s1
+          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/*
+          if-no-files-found: error
+          retention-days: 3
+
+  s2-restore:
+    name: S2 restore and native checkout
+    needs: s1-export
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+
+      - name: Download S1 snapshots
+        uses: actions/download-artifact@v4
+        with:
+          name: armbian-kernel-git-snapshot-s1
+          path: ${{ runner.temp }}/snapshot-artifacts
+
+      - name: Checkout pinned Armbian Framework
+        env:
+          FRAMEWORK_COMMIT: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/armbian-build"
+          git -C "$RUNNER_TEMP/armbian-build" remote add origin https://github.com/armbian/build.git
+          git -C "$RUNNER_TEMP/armbian-build" fetch --depth=1 origin "$FRAMEWORK_COMMIT"
+          git -C "$RUNNER_TEMP/armbian-build" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/armbian-build" rev-parse HEAD)" = "$FRAMEWORK_COMMIT"
+
+      - name: Run native S2 restore for Full and Shallow
+        env:
+          FRAMEWORK_DIR: ${{ runner.temp }}/armbian-build
+          ARTIFACT_DIR: ${{ runner.temp }}/snapshot-artifacts
+        run: |
+          set -euo pipefail
+          bash -n scripts/research/validate-armbian-kernel-git-snapshot.sh
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s2 full
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s2 shallow
+
+      - name: Upload validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: armbian-kernel-git-snapshot-s2-validation
+          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/s2-result.env
+          if-no-files-found: error
+          retention-days: 3
