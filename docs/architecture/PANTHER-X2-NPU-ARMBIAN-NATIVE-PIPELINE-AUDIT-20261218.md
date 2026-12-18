@@ -310,3 +310,74 @@ The inspected input config contains the required resolved values: `CONFIG_IOMMU_
 **Interpretation / boundary:** this is a successful source-resolution, input-config-generation, extension-staging and evidence-upload preflight. The config inspected here is the generated preflight input config, not the final Armbian kernel build tree after all framework hooks and `olddefconfig`; therefore it does not yet prove that every required symbol survives final Kconfig resolution. No `compile.sh build`, kernel/module compilation, Debian package creation, image creation, package lifecycle test, or hardware operation was run. The final build-tree config gate, AArch64 ELF check, package/image acceptance checks and read-only image inspection remain unexecuted.
 
 **Next gate:** review is now required before any full build. A full native Armbian build is still a separate long-running operation and has not been authorized. PR #20 remains Draft/open and must not be merged or marked ready without explicit authorization. No NB workflow or NB-owned file was changed or dispatched.
+
+### Full-build preflight checklist and newly found workflow defect — 2026-12-18
+
+A final pre-build review found that the **build workflow** still contained two `steps.prepare.outputs.*` expressions inside the same `Resolve exact 6.1.195...` step that produces those outputs. This repeated the GitHub Actions step-output scope defect previously corrected in the preflight workflow. The full build would therefore have risked failing at the resolver-output assertions before extension staging/build.
+
+Correction committed on the repair branch:
+- Removed the same-step output references from the producer step.
+- Added a following `Verify resolved kernel source outputs` step.
+- The new step checks version `6.1.195`, a non-empty source commit, and equality between that output and the resolver checkout's actual Git HEAD.
+- Added a static regression assertion intended to reject same-step output references and require the separate verification step.
+
+This correction has been committed but **has not yet passed a new Actions static run**. The full build remains unauthorized and must not be dispatched until the new static run passes.
+
+#### Gate A — source and workflow integrity
+
+- [x] Independent NPU workflow is manual `workflow_dispatch` only; no push/PR/workflow-call trigger.
+- [x] Armbian framework commit is pinned to `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- [x] Preflight resolved Linux `6.1.195` to `13199b9faf2472900137cfd7384a8ad4c26c1293`.
+- [x] RKNPU source is pinned to `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`; overlay DTS blob identities are pinned.
+- [x] Manual preflight passed and its input config/provenance artifact was inspected.
+- [ ] Static Actions validation must pass after the newly corrected build-workflow output-scope check.
+- [ ] Before dispatch, re-confirm the full-build inputs: kernel `195`, DTS `kernel_default`, U-Boot `jp_tvbox` (or explicitly approve a different candidate).
+
+#### Gate B — final kernel configuration and RKNPU build
+
+- [ ] Armbian must actually consume the prepared Panther board config, selected Linux source commit, kernel config and patch set inside its native build.
+- [ ] After Armbian's config hooks and final `olddefconfig`, verify non-empty `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, and `Module.symvers`.
+- [ ] Verify IOMMU, PM/OPP, Devfreq, DMA-BUF and DRM helper symbols in all final Kbuild representations; specifically confirm `CONFIG_DRM_GEM_SHMEM_HELPER=m` survives.
+- [ ] Preserve and review SHA256 provenance for all final config/ABI inputs.
+- [ ] Build `rknpu.ko` against the same `kernel_work_dir`; verify AArch64 ELF, expected kernel vermagic, non-empty module, and module SHA256.
+- [ ] Confirm no host `/lib/modules` build tree was substituted for Armbian's same-build kernel tree.
+
+#### Gate C — device tree and OPP package content
+
+- [ ] Compile the three pinned DTBOs and verify their exact expected package paths.
+- [ ] Apply Base Resource → IOMMU → OPP/Devfreq to the exact selected Panther base DTB in that order.
+- [ ] Verify merged NPU/IOMMU node status, compatible string, IOMMU phandle linkage, OPP phandle linkage, expected OPP frequencies/voltages, disabled 1000 MHz point, and 600 MHz initial assigned rate.
+- [ ] Record base DTB, merged DTB, all DTBO and overlay source identities/hashes.
+- [ ] Keep the merged DTB as a separate alternative FDT; never stack the three DTBOs on top of it.
+- [ ] Keep the overlays disabled by default; the package must not edit `armbianEnv.txt`, replace the active DTB, or enable OPP settings automatically.
+- [ ] Treat OPP voltage values as unvalidated candidate settings. Build-time structural validation is not electrical, silicon-bin, thermal, or runtime stability validation.
+
+#### Gate D — Debian package and Armbian artifact integration
+
+- [ ] Confirm the NPU package is registered in Armbian's native kernel extra-package artifact map and participates in artifact version identity.
+- [ ] Require exactly one NPU .deb and exactly one each of kernel image, headers, DTB and libc-dev packages.
+- [ ] Verify ARM64 architecture and matching versions across all four kernel packages and the NPU package.
+- [ ] Verify NPU package dependency on the exact matching kernel image package and `kmod`.
+- [ ] Verify module path `/lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko`, three `/boot/overlay-user/` DTBOs, and separate merged DTB.
+- [ ] Run the current maintainer-script smoke test with mocked `depmod`; separately note that this is not a real dpkg install/upgrade/remove/reinstall test.
+- [ ] Before production acceptance, perform a real dpkg lifecycle test in a disposable root with matching kernel package and dependency resolution; do not perform it on Panther X2 as part of this build gate.
+
+#### Gate E — U-Boot and final image
+
+- [ ] Require exactly one ARM64 Panther X2 U-Boot package with `idbloader.img`, `u-boot.itb` and a valid shipped SHA256 manifest.
+- [ ] Compare U-Boot payload bytes with the final raw image at the Armbian writer's 32 KiB and 8 MiB offsets.
+- [ ] Require exactly one valid compressed `.img.xz` image and test its XZ integrity.
+- [ ] Inspect image partitions using read-only loop attachment and read-only mounts only.
+- [ ] Locate `armbianEnv.txt`; verify no NPU overlays are enabled by default and no RKNPU DTBO/DTB is embedded in the base image.
+- [ ] If `fdtfile=` is set, verify that the selected base DTB exists in the image.
+- [ ] Ensure cleanup detaches loop devices and unmounts all partitions even on failure.
+
+#### Gate F — deliverables and safety boundary
+
+- [ ] Upload the image, matching kernel/NPU Debian packages and complete provenance manifest as distinct artifacts.
+- [ ] Review all artifact hashes, package metadata, build logs and acceptance results before declaring the build successful.
+- [ ] Do not bundle RKNN Runtime 2.5.0 until source, ABI compatibility and redistribution rights are established.
+- [ ] Do not flash TF/eMMC, install packages, load `rknpu.ko`, apply overlays, edit boot settings, or otherwise operate Panther X2 hardware under this CI build authorization.
+- [ ] Any hardware validation and any activation of NPU overlays/OPP require separate explicit authorization.
+
+**Authorization status:** Gate A's preflight items are complete, but the post-fix static run is pending. Gates B–F are runtime build acceptance tasks not yet executed. No full build is authorized by this checklist; it is an acceptance specification, not permission to dispatch.
