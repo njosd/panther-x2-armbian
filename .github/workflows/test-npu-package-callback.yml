@@ -111,3 +111,13 @@ jobs:
         run: |
           echo "Checking package metadata, merged DTB, and no-double-apply boot guidance"
           bash -x project-main/tests/panther-x2-nb/test-npu-package-callback.sh
+
+      - name: Run full NPU extension hook against exact NB #44 headers
+        env:
+          PROJECT_ROOT: ${{ github.workspace }}/project-main
+          FRAMEWORK_ROOT: ${{ github.workspace }}/armbian-framework
+          KERNEL_HEADERS_ROOT: ${{ env.KERNEL_HEADERS_ROOT }}
+          BASE_DTB: ${{ env.BASE_DTB }}
+        run: |
+          bash -n project-main/tests/panther-x2-nb/test-npu-full-extension-hook.sh
+          bash -x project-main/tests/panther-x2-nb/test-npu-full-extension-hook.sh
