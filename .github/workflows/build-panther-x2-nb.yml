@@ -29,10 +29,10 @@ on:
         description: "设备树（DTS）"
         type: choice
         required: true
-        default: "使用内核版本自带的默认设备树"
+        default: "使用项目维护的 Panther X2 DTS A 版（推荐）"
         options:
-          - "使用内核版本自带的默认设备树"
-          - "使用 Panther X2 DTS A 版"
+          - "使用项目维护的 Panther X2 DTS A 版（推荐）"
+          - "使用内核版本自带的默认设备树（基线）"
       uboot_choice:
         description: "U-Boot"
         type: choice
@@ -78,7 +78,7 @@ env:
   KERNEL_SOURCE: "https://github.com/unifreq/linux-6.1.y"
   KERNEL_VERSION_MODE: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'manual' || (inputs.kernel_version_mode == '手动指定版本' && 'manual' || 'latest') }}
   KERNEL_VERSION_NUMBER: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && '194' || (inputs.kernel_version_number || '') }}
-  DTS_CHOICE: ${{ inputs.dts_choice == '使用 Panther X2 DTS A 版' && 'a_version' || 'kernel_default' }}
+  DTS_CHOICE: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'a_version' || (inputs.dts_choice == '使用项目维护的 Panther X2 DTS A 版（推荐）' && 'a_version' || 'kernel_default') }}
   UBOOT_VARIANT: ${{ inputs.uboot_choice == '116 U-Boot' && 'uboot_116' || 'jp_tvbox' }}
   INCLUDE_NPU_SUPPORT: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'true' || (inputs.include_npu_support || false) }}
   NPU_DELIVERY_MODE: ${{ github.ref == 'refs/heads/validation/rknpu-pr3-native-6.1.194-20261218' && 'separate' || (inputs.npu_delivery_mode || 'separate') }}
@@ -194,6 +194,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$INCLUDE_NPU_SUPPORT" = "true"
+          test "$DTS_CHOICE" = "a_version"
+          test "$PANTHER_DTS_CHOICE" = "a_version"
           test "$KERNEL_VERSION_MODE" = "manual"
           test "$KERNEL_VERSION_NUMBER" = "194"
           test "$PANTHER_KERNEL_VERSION" = "6.1.194"
