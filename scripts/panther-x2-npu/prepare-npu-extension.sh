@@ -36,7 +36,7 @@ case "$INCLUDE_NPU_SUPPORT" in
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
-    printf '%s\\n' "$framework_commit" > "$framework_commit_file"
+    printf '%s\n' "$framework_commit" > "$framework_commit_file"
     chmod 0644 "$framework_commit_file"
 
     grep -Fq 'enable_extension "panther-x2-npu"' "$board_config" || {
