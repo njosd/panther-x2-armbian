@@ -1,7 +1,7 @@
 # Panther X2 Project C — Plan and Implementation Rules
 
 Status: **ARCHITECTURE BASELINE APPROVED / SOURCE AUDIT AND MIGRATION PLANNING**
-Last updated: 2026-12-11
+Last updated: 2026-12-18
 
 This document is the authoritative plan and implementation rule set for Project C. It supersedes conflicting packaging assumptions in earlier NA implementation notes. Historical reports remain evidence of what was previously built or tested; they do not override the rules below.
 
@@ -21,7 +21,7 @@ The intended lifecycle is:
 4. Remove TF/USB and boot independently from eMMC.
 5. Use Armbian's native kernel and U-Boot package/update mechanisms for subsequent maintenance, including the applicable U-Boot update path (verify the actual command/package mechanism in the pinned source; do not assume a command name).
 
-Target kernel for the current investigation: **Linux 6.1.193**, with the exact source commit retained as an explicit, reproducible input. Do not reintroduce the previously excluded 6.1.174 candidate.
+Target kernel line for Panther X2: **Linux 6.1.y only**. The current driver-migration compile baseline remains NB 6.1.194. The final delivery baseline must be 6.1.195 or later to satisfy the Dirty Wrap security floor recorded in Section 10. Do not include Linux 6.18 in the current build, migration, or delivery plan: prior Panther X2 tests did not establish working network connectivity on 6.18. Reopen 6.18 only through a separately approved future investigation.
 
 ## 2. Mandatory Armbian-native integration
 
@@ -171,7 +171,7 @@ A newly disclosed kernel TLS (kTLS) local privilege-escalation vulnerability, CV
 | 6.1.y | **6.1.195** | Any Panther image/package delivered on the 6.1 line must be based on 6.1.195 or a later 6.1.y stable release, or carry an independently verified backport of the exact fix. |
 | 6.18.y | **6.18.68** | If the final product moves to 6.18, do not ship a pre-6.18.68 baseline; use 6.18.68 or a later stable release, or verify the exact backport. |
 
-This is a security acceptance floor, not an instruction to change the current working branch immediately. Keep the current 6.1.194 evidence intact as historical build evidence. If 6.1 remains the selected final line, add 6.1.195 as a required upgrade/validation step before release. If 6.18 becomes the final line, evaluate the matching 6.18 stable fix instead; upgrading 6.1.194 to 6.1.195 and then separately moving to 6.18 would be unnecessary unless the 6.1 branch is itself delivered.
+This is a security acceptance floor, not an instruction to change the current working branch immediately. Keep the current 6.1.194 evidence intact as historical build evidence. If 6.1 remains the selected final line, add 6.1.195 as a required upgrade/validation step before release. Linux 6.18 is currently out of scope for Panther X2 because network operation has not been demonstrated on this hardware. The 6.18 fixed-release floor below is retained only as historical security reference, not as an active project route.
 
 The vulnerability is in kTLS (net/tls), not in the Panther-specific RKNPU driver. The upstream fix is small, but the 6.1.195 stable release also contains the normal accumulated stable fixes. Do not assume Panther is unaffected merely because kTLS is not part of the intended product workload; confirm the final kernel config/module availability and still meet the fixed-release floor.
 
