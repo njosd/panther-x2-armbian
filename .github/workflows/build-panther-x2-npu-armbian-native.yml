@@ -302,7 +302,7 @@ jobs:
           test -x "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
           test -s "$staged_npu_dir/convert-mobilenetv2-int8.py"
           bash -n "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
-          python3 -m py_compile "$staged_npu_dir/convert-mobilenetv2-int8.py"
+          python3 -c 'import pathlib,sys; compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], "exec")' "$staged_npu_dir/convert-mobilenetv2-int8.py"
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh" "$staged_npu_dir/prepare-mobilenetv2-int8.sh"
           cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/convert-mobilenetv2-int8.py" "$staged_npu_dir/convert-mobilenetv2-int8.py"
           grep -Fq 'NOT' "$staged_npu_dir/README.txt"
