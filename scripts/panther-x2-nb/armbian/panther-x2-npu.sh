@@ -3,7 +3,7 @@
 # This extension is enabled only when NC/NB explicitly requests NPU support.
 
 readonly PANTHER_NPU_SOURCE_REPO="https://github.com/njosd/rknpu-module.git"
-readonly PANTHER_NPU_SOURCE_COMMIT="8be8d4ad3885b0480a5aae4619392fff89230698"
+readonly PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
 readonly PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
 readonly PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"
 readonly PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"
