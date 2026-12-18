@@ -1,0 +1,98 @@
+name: Research - Panther Real Kernel Source Snapshot S1-S2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-real-kernel-snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FRAMEWORK_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+  KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+
+jobs:
+  s1-export:
+    name: S1 prepare real Panther 6.1.194 source and export snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout research inputs
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Armbian Framework
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init "$RUNNER_TEMP/armbian-build"
+          git -C "$RUNNER_TEMP/armbian-build" remote add origin https://github.com/armbian/build.git
+          git -C "$RUNNER_TEMP/armbian-build" fetch --depth=1 origin "$FRAMEWORK_COMMIT"
+          git -C "$RUNNER_TEMP/armbian-build" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/armbian-build" rev-parse HEAD)" = "$FRAMEWORK_COMMIT"
+
+      - name: Validate script syntax
+        shell: bash
+        run: bash -n scripts/research/validate-panther-real-kernel-snapshot.sh
+
+      - name: Run native S1 against exact NB #44 kernel source
+        shell: bash
+        env:
+          FRAMEWORK_DIR: ${{ runner.temp }}/armbian-build
+          ARTIFACT_DIR: ${{ runner.temp }}/snapshot-artifacts
+        run: bash scripts/research/validate-panther-real-kernel-snapshot.sh s1
+
+      - name: Upload real source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-real-kernel-source-snapshot-s1
+          path: ${{ runner.temp }}/snapshot-artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  s2-restore:
+    name: S2 restore snapshot on independent runner and native checkout
+    needs: s1-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout research inputs
+        uses: actions/checkout@v4
+
+      - name: Download S1 snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-real-kernel-source-snapshot-s1
+          path: ${{ runner.temp }}/snapshot-artifacts
+
+      - name: Checkout pinned Armbian Framework
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init "$RUNNER_TEMP/armbian-build"
+          git -C "$RUNNER_TEMP/armbian-build" remote add origin https://github.com/armbian/build.git
+          git -C "$RUNNER_TEMP/armbian-build" fetch --depth=1 origin "$FRAMEWORK_COMMIT"
+          git -C "$RUNNER_TEMP/armbian-build" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/armbian-build" rev-parse HEAD)" = "$FRAMEWORK_COMMIT"
+
+      - name: Validate script syntax
+        shell: bash
+        run: bash -n scripts/research/validate-panther-real-kernel-snapshot.sh
+
+      - name: Run native S2 restore and offline checkout
+        shell: bash
+        env:
+          FRAMEWORK_DIR: ${{ runner.temp }}/armbian-build
+          ARTIFACT_DIR: ${{ runner.temp }}/snapshot-artifacts
+        run: bash scripts/research/validate-panther-real-kernel-snapshot.sh s2
+
+      - name: Upload S2 validation manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-real-kernel-source-snapshot-s2-validation
+          path: ${{ runner.temp }}/snapshot-artifacts/s2-result.env
+          if-no-files-found: error
+          retention-days: 3
