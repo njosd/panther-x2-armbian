@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 Armbian 真实内核源码快照 S1/S2 验收（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：Actions Run #50240498282 的真实 NB #44 / Linux 6.1.194 源码快照 S1 与独立 Runner S2 均 PASS；79,130 个目标 blob 完整，S1/S2 Artifact digest 一致。关闭真实源码跨 Job 快照门禁；下一步审查 kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching，不启动内核编译。
+
 - [RKNPU P0 构建基线静态审计（2026-12-15）](2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：固定 RKNPU/NB kernel 源码身份、Panther config、现有兼容层及两条成功 CI；发现 patch 0003 与 workflow 内嵌修改双轨、构建流程和工具链尚未统一，P0 暂时阻塞。
 
 - [Panther X2 RK3566 RKNPU 故障修复实施计划（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：正式逐项修复计划，按 P0–P9 门禁推进 A1 IRQ 有效性、A2 同步 timeout job 生命周期、A3 soft reset 与失败回滚、A4 同步/NONBLOCK 清理统一，并在全部修复及隔离验证通过后执行 P9 全流程与压力测试。当前代码修复尚未开始，实机模块保持不动。
