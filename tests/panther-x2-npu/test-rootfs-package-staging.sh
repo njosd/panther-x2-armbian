@@ -93,7 +93,7 @@ cmp "$TMP/storage/npu.deb" "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test
   cd "$stage"
   sha256sum -c SHA256SUMS
 )
-grep -Fq 'not installed' "$stage/README.txt" || fail "staging instructions do not preserve manual-install boundary"
+grep -Fiq 'not installed' "$stage/README.txt" || fail "staging instructions do not preserve manual-install boundary"
 
 # The opt-out path must be a no-op and must not require Armbian package globals.
 PANTHER_INCLUDE_NPU_SUPPORT=no
