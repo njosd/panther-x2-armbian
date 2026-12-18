@@ -1,0 +1,162 @@
+# Panther X2 Linux 6.1.195 NPU TF delivery gap review and Runtime acquisition plan
+
+Date: 2026-12-18  
+Review type: read-only source/workflow audit and delivery-plan correction.  
+Target: Linux 6.1.195 only.
+
+## Decision
+
+The current PR #20 branch contains an independent Armbian-native full-image workflow, but the current output is **not yet the requested complete, immediately testable NPU TF delivery**.
+
+The workflow is a meaningful advance over the earlier kernel-only path. It pins the target to 6.1.195, invokes the pinned Armbian framework's `./compile.sh build`, builds the RKNPU package from the same kernel work tree, and validates the image and package identities. However:
+
+1. The NPU Debian package is uploaded separately and is not installed or staged inside the TF image.
+2. The three NPU DTBOs and merged alternative DTB are in that separate package, not in the base image. They are intentionally not activated by default.
+3. The proprietary RKNN Runtime is neither in the image nor in the NPU package. No user-side acquisition/installation helper currently closes this gap.
+4. The workflow's final checks validate the NPU .deb separately but do not prove that a freshly flashed image has the NPU package and a documented Runtime acquisition/test path available locally.
+
+Therefore the workflow must not yet be dispatched as the final requested deliverable. It can only be considered a candidate native build path pending the integration work below.
+
+## Immutable review baseline
+
+- Repository: `njosd/panther-x2-armbian`
+- PR: [#20](https://github.com/njosd/panther-x2-armbian/pull/20), Draft/Open
+- Branch: `fix/npu-workflow-gates-20261218`
+- Reviewed HEAD: `1ce5a7a38ed21549d324d63aa563b6786c002e21`
+- Native image workflow: `.github/workflows/build-panther-x2-npu-armbian-native.yml`
+- Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`
+- Kernel source resolver target: Linux `6.1.195`, exact source commit expected from the resolver and verified in the successful kernel-only run as `13199b9faf2472900137cfd7384a8ad4c26c1293`
+- RKNPU source: `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`
+- Kernel-only evidence: [Actions run 50310560915](https://github.com/njosd/panther-x2-armbian/actions/runs/50310560915), module evidence artifact [17236796653](https://github.com/njosd/panther-x2-armbian/actions/runs/50310560915/artifacts/17236796653)
+
+No workflow was dispatched during this review. No full image build, SD write, device boot, module load, eMMC access or SN64G access was performed.
+
+## What is already implemented in the native workflow
+
+- Manual `workflow_dispatch` only; the workflow rejects every kernel version input other than `195`.
+- Pinned Armbian framework checkout and independent Panther board configuration staging.
+- Exact kernel source resolution and same-build kernel tree use for the RKNPU module.
+- RKNPU package creation through Armbian's `create_kernel_deb` and `artifact_kernel_extra_packages` extension interfaces.
+- Kernel config / generated Kbuild config / Module.symvers checks.
+- RKNPU module AArch64 ELF and exact kernel vermagic checks.
+- Three ordered DTBO build and composition checks against the selected base DTB; the merged DTB is included in the NPU package.
+- Package metadata checks for ARM64 architecture, matching kernel package version, exact kernel-image dependency, module path, three DTBO paths and merged DTB.
+- Full native Armbian image output, kernel Debian packages, U-Boot package and manifest checks.
+- Read-only CI inspection of the completed image, including U-Boot raw-sector byte comparison and checks that the base image does not silently enable or embed NPU overlays.
+
+These checks are valuable and must be retained. In particular, do not weaken the kernel/package ABI matching, module vermagic, DTBO composition, U-Boot byte checks, or read-only image inspection to make the build pass.
+
+## Delivery gap 1 — NPU package is not part of the TF image
+
+The current workflow uploads:
+- one native Armbian `.img.xz`;
+- kernel/U-Boot Debian packages;
+- one separate `panther-x2-npu-legacy-rockchip64` Debian package.
+
+The NPU package is not auto-installed into the rootfs and is not staged into the image as a local installable file. The current post-build image inspection explicitly rejects NPU DTBO/DTB files in the base image, which is correct for the safe default but does not solve local availability of the driver package.
+
+### Required correction
+
+Use a pinned Armbian native rootfs extension hook (not post-build image mutation) to stage the exact same-build NPU .deb and its SHA256/provenance into a dedicated directory such as:
+
+`/root/panther-x2-npu/`
+
+The image must retain the safe default boot configuration: do not auto-enable NPU overlays, do not change the active DTB, and do not silently load the driver during first boot.
+
+The image acceptance step must then verify, read-only:
+- exactly one staged NPU .deb exists in the rootfs;
+- its package name, version and architecture match the separately uploaded .deb;
+- its SHA256 is byte-for-byte identical to the same-build package in `output/debs`;
+- the package itself contains the exact 6.1.195 module and the three ordered DTBOs;
+- the base image still has no NPU overlay enabled and no NPU DTBO/DTB extracted into the active boot tree.
+
+The extension hook timing and availability of the package output directory must be validated against the pinned Armbian framework before implementation is accepted. Do not assume hook timing from its name alone.
+
+## Delivery gap 2 — Runtime acquisition is known, but not implemented
+
+The official SDK source and immutable source identities are now confirmed from the v2.5.0 repository tree:
+
+- Repository: [airockchip/rknn-toolkit2](https://github.com/airockchip/rknn-toolkit2)
+- Commit: `2c723177a94fac65cbc036d722907ddbc91980cf`
+- ARM64 runtime directory: `rknpu2/runtime/Linux/librknn_api/aarch64/`
+- `librknnrt.so`: 8,189,368 bytes; Git blob SHA1 `1893dd0025a39b4c466f1bdfe99d5ab88e33a5ce`
+- `librknnmrt.so`: 301,760 bytes; Git blob SHA1 `ca08e584e934781d9a2cdcc13339bf977e3e0fe3`
+- Runtime API header: `rknpu2/runtime/Linux/librknn_api/include/rknn_api.h`; 36,524 bytes; Git blob SHA1 `0cc4fce2ed7e688d9497859288ccc277469d58a5`
+- Additional public header files in the same pinned include directory: `rknn_custom_op.h` and `rknn_matmul_api.h`.
+
+The identities above are Git object SHA1 values, not file SHA256 checksums. The actual downloaded file must be hashed locally with SHA256 and recorded in the test manifest. Do not mislabel a Git blob SHA as a SHA256.
+
+### License boundary
+
+The pinned upstream `LICENSE` explicitly says not to download, install or use the SDK until the user has carefully read and accepted the agreement. It grants limited use for compatible Rockchip applications, but does not clearly grant general redistribution of the unmodified proprietary Runtime binary in this public repository, public Actions artifacts, or the project's Debian package.
+
+Accordingly:
+- Do not embed either shared library or the SDK binary bundle in this public repository, public CI artifacts, the NPU .deb, or the downloadable TF image.
+- Do not automatically fetch the SDK during GitHub Actions.
+- Implement a user-invoked, interactive acquisition/install helper in the image or NPU package. Before network access it must show the official license URL and require an explicit typed acceptance from the user.
+- Fetch only the immutable v2.5.0 raw file URLs at the pinned commit; verify the Git blob SHA1 identity, AArch64 ELF class/machine, and dynamic dependencies. Record the actual SHA256, byte size, source URL, pinned commit and acquisition timestamp locally.
+- Install both ARM64 shared libraries together into a documented library directory and run `ldconfig`; refuse to overwrite unknown existing files. Provide an uninstall/rollback path.
+- Keep the license and technical compatibility gates separate. A user accepting the license does not prove the Runtime works on Panther X2.
+
+This is a user-authorized download path, not redistribution by the project. It still needs implementation and review before it can be called complete.
+
+## Delivery gap 3 — the image needs a test path, not just a driver binary
+
+The current NPU package supplies the kernel module and DT data, but the overall deliverable does not yet provide a complete first-inference workflow.
+
+The eventual TF bundle should include:
+- the 6.1.195 native Armbian image;
+- the exact matching NPU .deb staged in the image and separately downloadable;
+- a user-invoked Runtime acquisition/installer with license acknowledgement;
+- a minimal ARM64 C API smoke-test harness linked to the pinned v2.5.0 headers/runtime ABI;
+- one pinned RK3566 INT8 MobileNetV2 model from Model Zoo v2.5.0, with source commit, model SHA256, input metadata and license recorded;
+- a single-command test wrapper that records Runtime version/hash, model hash, kernel release, module version/vermagic, device nodes, init/input/run/output return codes, elapsed time and synchronized dmesg;
+- clear explicit steps for installing the driver package and enabling the NPU DT overlay only after the user has reviewed the target DTB/OPP settings.
+
+The first test should hold kernel/module/DT baseline fixed and vary only the Runtime candidate against the existing historical 2.3.2 failure. No OPP, clock, IOMMU, kernel config or driver variables should be changed during that first comparison.
+
+A successful smoke test would prove only basic RKNN execution on this exact tuple; it would not prove Immich integration, face-recognition model compatibility, sustained load or production stability.
+
+## Version policy — 6.1.195 only
+
+The earlier test-only TF preflight section in the historical audit document describes NB #44 / Linux 6.1.194. That proposal is **superseded and must not be executed** for this delivery.
+
+For this work:
+- reject 194 as an input, base image, kernel package, module package or fallback;
+- do not combine 6.1.195 modules with any 6.1.194 rootfs/image;
+- use the exact 6.1.195 native Armbian build path only;
+- keep the successful 6.1.195 kernel-only run as ABI/build evidence, not as a substitute for a complete image build.
+
+## Revised acceptance gates
+
+| Gate | Work | Pass condition | Current state |
+|---|---|---|---|
+| G0 | Freeze 6.1.195 source tuple | Kernel, RKNPU and Armbian commits immutable | Partially passed; kernel-only evidence exists |
+| G1 | Native NPU package integration | Same-build module, ABI, DTBO and package checks | Kernel-only module/package evidence passed; full extension path not yet proven |
+| G2 | Rootfs package staging | Exact NPU .deb included in image via native hook | Not implemented |
+| G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Not implemented |
+| G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | Not implemented |
+| G5 | Full native TF image build | One image and matching package set; all post-build checks pass | Not run |
+| G6 | Offline artifact review | Image, staged .deb, package, Runtime helper, model/test docs and hashes form one consistent delivery set | Not run |
+| G7 | User authorization for device test | Explicit approval for SU08G only; eMMC/SN64G untouched | Not granted |
+
+## Immediate next implementation sequence
+
+1. Validate the pinned Armbian rootfs extension hook timing and package-output path with source inspection; add a rootfs staging hook for the same-build NPU .deb.
+2. Extend the post-build read-only image verifier to prove the staged package is present and hash-identical to the uploaded package.
+3. Add the interactive, pinned Runtime acquisition/install/uninstall helper. Do not download the proprietary binary in CI.
+4. Add the minimal C API smoke-test harness and pin a redistributable Model Zoo v2.5.0 RK3566 INT8 model with its own license/hash record.
+5. Add static regression tests for all new scripts and workflow contracts. Run only the short static validation workflow.
+6. Re-audit the complete manifest and only then present the long full-image workflow for explicit dispatch approval.
+
+## Safety and execution status
+
+- Read-only repository and upstream source inspection only.
+- No Runtime binary was downloaded.
+- No full image build or NPU package build was run.
+- No workflow was manually dispatched during this review.
+- No TF card was written or booted.
+- SU08G remains untouched.
+- eMMC and SN64G remain untouched.
+- No device driver, DT overlay, kernel, bootloader, system configuration or network service was changed.
+- PR #20 remains Draft/Open and unmerged.
