@@ -27,11 +27,13 @@ case "$INCLUDE_NPU_SUPPORT" in
     smoke_source_src="$ROOT/scripts/panther-x2-npu/rknn-api-smoke-test.c"
     smoke_build_src="$ROOT/scripts/panther-x2-npu/build-rknn-smoke-test.sh"
     smoke_run_src="$ROOT/scripts/panther-x2-npu/run-rknn-smoke-test.sh"
+    model_prepare_src="$ROOT/scripts/panther-x2-npu/prepare-mobilenetv2-int8.sh"
+    model_convert_src="$ROOT/scripts/panther-x2-npu/convert-mobilenetv2-int8.py"
     extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-npu.sh"
     npu_input_dir="$ARMBIAN_DIR/userpatches/panther-x2-npu"
     framework_commit_file="$npu_input_dir/armbian-framework-commit"
 
-    for file in "$extension_src" "$builder_src" "$control_src" "$runtime_helper_src" "$smoke_source_src" "$smoke_build_src" "$smoke_run_src"; do
+    for file in "$extension_src" "$builder_src" "$control_src" "$runtime_helper_src" "$smoke_source_src" "$smoke_build_src" "$smoke_run_src" "$model_prepare_src" "$model_convert_src"; do
       [[ -s "$file" ]] || { echo "Required NPU build input is missing: $file" >&2; exit 1; }
     done
     bash -n "$extension_src"
@@ -44,6 +46,10 @@ case "$INCLUDE_NPU_SUPPORT" in
     bash -n "$runtime_helper_src"
     bash -n "$smoke_build_src"
     bash -n "$smoke_run_src"
+    bash -n "$model_prepare_src"
+    python3 -m py_compile "$model_convert_src"
+    install -m 0755 "$model_prepare_src" "$npu_input_dir/prepare-mobilenetv2-int8.sh"
+    install -m 0644 "$model_convert_src" "$npu_input_dir/convert-mobilenetv2-int8.py"
     install -m 0644 "$smoke_source_src" "$npu_input_dir/rknn-api-smoke-test.c"
     install -m 0755 "$smoke_build_src" "$npu_input_dir/build-rknn-smoke-test.sh"
     install -m 0755 "$smoke_run_src" "$npu_input_dir/run-rknn-smoke-test.sh"
@@ -79,7 +85,7 @@ grep -Fxq "PANTHER_INCLUDE_NPU_SUPPORT=\"$npu_value\"" "$board_config" || {
 }
 
 if [[ "$npu_value" == "yes" ]]; then
-  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" && -s "$npu_input_dir/acquire-rknn-runtime.sh" && -x "$npu_input_dir/acquire-rknn-runtime.sh" && -s "$npu_input_dir/rknn-api-smoke-test.c" && -x "$npu_input_dir/build-rknn-smoke-test.sh" && -x "$npu_input_dir/run-rknn-smoke-test.sh" && -s "$npu_input_dir/armbian-framework-commit" ]]
+  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" && -s "$npu_input_dir/acquire-rknn-runtime.sh" && -x "$npu_input_dir/acquire-rknn-runtime.sh" && -s "$npu_input_dir/rknn-api-smoke-test.c" && -x "$npu_input_dir/build-rknn-smoke-test.sh" && -x "$npu_input_dir/run-rknn-smoke-test.sh" && -x "$npu_input_dir/prepare-mobilenetv2-int8.sh" && -s "$npu_input_dir/convert-mobilenetv2-int8.py" && -s "$npu_input_dir/armbian-framework-commit" ]]
   grep -Fxq "$framework_commit" "$npu_input_dir/armbian-framework-commit"
   echo "Prepared opt-in Panther X2 NPU extension and package inputs."
 else
