@@ -1,7 +1,7 @@
 # RKNPU PR #3 L2 — standalone Armbian kernel-only workflow
 
 Date: 2026-12-18  
-Status: **WORKFLOW IMPLEMENTED / STATIC VALIDATION PENDING**  
+Status: **WORKFLOW IMPLEMENTED / STATIC SOURCE AUDIT PASSED / RUNTIME L2 PENDING**  
 Supersedes the integration-location decision in `RKNPU-PR3-L2-ARMBIAN-NATIVE-KBUILD-DECISION-20261218.md`.
 
 ## User direction
@@ -33,15 +33,24 @@ The existing NB workflow file is not modified.
 - No changes to NB workflow, NB artifacts, production image target, Panther X2 device, storage, or services.
 - The old headers-package extraction/manual `modules_prepare` workflow remains historical and is not the active L2 path.
 
-## Static validation still required before dispatch
+## Static source audit (2026-12-18)
 
-- YAML parse and shell syntax checks.
-- Confirm the extension is loaded by Armbian's pinned extension loader from `userpatches/extensions`.
-- Confirm the copied board config's `enable_extension` entry is processed for `compile.sh kernel`.
-- Confirm the exact hook call occurs after Armbian's kernel build/install targets and before headers packaging (confirmed in pinned `kernel-debs.sh` / `kernel.sh`).
-- Confirm the staged `userpatches/panther-x2-rknpu-module` path is visible inside Armbian's build container as `${SRC}/userpatches/...`.
-- Confirm `readelf` and `modinfo` are available in the pinned build environment.
-- Do not dispatch until these static checks pass.
+Reviewed the exact pinned Armbian source files at `3f3849bf50bfadff94d0d488eb968bdaf970dc72`:
+
+- `lib/functions/compilation/kernel.sh`: `compile_kernel` declares `kernel_work_dir` and `kernel_git_revision` in its dynamic Bash scope, runs the full Kbuild build/install phase, and then calls `kernel_package`.
+- `lib/functions/compilation/kernel-debs.sh`: after Kbuild `install`, `modules_install`, `headers_install` and `dtbs_install` have completed, `prepare_kernel_packaging_debs` calls `pre_package_kernel_headers` while both `kernel_work_dir` and `headers_target_dir` are in scope.
+- `lib/functions/compilation/kernel-make.sh`: `run_kernel_make_long_running` delegates to Armbian's `run_kernel_make_internal`, which supplies the framework's `ARCH`, `LOCALVERSION`, compiler prefix or `LLVM=1`, and sanitized make environment.
+- `lib/functions/general/extensions.sh`: `enable_extension` searches `${USERPATCHES_PATH}/extensions` and supports the floating `panther-x2-rknpu-l2.sh` form; extension methods use the `<hook>__<extension>` naming convention.
+
+**One real implementation defect was found and fixed:** Armbian invokes the headers hook while the current directory can be the staged headers tree's `tools/` directory. The original module command did not change to the actual kernel Kbuild tree. The hook now runs the Armbian make wrapper from `${kernel_work_dir}` in a subshell, preserving the packaging caller's working directory.
+
+The workflow also runs `bash -n` on the staged extension before the expensive kernel command. The hook uses `readelf` only; no `modinfo` dependency is required. YAML has been manually reviewed, but no independent local YAML parser/actionlint run has yet been performed.
+
+## Remaining checks before dispatch
+
+- Confirm the staged `userpatches` mount is present in the Armbian Docker invocation; the hook path is deliberately based on Armbian's `${USERPATCHES_PATH}` rather than a host path.
+- Confirm GitHub Actions accepts the workflow YAML after the PR is made available on the default branch.
+- Do not dispatch until the PR is approved/merged by the user. Runtime L2 result remains pending.
 
 ## Expected outcome
 
