@@ -2,7 +2,7 @@ diff --git a/lib/functions/cli/commands.sh b/lib/functions/cli/commands.sh
 index 0000000..0000000 100644
 --- a/lib/functions/cli/commands.sh
 +++ b/lib/functions/cli/commands.sh
-@@ -46,6 +46,9 @@ function armbian_register_commands() {
+@@ -58,5 +58,7 @@ function armbian_register_commands() {
  
  		["build"]="standard_build" # implemented in cli_standard_build_pre_run and cli_standard_build_run
 +		# Research-only command; apply this patch only to a disposable Framework checkout.
@@ -10,7 +10,7 @@ index 0000000..0000000 100644
  		["distccd"]="distccd"      # implemented in cli_distccd_pre_run and cli_distccd_run
  		["flash"]="flash"          # implemented in cli_flash_pre_run and cli_flash_run
  
-@@ -170,3 +173,75 @@ function armbian_register_commands() {
+@@ -169,3 +171,79 @@ function armbian_register_commands() {
  
  	declare -g -a ARMBIAN_CLI_RELAUNCH_CONFIGS=()
  }
