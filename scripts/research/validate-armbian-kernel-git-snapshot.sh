@@ -186,4 +186,6 @@ else
   [[ "$(git -C "$kernel_work_dir" rev-parse --is-shallow-repository)" == "false" ]]
 fi
 
+printf 'RESULT=S2_PASS\nMODE=%s\nTARGET_COMMIT=%s\nSHALLOW=%s\nARCHIVE_SHA256=%s\n' \
+  "$MODE" "$TARGET_COMMIT" "$SHALLOW" "$actual_archive_sha256" > "$ARTIFACT_DIR/$MODE/s2-result.env"
 echo "S2_PASS mode=$MODE target=$TARGET_COMMIT shallow=$SHALLOW archive_sha256=$actual_archive_sha256"
