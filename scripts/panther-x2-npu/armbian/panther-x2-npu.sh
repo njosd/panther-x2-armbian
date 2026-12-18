@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Panther X2 NPU package integration for the pinned Armbian build framework.
-# This extension is enabled only when NC/NB explicitly requests NPU support.
+# This extension is enabled only when the dedicated NPU workflow explicitly requests NPU support.
 
 readonly PANTHER_NPU_SOURCE_REPO="https://github.com/njosd/rknpu-module.git"
 readonly PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
