@@ -1,0 +1,2 @@
+# Kernel versions explicitly excluded from the independent Panther X2 NPU build.
+# Keep this policy separate from the NB workflow.
