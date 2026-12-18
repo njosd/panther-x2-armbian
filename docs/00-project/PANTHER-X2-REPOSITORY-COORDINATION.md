@@ -62,3 +62,21 @@ Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一�
 - 推测：用于指导调查，不作为结论。
 
 未经明确授权，不安装软件、不修改实机系统配置、内核、驱动或网络服务；不影响现有服务和正在进行的存储测试。
+
+
+## 7. RKNPU driver-source mainline integration — current blocker (2026-12-18)
+
+The Panther legacy driver-fix migration has passed its exact NB 6.1.194 compile/link gate, but **has not yet been merged into `njosd/rknpu-module:main`**. Do not describe the driver fixes as mainline-integrated until the merge and post-merge checks are complete.
+
+| Item | Current state | Required next action |
+|---|---|---|
+| Driver A3b PR #1 | Draft / Open; base `main`; head `work/a3b-iommu-fail-closed-20261217`; head SHA `1a5f5f096d0a4d5a5c5cdfed774c7f130126789f` | Review and close its merge gate first. |
+| Legacy migration PR #2 | Draft / Open; base `work/a3b-iommu-fail-closed-20261217`; head `work/migrate-panther-rknpu-patches-20261217`; head SHA `3419553ca18188461dee9f4253729324d978d6e8` | It depends on PR #1. After #1 is merged, retarget #2 to `main`, inspect the resulting diff for duplication/conflicts, then complete its own review and merge gate. |
+| NB 6.1.194 module build | Passed in Panther run `49985799206` using the migration branch | Do not repeat this identical compile test unless the merge changes source or build inputs. |
+| Panther NPU package source pin | `8be8d4ad3885b0480a5aae4619392fff89230698` | Keep the pin explicit; after driver changes are merged, compare this pin with the final mainline commit and update only after validating the exact source identity and package inputs. |
+
+Migration inventory: 0002 hrtimer/remove, 0003 DMA-BUF namespace, 0004 shared-IRQ validation and GEM compatibility are migrated into driver source and the Panther copies are provenance-only. 0001 devfreq-disable is not migrated because `rknpu_devfreq.o` compiled without it; devfreq runtime remains unverified. Keep board DTS, platform clock/power/IOMMU descriptions and kernel-side support in the Panther repository.
+
+**Merge order is mandatory:** PR #1 → retarget/review PR #2 against `main` → merge PR #2 → verify final `main` source and CI → only then reconcile the Panther package source pin. Do not merge either PR merely because the prior feature-branch build passed. Do not perform device/runtime tests or package deployment as part of this repository closeout.
+
+The two PRs are tracked here: [rknpu-module PR #1](https://github.com/njosd/rknpu-module/pull/1) and [rknpu-module PR #2](https://github.com/njosd/rknpu-module/pull/2).
