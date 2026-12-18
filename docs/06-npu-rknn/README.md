@@ -1,5 +1,7 @@
 # NPU 与 RKNN
 
+> 当前构建职责以 [NB / NC 执行控制计划](../00-project/EXECUTION-CONTROL-PLAN.md) 为准：NB 负责 Linux 6.1.y 基础软件包原生构建与验证；NC 在此基础上集成 NPU，并按 L1–L4 阶段复用成果。本文中早期“NC 唯一入口、NB 作为 NC 内部阶段”的描述已被新执行计划取代，历史记录仅作背景。
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
 ## 当前进度（2026-12-15）
@@ -54,11 +56,11 @@
 执行顺序为 P0 静态接口审计 → A1 → A2 → A3 → A4 → 完整补丁栈复核 → 隔离环境验证 → P9 全流程与压力测试 → 正式稳定版候选。P0 静态接口审计已完成，但生产集成仍未完成，详见 [P0 构建基线静态审计](../reports/2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)。每项单独实施、单独验收和留档；当前实机不做模块替换、timeout 注入或 reset 测试。最终 P9 质量门禁：在 A1–A4、完整补丁栈和隔离验证全部通过后，再进行全流程、长时间、压力及系统共存测试。NC 打包接口静态研究已完成，转入 A1–A4 修复补丁制作；NC workflow/ABI 同次构建集成保留为 P0 生产关闭条件。
 
 
-## 最终构建与交付入口：NC
+## NC 集成与交付
 
-RKNPU 修复补丁最终必须由 NC 唯一正式入口集成，遵循标准 Armbian-native 构建、patch/userpatches 集成和 Debian 包生成流程。NB 是 NC 内部复用的基础构建能力，不要求用户先独立运行 NB。
+NC 在 NB 已验证的基础软件包构建能力之上集成 RKNPU，遵循固定 Armbian Framework 的原生构建、patch/userpatches 集成和 Debian 包生成流程。NB 是独立基础软件包验证目标，不是 NC 内部阶段；NC 不要求用户先运行 NB workflow，也不能把 NB workflow 直接称为 NC 正式入口。
 
-当前独立 RKNPU CI 只负责源码补丁应用、编译、modpost 和故障定位；当前 TF 镜像封装流程只作为阶段性验证。两者均不是最终生产打包入口。NC 必须从同一次 Armbian 原生构建导出精确 kernel release、最终 config、Module.symvers、headers 和 provenance，再构建匹配的 RKNPU Debian 包。TF 测试和 eMMC 最终交付使用同一 NC 构建体系，不分叉打包流程。
+NC 的 L1–L4 是同一构建实现中的分段验证关卡，必须记录阶段输入/输出 Hash 和构建身份，并复用未变化的上游成果。独立 RKNPU CI 与历史 TF 镜像封装仅作为辅助证据，不是 NC 最终生产打包入口。RKNPU Debian 包必须绑定精确 Kernel ABI 材料。TF 测试和 eMMC 最终交付使用同一 NC 构建体系，不分叉打包流程。
 
 NC 规格见 [NC 构建与交付模型](../architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。NC workflow 及 ABI 导出/消费流程尚待实现。
 
