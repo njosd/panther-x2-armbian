@@ -31,6 +31,31 @@ NC 在 NB 已验证的基础软件包构建能力之上，完成 NPU 驱动集�
 
 NC 不另起一套内核或系统打包体系，也不要求先由用户独立运行 NB 再运行 NC。NB 与 NC 是职责不同的构建目标：NB 建立基础软件包基线，NC 消费并扩展这套已验证能力。
 
+## 2. NC 内部 S1–S4 原生构建流水线
+
+**S1–S4 是 NC 正式构建主链路内部的底层阶段，必须由 NC 唯一正式入口编排；L1–L4 则是 NC 功能验收关卡。两组阶段属于不同维度，不可互相替代，也不得拆成两套独立 Workflow。**
+
+S1–S4 按固定 Armbian Framework 的真实 `compile_kernel()` 生命周期划分。当前依据已明确前三个阶段的边界；S4 的阶段名/精确停止点在此前讨论和当前仓库中没有找到明确的既定定义，因此以下将其记录为**按原生生命周期归纳的实施边界**，不得误称为此前已单独确认的命名：
+
+| 阶段 | NC 内部职责 | Armbian 原生生命周期 / 产物边界 | 当前证据状态 |
+|---|---|---|---|
+| **S1 — Source Prepare** | 固定 Framework、Kernel repo/commit；准备源码 Git 元数据和精确源码工作树；生成可跨 Job 恢复的源码快照 | `kernel_prepare_git`；输出精确源码身份、完整目标 commit 对象及可验证快照 | **VERIFIED**：真实 Panther 6.1.194 源码 S1，Run #50240498282 |
+| **S2 — Patch Prepare** | 从 S1 快照恢复；按 Armbian 原生顺序注入 extra sources、执行清理语义、应用 Panther/NC patch stack；导出补丁后源码快照 | `kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`；输出补丁后源码树及 patch/input manifest | **PENDING**：真实源码 Hook 和 patch apply 尚未运行 |
+| **S3 — Toolchain & Config** | 从 S2 补丁后快照恢复；确定工具链、架构/编译参数，执行 Armbian 内核配置；导出最终 `.config` 和配置身份 | `kernel_determine_toolchain`、`kernel_config`；输出工具链身份、最终配置及其 Hash | **PENDING**：尚无 NC S3 实际阶段产物验收 |
+| **S4 — Native Kernel Build & ABI Export** | 从 S3 已验证输入恢复，在同一 Armbian 构建树内执行原生内核/DTB/模块构建和基础内核包产出；导出与该次构建严格对应的 ABI/平台材料，供 NC-L2/L3/L4 消费 | 以固定 Framework 的 `compile_kernel()` 原生编译与打包生命周期为边界；输出 kernel release、Image、DTB、模块/Headers、最终 `.config`、`Module.symvers`、工具链及 provenance。具体 hook 停止点和打包回调顺序须在实现前按固定 Framework 源码逐项锁定 | **PENDING / BOUNDARY TO VERIFY**：这是按既定总体交付序列归纳的 S4 责任，不表示当前已验证或已实现 |
+
+### S1–S4 的阶段契约
+
+- 每阶段均有独立的输入身份、父阶段产物 ID、输出 Hash、Artifact ID、Producer Run/Attempt、日志和 Stage Manifest。
+- S2/S3/S4 必须从对应的前一阶段不可变快照恢复；不得依赖 Runner 残留工作目录。
+- 真实 S1/S2 已通过的源码快照不得因 NC 编排而重跑；后续只补做 S2 的 patch 后快照，以及 S3/S4 尚缺的实际阶段。
+- 阶段可独立执行/截断；只有输入 Hash、Framework/Kernel commit、工具链和产物校验均匹配时才允许复用。
+- 输入变化只使受影响阶段及其下游失效；失败阶段不得污染或覆盖已验证的上游快照。
+- 不得通过调用完整 `compile_kernel()` 后提前忽略结果来伪装 S1/S2/S3 的阶段执行；每个停止点必须对应真实生命周期边界和真实产物。
+- S4 的内核/DTB/基础包必须来自同一次 Armbian 原生构建；RKNPU 模块和 NPU Debian 包不得使用另一轮同版本内核、外部 headers 或不匹配的 `Module.symvers`。
+
+**关系说明：** S1–S4 负责把输入变成可复用、身份完整的原生构建产物；NC-L1–L4 负责验证 NPU 输入、模块 ABI、Panther 平台集成和 NPU 包交付。L1 可审查 S1/S2 的输入身份，L2 消费 S4 ABI 材料，L3 消费 S2/S4 的源码与 DTB 材料，L4 消费 S4 基础产物及 L2/L3 已验收的 NPU 产物。它们不是 S1→L1、S2→L2 的一一映射。
+
 ## 2. L1–L4 分段验证模型
 
 L1–L4 是 NC 构建流程中的验证关卡，不是四套独立 Workflow，也不是每一层都重新执行完整构建。核心目的是阶段产物可复用、失败后从受影响阶段恢复，避免重复源码准备、内核编译和打包。
@@ -70,6 +95,12 @@ NB 已结项，不再列为当前待办阶段。NB #44 / Linux 6.1.194 已完成
 
 NB 的结项不代表 NC 的 RKNPU 集成、NPU Debian 包、RKNN Runtime 或设备端推理已完成；这些属于 NC 或后续独立验证范围。除非出现明确的新输入变更或可复核的新失败证据，不重开 NB、不重复构建或实机基础验收。
 
+### NC 内部构建流水线 S1–S4 与验收关卡 L1–L4 的执行关系
+
+NC 正式入口必须先按所选阶段驱动 S1–S4 原生构建流水线，再由 L1–L4 对对应产物执行验收。S1/S2 已有真实源码 S1/S2 证据可复用；但 S2 的实际 patch apply、S3、S4 均未完成，因此当前不得把 NC-L1 简化为独立静态审查 Workflow，也不得跳过底层流水线设计。
+
+在 NC 实现中，L1 输入审查应锁定 S1/S2 所消费的源码、补丁、DTS/DTBO、Extension、包控制文件、工具链和 Hash；L2 必须消费 S4 导出的同次构建 ABI 材料；L3 使用同次源码/DTB 构建身份；L4 使用同次 Armbian 原生基础产物并生成 NPU Debian 包。阶段选择、截断、Artifact 复用和失效规则由一个 NC 入口统一控制。
+
 ### 阶段 NC-L1 — NPU 集成输入审查
 
 锁定 NC 使用的 RKNPU 源码 pin、补丁 series、三层 DTBO 输入及顺序、Extension、包控制文件、工具链和 hash 清单。区分平台生产 pin 与驱动 PR 候选 commit，不得混用。
@@ -108,11 +139,11 @@ NB 的结项不代表 NC 的 RKNPU 集成、NPU Debian 包、RKNN Runtime 或设
 
 ## 5. 当前唯一执行任务
 
-当前阶段：**NC-L1 — NPU 集成输入审查。**
+当前阶段：**NC 内部 S1–S4 / L1–L4 统一流水线架构收敛（不触发构建）。**
 
-NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED）。本计划不再安排 NB 只读审计、补验或重建；NB 既有构建身份与产物作为 NC 的基础基线直接复用。
+NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED），不再安排 NB 审计、补验或重建。
 
-当前唯一任务：按 NC-L1 范围审查并锁定 RKNPU 驱动源码 pin、补丁 series、DTS/DTBO 输入及顺序、Extension、包控制文件、工具链和 Hash。区分生产 pin 与 PR #3 候选 commit，不得混用。完成输入清单及依赖闭包后，才进入 NC-L2。不得把独立 PR #3 L2 Workflow 当作 NC-L2 主线。
+当前唯一任务：将 S1–S4 明确纳入 NC 单一正式入口的底层流水线，并按固定 Framework 源码锁定 S4 的真实停止点、原生构建/打包回调顺序和 ABI 导出边界。S1/S2 已有真实源码验证可复用；不重跑。S2 patch apply、S3、S4 保持 PENDING。随后按既定顺序推进 NC-L1 输入审查及 L2–L4 验收。不得把 NC-L1 静态审查当成完整 NC 实现，也不得把独立 PR #3 L2 Workflow 当作 NC-L2 主线。
 
 本轮文档统一涉及的权威文件包括：本执行计划、NC 输出模型、CI 验证标准、项目 C 架构、NPU 包状态、PR #3 辅助验证说明、仓库协同说明、项目 README/索引及历史实现快照。后续新文档必须引用本计划，不再复制一套优先级。
 
