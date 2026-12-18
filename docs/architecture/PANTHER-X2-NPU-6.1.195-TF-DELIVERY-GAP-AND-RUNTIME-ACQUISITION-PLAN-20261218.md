@@ -143,8 +143,8 @@ For this work:
 | G0 | Freeze 6.1.195 source tuple | Kernel, RKNPU and Armbian commits immutable | Partially passed; kernel-only evidence exists |
 | G1 | Native NPU package integration | Same-build module, ABI, DTBO and package checks | Kernel-only module/package evidence passed; full extension path not yet proven |
 | G2 | Rootfs package staging | Exact NPU .deb included in image via native hook and verified against separate artifact | Hook + read-only image verifier implemented; fixture/CI and image verification pending |
-| G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Not implemented |
-| G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | Not implemented |
+| G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Implemented in source; no download/install run or CI pass yet |
+| G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | C harness, build/run scripts and model-preparation path implemented; model not yet generated and no device test |
 | G5 | Full native TF image build | One image and matching package set; all post-build checks pass | Not run |
 | G6 | Offline artifact review | Image, staged .deb, package, Runtime helper, model/test docs and hashes form one consistent delivery set | Not run |
 | G7 | User authorization for device test | Explicit approval for SU08G only; eMMC/SN64G untouched | Not granted |
@@ -176,3 +176,30 @@ For this work:
 The native full-image workflow now verifies the staged NPU package before unmounting its read-only image partitions. It requires exactly one staging directory and one `.deb`, checks the staged filename and Debian package name/version/architecture against the separately built package and image kernel version, runs the staged `SHA256SUMS`, uses `cmp` for byte identity, and independently compares the two SHA256 values. The verifier also requires the staging README to be present. The short static workflow now contains source-level assertions for these checks.
 
 This is implementation only, not a test result. No Actions run is associated with the latest commits; the fixture and YAML/shell validation remain unexecuted in this session. The full-image workflow remains manual-only and has not been dispatched. Runtime acquisition and inference assets are still outstanding.
+
+
+## Runtime helper and first-inference tooling added — 2026-12-18
+
+### RKNN Runtime acquisition
+
+Added `scripts/panther-x2-npu/acquire-rknn-runtime.sh`. It is user-invoked and requires an interactive typed acceptance of the pinned Rockchip SDK license before any network request. It downloads only the two ARM64 Runtime shared libraries and the matching `rknn_api.h` from Toolkit2 commit `2c723177a94fac65cbc036d722907ddbc91980cf`. It validates Git blob SHA1 identities (not confused with file SHA256), ELF64/AArch64 headers for both libraries, and writes a local manifest containing byte sizes, source URLs, Git blob SHA1 and actual SHA256 values. It installs into a versioned private library directory, uses a dedicated ld.so.conf.d entry, refuses existing paths, checks dynamic dependencies, and provides hash-guarded status/uninstall behavior. No proprietary binary is committed or downloaded by CI.
+
+Pinned identities:
+- `librknnrt.so`: Git blob SHA1 `1893dd0025a39b4c466f1bdfe99d5ab88e33a5ce`
+- `librknnmrt.so`: Git blob SHA1 `ca08e584e934781d9a2cdcc13339bf977e3e0fe3`
+- `rknn_api.h`: Git blob SHA1 `0cc4fce2ed7e688d9497859288ccc277469d58a5`
+
+### C API smoke test and model preparation
+
+Added:
+- `rknn-api-smoke-test.c`: minimal C API test for model init, IO metadata query, deterministic UINT8 input submission, `rknn_run`, output retrieval/release and Runtime/driver version reporting.
+- `build-rknn-smoke-test.sh` and `run-rknn-smoke-test.sh`: compile against the locally acquired header/library and capture model SHA256, Runtime manifest, kernel release, module metadata, NPU device nodes, return codes, elapsed time and before/after dmesg snapshots.
+- `prepare-mobilenetv2-int8.sh` and `convert-mobilenetv2-int8.py`: user-invoked model preparation on a separate Linux x86_64 host with RKNN Toolkit2 2.5.0 already installed and licensed. The ONNX input is pinned to ONNX Models commit `8e893eb39b131f6d3970be6ebd525327d3df34ea`, SHA256 `c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5`, size 13,964,571 bytes. Conversion targets RK3566 and INT8. It uses a deterministic synthetic calibration set strictly for a runtime smoke test, not accuracy evaluation.
+
+The Model Zoo v2.5.0 release is pinned to commit `837db8e992815ff8647eadb709f07067f4bc3a71`. Its MobileNet example lists RK3566 support, defaults to INT8 quantization, and uses the same ONNX model source. The generated `.rknn` file is not yet produced or hash-pinned because the conversion has not been run on a licensed Linux x86_64 Toolkit2 host.
+
+The rootfs hook now stages these scripts and the C source under `/root/panther-x2-npu/`. The full-image read-only verifier checks their presence, executable bits, shell/Python syntax, and byte identity against the source workspace. The rootfs fixture and short static workflow also contain staging/source assertions.
+
+### Validation boundary
+
+All of the above is committed implementation only. No Runtime download, installation, model download/conversion, C compilation, NPU module load, or inference has occurred. No Actions check run is associated with the latest PR head, so the fixture and static checks are not yet validated. The model hash can only be recorded after an actual Toolkit2 conversion; the smoke model's synthetic calibration is not suitable for accuracy claims.
