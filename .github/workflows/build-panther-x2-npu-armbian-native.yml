@@ -196,7 +196,85 @@ jobs:
           test -s "$uboot_dir/idbloader.img"
           test -s "$uboot_dir/u-boot.itb"
           (cd "$uboot_dir" && sha256sum -c UBOOT-ASSETS-SHA256SUMS)
-          rm -rf "$uboot_payload"
+
+          # Read-only verification of the exact U-Boot bytes written by the
+          # pinned Armbian Rockchip image writer (32 KiB and 8 MiB offsets).
+          raw_image="$(mktemp --suffix=.img)"
+          root_mount="$(mktemp -d)"
+          mounted_parts=()
+          loop_device=""
+          cleanup_image_check() {
+            for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint" || true; done
+            [[ -z "$loop_device" ]] || sudo losetup -d "$loop_device" || true
+            rm -rf "$root_mount" "$uboot_payload" "$raw_image"
+          }
+          trap cleanup_image_check EXIT
+          xz -dc "${images[0]}" > "$raw_image"
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          idbloader_size="$(stat -c %s "$uboot_dir/idbloader.img")"
+          uboot_itb_size="$(stat -c %s "$uboot_dir/u-boot.itb")"
+          test "$idbloader_size" -gt 0
+          test "$uboot_itb_size" -gt 0
+          dd if="$raw_image" of="$root_mount/idbloader.from-image" bs=1 skip=32768 count="$idbloader_size" status=none
+          dd if="$raw_image" of="$root_mount/u-boot.from-image" bs=1 skip=8388608 count="$uboot_itb_size" status=none
+          cmp "$uboot_dir/idbloader.img" "$root_mount/idbloader.from-image"
+          cmp "$uboot_dir/u-boot.itb" "$root_mount/u-boot.from-image"
+
+          # Inspect every partition read-only. No loop partition is mounted
+          # writable and the image file itself is never modified.
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          boot_env=""
+          for mountpoint in "${mounted_parts[@]}"; do
+            for candidate in "$mountpoint/boot/armbianEnv.txt" "$mountpoint/armbianEnv.txt"; do
+              if [[ -s "$candidate" ]]; then boot_env="$candidate"; break 2; fi
+            done
+          done
+          [[ -n "$boot_env" ]] || {
+            echo "::error::Could not locate armbianEnv.txt in read-only mounted image partitions"
+            exit 1
+          }
+          if grep -Eq '^[[:space:]]*user_overlays=.*(rknpu|npu)' "$boot_env"; then
+            echo "::error::NPU overlays must not be enabled by default in armbianEnv.txt"
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*overlays=.*(rknpu|npu)' "$boot_env"; then
+            echo "::error::NPU overlays must not be enabled by default in armbianEnv.txt"
+            exit 1
+          fi
+          for mountpoint in "${mounted_parts[@]}"; do
+            if find "$mountpoint" -type f \( -iname '*rknpu*.dtbo' -o -iname '*rknpu*.dtb' \) -print -quit | grep -q .; then
+              echo "::error::NPU overlay/DTB unexpectedly present in the base image; it must remain in the separate package"
+              exit 1
+            fi
+          done
+          fdtfile="$(sed -n 's/^[[:space:]]*fdtfile[[:space:]]*=[[:space:]]*//p' "$boot_env" | tail -n 1 | tr -d '\r\"')"
+          if [[ -n "$fdtfile" ]]; then
+            base_dtb_found=false
+            for mountpoint in "${mounted_parts[@]}"; do
+              for candidate in "$mountpoint/boot/dtb/rockchip/$fdtfile" "$mountpoint/dtb/rockchip/$fdtfile"; do
+                [[ -s "$candidate" ]] && base_dtb_found=true
+              done
+            done
+            [[ "$base_dtb_found" == true ]] || {
+              echo "::error::armbianEnv.txt selects a DTB that is absent from the image: $fdtfile"
+              exit 1
+            }
+          fi
+          for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint"; done
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          rm -rf "$root_mount" "$uboot_payload" "$raw_image"
+          trap - EXIT
           npu_package="${npu_debs[0]}"
           test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
           test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
