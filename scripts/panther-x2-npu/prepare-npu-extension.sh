@@ -23,11 +23,12 @@ case "$INCLUDE_NPU_SUPPORT" in
     extension_src="$ROOT/scripts/panther-x2-npu/armbian/panther-x2-npu.sh"
     builder_src="$ROOT/scripts/panther-x2-npu/armbian/build-npu-package.sh"
     control_src="$ROOT/scripts/panther-x2-npu/npu-package/control"
+    runtime_helper_src="$ROOT/scripts/panther-x2-npu/acquire-rknn-runtime.sh"
     extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-npu.sh"
     npu_input_dir="$ARMBIAN_DIR/userpatches/panther-x2-npu"
     framework_commit_file="$npu_input_dir/armbian-framework-commit"
 
-    for file in "$extension_src" "$builder_src" "$control_src"; do
+    for file in "$extension_src" "$builder_src" "$control_src" "$runtime_helper_src"; do
       [[ -s "$file" ]] || { echo "Required NPU build input is missing: $file" >&2; exit 1; }
     done
     bash -n "$extension_src"
@@ -36,6 +37,8 @@ case "$INCLUDE_NPU_SUPPORT" in
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
+    install -m 0755 "$runtime_helper_src" "$npu_input_dir/acquire-rknn-runtime.sh"
+    bash -n "$runtime_helper_src"
     printf '%s\n' "$framework_commit" > "$framework_commit_file"
     chmod 0644 "$framework_commit_file"
 
@@ -68,7 +71,7 @@ grep -Fxq "PANTHER_INCLUDE_NPU_SUPPORT=\"$npu_value\"" "$board_config" || {
 }
 
 if [[ "$npu_value" == "yes" ]]; then
-  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" && -s "$npu_input_dir/armbian-framework-commit" ]]
+  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" && -s "$npu_input_dir/acquire-rknn-runtime.sh" && -x "$npu_input_dir/acquire-rknn-runtime.sh" && -s "$npu_input_dir/armbian-framework-commit" ]]
   grep -Fxq "$framework_commit" "$npu_input_dir/armbian-framework-commit"
   echo "Prepared opt-in Panther X2 NPU extension and package inputs."
 else
