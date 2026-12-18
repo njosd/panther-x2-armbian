@@ -107,3 +107,25 @@ L2 只执行 RKNPU 外部模块编译、modpost、ELF、vermagic、符号依赖�
 5. L1/L2/L3 全部满足 PR 合并门禁后，才允许 Ready、Squash Merge 和后续单独更新 Panther 平台 Pin。
 
 本报告不授权重建 Kernel、不授权设备操作、不授权 PR 合并或生产 Pin 修改。
+
+
+## 7. 补充核实：Armbian 原生工具链身份与 L3 输入连续性
+
+对 NB #44 Run #49060568694 的完整 Job 日志进行只读筛查，找到以下原生构建运行时证据：
+
+- Armbian 解析出的目标架构：`AArch64`。
+- `KERNEL_COMPILER=aarch64-linux-gnu-`。
+- Armbian 报告的 Kernel compiler：`aarch64-linux-gnu-gcc 14.2.0`。
+- 日志显示 Kernel headers package 从同次 Kernel worktree 导出，并包含该次构建的 `.config` 与 `Module.symvers`。
+- 当前临时 L2 workflow 安装 GCC 14 cross compiler，与上述工具链主版本匹配；但它仍然手工指定 prefix/version，而非从父 Stage Manifest 读取。
+
+这说明 S4 的工具链身份并非无法获得：Armbian 在原生构建阶段已经解析并输出了这些值。正式 S4 应将架构、`KERNEL_COMPILER`、实际 compiler binary/version、host compiler 等写入机器可读 Manifest；L2 只读取 Manifest，不重新猜测或让用户输入。
+
+另对 PR #3 旧验证 commit `8be8d4ad3885b0480a5aae4619392fff89230698` 与当前 HEAD `c8209d42f7d35ffda13980ac871acce70d01db3c` 执行 GitHub compare：
+
+- 当前 HEAD 正好领先 4 commits。
+- 这 4 commits 只修改 `docs/development/panther-rknpu-patch-migration.md`、`src/rknpu_drv.c`、`src/rknpu_iommu.c`。
+- 三个 DTS overlay、Makefile 及 DTBO 构建规则没有变化。
+
+结合 Run #50075500590 已对三层 DTBO、顺序组合和 NB #44 base DTB 结构做过验收，**L3 的源输入身份连续性已得到确认，可复用旧 Run 的 L3 证据**；仍须在正式验收记录中引用原 Run 和精确 DTS tree identity，不能把旧 driver module build 当作当前 HEAD 的 L2 证据。
+
