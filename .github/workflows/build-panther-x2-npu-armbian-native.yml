@@ -282,6 +282,9 @@ jobs:
           cmp "$npu_package" "$staged_npu_deb"
           (cd "$staged_npu_dir" && sha256sum -c SHA256SUMS)
           test -s "$staged_npu_dir/README.txt"
+          test -x "$staged_npu_dir/acquire-rknn-runtime.sh"
+          bash -n "$staged_npu_dir/acquire-rknn-runtime.sh"
+          cmp "$GITHUB_WORKSPACE/scripts/panther-x2-npu/acquire-rknn-runtime.sh" "$staged_npu_dir/acquire-rknn-runtime.sh"
           grep -Fq 'NOT' "$staged_npu_dir/README.txt"
           staged_npu_sha="$(sha256sum "$staged_npu_deb" | cut -d' ' -f1)"
           uploaded_npu_sha="$(sha256sum "$npu_package" | cut -d' ' -f1)"
@@ -381,7 +384,8 @@ jobs:
             echo "U-Boot: $PANTHER_UBOOT_VARIANT"
             echo "NPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
             echo "NPU package: ${npu_debs[0]}"
-            echo "NPU package is an Armbian kernel artifact extra package; not auto-installed into rootfs."
+            echo "NPU package is staged under /root/panther-x2-npu; not auto-installed into rootfs."
+            echo "RKNN Runtime is not included; pinned license-gated acquisition helper SHA256: $(sha256sum "$GITHUB_WORKSPACE/scripts/panther-x2-npu/acquire-rknn-runtime.sh" | cut -d' ' -f1)"
             echo "DTBO files are packaged under /boot/overlay-user and are not enabled in armbianEnv.txt."
             echo
             echo "Native Armbian image and package SHA256:"
