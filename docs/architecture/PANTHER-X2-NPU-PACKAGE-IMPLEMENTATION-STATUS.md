@@ -38,7 +38,7 @@ This section is authoritative. The earlier sections below are a historical snaps
 | OPP/Devfreq DTBO | `0e4a1304951b008050c9c2f880cfb5f7bf070c89a36ce16f6fc5aa31c3ddd3f1` |
 | Combined validation DTB | `6e20d58186ced386d2aedc4b90d11f251e13f605c9806ed3e3c6ca7b111fd075` |
 
-### Main-repository NC/NB builder changes
+### Main-repository NC integration implementation (currently staged in NB-era paths)
 
 - `panther-x2-npu.sh` pins the source commit and all three DTS paths/blob IDs; the artifact digest includes the overlay order and host tool identities (`dtc`, `fdtoverlay`, `fdtget`).
 - `build-npu-package.sh` builds the three DTBOs using the pinned repository Makefile, validates ordered composition against the exact selected base DTB with `fdtoverlay` and `fdtget`, and checks the IOMMU phandle, all OPP frequencies/voltages, disabled 1 GHz point, 600 MHz initial rate, supply policy, and QoS property.
