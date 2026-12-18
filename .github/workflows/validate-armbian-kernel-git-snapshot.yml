@@ -36,8 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/research/validate-armbian-kernel-git-snapshot.sh
-          scripts/research/validate-armbian-kernel-git-snapshot.sh s1 full
-          scripts/research/validate-armbian-kernel-git-snapshot.sh s1 shallow
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s1 full
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s1 shallow
 
       - name: Upload S1 snapshots
         uses: actions/upload-artifact@v4
@@ -79,13 +79,13 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/research/validate-armbian-kernel-git-snapshot.sh
-          scripts/research/validate-armbian-kernel-git-snapshot.sh s2 full
-          scripts/research/validate-armbian-kernel-git-snapshot.sh s2 shallow
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s2 full
+          bash scripts/research/validate-armbian-kernel-git-snapshot.sh s2 shallow
 
       - name: Upload validation manifest
         uses: actions/upload-artifact@v4
         with:
           name: armbian-kernel-git-snapshot-s2-validation
-          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/manifest.env
+          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/s2-result.env
           if-no-files-found: error
           retention-days: 3
