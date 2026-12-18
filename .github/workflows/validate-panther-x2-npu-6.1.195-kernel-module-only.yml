@@ -106,6 +106,7 @@ jobs:
             BUILD_MINIMAL=no \
             KERNEL_CONFIGURE=no \
             UBOOT_CONFIGURE=no \
+            KEEP_HASHED_DEB_ARTIFACTS=yes \
             2>&1 | tee output/npu-manifest/kernel-only-build.log
 
       - name: Verify kernel ABI, module and MODPOST evidence
