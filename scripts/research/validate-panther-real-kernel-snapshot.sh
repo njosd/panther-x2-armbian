@@ -140,7 +140,7 @@ if [[ "$STAGE" == "s1" ]]; then
   # Armbian's native kernel_prepare_git() asks the cache for its "master" worktree.
   # Point that initial branch at the exact Panther NB #44 source commit.
   git -C "$tree" branch -f master "$SOURCE_COMMIT"
-  touch "$tree/.git/$bare_tree_done_marker_file"
+  touch "$tree/$bare_tree_done_marker_file"
 
   KERNELSOURCE="$SOURCE_URL"
   KERNELBRANCH="commit:$SOURCE_COMMIT"
@@ -190,7 +190,7 @@ if [[ "$STAGE" == "s1" ]]; then
   git -C "$kernel_work_dir" worktree remove --force "$kernel_work_dir"
   [[ ! -e "$kernel_work_dir" ]]
   [[ "$(git -C "$tree" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]]
-  [[ -f "$tree/.git/$bare_tree_done_marker_file" ]]
+  [[ -f "$tree/$bare_tree_done_marker_file" ]]
   git -C "$tree" cat-file -e "${SOURCE_COMMIT}^{commit}"
 
   mkdir -p "$ARTIFACT_DIR"
@@ -239,7 +239,7 @@ rm -rf "$tree" "$SRC/cache/sources"
 mkdir -p "$tree" "$SRC"
 tar -xf "$archive" -C "$tree"
 [[ -d "$tree/.git" ]]
-[[ -f "$tree/.git/$bare_tree_done_marker_file" ]]
+[[ -f "$tree/$bare_tree_done_marker_file" ]]
 git -C "$tree" cat-file -e "${SOURCE_COMMIT}^{commit}"
 [[ "$(git -C "$tree" rev-parse --is-shallow-repository)" == "false" ]]
 [[ "$(git -C "$tree" config --get remote.origin.promisor)" == "true" ]]
@@ -276,7 +276,7 @@ kernel_prepare_git
 git -C "$kernel_work_dir" diff --quiet
 git -C "$kernel_work_dir" diff --cached --quiet
 [[ "$(git -C "$tree" rev-parse --is-shallow-repository)" == "false" ]]
-[[ -f "$tree/.git/$bare_tree_done_marker_file" ]]
+[[ -f "$tree/$bare_tree_done_marker_file" ]]
 [[ "$(git -C "$tree" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]]
 
 restored_dts_blob="$(git -C "$tree" rev-parse "$SOURCE_COMMIT:$DTS_PATH")"
