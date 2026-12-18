@@ -165,3 +165,18 @@ L2 只执行 RKNPU 外部模块编译、modpost、ELF、vermagic、符号依赖�
 `HOSTCC` 可使用 Runner 原生 host compiler 默认值，不应作为用户输入。若 Headers 中无法解析出架构、编译器或 release，或 source tree 计算的 release 与 Headers 不一致，L2 应立即 fail-closed。
 
 这次实际解包关闭了“这些参数能否从 Armbian 原生 Headers 产物继承”的关键疑问。下一步可把解析逻辑写成有回归测试的 resolver，并让临时 PR #3 L2 harness 消费它；仍不需要重新构建 Kernel。
+
+
+## 9. 复用现有 ABI 导出 helper，避免再造一套
+
+继续检查仓库后发现已有脚本 `scripts/panther-x2-nb/export-kernel-build-inputs.sh`（当前 main blob SHA `3566a36245badb75268e77a6858ad488c984cac7`）。它目前：
+
+- 从 Armbian `output/debs` 中定位唯一 Headers DEB；
+- 解包并校验 `.config`、`Module.symvers`、generated headers 与 modpost 文件；
+- 导出 Headers DEB、`kernel.config`、`Module.symvers` 和 `KERNEL-BUILD-INPUTS-MANIFEST.txt`。
+
+但它当前没有被 NB workflow 或 NC L2 workflow 调用，也没有导出 `ARCH`、`CROSS_COMPILE`、compiler identity/version、`LOCALVERSION` 等 Kbuild context。
+
+**纠偏要求：不另写一套重复的 Headers 导出工具。** 后续应先评估扩展该 helper 或将其核心能力抽成 NC 可复用函数，并为解析出来的 Kbuild context 增加回归测试。临时 PR #3 L2 harness 应下载既有 NB #44 Artifact，将 Headers DEB 放入受控 staging 路径后调用同一导出逻辑；再从 Headers 的 `compile.h` / `.config` 和精确 Kernel source tree 派生 Kbuild 参数。
+
+当前阶段没有修改该 helper、没有修改 PR #3 L2 workflow，也没有触发新 CI。这样避免在没有审清已有实现前重复造工具。
