@@ -153,13 +153,13 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
   [[ -n "${SDCARD:-}" && -d "${SDCARD}" ]] || exit_with_error "Panther X2 NPU staging hook cannot locate the target rootfs"
-  [[ -n "${PACKAGES_HASHED_STORAGE:-}" && -d "${PACKAGES_HASHED_STORAGE}" ]] || exit_with_error "Armbian hashed package storage is unavailable during NPU rootfs staging"
-  [[ -v artifact_map_debs["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no hashed artifact path for the Panther X2 NPU package"
+  [[ -n "${DEB_STORAGE:-}" && -d "${DEB_STORAGE}" ]] || exit_with_error "Armbian reversioned Debian package storage is unavailable during NPU rootfs staging"
+  [[ -v artifact_map_debs_reversioned["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no reversioned artifact path for the Panther X2 NPU package"
   [[ -v artifact_map_packages["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no package name for the Panther X2 NPU artifact"
 
-  local relative_deb_path="${artifact_map_debs[${PANTHER_NPU_PACKAGE_ID}]}"
+  local relative_deb_path="${artifact_map_debs_reversioned[${PANTHER_NPU_PACKAGE_ID}]}";
   local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
-  local source_deb="${PACKAGES_HASHED_STORAGE}/${relative_deb_path}"
+  local source_deb="${DEB_STORAGE}/${relative_deb_path}"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
   local package_name package_version package_arch image_package image_version
 
