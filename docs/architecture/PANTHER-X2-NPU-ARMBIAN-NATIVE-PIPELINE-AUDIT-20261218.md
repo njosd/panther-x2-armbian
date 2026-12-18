@@ -1,0 +1,143 @@
+# Panther X2 NPU delivery — Armbian native pipeline audit
+
+Date: 2026-12-18  
+Scope: read-only source audit; no build, no device operation, no NB workflow modification.
+
+## Decision
+
+The existing `.github/workflows/package-panther-x2-npu-tf-image.yml` is **not an acceptable production delivery path** for the current 6.1.195 + RKNPU PR #3 target, and it does not meet the project's Armbian-native delivery requirement. It is a legacy post-build image mutation/assembly workflow tied to NB #44 / kernel 6.1.194.
+
+The replacement must be an independent NPU workflow that invokes the pinned Armbian framework's own `compile.sh` pipeline. It must not call, modify, or dispatch the NB workflow.
+
+## Verified framework interfaces
+
+Framework source audited at `armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`:
+
+- `compile.sh` is the framework's CLI entry point; it sources `lib/single.sh` and calls `cli_entrypoint "$@"`.
+- `lib/functions/compilation/kernel.sh` performs kernel source preparation, patching, toolchain selection, `kernel_config`, kernel compilation, and calls `kernel_package`.
+- Kernel installation and package generation are framework-managed: `make install`, `modules_install`, `headers_install`, `dtbs_install`, then `prepare_kernel_packaging_debs`.
+- `lib/functions/compilation/kernel-debs.sh` explicitly creates Debian-compatible `linux-image`, `linux-dtb`, and `linux-headers` packages through `create_kernel_deb`.
+- `lib/functions/artifacts/artifact-kernel.sh` exposes `artifact_kernel_extra_packages`; its documented contract requires extra package IDs to be built through `create_kernel_deb` and included in artifact versioning.
+- The framework's rootfs/image path is `build_rootfs_and_image` and `create_image_from_sdcard_rootfs`; final image compression/checksum and output movement are also framework-owned.
+- The extension manager discovers extension hook functions and invokes them at framework hook points. The Panther board config already uses `enable_extension "panther-x2-npu"` conditionally when `PANTHER_INCLUDE_NPU_SUPPORT=yes`.
+
+These are the native integration points to use. The NPU package should be generated during Armbian's kernel packaging stage and registered in the kernel artifact map, rather than inserted into a separately mutated image.
+
+## Verified defects in the legacy NPU TF workflow
+
+The current legacy workflow:
+
+1. Downloads a prebuilt NB #44 image, headers, previously built merged DTB, and RKNPU 0.9.8 package from fixed historical runs.
+2. Verifies exact old kernel 6.1.194 metadata and hashes.
+3. Decompresses the Armbian image, mounts partitions, directly replaces the installed Panther DTB, copies a driver .deb into `/root`, and recompresses the raw image.
+4. Does not run the Armbian framework to build the target kernel, headers, DTB package, rootfs, or image.
+5. Produces a privately named/staged result rather than a fresh NPU-enabled native Armbian build artifact set.
+
+This workflow cannot be repaired merely by changing version strings or artifact run IDs. It must be superseded for the current target. Keep it as historical/legacy unless a separate cleanup is approved.
+
+## Existing Panther NPU extension — useful native integration already present
+
+The board configuration conditionally enables `panther-x2-npu`. The extension code already:
+
+- builds and validates the RKNPU module against the in-tree kernel work directory;
+- validates the Panther base DTB and three ordered DTBO layers, and generates a merged alternative DTB;
+- checks module vermagic against the effective kernel release;
+- creates a Debian package using Armbian's `create_kernel_deb` helper;
+- stores the module under `/lib/modules/<release>/updates`;
+- records kernel config, Module.symvers, framework, kernel and RKNPU source provenance;
+- deliberately does not replace the active DTB or modify boot configuration during package installation.
+
+This is a good starting point, but still needs a full audit against the pinned framework's extra-package artifact-map contract and DTB/overlay boot-management conventions.
+
+## Required next changes (not yet implemented)
+
+1. Add an independent NPU workflow with `workflow_dispatch`, on a dedicated branch/PR path. It must checkout the project and the exact Armbian framework commit, stage the Panther board config and extension into Armbian's expected locations, then call Armbian's native `compile.sh`.
+2. Pin the requested kernel source to the verified 6.1.195 commit and the RKNPU source to PR #3 merge commit `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`.
+3. Confirm the NPU extension is loaded before artifact version calculation, its package is built in the native kernel package phase, and the extra package is registered through `artifact_kernel_extra_packages` with correct version/hash semantics.
+4. Generate the base image, kernel image/DTB/headers packages, and NPU package from the same Armbian run. Do not post-process the completed image's partition table or replace files in a finished image.
+5. Resolve the DTB delivery model: prefer Armbian's native DTB package and boot configuration mechanisms; preserve a safe default boot DTB unless an explicit test-image policy opts into the NPU merged DTB. Confirm whether the three DTBOs can be represented through Armbian's supported overlay configuration; do not assume that simply storing DTBO files in a private directory makes them selectable by Armbian.
+6. Verify the pinned framework's image naming, compression, checksums, manifests and artifact output conventions before defining upload names.
+7. Keep NPU runtime 2.5.0 distribution/compatibility unresolved; do not bundle it without source, ABI and redistribution verification.
+
+## Guardrails
+
+- No changes to `.github/workflows/build-panther-x2-nb.yml`.
+- No NB workflow dispatch, push-trigger, or rebuild.
+- No long kernel build until the independent workflow and package/DTB integration pass static validation.
+- No hardware flash, driver load, overlay activation, or device configuration change without separate authorization.
+
+## Status
+
+- Verified: framework CLI, kernel build/package sequence, Debian package builder, extension hook mechanism and extra kernel package artifact-map contract.
+- Verified: legacy NPU workflow is a post-build image mutation pipeline pinned to NB #44 / 6.1.194.
+- Partially verified: current Panther NPU extension already uses Armbian's native `create_kernel_deb` API.
+- Not yet verified: extension hook timing/hash wiring and actual artifact-map registration in this pinned framework; DTBO selection/activation compatibility; full native NPU image build.
+- Not run: any build or hardware test.
+
+
+## Additional verified details — artifact registration and DT overlay support
+
+A focused follow-up read of the current Panther NPU extension confirms:
+
+- `artifact_kernel_version_parts__panther_x2_npu` adds an NPU input digest to Armbian's kernel artifact version parts. It hashes the extension, NPU package build script and Debian control template, along with framework/source/overlay/toolchain identities.
+- `artifact_kernel_extra_packages__panther_x2_npu` registers the NPU .deb in `artifact_map_packages`.
+- `pre_package_kernel_headers__panther_x2_npu` builds the module/package against the same kernel build tree, requiring the same-build `.config` and `Module.symvers`.
+- This matches the pinned framework's documented extension points: the extra package is included in the artifact map and the NPU input digest participates in artifact versioning. The integration is therefore more complete than the initial partial review indicated.
+
+The pinned `config/bootscripts/boot-rk35xx.cmd` also confirms native Rockchip overlay handling:
+
+- `overlays=` loads kernel-provided overlays from `/boot/dtb/rockchip/overlay/`, using `overlay_prefix` plus the requested overlay name (or a direct filename).
+- `user_overlays=` loads user overlays from `/boot/overlay-user/<name>.dtbo`.
+- Overlays are applied in list order. If application fails, the boot script restores the original base DTB.
+- The framework's `armbian-add-overlay` utility compiles source DTS/DTSo and registers it through `user_overlays` in `/boot/armbianEnv.txt`.
+
+Implication: the current package's private `/usr/lib/panther-x2-npu/overlays` directory is suitable for audit/storage, but by itself it is not a selectable Armbian boot overlay location. A compliant package may install the three DTBOs under `/boot/overlay-user/` (or the kernel overlay directory with the proper naming convention), while leaving `armbianEnv.txt` unchanged by default. An explicit test-image option or documented user action can then append the three overlay names to `user_overlays=` in Base Resource → IOMMU → OPP order. The merged DTB remains a separate alternative FDT and must not be combined with the same three overlays.
+
+This is a static source-level compatibility finding; boot-time application on Panther X2 has not been tested.
+
+
+## Implementation checkpoint — independent workflow skeleton staged
+
+On isolated branch `audit/npu-armbian-native-pipeline-20261218`, the first independent NPU build path has now been added:
+
+- `.github/workflows/build-panther-x2-npu-armbian-native.yml` — manual `workflow_dispatch` only; no `push`, `pull_request`, `workflow_call`, or NB workflow dependency. It pins Armbian framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`, accepts only kernel version number 195, and invokes Armbian's `./compile.sh build`.
+- `scripts/panther-x2-npu/prepare-armbian-build.sh` — independent source resolution, Panther board config preparation, existing board kernel config/patch preparation, and NPU prerequisite config merge/verification.
+- `scripts/panther-x2-npu/resolve-kernel-source.sh` and `install-build-dependencies.sh` — independent helper copies with their own NPU policy file; no reference to `scripts/panther-x2-nb/`.
+- `scripts/panther-x2-npu/prepare-npu-extension.sh` — stages the pinned PR #3 extension, builder and Debian control into the Armbian `userpatches` tree.
+- Independent copies of the Panther eth0 and NPU Armbian extension scripts.
+- The NPU package builder now places the three DTBOs under Armbian's `/boot/overlay-user/` path. It does not edit `/boot/armbianEnv.txt`; the overlays remain disabled until an explicit user action. The merged alternative DTB remains separately packaged under `/usr/lib/panther-x2-npu/dtb/`.
+
+The workflow expects Armbian to create the image, kernel/DTB/headers packages and NPU extra package in one build. It uploads the native `.img.xz`, native Debian packages and build manifest separately.
+
+### Implementation limitations — not cleared for a long build
+
+- The exact 6.1.195 source commit is resolved by the independent resolver at workflow runtime from the pinned source lineage; this branch has not yet executed that resolver. The workflow fails closed unless the resolved Makefile version is exactly 6.1.195.
+- The kernel config is generated from the selected source's own `defconfig`, then NPU prerequisites are merged and checked. This has not yet been run against the exact 6.1.195 tree.
+- The copied NPU package builder has not yet been exercised under the independent path. Its Armbian artifact registration and package version/dependency compatibility still require a short integration validation.
+- The workflow YAML and shell scripts have been reviewed textually but have not yet passed an automated syntax/test run on GitHub Actions.
+- This branch has not been dispatched. No Armbian build, package build, NB build, or hardware test was started.
+
+### Next gate
+
+Before dispatching the long 6.1.195 build:
+1. Run an isolated static validation workflow (shell syntax, YAML parsing, staging checks and no-NB-dependency guard) on this branch.
+2. Verify the 6.1.195 resolver result and generated config on a short-lived runner without invoking `compile.sh build`.
+3. Confirm that the generated NPU .deb is present in Armbian's artifact map and that the three overlay files land in `/boot/overlay-user/` without changing `armbianEnv.txt`.
+4. Only then authorize the full Armbian native build.
+
+The independent workflow file is intentionally manual-only. It does not edit or invoke `.github/workflows/build-panther-x2-nb.yml`.
+
+
+### Additional preflight separation
+
+A separate `.github/workflows/preflight-panther-x2-npu-armbian.yml` now provides a short manual-only gate. It resolves the 6.1.195 source, runs the exact-source `defconfig`/NPU prerequisite configuration merge, stages the independent NPU extension, and uploads the generated config and provenance manifest. It deliberately does not call `compile.sh build`, build kernel images/modules, or touch hardware.
+
+The expected sequence is therefore:
+1. PR static validation (shell/YAML/staging/no-NB-dependency).
+2. Manual preflight (exact 6.1.195 source resolution and config generation only).
+3. Review preflight manifest/config and package integration assumptions.
+4. Only then, a separately authorized manual dispatch of the full native Armbian build.
+
+The full build workflow produces a matched delivery set: a native Armbian `.img.xz` image plus a separate matching NPU Debian extra package and native kernel Debian packages. The NPU package is intentionally not auto-installed into the image; after installing the package, the user may opt into the overlays through Armbian's `user_overlays=` setting. This preserves a safe default boot configuration and avoids silently enabling unverified NPU OPP/voltage settings.
+
+The current branch/PR head is available from the linked pull request; do not treat an earlier commit hash in this report as the live head.
