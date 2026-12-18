@@ -94,7 +94,7 @@ function panther_x2_npu_verify_kernel_config() {
   local config="${kernel_work_dir}/.config"
   local auto_conf="${kernel_work_dir}/include/config/auto.conf"
   local autoconf_h="${kernel_work_dir}/include/generated/autoconf.h"
-  local symbol value macro
+  local item symbol value macro
   local required=(
     "IOMMU_SUPPORT=y"
     "OF_IOMMU=y"
