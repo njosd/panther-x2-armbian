@@ -186,7 +186,83 @@ Required checks in an isolated test rootfs/container:
 
 L4 is a platform-package delivery gate. It is not automatically a driver-source PR merge gate.
 
-## 6. Framework version adapter policy
+## 6. Historical L2/L3 run reconstruction — primary evidence
+
+The successful historical run `50075500590` / job `154381964080` was inspected from its original workflow, full job log, and evidence ZIP. It used driver source `8be8d4ad3885b0480a5aae4619392fff89230698`, not the current PR #3 HEAD; therefore it is a recipe reference, not a current-HEAD pass.
+
+### 6.1 NB #44 headers artifact identity
+
+- Source NB run: `49060568694`; artifact ID `16656840085`, name `panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs`.
+- Artifact ZIP SHA-256: `40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461`.
+- Headers package: `linux-headers-legacy-rockchip64_26.11.0-trunk_arm64__6.1.194-S617d-D0000-P1c28-C8bc0-H86a3-HK01ba-Vc222-Bdf9b-R448a.deb`.
+- Package SHA-256: `d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861`; architecture `arm64`; release `6.1.194-legacy-rockchip64`.
+- Debian metadata records kernel source revision `617de09a01778f2dd32faab2a3dc2630bded7eeb`, config short hash `8bc0b02d311d42f9`, patch hash `1c287e42c7eb7139`, config-hook hash `86a3f94664c3e660`, variables hash `c22207b66dc5dd57157df2cd7b9c20559b2ed8ac44b9c3c3b9704002c06b8921`, Framework bash hash `df9baea70d2c5a32`.
+- Extracted `.config` SHA-256: `d5ae392c255c0c7b485cc8efa657c61fba80a96d75493933b6533678ccf8bd1e`.
+- Extracted `Module.symvers` SHA-256: `4b669b067ccedc2108ac78990fed7db3f7a6d3332c23143b600a21f482014cb1` (1,215,055 bytes).
+- `CONFIG_MODVERSIONS` is not set in this config. Preserve and identify `Module.symvers`, but do not claim symbol CRC enforcement was enabled.
+- The package contains Makefile, `.config`, generated headers/config, and `Module.symvers`, but does not contain executable `scripts/basic/fixdep` or `scripts/mod/modpost`. The workflow generated those host tools by running kernel `prepare` against the extracted headers output tree and exact source tree.
+
+### 6.2 Reconstructed successful command sequence
+
+The historical workflow blob is `ec1759489c81f9f754b1c289030af3da9d208e97`. Its actual sequence:
+
+1. Download/extract the exact NB #44 headers artifact; check release, `.config`, and `Module.symvers`.
+2. Checkout exact kernel source commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`.
+3. Set `ARCH=arm64`, `CROSS_COMPILE=aarch64-linux-gnu-`; verify source HEAD.
+4. Resolve release with the source Makefile and `O=$KDIR`, `LOCALVERSION=-legacy-rockchip64`, `LOCALVERSION_AUTO=n`; require exact release.
+5. Run top-level Kbuild `make -C "$source_tree" O="$KDIR" ... prepare` (not `modules_prepare`). Verify generated `fixdep`/ `modpost`, release header, `Module.symvers`, and stack-protector config.
+6. Set `KCFLAGS="-mstack-protector-guard=sysreg -mstack-protector-guard-reg=sp_el0 -mstack-protector-guard-offset=1168"`.
+7. Build the external module through the kernel source tree:
+   `make V=1 -C "$source_tree" O="$KDIR" LOCALVERSION=... LOCALVERSION_AUTO=n M="$DRIVER_DIR" modules -j1`.
+8. Verify the compile log contains the three canary flags; inspect modinfo; verify ELF64/AArch64; record SHA-256.
+
+The build log explicitly shows `scripts/Makefile.modpost` invoking `scripts/mod/modpost`, followed by module finalization and linking. Modpost completion is therefore directly evidenced.
+
+### 6.3 Historical result and caveats
+
+- Module vermagic: `6.1.194-legacy-rockchip64 SMP preempt mod_unload aarch64`.
+- Module SHA-256: `5789af2376b969564259b423c72510fa3206f98052df31860ea14a94d735aaf0`.
+- ELF: `ELF64`, machine `AArch64`.
+- The kernel package was built with GCC 13.3.0; the external module was compiled with GCC 14.2.0, and Kbuild emitted a compiler-differs warning. The build succeeded, but this is not a blanket approval of compiler mismatch. Adapter policy should prefer exact compiler identity; any mismatch must be explicitly recorded and justified.
+- Historical base DTB SHA-256: `56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37`; combined three-overlay DTB SHA-256: `6e20d58186ced386d2aedc4b90d11f251e13f605c9806ed3e3c6ca7b111fd075`.
+- Historical evidence ZIP SHA-256: `364e69897b3a45974929ec4c49a297a76f9d4656c09413ec3496268aba8e3a57`.
+
+**Conclusion:** L2 can reuse the matching NB #44 headers package plus exact kernel source tree, run native `prepare`, then external-module Kbuild/modpost. It does not require a kernel Image rebuild or full Armbian image build.
+
+## 7. Current full Armbian integration run result
+
+Run `50220640860`, job `154888740648`, has completed with overall **failure**, but the native Armbian build step itself succeeded.
+
+- Preflight tests, pinned Framework checkout, kernel/config/DTS resolution, NPU extension staging, and exact-input assertions passed.
+- `Build Panther X2 with Armbian native pipeline` passed and produced the compressed image.
+- The NPU extension compiled `rknpu.ko`, built all three overlays, merged and validated them, and created the Debian package. The log records the package under `output/packages-hashed/global`.
+- The later `Verify exact PR3 NPU package output` step failed immediately because it searched `output/debs`. This is an output-path assumption mismatch in the verifier, not evidence of a module, DTBO, merge, or package-construction failure.
+- A separate image-build log reported inability to create `/boot/uInitrd` symlink in its rootfs environment, but Armbian nevertheless reported image creation complete. Keep this separate from NPU extension success.
+- Final provenance/checksum and image/package upload steps were skipped because the verifier failed.
+
+This run is platform-integration evidence for NPU build/package creation, not a successful end-to-end workflow and not a pure L2 result. The verifier path needs a separately reviewed correction; this audit did not modify it.
+
+## 8. Updated evidence status and next work
+
+### Verified from primary artifacts/logs
+
+- Exact NB #44 headers package, metadata, `.config` and `Module.symvers` hashes/content inspected.
+- Historical successful L2 workflow commands reconstructed.
+- Native `prepare`, external module Kbuild, and modpost completion directly evidenced.
+- Compiler-version mismatch warning recorded.
+- Current full Armbian run built the image and NPU Debian package; its subsequent verifier failed on the assumed package output directory.
+
+### Still open
+
+1. Inspect the current PR #3 HEAD Makefile and confirm the historical native Kbuild entry remains supported.
+2. Compare the current PR #3 L2 workflow (including its LOCALVERSION correction) with the reconstructed recipe line by line.
+3. Finalize compiler identity/mismatch policy in the Framework adapter.
+4. Confirm package output directory from the pinned Framework package callback contract and define a robust artifact discovery method.
+5. Implement the adapter and stage runner only after these checks are resolved.
+
+No workflow was modified and no build was triggered during this audit.
+
+## 9. Framework version adapter policy
 
 Do not encode one permanent list of Armbian make variables in the L2/L3/L4 workflows.
 
@@ -202,7 +278,7 @@ Each adapter is keyed by the exact Framework commit or a verified compatible ver
 
 When the Framework changes, add or update an adapter and its tests. Do not silently reinterpret an older adapter against a new Framework revision.
 
-## 7. Current evidence and open items
+## 10. Current evidence and open items
 
 ### Verified by static source inspection
 
@@ -222,7 +298,7 @@ When the Framework changes, add or update an adapter and its tests. Do not silen
 - That L3 evidence from an earlier driver commit can be reused without checking the current overlay source blob hashes.
 - That the normalized context contract has been implemented in code or covered by CI tests.
 
-## 8. Immediate next work
+## 11. Immediate next work
 
 1. Finish read-only inspection of the historical successful L2 run and its exact commands/artifact contents.
 2. Inspect the current NB #44 headers artifact and prove its release, config, Module.symvers, and source provenance.
