@@ -603,3 +603,103 @@ The context ID must hash canonicalized configuration inputs plus pinned source i
 Native `artifact-config-dump-json` is a strong reference and can provide native artifact input semantics, but should not automatically be the production resolver command. Its config-dump path computes the complete image artifact matrix and invokes each artifact's config-dump logic, which is broader than the Panther kernel/NPU stage context. The next implementation design should reuse the native board/family configuration and kernel artifact input map, while exporting only the fields required by Panther's stage contract. It must not invoke `pre_package_kernel_headers` or other build/package hooks.
 
 No workflow, Framework, extension or driver code has been changed in this audit.
+
+
+## 16. Kernel Prepare decomposition: source, patches, and final config are separate reusable outputs
+
+Audited the pinned Framework implementations of `compile_kernel()`, `kernel_prepare_git()`, `kernel_main_patching()`, `kernel_config()`, and their helper functions. This establishes the practical stage boundaries and an important constraint: calling the native top-level `compile_kernel()` is not a safe way to resume at a later stage, because it always re-enters the earlier preparation sequence before reaching the build/package portion.
+
+### 16.1 Native execution order and early-stop points
+
+For the pinned Framework commit, the relevant order inside `compile_kernel()` is:
+
+1. Resolve `kernel_work_dir` from `SRC/cache/sources/LINUXSOURCEDIR`.
+2. Prepare/reuse the kernel bare repository and Git/ORAS bundle cache.
+3. `kernel_prepare_git()`: call `fetch_from_repo` with the configured source URL, branch/ref, expected SHA and fixed worktree path.
+4. Record the checked-out revision and revision timestamp.
+5. Run `kernel_copy_extra_sources` extension hook.
+6. Run `kernel_maybe_clean()` (conditional on `CLEAN_LEVEL`).
+7. Run `kernel_main_patching()`.
+8. Honor `PATCH_ONLY=yes` and return before configuration/build.
+9. Resolve kernel version and toolchain.
+10. Run `kernel_config()` (including finalization).
+11. Honor DTS/config-only exits where applicable.
+12. Run `kernel_prepare_build_and_package()`, which performs full kernel build/install/package.
+
+The Framework's `PATCH_ONLY` is a genuine native stop after patch application and before configuration. The normal kernel-config command can also stop after `kernel_config()`, but its CLI lifecycle still needs careful validation before it is used as a standalone stage entry. Neither stop by itself exports a complete immutable stage manifest or guarantees that the next invocation will reuse the exact prior source worktree.
+
+### 16.2 Source checkout is a distinct stage output
+
+`kernel_prepare_git()` delegates to `fetch_from_repo` using:
+
+- `KERNELSOURCE` (repository URL);
+- `KERNELBRANCH` (branch/ref selector);
+- `KERNEL_GIT_SHA1` (expected commit, when set);
+- `LINUXSOURCEDIR` (fixed worktree location);
+- the Framework-prepared bare repository.
+
+For Panther, the board config pins `KERNELBRANCH=commit:<sha>` and `KERNEL_GIT_SHA1=<sha>`. The source stage must still verify the resulting `git rev-parse HEAD` against that expected SHA and record repository URL, exact commit, submodule state if relevant, worktree cleanliness and the source tree identity.
+
+A source cache path is not an immutable identity. It is a mutable location under `SRC/cache/sources`; a later `fetch_from_repo`, clean, reset, or patching operation can change its contents. Therefore a stage manifest must identify the content, not merely save `LINUXSOURCEDIR`.
+
+### 16.3 Patch application is not a harmless repeatable read
+
+`kernel_main_patching()` performs two extension points before applying patches:
+
+- `kernel_drivers_create_patches`;
+- `kernel_extra_create_patches`.
+
+It then invokes the Framework Python patching tool with `APPLY_PATCHES=yes`, the checked-out base revision, patch directory list, and any generated extra patch files/hashes. The patching tool is explicitly told to reset to the base Git revision and remove untracked files before applying the selected patch set.
+
+Consequences:
+
+- Re-entering this function on a previously patched worktree is not a valid resume strategy; it resets the worktree and reapplies the patch set.
+- The patch stage must run once per fresh source-stage output (or on a disposable clone/worktree of that source output).
+- It must record the exact ordered patch inventory, each patch hash, generated extra patch identities, patching tool/framework identity, and final resulting tree identity.
+- `PATCH_ONLY=yes` is useful as a native boundary, but a separate invocation must import/restore the exact source artifact and reconstruct all required shell context before invoking it.
+- A patched source tree must be published as an immutable stage output (archive or Git bundle/commit plus metadata), not left as an untracked mutable runner directory.
+
+The Framework patching flow resets to the source revision and removes untracked files. Any Panther-owned files that must survive this operation need to be supplied through the appropriate tracked userpatches/extension mechanism or copied after patching through an explicit, hashed stage input. Do not rely on files copied into the kernel worktree before patch application surviving.
+
+### 16.4 Final kernel config is a separate source-dependent stage
+
+`kernel_config()` requires an existing `kernel_work_dir` and performs:
+
+1. Select the configured `LINUXCONFIG` file (userpatches override or Framework config).
+2. Copy it to `kernel_work_dir/.config`.
+3. Call extension kernel-config hooks (including Panther/custom hooks).
+4. Apply hook-announced options.
+5. Run `make olddefconfig` using the selected Kbuild environment.
+6. Finalize the configuration (preserving the prior file timestamp only when content is identical).
+
+Thus the authoritative reusable config artifact is the resulting post-hook, post-`olddefconfig` `.config`, not the source defconfig. It is tied to the exact patched source tree because Kconfig defaults and symbols come from that tree. Its stage manifest must include the patched source artifact ID, selected config-file hash, extension/config-hook implementation identities and modifying-hash inputs, relevant make/compiler/host-tool identities, final `.config` SHA256, and generated release/autoconf evidence.
+
+The first `olddefconfig` may build host-side Kconfig utilities. A config-stage cache hit therefore requires the prepared output tree and required host tools to be present or reproducibly reconstructible. Merely restoring `.config` into a different source tree is not a valid cache hit.
+
+### 16.5 Reusable stage contract
+
+| Stage | Native operations reused | Immutable outputs | Must not run |
+|---|---|---|---|
+| S1 Source | bare-repo preparation + `kernel_prepare_git()` | exact source tree snapshot/commit identity, checkout manifest | patching, config, Kbuild |
+| S2 Patch | `kernel_copy_extra_sources`, `kernel_main_patching()` | patched source snapshot, ordered patch manifest, resulting tree digest | source re-fetch/reset on the patched output |
+| S3 Config | `kernel_determine_toolchain()`, `kernel_config()` | final Kbuild output tree/config, release, config hash, generated host tools and metadata | full kernel Image build/install/package |
+| L2+ | external module/DTBO/package-specific recipes | per-stage module, DTBO, package and verification outputs | implicit re-entry into `compile_kernel()` |
+
+These are logical stage contracts. They do not imply that the existing Framework exports each result as a portable artifact today. A thin Panther adapter must initialize the same required native variables and call the native sub-functions directly, or use a controlled native stop command and then export/restore the resulting tree. It must not invoke the entire `compile_kernel()` merely to reach one sub-function.
+
+### 16.6 Cache and resume rules
+
+- S1 key: Framework commit + resolved board/family/kernel source URL/ref/expected commit + Git fetch semantics + relevant source-fetch extension identities.
+- S2 key: S1 artifact ID + patch directory content/order + patching.py identity + kernel-driver patch generator identity + extra-patch hook identity and outputs.
+- S3 key: S2 artifact ID + selected defconfig hash + kernel config hook identities/modification hashes + toolchain and host Kconfig tool identities + effective olddefconfig make parameters.
+- A cache hit requires verifying the downloaded artifact's manifest and all payload hashes before use.
+- If an upstream input changes, invalidate that stage and all descendants, but retain unaffected earlier stages.
+- If only L2 driver source changes, S1-S3 remain reusable; rerun L2 and any downstream artifact whose inputs depend on that driver.
+- If only an overlay blob changes, S1-S3 and L2 can remain reusable; rerun L3 and dependent L4.
+- If the Framework pin, source commit, patch set, final config, or compiler identity changes, invalidate the stages whose contract includes that input.
+
+### 16.7 Design decision
+
+The correct unit of reuse is not an Armbian command invocation and not a directory name. It is a verified, immutable stage artifact with explicit inputs, outputs and provenance. Armbian's native functions remain the implementation of source acquisition, patching and config semantics; Panther's adapter supplies controlled stage entry/exit, artifact export/import and manifest validation.
+
+No Framework, workflow, extension or driver code was changed in this audit.
