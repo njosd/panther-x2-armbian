@@ -289,6 +289,34 @@ jobs:
           grep -Fq './boot/overlay-user/20-rk3566-rknpu-opp.dtbo' <<<"$package_listing"
           grep -Fxq './lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko' <<<"$package_listing"
           grep -Fq './usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' <<<"$package_listing"
+
+          # Exercise the package maintainer-script lifecycle contract with a
+          # mocked depmod; this is not a substitute for a real dpkg root test.
+          lifecycle_dir="$(mktemp -d)"
+          lifecycle_bin="$lifecycle_dir/bin"
+          lifecycle_control="$lifecycle_dir/control"
+          mkdir -p "$lifecycle_bin" "$lifecycle_control"
+          dpkg-deb -e "$npu_package" "$lifecycle_control"
+          test -s "$lifecycle_control/postinst"
+          test -s "$lifecycle_control/postrm"
+          bash -n "$lifecycle_control/postinst" "$lifecycle_control/postrm"
+          cat > "$lifecycle_bin/depmod" <<'EOF'
+          #!/bin/sh
+          printf '%s\n' "$*" >> "$DEPMOD_CALL_LOG"
+          EOF
+          chmod 0755 "$lifecycle_bin/depmod"
+          export DEPMOD_CALL_LOG="$lifecycle_dir/depmod.log"
+          export PATH="$lifecycle_bin:$PATH"
+          sh "$lifecycle_control/postinst" configure
+          sh "$lifecycle_control/postrm" remove
+          sh "$lifecycle_control/postrm" purge
+          sh "$lifecycle_control/postrm" upgrade
+          test "$(wc -l < "$DEPMOD_CALL_LOG")" -eq 4
+          while IFS= read -r invocation; do
+            [[ "$invocation" == "-a 6.1.195-legacy-rockchip64" ]]
+          done < "$DEPMOD_CALL_LOG"
+          rm -rf "$lifecycle_dir"
+
           {
             echo
             echo "Build result: SUCCESS"
