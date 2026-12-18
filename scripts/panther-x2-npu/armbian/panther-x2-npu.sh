@@ -154,9 +154,8 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
 
   [[ -n "${SDCARD:-}" && -d "${SDCARD}" ]] || exit_with_error "Panther X2 NPU staging hook cannot locate the target rootfs"
   [[ -n "${SRC:-}" && -d "${SRC}/output/npu-manifest" ]] || exit_with_error "Same-build NPU package staging directory is unavailable"
-  [[ -v artifact_map_packages["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no package name for the Panther X2 NPU artifact"
-
-  local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
+  local expected_package
+  expected_package="$(panther_x2_npu_package_name)"
   local source_deb="${SRC}/output/npu-manifest/panther-x2-npu-same-build.deb"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
   local runtime_helper="${USERPATCHES_PATH}/panther-x2-npu/acquire-rknn-runtime.sh"
