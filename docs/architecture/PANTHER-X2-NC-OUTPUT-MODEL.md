@@ -1,9 +1,9 @@
-# Panther X2 NC：NB 扩展构建与交付模型
+# Panther X2 NB / NC：基础软件包与 NPU 集成构建模型
 
-更新日期：2026-12-17  
-状态：**交付模型已确认；NPU 三层输入与包构建脚本已接入；正式 NC 构建、NPU deb 端到端生成、separate/bundle 和 Runtime 包仍待完成。**
+更新日期：2026-12-18  
+状态：**NB 基础软件包原生构建基线已建立；NC 的 NPU 集成、L1–L4 阶段复用及最终交付仍在实施/验证中。权威执行顺序以 [执行控制计划](../00-project/EXECUTION-CONTROL-PLAN.md) 为准。
 
-本文定义 NC 的用户输入、构建边界和交付结果。它是 NB 的扩展规格，不代表当前仓库已经具备完整 NC 构建能力。
+本文定义 NB 与 NC 的职责边界、NC 输入、阶段复用和交付结果。NB 是独立的基础软件包构建与验证目标；NC 在 NB 已验证能力之上集成 NPU，不是 NB 的内部阶段。
 
 ## 0. 最新实现状态补充 — 2026-12-17
 
@@ -50,17 +50,18 @@
 
 ---
 
-## 1. 总体原则
+## 1. 总体原则与职责边界
 
-- **NB 是唯一基础系统构建主线。** NC 必须复用 `.github/workflows/build-panther-x2-nb.yml`、`scripts/panther-x2-nb/`、固定 Armbian Build Framework 和 Armbian 原生 `./compile.sh build` 生命周期。
-- 不另建第二套完整系统/内核构建体系，不复制 NB 的 kernel resolver、板级配置、rootfs、镜像打包、manifest、校验和缓存逻辑。
-- NPU 功能包与基础镜像分离。安装 NPU 功能不要求通过 `armbian-install` 把 TF 系统整体迁移到 eMMC，也不替换现有系统、内核或 U-Boot。
-- 关闭 NPU 选项时，构建输入、基础镜像和现有 NB 产物行为应与 NB 保持一致。
-- 开启 NPU 选项时，NC 在 NB 基础构建之外增加与该次 NB 精确内核构建身份匹配的 NPU 功能包。
+- **NB：** 独立完成 Panther X2 Linux 6.1.y 基础软件包的 Armbian 原生构建与打包验证，覆盖 Kernel Image、Headers、DTB、Modules 及对应 Debian 包和 provenance。NB 不负责 NPU 驱动集成。
+- **NC：** 在 NB 已验证的基础构建能力之上集成 RKNPU 驱动、平台 DTS/DTBO 和 NPU Debian 包，并通过 L1–L4 分段流程完成验证与交付。
+- NB 当前的 `.github/workflows/build-panther-x2-nb.yml` 和 `scripts/panther-x2-nb/` 是 NB 基础构建实现；NC 可以复用其经过验证的源码解析、Armbian 配置、补丁、构建和打包能力，但 NB 不因此变成 NC 的内部阶段或正式用户入口。
+- NC 使用同一固定 Armbian Build Framework 和原生构建/打包机制，不另起一套完整内核或系统打包体系，也不要求用户先独立运行 NB 再运行 NC。
+- NPU 功能包与基础系统产物可分开交付。安装 NPU 功能不要求通过 `armbian-install` 把 TF 系统整体迁移到 eMMC，也不自动替换现有系统、内核或 U-Boot。
+- NC 的 NPU 关闭模式应保持基础构建行为；NPU 开启时增加与本次精确 Kernel 构建身份匹配的 NPU 功能包。
 
-## 2. 输入界面
+## 2. NC 输入界面
 
-在现有 NB 手动触发输入中增加：
+未来由 NC 正式构建入口收集系统构建参数及 NPU 交付选项。不得把这些选项描述为现有 NB workflow 已具备的完整 NC 入口：
 
 | 输入 | 类型 | 默认值 | 规则 |
 |---|---|---|---|
@@ -129,13 +130,15 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 
 ## 6. 实施顺序与完成门
 
-1. **NC 输入与分支逻辑：** 在 NB workflow 上增加上述两个输入；默认关闭时证明 NB 原有行为与产物不变。
-2. **NB 构建材料导出：** 从同一次 NB 构建中保留并导出精确的 kernel config、Module.symvers、release、源码 commit 和 manifest，供 NPU 包流程消费；不得用另一份“版本号相同”的 headers 代替。
-3. **NPU 包构建：** 复用已审计的 RKNPU 源码与兼容补丁，生成可安装 Debian 包及检查/回退资料。未完成源码兼容和包脚本审计前，不把输入选项暴露为可用的成功交付功能。
-4. **分离交付：** NPU 开启时先发布基础镜像和 NPU 包两个独立 artifact。
-5. **整合交付：** 仅在两个独立 artifact 都成功并校验后，再将其封装为一个下载压缩包；整合步骤不得重新构建基础镜像或驱动。
-6. **SU08G 实机验证：** 先在独立 TF 上验证完整软件链与卸载回退。
-7. **eMMC 部署：** 只有 SU08G 验证通过且获得明确授权后，才在 192.168.9.6 的 eMMC 系统安装；不重装基础系统。
+实施顺序以 [NB / NC 执行控制计划](../00-project/EXECUTION-CONTROL-PLAN.md) 为准：先完成 NB Linux 6.1.y 基础软件包原生构建与打包验证，再推进 NC-L1、NC-L2、NC-L3、NC-L4。L1–L4 是同一套 NC 构建实现中的可截断验证阶段，不是四套独立 Workflow。
+
+1. **NB 基础构建能力：** 固化 Framework、Kernel、配置、补丁和工具链身份；验证 Armbian 原生 Kernel / Headers / DTB / Modules Debian 包，导出可复用 ABI 材料和 provenance。
+2. **NC-L1 输入审查：** 锁定驱动、补丁、三层 DTBO、Extension、包控制文件、工具链及 hash。
+3. **NC-L2 模块构建：** 消费 NB 对应构建身份的精确 Kernel / Headers / Module.symvers 等产物，编译模块并完成 modpost、ELF 和 vermagic 验证。
+4. **NC-L3 平台集成：** 验证 Panther DTS/DTBO 顺序、资源关系和 Extension 集成；输入未变且已有证据可复核时复用，不重复构建。
+5. **NC-L4 原生打包：** 通过 Armbian 原生机制生成 NPU Debian 包并审查依赖、内容和适用生命周期。
+6. **交付组织：** separate 发布独立产物；bundle 只封装已验证产物，不重建上游阶段。
+7. **实机验证：** 另行计划并取得具体操作授权后执行。
 
 ## 7. 当前状态
 
@@ -148,19 +151,20 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **待验证：** RGA 最终模块包内容及实机能力；RKNPU 包的实机驱动初始化和 RKNN 推理能力。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
 
-## 7. 正式入口与 Armbian 原生构建集成边界（补充决议）
+## 7. NC 构建入口与 Armbian 原生构建集成边界
 
-**NC 是唯一正式用户入口；NB 是 NC 内部复用的基础构建能力，不要求用户先独立运行 NB，再运行 NC。**
+**NB 与 NC 是两个职责不同的构建目标：NB 独立验证基础软件包；NC 在此基础上完成 NPU 集成。NC 需要自己的正式构建入口，但不得把 NB workflow 直接改称 NC，也不得要求用户先运行 NB workflow 再运行 NC。**
 
-- NC 应在一个正式 workflow 入口中收集系统构建参数、`include_npu_support` 和 `npu_delivery_mode`。
-- NC 内部只运行一次固定版本的 Armbian Build Framework 原生 `./compile.sh build` 生命周期；不另起一套自定义内核/系统镜像构建流程。
-- 现有 NB workflow 的成熟脚本、板级配置、source resolver、缓存、rootfs、镜像制作和 manifest 能力，应作为 NC 内部基础构建实现复用/整合；不能形成“先 NB、后 NC”的双重正式操作流程。
+- NC 正式入口应收集系统构建参数、`include_npu_support` 和 `npu_delivery_mode`，并提供 L1–L4 阶段选择/截断及阶段产物复用能力。
+- NC 内部使用固定版本 Armbian Build Framework 的原生构建与 Debian 打包生命周期；不另起自定义内核/系统镜像打包体系。
+- NB 已验证的 resolver、板级配置、patch 管理、缓存、构建材料导出和打包能力可复用/整合进 NC 实现；复用代码/能力不等于复用 NB workflow 作为 NC 的执行入口。
+- NC 每阶段记录输入/输出 Hash 和构建身份；输入未变时复用前阶段产物，输入变化时只使受影响阶段及下游失效。
 - Armbian 内核/DTS/板级补丁应进入 Armbian 标准 patch/userpatches 集成路径，并由同一次 Armbian 构建消费。RKNPU 外部模块的源码兼容补丁按固定 series 应用在该次构建的模块构建阶段；不得用另一条独立内核构建结果冒充 NC 的正式产物。
 - 在同一次 Armbian 构建结束时，导出精确的 kernel release、源码 commit、最终 `.config`、`Module.symvers`、headers、工具链与构建 manifest。RKNPU Debian 包必须消费这些同次构建材料并通过 ABI/vermagic/modpost 校验。
 - NPU 关闭时，NC 应与当前 NB 基础镜像路径及产物行为保持一致；NPU 开启时，追加独立 NPU 功能包。分离/整合交付只改变 artifact 组织，不触发第二次系统或内核构建。
 - TF 卡独立测试与 eMMC 最终交付使用同一套 NC 构建产物和验收流程；存储介质是部署目标/测试维度，不应分叉出两套打包体系。不得默认执行整机迁移或写入 eMMC。
 
-**当前实现状态：** NC 目标规格已确认，但正式 NC workflow 尚未完成。现有 `build-panther-x2-nb.yml` 是 Armbian-native 基础构建实现；现有 `test-rknpu-nb-6.1.194.yml` 是驱动源码/模块编译审计工作流；`package-panther-x2-npu-tf-image.yml` 是历史 TF 测试镜像封装流程。后二者可保留作阶段性验证证据，但都不是 NC 最终生产打包入口。
+**当前实现状态：** NB 基础构建实现已存在；NC 正式构建入口、阶段截断/复用编排和 NPU-enabled Armbian 原生端到端打包尚未完成。现有独立驱动编译 workflow 和历史 TF 镜像封装流程只作为辅助/历史证据，不是 NC-L1 至 NC-L4 的正式生产实现。
 
 ## 8. Armbian extension 与 NPU 附加包集成设计（2026-12-17）
 
