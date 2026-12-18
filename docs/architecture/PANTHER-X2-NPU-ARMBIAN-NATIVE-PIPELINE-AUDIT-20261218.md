@@ -221,3 +221,12 @@ This is a maintainer-script contract smoke test only. It does not perform a real
 ### Latest static validation checkpoint
 
 At commit `1a79cfdb41b8e29867a043153204d11d364d88ea`, automatic static validation run `50282205897` (run #20) completed successfully. NB isolation, shell/integration contract checks, extension staging regression and workflow YAML parsing all passed. This validates the static workflow gate only; the full-build inline image/package acceptance steps, including read-only image inspection and maintainer-script smoke execution, have not yet run because no full build has been dispatched.
+
+### Final acceptance script review — 2026-12-18
+
+A focused review of the post-build inline acceptance shell found two maintainability/performance issues and corrected them on the repair branch:
+
+- U-Boot image byte extraction now uses GNU `dd` byte-oriented `skip_bytes,count_bytes` with a 1 MiB block size instead of `bs=1`. The compared ranges remain exactly 32 KiB and 8 MiB offsets and use the package payload lengths; this avoids potentially millions of one-byte I/O operations.
+- The mocked-`depmod` lifecycle test now runs in a subshell. Its temporary PATH and `DEPMOD_CALL_LOG` environment no longer leak into the remainder of the build acceptance step.
+
+This is a code-review correction only. The inline acceptance shell has not yet been executed against a real Armbian image or generated NPU .deb. The static workflow must pass again before considering the updated workflow syntax validated.
