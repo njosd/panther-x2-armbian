@@ -41,7 +41,7 @@
 
 ### 当前未完成的交付门
 
-- 正式 NC 唯一入口及 NB 同次构建材料导出仍未完成。
+- NC 正式构建入口、阶段截断/复用及基础构建材料导出仍未完成。
 - NPU deb 尚未通过受控 NB #44 package harness 实际生成；package install/remove、depmod、依赖闭包尚未验证。
 - `separate` / `bundle` 产物组织与 cache hit/miss 尚未实现/验证。
 - Runtime 独立 deb、版本/许可证和实际推理验收尚未完成。
