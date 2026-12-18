@@ -162,10 +162,14 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   local source_deb="${DEB_STORAGE}/${relative_deb_path}"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
   local runtime_helper="${USERPATCHES_PATH}/panther-x2-npu/acquire-rknn-runtime.sh"
+  local smoke_source="${USERPATCHES_PATH}/panther-x2-npu/rknn-api-smoke-test.c"
+  local smoke_build="${USERPATCHES_PATH}/panther-x2-npu/build-rknn-smoke-test.sh"
+  local smoke_run="${USERPATCHES_PATH}/panther-x2-npu/run-rknn-smoke-test.sh"
   local package_name package_version package_arch image_version
 
   [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
   [[ -s "${runtime_helper}" ]] || exit_with_error "Pinned RKNN Runtime acquisition helper is missing: ${runtime_helper}"
+  [[ -s "${smoke_source}" && -s "${smoke_build}" && -s "${smoke_run}" ]] || exit_with_error "RKNN C API smoke-test assets are incomplete"
   command -v dpkg-deb >/dev/null 2>&1 || exit_with_error "dpkg-deb is required to validate the staged NPU package"
 
   package_name="$(dpkg-deb -f "${source_deb}" Package)"
@@ -182,6 +186,9 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   install -d -m 0700 "${stage_dir}"
   install -m 0644 "${source_deb}" "${stage_dir}/${package_name}_${package_version}_${package_arch}.deb"
   install -m 0755 "${runtime_helper}" "${stage_dir}/acquire-rknn-runtime.sh"
+  install -m 0644 "${smoke_source}" "${stage_dir}/rknn-api-smoke-test.c"
+  install -m 0755 "${smoke_build}" "${stage_dir}/build-rknn-smoke-test.sh"
+  install -m 0755 "${smoke_run}" "${stage_dir}/run-rknn-smoke-test.sh"
   (
     cd "${stage_dir}"
     sha256sum "${package_name}_${package_version}_${package_arch}.deb" > SHA256SUMS
@@ -210,6 +217,14 @@ upstream license, acquire it on this device with:
   sudo bash /root/panther-x2-npu/acquire-rknn-runtime.sh install
 Check or remove this helper-managed Runtime with the same script's status or
 uninstall command. No network access occurs until the license is accepted.
+
+Build and run the C API smoke test (requires a compatible RKNN model file):
+  bash ./build-rknn-smoke-test.sh
+  bash ./run-rknn-smoke-test.sh /path/to/model.rknn
+
+The smoke test uses deterministic synthetic UINT8 input; it verifies model
+initialization, input submission, NPU execution and output retrieval, not
+classification accuracy or production workload performance.
 EOF
   chmod 0644 "${stage_dir}/README.txt"
 
