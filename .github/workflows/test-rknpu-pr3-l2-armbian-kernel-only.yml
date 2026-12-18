@@ -1,6 +1,6 @@
-name: RKNPU PR #3 L2 — standalone Armbian kernel-only validation
+name: "RKNPU PR #3 L2 — standalone Armbian kernel-only validation"
 
-run-name: RKNPU PR #3 L2 Armbian kernel-only
+run-name: "RKNPU PR #3 L2 Armbian kernel-only"
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ env:
 
 jobs:
   l2:
-    name: Armbian native kernel build + PR #3 external module
+    name: "Armbian native kernel build + PR #3 external module"
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
