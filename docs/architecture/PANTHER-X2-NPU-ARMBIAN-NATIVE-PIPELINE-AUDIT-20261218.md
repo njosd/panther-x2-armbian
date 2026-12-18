@@ -270,3 +270,18 @@ Root cause: the prepare step attempted to read `${{ steps.prepare.outputs.* }}` 
 Correction committed as `3df3dd6dc86125080a54618f60a48c0dd7de69e8`: moved output assertions into a separate `Verify resolved kernel source outputs` step and passed the outputs through that step's environment. This preserves validation of the exact resolved version and checkout commit without relying on same-step output visibility.
 
 Run #2 did not complete preflight. No artifact was uploaded. No kernel/module/image build or Panther X2 hardware operation occurred. The corrected workflow still requires a fresh manual `workflow_dispatch` run; do not proceed to full build until that run passes.
+
+
+### Static validation after Preflight Run #2 workflow-scope fix — 2026-12-18
+
+The automatic static validation workflow passed on the repair branch after the preflight output-scope correction:
+
+- PR #20 head at the time of validation: `dae3ad0fb2525f9f9b371c479fdbdf8b0f75b66c`.
+- Actions run #27: `50284272593`.
+- Job `static-validation`: SUCCESS (job ID `155098087571`).
+- NB isolation check: PASS.
+- Shell syntax and Armbian integration contract checks: PASS.
+- Independent NPU extension staging fixture: PASS.
+- Workflow YAML parsing: PASS.
+
+This confirms the corrected workflow/scripts pass the static gate. It does not execute the manual preflight, compile the kernel or RKNPU module, build Debian packages or an image, or touch Panther X2 hardware. The next gate is a fresh manual Preflight run using branch `fix/npu-workflow-gates-20261218`, DTS `kernel_default`, and U-Boot `jp_tvbox`. Review its uploaded config/provenance artifact before considering any full build; a full build remains separately gated and unauthorized.
