@@ -1,5 +1,12 @@
 # NPU 与 RKNN
 
+## 构建与验证流程标准（2026-12-18）
+
+- 当前统一依据：[Panther X2 CI 验证标准](../00-project/PANTHER-X2-CI-VERIFICATION-STANDARD.md)，尤其是第 9 节 RKNPU Armbian Extension / DKMS 生命周期标准。
+- L1–L4 各阶段统一采用 Armbian 官方构建框架；L2 使用官方 Extension + DKMS build-only，不执行 dkms install；L4 才负责正式安装及 Debian 包生命周期。
+- 旧独立 headers 解包 / modules_prepare workflow 已标记为历史路径，不再作为正式 L2 验收入口。新官方 L2 Extension 和成功产物导出尚待实现及验证。
+
+
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
 ## 当前进度（2026-12-15）
