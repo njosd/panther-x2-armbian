@@ -1,6 +1,6 @@
 # Panther X2 项目 C：Armbian 常驻系统与家庭照片中心平台
 
-**状态：ACTIVE（2026-12-11 起；2026-12-13 更新）**
+**状态：ACTIVE（2026-12-11 起；2026-12-18 更新）**
 
 项目 C 是 Panther X2 后续唯一活跃项目。项目 A（最小系统/网络验证）与项目 B（历史 GMAC TX 专项调查）均已关闭并归档；其历史文档、构建产物和证据保留，不再作为执行路线。
 
@@ -70,6 +70,14 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - **操作边界：** 不自动改 U-Boot、基础 DTB、时钟/电压/OPP/IOMMU，不在设备上安装/加载/卸载驱动，除非另行获得明确授权。
 
 当前 RGA 配置改动仍在 NB CI 验证阶段，不能提前标记为成功。RKNPU 方面，w568w 固定候选源码已在 CI 中针对 NB #44 实际 6.1.194 配置完成内核构建、模块编译和 strict modpost（见 `docs/RKNPU-BSP-AUDIT.md` 的 Run #16 记录）；这只证明编译与符号解析，不代表设备树、模块加载、IOMMU/DMA、RKNN Runtime 或实际推理已验证。官方 Rockchip 驱动包的独立源码审计仍未完成。
+
+## Armbian 内核源码快照研究（2026-12-18）
+
+- [真实内核源码快照研究报告](../../docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)
+- [已验证] 合成 Git 仓库 Full/Shallow 跨 Job S1/S2 通过：Actions Run #50239003257。
+- [已建立、待运行] 真实 NB #44 / Linux 6.1.194 源码 S1/S2 workflow：`.github/workflows/validate-panther-real-kernel-source-snapshot.yml`。
+- 固定源码为 `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`，Framework 为 `armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`。真实测试按 NB resolver 的完整历史 `blob:none` partial clone 形态执行，不与 Armbian ORAS Full/Shallow gitball 混称。
+- 本轮只验证补丁前源码缓存、精确 commit checkout、目标文件 blob 完整性和跨 Job 恢复；不执行补丁、配置、编译、打包或实机操作。真实源码 S1/S2 通过后，再进入原生补丁阶段验证。
 
 ## 项目 C 当前任务顺序
 
