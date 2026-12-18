@@ -703,3 +703,87 @@ These are logical stage contracts. They do not imply that the existing Framework
 The correct unit of reuse is not an Armbian command invocation and not a directory name. It is a verified, immutable stage artifact with explicit inputs, outputs and provenance. Armbian's native functions remain the implementation of source acquisition, patching and config semantics; Panther's adapter supplies controlled stage entry/exit, artifact export/import and manifest validation.
 
 No Framework, workflow, extension or driver code was changed in this audit.
+
+
+## 17. Cross-job persistence: Armbian's in-tree Kbuild model and the reusable artifact boundary
+
+The pinned Framework's kernel make implementation exposes a decisive constraint: this Armbian revision does **not** use a separate Kbuild output directory. `kernel-make.sh` contains an explicit TODO saying `O=path/to/binaries` is not introduced and notes the impact this would have on headers packaging. The standard make parameters contain `ARCH`, `LOCALVERSION`, compiler selection, `KCFLAGS`, reproducibility variables and extension hooks, but no `O=`. The kernel is built in-place in `kernel_work_dir`.
+
+### 17.1 Consequence: source tree and build output are currently one mutable tree
+
+Under this pinned Framework design, the working tree contains both:
+
+- versioned source files and patch results;
+- generated Kbuild state and outputs, including `.config`, `include/config`, `include/generated`, generated headers, scripts/host tools, `Module.symvers`, and (after full build) kernel objects and images.
+
+Therefore a manifest cannot honestly describe separate source and output directories for the native build. S1/S2 represent source snapshots; S3 is a configured Kbuild workspace derived from S2. If a future Framework adapter introduces `O=`, that is a material build-context change and requires a new stage contract and validation.
+
+### 17.2 The Debian headers package is a curated development interface, not a complete Kbuild workspace
+
+The native headers packaging callback copies a selected subset from `kernel_work_dir`:
+
+- Makefiles/Kconfig and relevant source/header files;
+- `arch/*/include`, `include`, `scripts`, selected architecture scripts;
+- `Module.symvers`;
+- `.config`;
+- tools source files (with later trimming/cleanup).
+
+It deliberately cleans script/tool build outputs in the package staging directory and removes some tool subtrees. It also preserves build-time generated configuration state in `include/generated/.armbian-build.tar.gz` when `include/config/auto.conf` exists. The sidecar contains `include/config` plus generated configuration headers such as `include/generated/autoconf.h` and optional `rustc_cfg`. This protects the package from target-side post-install `olddefconfig` changing the build-time configuration.
+
+Important distinction: this is a relocatable external-module development package, not a byte-for-byte archive of the original configured Kbuild worktree. It is not sufficient evidence that every generated host executable or every intermediate object needed to resume an arbitrary in-tree kernel build has been retained.
+
+### 17.3 Two viable persistence profiles
+
+**Profile A — exact workspace checkpoint (best fidelity, potentially large):**
+
+- After S3 configuration, archive the complete configured `kernel_work_dir` including Git metadata, patched source files, `.config`, generated include/config state, generated headers, host tools and any generated Kbuild files.
+- Store a manifest with the full archive SHA256, per-critical-file hashes, source HEAD, patch inventory/tree identity, config hash, release, compiler/toolchain identity and Framework pin.
+- On restore, verify the archive and critical files, extract to a controlled path, and validate Git/source/config identities before allowing a later stage to use it.
+- Never run `kernel_prepare_git()`, `kernel_main_patching()`, `kernel_maybe_clean()` with destructive clean behavior, or `kernel_config()` over this restored checkpoint unless deliberately invalidating and rebuilding that stage.
+- This profile can resume from the exact saved state, but is likely to create large GitHub Actions artifacts and should be measured before adoption.
+
+**Profile B — source snapshot + headers/Kbuild reconstruction (smaller, preferred for NPU L2):**
+
+- Persist S2 patched source as an immutable source artifact (Git bundle/commit or deterministic source archive plus patch manifest).
+- Persist the native headers package from the matching Armbian kernel build, and verify its package SHA, kernel release, `.config` SHA, `Module.symvers` SHA and source commit identity.
+- In the L2 job, restore the exact source snapshot and extract the matching headers package into a separate Kbuild output directory.
+- Run the already-reviewed native Kbuild preparation recipe against the exact source tree and headers output (source tree as `-C`, output tree via `O=`), then verify generated `fixdep`/modpost, kernel release, config, symvers and required generated headers before external module compilation.
+- Do not assume `modules_prepare` creates `Module.symvers`; require the matching symvers from the kernel build/headers artifact.
+- This is a reconstructed module-build context, not an exact continuation of the original in-tree kernel workspace. The L2 manifest must state that distinction.
+
+The existing successful historical L2 recipe demonstrates Profile B is viable for the current NPU external-module task: matching Armbian headers package + exact kernel source commit + native `prepare` + external module Kbuild/modpost. It does not prove Profile B can resume a full kernel Image build.
+
+### 17.4 Which files are authoritative for L2
+
+At minimum, L2 must validate the following before invoking the external module build:
+
+| Item | Required evidence | Reason |
+|---|---|---|
+| Source tree | exact source commit + patch result identity | Kbuild Makefiles/scripts and module source compatibility |
+| `.config` | SHA256 and expected required symbols | configuration-dependent generated headers and compiler behavior |
+| `Module.symvers` | SHA256, size, provenance from matching kernel build | symbol version/export metadata; do not silently substitute |
+| `include/config/auto.conf` | present and consistent with config | Kbuild configuration state |
+| `include/generated/autoconf.h` | present and consistent with config | C preprocessor configuration |
+| Generated host tools | successful native `prepare`; executable `scripts/basic/fixdep`, `scripts/mod/modpost` | required host-side Kbuild utilities |
+| Release | `make -s ... kernelrelease` equals expected Armbian release | prevents accidental ABI/release mismatch |
+| Compiler | mode, executable/version, cross prefix and actual verbose command evidence | module compiler compatibility |
+| Extra flags | effective `KCFLAGS` and architecture-specific stack protector flags | avoid silent ABI/codegen mismatch |
+
+A successful `prepare` command alone is insufficient: the stage must verify the expected files and record the command log and resulting hashes. A module build must also prove modpost completed and inspect the final module architecture/vermagic.
+
+### 17.5 Source/output path portability and relocation
+
+Because Armbian's normal kernel build is in-tree but the historical L2 reconstruction uses `O=`, stage tooling must explicitly record the build layout:
+
+- `layout: "in-tree"` for a native full Framework build;
+- `layout: "source-plus-output"` for the reconstructed external-module context.
+
+For the second layout, do not extract the headers package over the source tree. Keep source and output paths distinct, pass both explicitly to Kbuild, and verify the output tree's `include/config`, `include/generated`, `Module.symvers`, generated scripts and release. Avoid embedding absolute runner paths into the artifact identity; paths are runtime bindings, while source/output layout and content hashes are identity.
+
+### 17.6 Current decision
+
+For the Panther NPU validation objective, prefer **Profile B for L2** because the historical L2 recipe already proves the exact-source + matching-headers + native-prepare route, and it avoids uploading a full kernel build tree. Keep Profile A as an optional checkpoint profile only if a later stage genuinely needs exact continuation of the full native kernel workspace.
+
+Do not yet change Armbian to `O=` mode. That would diverge from the pinned Framework's native in-tree assumptions and require a separate audit of headers packaging, extension hooks, DTB staging and all path-sensitive operations.
+
+No workflow, Framework, extension or driver code was changed in this audit.
