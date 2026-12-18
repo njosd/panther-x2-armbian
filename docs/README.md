@@ -1,6 +1,6 @@
 # 文档总索引
 
-> **当前项目状态（2026-12-18）：项目 C 是唯一活动项目，当前实机基线为 NB #44 / Linux 6.1.194（eMMC 启动成功）。项目 A 与项目 B 均已关闭归档。** 新任务以 [项目状态索引](../projects/README.md) 和 [项目 C 路线](../projects/project-c/README.md) 为准；本文件中项目 A/B 的旧路线、阶段状态和待办均为历史资料，不再作为当前执行指令。历史报告与证据保留，不删除、不覆盖。
+> **当前实机平台项目：项目 C（NB #44 / Linux 6.1.194）。跨仓库 RKNPU 驱动 PR #3 验证/合并工作另按 [执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md) 管理，当前优先完成 L2 CI，再推进 PR #3 合并；整体打包与实机验证排在其后。** 项目 A/B 均已关闭归档。
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
@@ -9,9 +9,14 @@
 - [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收（2026-12-12）](reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)：Armbian-native NB 构建、Etcher 写入、eMMC 启动、板型识别、根分区、内存及 DHCPv4 结果。
 - [NA / Linux 6.1.193 构建与 TF 实机核查（2026-12-11，历史）](reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)：保留此前 NA 流程的构建与硬件记录，不代表当前 eMMC 状态。
 
+## 当前执行控制与 RKNPU PR #3 主线
+
+- [Panther X2 构建与 RKNPU 项目执行控制计划](00-project/EXECUTION-CONTROL-PLAN.md)：固定当前优先级为 RKNPU PR #3 L2 CI → PR #3 合并 → 整体 Armbian 打包 → 单独授权的实机验证。每轮按当前阶段执行，不擅自扩展或跳阶段。
+- [PR #3 Linux 6.1.194 L2 验证记录](00-project/PR3-L2-6.1.194-VALIDATION.md)：修正后的手动 L2 workflow 已静态回读，尚待新的实际运行；旧尝试止于 modules_prepare，未进入外部模块编译。
+
 ## Armbian 内核源码快照研究（当前）
 
-- [Panther X2 Armbian 真实内核源码快照研究（2026-12-18）](reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成仓库 Full/Shallow S1/S2 已通过 Run #50239003257；真实 NB #44 / 6.1.194 源码跨 Job S1/S2 workflow 已建立，等待运行。当前只验证补丁前 Git 元数据与精确 checkout，不编译、不修改设备。
+- [Panther X2 Armbian 真实内核源码快照研究（2026-12-18）](reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：真实 NB #44 / 6.1.194 源码跨 Job S1/S2 已通过独立 Runner 验收；本阶段只验证补丁前 Git 元数据与精确 checkout，不编译、不修改设备。
 - 独立研究 workflow：`.github/workflows/validate-panther-real-kernel-source-snapshot.yml`；脚本：`scripts/research/validate-panther-real-kernel-snapshot.sh`。不属于生产 NB 构建流程。
 
 ## 独立内核版本筛选线：通用 Etcher 打包体系
