@@ -7,20 +7,20 @@
 
 ## 1. 总体架构决策
 
-采用“**NB 稳定基础系统 + RGA 使用内核原生驱动 + RKNPU 独立 Debian 驱动包**”的分层方式。
+采用“**NB 原生基础软件包构建验证 + NC 集成 RKNPU 并通过 Armbian 原生机制打包 + RGA 使用内核原生驱动**”的分层方式。
 
-- **NB 是基础系统主线。** 继续使用现有 Armbian-native NB workflow、固定的 Armbian 构建框架、Panther X2 板级配置和原生镜像打包流程。基础镜像负责可启动、可长期维护的系统，不因 RKNPU 实验反复重制。
+- **NB 是独立基础软件包构建与验证目标。** 使用固定 Armbian 构建框架、Panther X2 板级配置和原生 Kernel / Headers / DTB / Modules Debian 打包机制建立可复用基线；NB 不负责 RKNPU 集成。
 - **RGA 随 NB 内核模块提供。** 使用目标 Linux 内核树已有的 Rockchip RGA V4L2 mem2mem 驱动（`CONFIG_VIDEO_ROCKCHIP_RGA=m`），不引入另一套厂商 RGA 源码，不为 RGA 单独增加未经验证的设备树 Overlay。最终需核实模块确实编译、进入 Armbian 模块 Debian 包并能在目标系统识别；编译成功不等于设备 probe 或图像处理已验证。
-- **RKNPU 独立分发。** 不把实验性 RKNPU 驱动强制塞入 NB 基础镜像。由独立的驱动包生成流程产出可安装/卸载/升级/回退的 Debian `.deb`。驱动包针对明确的 NB 内核构建身份，不负责替换内核、U-Boot 或基础系统。
+- **NC 集成 RKNPU。** NC 在 NB 已验证的基础构建能力上集成 RKNPU 驱动、平台 DTS/DTBO，并通过 Armbian 原生打包机制生成 NPU Debian 包；按 L1–L4 分段验证并支持整体或分包交付。NPU 包必须绑定精确 Kernel ABI 身份，不负责未经授权替换内核、U-Boot 或活动启动配置。
 - **RKNN Runtime 与工具链分层。** RKNPU kernel driver、RKNN Runtime、模型/转换工具是不同组件，分别审计和管理。驱动模块能加载不代表 Runtime 可用，更不代表 Immich 能调用 NPU。
 
 该架构旨在让 NB 在验证后安装到 eMMC 长期运行；后续 RKNPU 驱动调试主要通过安装/卸载/替换驱动包完成，避免每轮驱动修改都重新烧录系统。设备端安装和加载仍须遵守项目操作授权约束。
 
 ## 2. 构建流程边界
 
-### 2.1 NB 基础系统流程（唯一系统镜像构建主线）
+### 2.1 NB 基础软件包构建基线
 
-- 保持 `.github/workflows/build-panther-x2-nb.yml` 为唯一 NB 系统镜像构建入口。
+- 保持 `.github/workflows/build-panther-x2-nb.yml` 作为现有 NB 基础构建实现；它不是 NC 正式入口。
 - 保持 Armbian 原生 `./compile.sh build` 生命周期，不另建平行的系统/内核构建器。
 - NB 原有板级配置、rootfs、打包、校验、manifest、缓存和 Etcher artifact 机制不作无关改动。
 - RGA 只在 NB 内核配置准备阶段启用内核树已有模块，并验证它进入最终内核模块包。
