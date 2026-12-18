@@ -58,18 +58,17 @@ L1–L4 是 NC 构建流程中的验证关卡，不是四套独立 Workflow，�
 
 ## 3. 当前阶段与执行顺序
 
-### 阶段 NB — 基础软件包构建基线
+### 阶段 NB — 基础软件包构建基线（CLOSED / VERIFIED）
 
-目标：确认并固化 Linux 6.1.y 的 Armbian 原生基础软件包构建与打包能力。
+NB 已结项，不再列为当前待办阶段。NB #44 / Linux 6.1.194 已完成 Armbian 原生构建与打包，并完成 TF 启动、写入 eMMC、拔除 TF 后独立从 eMMC 启动及基础系统/有线网络实机验收。该结果构成 NC 后续工作的已验证基础系统基线。
 
-完成标准：
-- Framework、Kernel 源码、配置、补丁、工具链均精确锁定。
-- Armbian 原生构建产生 Kernel Image、Headers、DTB、Modules 等适用产物及 Debian 包。
-- 包名、版本、架构、依赖、内容、ABI 材料和 provenance 可复核。
-- 产物及日志可供 NC 后续阶段直接消费。
-- 结论明确区分已验证、静态审查、待验证和未执行。
+结项依据：
+- Actions Run `49060568694`，Job `150911372149`；Etcher Artifact `16656182204`，Audit Artifact `16656685525`，DEB Artifact `16656840085`。
+- Framework `3f3849bf50bfadff94d0d488eb968bdaf970dc72`；Kernel `617de09a01778f2dd32faab2a3dc2630bded7eeb`；release `6.1.194-legacy-rockchip64`。
+- 镜像 SHA256：`37ad5ed4d24784a01678193fee3072b20e612a5e60f3a94fb1310810e7fa742a`。
+- 已在 eMMC 独立启动，确认 Panther X2/RK3566、约 4 GiB RAM、ext4 根分区、eth0 IPv4/默认路由及网关连通；详细记录见 `docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md`。
 
-已有 NB #44 / Linux 6.1.194 构建及 eMMC 启动证据可作为现有基线；它不自动证明所有基础 Debian 包内容、ABI 导出和 NC 所需复用接口均已完整验收。只补齐缺口，不重复已有且输入未变化的构建验证。
+NB 的结项不代表 NC 的 RKNPU 集成、NPU Debian 包、RKNN Runtime 或设备端推理已完成；这些属于 NC 或后续独立验证范围。除非出现明确的新输入变更或可复核的新失败证据，不重开 NB、不重复构建或实机基础验收。
 
 ### 阶段 NC-L1 — NPU 集成输入审查
 
@@ -109,16 +108,11 @@ L1–L4 是 NC 构建流程中的验证关卡，不是四套独立 Workflow，�
 
 ## 5. 当前唯一执行任务
 
-当前阶段：**NB — Linux 6.1.y 基础软件包构建与打包验证基线审计。**
+当前阶段：**NC-L1 — NPU 集成输入审查。**
 
-NB / NC 职责、L1–L4 定义及仓库入口文档已按本计划完成统一；历史报告保留原始事实，并明确标记为历史/辅助，不再定义当前执行顺序。
+NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED）。本计划不再安排 NB 只读审计、补验或重建；NB 既有构建身份与产物作为 NC 的基础基线直接复用。
 
-当前唯一任务是对 NB 已有构建成果做只读证据盘点，确定基础软件包验收的真实缺口：
-1. 读取 NB #44 / Linux 6.1.194 构建报告、对应 workflow、manifest、Artifacts 和已有包检查记录。
-2. 按 Kernel Image、Headers、DTB、Modules、Debian 包元数据/依赖、ABI 材料、provenance/hash 建立验收矩阵。
-3. 对每项标记 VERIFIED / STATIC_REVIEWED / PENDING / NOT_RUN；引用已有精确证据，不重跑输入未变化的测试。
-4. 只列出实际缺口及其最小补验方法；在审计完成前不触发 Actions、不重建内核、不改 NB workflow/脚本。
-5. NB 验收矩阵闭合后，再进入 NC-L1；不得跳过 NB 直接执行 NC-L2，也不得把独立 PR #3 L2 Workflow 当作 NC-L2 主线。
+当前唯一任务：按 NC-L1 范围审查并锁定 RKNPU 驱动源码 pin、补丁 series、DTS/DTBO 输入及顺序、Extension、包控制文件、工具链和 Hash。区分生产 pin 与 PR #3 候选 commit，不得混用。完成输入清单及依赖闭包后，才进入 NC-L2。不得把独立 PR #3 L2 Workflow 当作 NC-L2 主线。
 
 本轮文档统一涉及的权威文件包括：本执行计划、NC 输出模型、CI 验证标准、项目 C 架构、NPU 包状态、PR #3 辅助验证说明、仓库协同说明、项目 README/索引及历史实现快照。后续新文档必须引用本计划，不再复制一套优先级。
 
