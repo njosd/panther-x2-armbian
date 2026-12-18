@@ -1,0 +1,119 @@
+name: Panther X2 NPU — 6.1.195 Armbian preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      dts_choice:
+        description: "Panther X2 DTS"
+        type: choice
+        required: true
+        default: "kernel_default"
+        options:
+          - "kernel_default"
+          - "a_version"
+      uboot_variant:
+        description: "U-Boot variant"
+        type: choice
+        required: true
+        default: "jp_tvbox"
+        options:
+          - "jp_tvbox"
+          - "uboot_116"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-npu-preflight-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+  DTS_CHOICE: ${{ inputs.dts_choice }}
+  UBOOT_VARIANT: ${{ inputs.uboot_variant }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Validate exact preflight target
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$DTS_CHOICE" == "kernel_default" || "$DTS_CHOICE" == "a_version" ]]
+          [[ "$UBOOT_VARIANT" == "jp_tvbox" || "$UBOOT_VARIANT" == "uboot_116" ]]
+          bash -n scripts/panther-x2-npu/*.sh
+          bash -n scripts/panther-x2-npu/armbian/*.sh
+          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
+
+      - name: Check out pinned Armbian framework
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/armbian/build.git armbian-build
+          git -C armbian-build checkout --detach "$ARMBIAN_COMMIT"
+          test "$(git -C armbian-build rev-parse HEAD)" = "$ARMBIAN_COMMIT"
+          cp config/armbian/panther-x2.conf armbian-build/config/boards/panther-x2.conf
+
+      - name: Resolve 6.1.195 and generate exact kernel config (no kernel build)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-npu/prepare-armbian-build.sh \
+            "$GITHUB_WORKSPACE/armbian-build" \
+            manual 195 "$DTS_CHOICE" "$UBOOT_VARIANT" \
+            "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt"
+          test "$PANTHER_KERNEL_VERSION" = "6.1.195"
+          test "$(git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD)" = "$PANTHER_KERNEL_COMMIT"
+
+      - name: Stage and inspect NPU extension
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-npu/prepare-npu-extension.sh "$GITHUB_WORKSPACE/armbian-build" true
+          board="armbian-build/config/boards/panther-x2.conf"
+          grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$board"
+          test -s armbian-build/userpatches/extensions/panther-x2-npu.sh
+          test -s armbian-build/userpatches/panther-x2-npu/build-npu-package.sh
+          test -s armbian-build/userpatches/panther-x2-npu/control
+          config="armbian-build/userpatches/config/kernel/panther-x2-generic-6.1.config"
+          test -s "$config"
+          for required in CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_PM_DEVFREQ=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
+            grep -Fxq "$required" "$config"
+          done
+          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' armbian-build/userpatches/extensions/panther-x2-npu.sh
+          grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' armbian-build/userpatches/extensions/panther-x2-npu.sh
+          {
+            echo "Preflight result: PASS"
+            echo "No compile.sh build command was run."
+            echo "Armbian framework: $ARMBIAN_COMMIT"
+            echo "Kernel version: $PANTHER_KERNEL_VERSION"
+            echo "Kernel source commit: $PANTHER_KERNEL_COMMIT"
+            echo "DTS: $DTS_CHOICE"
+            echo "U-Boot: $UBOOT_VARIANT"
+            echo "NPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
+            echo "Kernel config SHA256: $(sha256sum "$config" | awk '{print $1}')"
+            echo "NPU extension SHA256: $(sha256sum armbian-build/userpatches/extensions/panther-x2-npu.sh | awk '{print $1}')"
+            echo "NPU package builder SHA256: $(sha256sum armbian-build/userpatches/panther-x2-npu/build-npu-package.sh | awk '{print $1}')"
+          } >> armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt
+          test -s armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt
+
+      - name: Upload preflight evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-npu-6.1.195-preflight-evidence
+          path: |
+            armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt
+            armbian-build/userpatches/config/kernel/panther-x2-generic-6.1.config
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Assert this workflow did not start the full build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ! grep -R -nE 'compile\.sh build|make .*Image|make .*modules' .github/workflows/preflight-panther-x2-npu-armbian.yml
