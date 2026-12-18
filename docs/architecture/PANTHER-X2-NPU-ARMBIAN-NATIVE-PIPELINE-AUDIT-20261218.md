@@ -94,3 +94,35 @@ The pinned `config/bootscripts/boot-rk35xx.cmd` also confirms native Rockchip ov
 Implication: the current package's private `/usr/lib/panther-x2-npu/overlays` directory is suitable for audit/storage, but by itself it is not a selectable Armbian boot overlay location. A compliant package may install the three DTBOs under `/boot/overlay-user/` (or the kernel overlay directory with the proper naming convention), while leaving `armbianEnv.txt` unchanged by default. An explicit test-image option or documented user action can then append the three overlay names to `user_overlays=` in Base Resource → IOMMU → OPP order. The merged DTB remains a separate alternative FDT and must not be combined with the same three overlays.
 
 This is a static source-level compatibility finding; boot-time application on Panther X2 has not been tested.
+
+
+## Implementation checkpoint — independent workflow skeleton staged
+
+On isolated branch `audit/npu-armbian-native-pipeline-20261218`, the first independent NPU build path has now been added:
+
+- `.github/workflows/build-panther-x2-npu-armbian-native.yml` — manual `workflow_dispatch` only; no `push`, `pull_request`, `workflow_call`, or NB workflow dependency. It pins Armbian framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`, accepts only kernel version number 195, and invokes Armbian's `./compile.sh build`.
+- `scripts/panther-x2-npu/prepare-armbian-build.sh` — independent source resolution, Panther board config preparation, existing board kernel config/patch preparation, and NPU prerequisite config merge/verification.
+- `scripts/panther-x2-npu/resolve-kernel-source.sh` and `install-build-dependencies.sh` — independent helper copies with their own NPU policy file; no reference to `scripts/panther-x2-nb/`.
+- `scripts/panther-x2-npu/prepare-npu-extension.sh` — stages the pinned PR #3 extension, builder and Debian control into the Armbian `userpatches` tree.
+- Independent copies of the Panther eth0 and NPU Armbian extension scripts.
+- The NPU package builder now places the three DTBOs under Armbian's `/boot/overlay-user/` path. It does not edit `/boot/armbianEnv.txt`; the overlays remain disabled until an explicit user action. The merged alternative DTB remains separately packaged under `/usr/lib/panther-x2-npu/dtb/`.
+
+The workflow expects Armbian to create the image, kernel/DTB/headers packages and NPU extra package in one build. It uploads the native `.img.xz`, native Debian packages and build manifest separately.
+
+### Implementation limitations — not cleared for a long build
+
+- The exact 6.1.195 source commit is resolved by the independent resolver at workflow runtime from the pinned source lineage; this branch has not yet executed that resolver. The workflow fails closed unless the resolved Makefile version is exactly 6.1.195.
+- The kernel config is generated from the selected source's own `defconfig`, then NPU prerequisites are merged and checked. This has not yet been run against the exact 6.1.195 tree.
+- The copied NPU package builder has not yet been exercised under the independent path. Its Armbian artifact registration and package version/dependency compatibility still require a short integration validation.
+- The workflow YAML and shell scripts have been reviewed textually but have not yet passed an automated syntax/test run on GitHub Actions.
+- This branch has not been dispatched. No Armbian build, package build, NB build, or hardware test was started.
+
+### Next gate
+
+Before dispatching the long 6.1.195 build:
+1. Run an isolated static validation workflow (shell syntax, YAML parsing, staging checks and no-NB-dependency guard) on this branch.
+2. Verify the 6.1.195 resolver result and generated config on a short-lived runner without invoking `compile.sh build`.
+3. Confirm that the generated NPU .deb is present in Armbian's artifact map and that the three overlay files land in `/boot/overlay-user/` without changing `armbianEnv.txt`.
+4. Only then authorize the full Armbian native build.
+
+The independent workflow file is intentionally manual-only. It does not edit or invoke `.github/workflows/build-panther-x2-nb.yml`.
