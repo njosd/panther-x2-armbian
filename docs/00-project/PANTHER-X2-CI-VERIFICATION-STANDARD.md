@@ -167,3 +167,73 @@ NB/NC 是项目构建工作流名称，不应各自维护不同的驱动实现�
 - 后续补验条件（如有）。
 
 本标准不授权设备部署、刷写、安装软件、修改内核/驱动/网络配置或执行其他实机操作。
+
+
+## 9. RKNPU 的 Armbian 官方 Extension / DKMS 生命周期标准
+
+本节是当前 Panther X2 Linux 6.1.194 RKNPU 工作流的具体执行标准。接口依据固定的 Armbian Build Framework commit 3f3849bf50bfadff94d0d488eb968bdaf970dc72，不得用滚动分支的同名文件替代本次源码依据。
+
+### 9.1 已由固定 Framework 源码确认的生命周期
+
+- lib/functions/rootfs/distro-agnostic.sh 先安装 linux-image、linux-dtb，并在 INSTALL_HEADERS=yes 时安装 linux-headers；随后调用 post_install_kernel_debs，再安装 BSP。
+- 该 Hook 的定义说明其运行时目标 rootfs 中的内核及 headers 已安装，且 BSP 尚未安装。Extension 在宿主侧执行；对目标 rootfs 的命令应通过 Framework 的 chroot_sdcard / 对应 helper 执行，宿主侧文件定位使用 ${SDCARD}。
+- lib/functions/compilation/kernel-debs.sh 从实际 kernel_work_dir 生成 headers package；headers package 安装后会运行 /etc/kernel/header_postinst.d。DKMS 提供的 header hook 会在 headers 树配置完成后触发 DKMS build。
+- 官方 extensions/r8125-dkms.sh 和 extensions/v4l2loopback-dkms.sh 证明 Armbian Extension 可以在 post_install_kernel_debs 中准备 DKMS、源码并在目标 rootfs 中执行 DKMS 命令。R8125 示例还使用 if_error_find_files_sdcard 收集失败日志。
+
+上述内容是固定 Framework 源码静态审查结论；尚不等于 Panther RKNPU Extension 已经运行验证。
+
+### 9.2 L2：官方流程中的 build-only
+
+L2 必须由 Armbian 原生 compile.sh 构建触发，使用 Extension 生命周期，不再以“下载 headers Debian 包后在独立 runner 中重新执行 modules_prepare”作为正式验收路径。
+
+L2 Extension 的目标动作：
+
+1. 在配置阶段确保目标 headers 会被 Armbian 生成并安装（按固定 Framework 接口设置 INSTALL_HEADERS=yes，并检查目标内核确实有可用 headers）。
+2. 在 post_install_kernel_debs 中将锁定 commit 的 RKNPU 源码放入目标 rootfs 的 /usr/src/rknpu-0.9.8。
+3. 确保 DKMS 在目标 rootfs 可用；执行 dkms add -m rknpu -v 0.9.8。
+4. 明确指定目标 kernel release 执行 dkms build -m rknpu -v 0.9.8 -k <target-kver>。
+5. **L2 禁止执行 dkms install，也不得把模块安装到目标 rootfs 的模块目录。** dkms.conf 中的 AUTOINSTALL=yes 是正式 DKMS 生命周期配置，不代表 L2 可以越过 build-only 边界；Extension 必须显式控制本次只执行 add/build。
+6. 验证 build 结果、模块文件、模块身份和 vermagic；导出构建日志、DKMS 状态、模块文件、输入身份和 SHA256 manifest。
+7. 在 Extension 返回前，将需要保留的文件从目标 rootfs 复制到宿主侧独立证据目录；GitHub Actions 在后续步骤上传该目录为 artifact。
+
+DKMS 官方配置变量 ${kernel_source_dir} 在当前目标 rootfs 中的实际取值、RKNPU 的实际 .ko 生成路径和日志路径，必须由首次官方 L2 执行记录确认。不得在未验证前把某个 DKMS 版本的内部目录结构写死为标准。可先通过 DKMS 输出、状态及对 /var/lib/dkms/rknpu/0.9.8 的定向文件清单确认实际路径，再将稳定路径固化到 Extension。
+
+### 9.3 证据导出与失败诊断
+
+- if_error_find_files_sdcard 是 Framework 失败诊断文件收集机制；它不能代替成功路径的 artifact 导出。
+- 成功路径必须由 Extension 主动从 ${SDCARD} 导出产物到宿主侧证据目录。
+- 上传内容至少包括：RKNPU .ko、完整 DKMS build log、DKMS status、dkms.conf、驱动 commit、Framework commit、kernel source commit、kernel release、headers/config/Module.symvers 身份（可取得时记录 SHA256）、模块架构/vermagic 检查结果及总 manifest。
+- 失败路径应保留 DKMS 日志和 Extension 错误上下文；不得仅以“DKMS 命令返回非零”作为唯一诊断信息。
+- 产物导出目录、清理时机和 Actions 上传路径须在首次 L2 实际运行中验证。当前只确认 Extension 可访问目标 rootfs 与宿主工作目录的设计路径，尚未证明 Panther 专用实现已完成。
+
+### 9.4 L3 与 L4 的边界
+
+- L3 使用同一 Armbian Extension 集成入口，验证 Panther Base DTB、RKNPU 相关 DTBO 的构建/顺序/结构，以及驱动与板级资源描述的对应关系。L3 不等同于实机 NPU 运行验证。
+- L4 才验证正式模块安装、DKMS 安装/自动重建、Debian 包内容及安装/升级/卸载行为。L4 必须使用正式 Armbian 构建/打包生命周期，不得把 L2 build-only 结果冒充正式交付。
+- L2 与 L4 可共用源码、dkms.conf 和 Extension 基础设施，但执行分支和验收结果必须分离。L2 不安装；L4 按正式交付设计执行安装与包生命周期检查。
+
+### 9.5 当前旧路径处置
+
+.github/workflows/test-rknpu-pr3-l2-6.1.194.yml 是独立 runner 从 headers Debian 包解压后再次执行 modules_prepare 的历史验证路径。该方法在当前 headers package 上遇到缺失的 arch/arm64/tools/gen-cpucaps.awk 构建依赖；这不证明 Armbian 完整 kernel worktree 缺文件，而是说明不能把裁剪后的 headers package 当作可重新执行完整准备步骤的源码构建树。
+
+因此：
+- 该独立 workflow 不再作为正式 L2 验收入口；保留文件、日志和旧报告作为历史证据，不删除、不再重复修补这条旁路。
+- 正式 L2 迁移到 Armbian 原生构建 + Extension + DKMS build-only。
+- 旧 workflow 文件目前仍保留在仓库中；本次标准文档变更不触发、也不修改其运行状态。是否最终归档或禁用，另在确认新官方 L2 通过后处理。
+- 历史其他分支或不同 driver SHA 的成功编译，只能作为对应输入的历史证据，不能替代当前 PR #3 HEAD 的 L2 结果。
+
+### 9.6 当前验证状态
+
+| 项目 | 状态 |
+|---|---|
+| 固定 Framework 的 headers 生成及 postinst DKMS hook | 静态审查确认 |
+| post_install_kernel_debs 调用顺序 | 静态审查确认 |
+| Armbian 官方 DKMS Extension 范例 | 静态审查确认 |
+| RKNPU dkms.conf 与 Kbuild 变量/目标对应 | 静态审查确认；实际 DKMS 变量展开待验证 |
+| Panther RKNPU 官方 L2 Extension | 尚未实现/运行验证 |
+| RKNPU DKMS 实际 build 路径、log 路径 | 待首次官方 L2 验证 |
+| 成功产物导出与 Actions artifact 上传 | 设计已明确，尚未运行验证 |
+| L3 Extension / DTBO 完整集成 | 按目标 PR 范围待验证 |
+| L4 正式安装与 Debian 包生命周期 | 未实现/未验证 |
+
+在官方 L2 实际通过之前，不得把“官方流程设计完成”写成“L2 已通过”，也不得更新生产驱动 pin、合并驱动 PR 或进行设备侧操作。
