@@ -109,7 +109,7 @@ copy_binary_runtime() {
   while IFS= read -r library; do
     [[ -n "$library" && -e "$library" ]] || continue
     install -D -m 0644 "$library" "$dpkg_root$library"
-  done < <(ldd "$resolved" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\\//) print $i }' | sort -u)
+  done < <(ldd "$resolved" | awk '{ for (i = 1; i <= NF; i++) if (substr($i, 1, 1) == "/") print $i }' | sort -u)
 }
 
 copy_binary_runtime "$(command -v sh)" bin/sh
@@ -122,7 +122,7 @@ mkdir -p "$dummy_kernel/DEBIAN" "$dummy_kernel/lib/modules/$kernel_release"
 cat > "$dummy_kernel/DEBIAN/control" <<EOF
 Package: linux-image-legacy-rockchip64
 Version: 26.11.0-trunk
-Architecture: all
+Architecture: arm64
 Section: kernel
 Priority: optional
 Maintainer: Panther X2 CI <npu-test@example.invalid>
@@ -132,7 +132,7 @@ EOF
 : > "$dummy_kernel/lib/modules/$kernel_release/modules.builtin"
 dpkg-deb --build --root-owner-group "$dummy_kernel" "$work_dir/dummy-kernel.deb" >/dev/null
 
-sudo dpkg --root="$dpkg_root" --install "$work_dir/dummy-kernel.deb"
+sudo dpkg --root="$dpkg_root" --force-architecture --install "$work_dir/dummy-kernel.deb"
 sudo dpkg --root="$dpkg_root" --force-architecture --install "$NPU_TEST_PACKAGE"
 
 installed_module="$dpkg_root/lib/modules/$kernel_release/updates/rknpu.ko"
