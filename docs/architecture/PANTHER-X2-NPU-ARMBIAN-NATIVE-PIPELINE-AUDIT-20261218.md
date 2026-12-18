@@ -285,3 +285,28 @@ The automatic static validation workflow passed on the repair branch after the p
 - Workflow YAML parsing: PASS.
 
 This confirms the corrected workflow/scripts pass the static gate. It does not execute the manual preflight, compile the kernel or RKNPU module, build Debian packages or an image, or touch Panther X2 hardware. The next gate is a fresh manual Preflight run using branch `fix/npu-workflow-gates-20261218`, DTS `kernel_default`, and U-Boot `jp_tvbox`. Review its uploaded config/provenance artifact before considering any full build; a full build remains separately gated and unauthorized.
+
+### Manual preflight Run #2 — PASS — 2026-12-18
+
+The corrected manual preflight completed successfully on PR #20 head `afbfd2d61a67e643a97bd9ebcbe1fa5e7d8192f8`:
+
+- Actions run: `50285953226`; job `preflight` / `155103862121`; conclusion: SUCCESS.
+- Inputs: branch `fix/npu-workflow-gates-20261218`, DTS `kernel_default`, U-Boot `jp_tvbox`.
+- Pinned Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- Resolved Linux source: `unifreq/linux-6.1.y`, version `6.1.195`, commit `13199b9faf2472900137cfd7384a8ad4c26c1293`.
+- The separate `Verify resolved kernel source outputs` step passed. Its environment contained the expected version and commit, and the checked-out source HEAD matched the resolved commit. This verifies the prior same-step output-scope defect is corrected.
+- NPU extension staging and its required input-config-symbol checks passed.
+- Evidence artifact `panther-x2-npu-6.1.195-preflight-evidence` uploaded successfully (artifact ID `17222390978`; ZIP SHA256 `e94fdb767ef10c498f1602bd0e10991f51099ed45af90df768f2b40b4bb10959`).
+
+The downloaded artifact was inspected. It contains `PREFLIGHT-MANIFEST.txt` and `panther-x2-generic-6.1.config`. The manifest records:
+- Kernel config SHA256: `66585329b782f9099f3956b848f52d1c1e0b6c2f243b3dda3d7ff8fe99ceb4c4`.
+- NPU extension SHA256: `b08388511054d3afc221aed75bdd72a348338896379272b88bb671875f28c5b3`.
+- NPU package builder SHA256: `b6c543263166396f41fb2ac1760e5ac963b22cc55bdc61b8f8abf290ea40a13d`.
+- DTS source: `arch/arm64/boot/dts/rockchip/rk3566-panther-x2.dts`, blob SHA1 `5d0ce802558c20ee5d142197a4cb24313bd8277d`.
+- U-Boot candidate: `jp_tvbox`, binary asset commit `6e70f41585f15c43f45fcae609adec1865e83eb5`.
+
+The inspected input config contains the required resolved values: `CONFIG_IOMMU_SUPPORT=y`, `CONFIG_OF_IOMMU=y`, `CONFIG_IOMMU_DMA=y`, `CONFIG_ROCKCHIP_IOMMU=y`, `CONFIG_PM_GENERIC_DOMAINS_OF=y`, `CONFIG_PM_OPP=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_DMA_SHARED_BUFFER=y`, and `CONFIG_DRM_GEM_SHMEM_HELPER=m`.
+
+**Interpretation / boundary:** this is a successful source-resolution, input-config-generation, extension-staging and evidence-upload preflight. The config inspected here is the generated preflight input config, not the final Armbian kernel build tree after all framework hooks and `olddefconfig`; therefore it does not yet prove that every required symbol survives final Kconfig resolution. No `compile.sh build`, kernel/module compilation, Debian package creation, image creation, package lifecycle test, or hardware operation was run. The final build-tree config gate, AArch64 ELF check, package/image acceptance checks and read-only image inspection remain unexecuted.
+
+**Next gate:** review is now required before any full build. A full native Armbian build is still a separate long-running operation and has not been authorized. PR #20 remains Draft/open and must not be merged or marked ready without explicit authorization. No NB workflow or NB-owned file was changed or dispatched.
