@@ -260,7 +260,7 @@ jobs:
           if [[ -n "$fdtfile" ]]; then
             base_dtb_found=false
             for mountpoint in "${mounted_parts[@]}"; do
-              for candidate in "$mountpoint/boot/dtb/rockchip/$fdtfile" "$mountpoint/dtb/rockchip/$fdtfile"; do
+              for candidate in "$mountpoint/boot/dtb/$fdtfile" "$mountpoint/dtb/$fdtfile" "$mountpoint/boot/dtb/rockchip/${fdtfile##*/}" "$mountpoint/dtb/rockchip/${fdtfile##*/}"; do
                 [[ -s "$candidate" ]] && base_dtb_found=true
               done
             done
