@@ -1549,3 +1549,17 @@ Confirmed:
 **Still not established:** successful `git apply --check`, Bash syntax validation, and execution. The research patch remains untested as a patch artifact; corrected hunk counts are not equivalent to a successful apply.
 
 The exact Framework source review also confirms that `prep_conf_main_minimal_ni()` sets `skip_kernel=no` for Board builds and runs `config_post_main()` with kernel configuration enabled. That is intentional: the experiment needs the final Board/Family-derived kernel identity fields, while the fail-fast guards prevent any source acquisition, patching, Kbuild, or packaging path from being entered.
+
+
+### 21.24 Trace patch output-path fix and validation attempt
+
+The research patch was corrected so `trace_out` is resolved and created **after** `prep_conf_main_minimal_ni()` returns. This ensures the default path uses the finalized native `DEST`. The second patch hunk count was also corrected to match its actual three context lines and 81 added lines.
+
+Updated research patch commit: `1c80ae5b175717d88fb528e4f5cbebac906bae3b`.
+
+A real local validation was attempted by cloning the pinned Armbian Framework commit into a disposable `/tmp` checkout, but the execution environment could not resolve `github.com`. Therefore:
+- `git apply --check`: **NOT RUN** (checkout unavailable);
+- `bash -n`: **NOT RUN** (patched file unavailable locally);
+- trace command runtime: **NOT RUN**.
+
+Static inspection confirms the two unified-diff hunk counts now match their contents. This is not a substitute for applying and parsing the patch. No production Framework, Workflow, driver, or device was changed.
