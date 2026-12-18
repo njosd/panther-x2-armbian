@@ -406,3 +406,62 @@ Use the native `compile.sh` / `cli_entrypoint` parameter parser and the native m
 Do **not** use the normal kernel artifact command as the resolver, and do not treat `CONFIG_DEFS_ONLY=yes` as a global no-side-effects switch. Before implementing the adapter, inspect every extension hook reachable from the Panther board/family configuration and define an allowlist/denylist for resolver mode.
 
 The remaining source audit is to map command registration/custom handler extension points and trace the exact `config_post_main` derived-variable path for `skip_kernel`, then prototype the resolver only in an isolated CI workspace with assertions that no source checkout, patch application, Kconfig write, Kbuild target, package creation, or host package installation occurred.
+
+
+## 14. Native command extension points and resolved configuration export
+
+Further audit of the same pinned Framework commit confirms an important distinction between native parameter extensibility and native command extensibility.
+
+### 14.1 Parameters are genuinely extensible; command IDs are statically registered
+
+The native parser accepts any syntactically valid `NAME=value` parameter, stores it in `ARMBIAN_PARSED_CMDLINE_PARAMS`, applies it before config loading, then reapplies it after each config file. This is suitable for Panther-owned controls such as stage selection, cutoff, context IDs, and artifact references. These names remain Panther adapter parameters; they are not claimed to be predefined Armbian options.
+
+By contrast, `armbian_register_commands()` statically populates `ARMBIAN_COMMANDS_TO_HANDLERS_DICT` and `ARMBIAN_COMMANDS_TO_VARS_DICT`. `armbian_prepare_cli_command_to_run()` dynamically resolves handler functions named `cli_<handler>_pre_run` and `cli_<handler>_run`, but the command ID itself must already be in the dictionaries before config files are sourced.
+
+The entrypoint contains an explicit TODO for a super-early userpatches config that could enable custom commands/interceptors. In this pinned Framework revision, ordinary userpatches config files are sourced later, after command registration and command resolution. Therefore a normal `config-*.conf.sh` file cannot register a new command in time for that same invocation.
+
+**Decision:** do not assume that a Panther extension hook can register a brand-new Armbian CLI command. A true native command requires one of:
+- a small, maintained Framework integration patch adding a supported registration hook before command resolution; or
+- an existing native command used as the entry point, with Panther stage dispatch implemented in an already-loaded handler/hook.
+
+The second option is preferable if it can meet the requirements without abusing an unrelated command. This needs a deliberate interface decision before implementation. Do not silently fork or replace Armbian's command parser.
+
+### 14.2 Existing native `configdump` is a useful reference, not yet a complete replacement
+
+The built-in `artifact-config-dump-json` command sets `CONFIG_DEFS_ONLY=yes` and runs `config_board_and_remove_useless()`. That function calls:
+
+`skip_host_config=yes use_board=yes prep_conf_main_minimal_ni`
+
+with `skip_kernel=no`, then determines artifact inputs and emits captured configuration variables as JSON.
+
+This proves the Framework already supports a native non-interactive board/family configuration export command. It also confirms that `CONFIG_DEFS_ONLY` is intended for configuration-definition work, not as a universal side-effect sandbox.
+
+However, configdump performs more than a simple kernel context export: it computes image artifact requirements and per-artifact input variables. It is useful as a baseline and potentially a source of canonical resolved variables, but we must test whether its output includes every required kernel context field and whether its extra artifact-discovery work is acceptable. Do not assume it exports a complete Kbuild-ready context.
+
+### 14.3 Exact `config_post_main` kernel-derived values
+
+When `skip_kernel` is not `yes`, `config_post_main()`:
+
+1. invokes the `late_family_config` extension hook, allowing late source/branch/patch selection;
+2. validates `BOOTDIR` and `BOOTBRANCH`, and derives boot/ATF/Crust source directories where configured;
+3. validates `KERNEL_MAJOR_MINOR` against `KERNELSOURCE`;
+4. derives `KERNEL_MAJOR` and `KERNEL_HAS_WORKING_HEADERS`;
+5. derives `LINUXSOURCEDIR` from kernel series, family, architecture, and optional `KERNEL_EXTRA_DIR`;
+6. derives U-Boot build intent from `BOOTCONFIG`;
+7. validates userspace release/architecture combinations and fixes userspace package metadata;
+8. invokes the `extension_finish_config` hook.
+
+These are resolved configuration values and path identities, not evidence that the corresponding source trees have been checked out or prepared. In particular, `LINUXSOURCEDIR` is a derived relative worktree path; it is not proof of an existing source tree, a source commit, a patched tree, a generated `.config`, or a prepared Kbuild output directory.
+
+The configuration path does read distribution metadata and may execute shell code from board/family/userpatches/extensions. `fix_userspace_packages_release_and_distro()` is also part of the path. Resolver mode must therefore be tested in a disposable workspace and must explicitly detect filesystem writes and subprocesses. The source audit alone cannot certify all third-party extension hooks as side-effect-free.
+
+### 14.4 Updated architecture decision
+
+The current best-fit architecture is:
+
+- **Native Armbian owns:** CLI parameter parsing and precedence, board/family configuration, extension lifecycle, kernel branch/source selection, native source/patch/config/build semantics.
+- **Panther adapter owns:** stage/cutoff policy, normalized context manifest, immutable artifact contracts, cache keys, stage resume rules, and strict side-effect policy.
+- **Framework command integration:** unresolved choice between a small upstreamable early command-registration hook and dispatch through an existing command/hook. Do not rely on ordinary late-loaded userpatches config to register a new command.
+- **Context manifest boundary:** configuration resolution exports intent and identity only. Actual source commit, applied patch set, final `.config`, compiler identity, `Module.symvers`, DTB/DTBO and package hashes are added only by the stage that produces or verifies them.
+
+The next audit should compare the native `configdump` JSON schema against the exact Panther context fields required by L2/L3/L4, and inspect the Panther extension's reachable `extension_prepare_config`, `late_family_config`, and `extension_finish_config` hooks for side effects. No workflow or driver changes are authorized by this research step.
