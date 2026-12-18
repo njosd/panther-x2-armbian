@@ -651,3 +651,27 @@ PR branch commits:
 **Evidence boundary:** kernel build, RKNPU module compilation/MODPOST, NPU package creation and package cleanup cause are verified. The actual packaged `rknpu.ko` has not yet passed independent extracted-package ELF/vermagic/provenance checks in this run because the package was removed before verification. No hardware module load, NPU runtime test, rootfs/OS image build, installation, deployment or PR merge occurred.
 
 **Next gate:** run the short static validation against the updated PR head, inspect its result, then request a new manual kernel-only run from the Actions UI. Do not rerun the old workflow revision or reintroduce PR triggers.
+
+
+### Kernel-only run #4 — package retention and independent module evidence PASS — 2026-12-18
+
+Actions run [50310560915](https://github.com/njosd/panther-x2-armbian/actions/runs/50310560915), job `155187468465`, completed **SUCCESS** on PR branch `fix/npu-workflow-gates-20261218`, exact head `d10f1e42d29bc26a31e49435779e528b6776aba8`.
+
+All substantive job steps passed, including immutable input validation, exact Linux 6.1.195 source resolution, pinned RKNPU extension staging, Armbian kernel artifact build, independent ABI/module verifier, and evidence artifact upload.
+
+**The retention fix is confirmed effective:**
+- The verifier found exactly one retained NPU package under `output/packages-hashed/global/`: `panther-x2-npu-legacy-rockchip64`, architecture `arm64`.
+- It extracted the package and found exactly one `rknpu.ko`.
+- `readelf` confirmed AArch64 ELF.
+- `modinfo` reported vermagic `6.1.195-legacy-rockchip64 SMP preempt mod_unload aarch64`, matching the target kernel release.
+- Package provenance matched the pinned Linux source commit `13199b9faf2472900137cfd7384a8ad4c26c1293`, RKNPU source commit `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`, and Armbian framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+- The verifier copied the final kernel `.config`, Kbuild `auto.conf`, generated `autoconf.h`, `Module.symvers`, and extracted `rknpu.ko`; it generated SHA256 checksums for all five evidence files. The evidence manifest records their hashes and the matching module vermagic.
+- The run uploaded artifact [panther-x2-linux-6.1.195-kernel-rknpu-module-evidence](https://github.com/njosd/panther-x2-armbian/actions/runs/50310560915/artifacts/17236796653), artifact ID `17236796653`, 2,708,904 bytes, ZIP SHA256 `2ea0168c23a3ed1b997233799c6531d2afbaca019b20d32fe863fbdfe0377e37`. Retention expires 2027-01-17.
+
+**Build boundary:** the workflow invoked Armbian's kernel artifact only (`./compile.sh kernel`). The log explicitly records no rootfs or OS image target. It did not run the full native image workflow or touch Panther X2 hardware.
+
+**Acceptance conclusion:** Linux 6.1.195 + the pinned RKNPU external module now has a successful same-build kernel ABI/module/package evidence chain, including extracted-package ELF, vermagic, provenance, final config, Module.symvers and SHA256 checks. This closes the previous package-retention/verifier gap.
+
+**Still unverified:** loading this module on the actual Panther X2, successful NPU device initialization, RKNN runtime/ userspace compatibility, inference execution/performance, and boot-time DT overlay behavior. Kernel-only CI success is not hardware/runtime proof.
+
+PR #20 remains Draft/open. No full rootfs/OS image build, hardware operation, installation, deployment or merge occurred.
