@@ -66,7 +66,7 @@ L3 DTBO compilation/composition is not part of this L2 gate. Historical L3 evide
 ## Repository and workflow boundaries
 
 - NB workflow `.github/workflows/build-panther-x2-nb.yml` remains unchanged. Its blob SHA is identical on `main` and this PR branch: `220c3149efa91d365843d3ffa46f5fcee09c14b3`.
-- The standalone L2 workflow is `.github/workflows/test-rknpu-pr3-l2-artifact-reuse.yml`; despite its historical filename, it now consumes existing artifacts and does not run an Armbian kernel build.
+- The standalone L2 workflow is `.github/workflows/test-rknpu-pr3-l2-artifact-reuse.yml`; it consumes existing artifacts and does not run an Armbian kernel build.
 - The old Armbian in-process extension hook was removed.
 - No Panther X2 device, storage, production kernel pin, or services are touched.
 - PR #3 is not merged by this work.
