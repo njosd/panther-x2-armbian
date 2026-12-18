@@ -165,11 +165,14 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   local smoke_source="${USERPATCHES_PATH}/panther-x2-npu/rknn-api-smoke-test.c"
   local smoke_build="${USERPATCHES_PATH}/panther-x2-npu/build-rknn-smoke-test.sh"
   local smoke_run="${USERPATCHES_PATH}/panther-x2-npu/run-rknn-smoke-test.sh"
+  local model_prepare="${USERPATCHES_PATH}/panther-x2-npu/prepare-mobilenetv2-int8.sh"
+  local model_convert="${USERPATCHES_PATH}/panther-x2-npu/convert-mobilenetv2-int8.py"
   local package_name package_version package_arch image_version
 
   [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
   [[ -s "${runtime_helper}" ]] || exit_with_error "Pinned RKNN Runtime acquisition helper is missing: ${runtime_helper}"
   [[ -s "${smoke_source}" && -s "${smoke_build}" && -s "${smoke_run}" ]] || exit_with_error "RKNN C API smoke-test assets are incomplete"
+  [[ -s "${model_prepare}" && -s "${model_convert}" ]] || exit_with_error "Pinned MobileNetV2 model preparation assets are incomplete"
   command -v dpkg-deb >/dev/null 2>&1 || exit_with_error "dpkg-deb is required to validate the staged NPU package"
 
   package_name="$(dpkg-deb -f "${source_deb}" Package)"
@@ -189,6 +192,8 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   install -m 0644 "${smoke_source}" "${stage_dir}/rknn-api-smoke-test.c"
   install -m 0755 "${smoke_build}" "${stage_dir}/build-rknn-smoke-test.sh"
   install -m 0755 "${smoke_run}" "${stage_dir}/run-rknn-smoke-test.sh"
+  install -m 0755 "${model_prepare}" "${stage_dir}/prepare-mobilenetv2-int8.sh"
+  install -m 0644 "${model_convert}" "${stage_dir}/convert-mobilenetv2-int8.py"
   (
     cd "${stage_dir}"
     sha256sum "${package_name}_${package_version}_${package_arch}.deb" > SHA256SUMS
@@ -225,6 +230,13 @@ Build and run the C API smoke test (requires a compatible RKNN model file):
 The smoke test uses deterministic synthetic UINT8 input; it verifies model
 initialization, input submission, NPU execution and output retrieval, not
 classification accuracy or production workload performance.
+
+Model preparation is performed on a separate Linux x86_64 machine with
+RKNN Toolkit2 2.5.0 already installed and licensed:
+  bash ./prepare-mobilenetv2-int8.sh
+Copy the generated .rknn model to this Panther X2, then run the smoke test.
+The included calibration images are synthetic and smoke-test-only; they are
+not suitable for accuracy benchmarking or production model qualification.
 EOF
   chmod 0644 "${stage_dir}/README.txt"
 
