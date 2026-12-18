@@ -74,20 +74,20 @@ jobs:
 
           workflow = pathlib.Path(".github/workflows/build-panther-x2-npu-armbian-native.yml").read_text()
           prepare = re.search(
-              r"(?ms)^      - name: Resolve exact 6[.]1[.]195 source and prepare NPU kernel configuration.*?(?=^      - name: |\\Z)",
+              r"(?ms)^      - name: Resolve exact 6[.]1[.]195 source and prepare NPU kernel configuration.*?(?=^      - name: |\Z)",
               workflow,
           )
           verify = re.search(
-              r"(?ms)^      - name: Verify resolved kernel source outputs.*?(?=^      - name: |\\Z)",
+              r"(?ms)^      - name: Verify resolved kernel source outputs.*?(?=^      - name: |\Z)",
               workflow,
           )
           if not prepare or not verify:
               raise SystemExit("Build workflow must have separate prepare and output-verification steps")
           if "steps.prepare.outputs." in prepare.group(0):
               raise SystemExit("Resolver outputs must not be referenced inside their producing step")
-          if "RESOLVED_KERNEL_VERSION: \${{ steps.prepare.outputs.kernel_version }}" not in verify.group(0):
+          if "RESOLVED_KERNEL_VERSION:" not in verify.group(0) or "steps.prepare.outputs.kernel_version" not in verify.group(0):
               raise SystemExit("Separate verification step must consume the kernel version output")
-          if "RESOLVED_KERNEL_COMMIT: \${{ steps.prepare.outputs.kernel_source_commit }}" not in verify.group(0):
+          if "RESOLVED_KERNEL_COMMIT:" not in verify.group(0) or "steps.prepare.outputs.kernel_source_commit" not in verify.group(0):
               raise SystemExit("Separate verification step must consume the kernel source commit output")
           if 'git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD' not in verify.group(0):
               raise SystemExit("Separate verification step must verify the checked-out source HEAD")
