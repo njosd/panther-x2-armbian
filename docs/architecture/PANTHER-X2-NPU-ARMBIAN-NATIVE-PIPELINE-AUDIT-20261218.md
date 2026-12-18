@@ -581,3 +581,16 @@ The verifier now uses the confirmed package directory, resolves the module path 
 **Evidence boundary:** 6.1.195 RKNPU compilation and module-specific MODPOST are verified PASS from the build log; package creation is verified PASS. Final extracted-package ABI/provenance/config evidence and its SHA256 bundle remain pending a successful verification rerun. Module loading and NPU runtime operation on Panther X2 are unverified. No rootfs/OS image, device operation, installation, deployment or PR merge was performed.
 
 The corrected workflow remains manual-dispatch-only. The GitHub connection does not expose a workflow-dispatch action, so a new kernel-only run must be started manually from the Actions UI after this commit; do not re-enable PR triggers to launch it.
+
+
+### Duplicate run cancelled — 2026-12-18
+
+The queued duplicate Actions run `50294306679` was subsequently started automatically by GitHub after the first run released the workflow's non-cancelling concurrency slot. The user cancelled it to avoid another unnecessary long kernel build.
+
+- Run: [50294306679](https://github.com/njosd/panther-x2-armbian/actions/runs/50294306679), job `155149774090`.
+- Final conclusion: **cancelled**.
+- Preparation and immutable-input checks completed successfully; the kernel artifact build step was cancelled while in progress.
+- ABI/module verifier and evidence upload were skipped. This run contributes no additional kernel/module acceptance evidence.
+- This cancellation does not affect the first run's verified build-log evidence or the corrected workflow's static validation result `50300111399`.
+
+Cause remains recorded: the duplicate was automatically queued by the temporary PR-trigger window introduced during the earlier launch attempt; the user did not manually dispatch it. The workflow is now manual-dispatch-only. Do not add PR triggers to start future builds.
