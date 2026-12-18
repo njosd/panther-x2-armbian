@@ -1,6 +1,6 @@
 # Panther X2 主项目：仓库与工作方向协同说明
 
-更新时间：2026-12-17
+更新时间：2026-12-18
 
 ## 1. 统一项目归属
 
@@ -47,7 +47,7 @@ Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一�
 - 开发分支：`work/a3b-iommu-fail-closed-20261217`。
 - PR 状态：Draft / Open / 未合并。
 - 补丁包括 IOMMU 域状态检查与失败关闭、软复位期间域切换串行化、Job domain reference ownership 保护，以及同步 PC 模式错误码保留。
-- **CI：已通过一次 edge 构建**（run [49967415976](https://github.com/njosd/rknpu-module/actions/runs/49967415976)），成功编译并上传 `rknpu.ko`。该次实际使用 DietPi `7.3.8-edge-rockchip64` headers，不能代表 Panther X2 当前 `6.1.194` 或目标 `6.18` 基线兼容性。
+- **CI：已通过一次 edge 构建**（run [49967415976](https://github.com/njosd/rknpu-module/actions/runs/49967415976)），成功编译并上传 `rknpu.ko`。该次实际使用 DietPi `7.3.8-edge-rockchip64` headers，不能代表 Panther X2 当前 `6.1.194` 基线兼容性。
 - 驱动专项审查记录：[A3b IOMMU fail-closed review](https://github.com/njosd/rknpu-module/blob/work/a3b-iommu-fail-closed-20261217/docs/development/a3b-iommu-fail-closed-review.md)。
 - 当前阶段：源码初审完成、edge 构建通过；目标内核基线编译和 Panther X2 实机运行时验证待完成。
 - 保持 Draft，不合并、不部署到实机，直至目标基线及后续审查完成。
@@ -87,12 +87,18 @@ The two PRs are tracked here: [rknpu-module PR #1](https://github.com/njosd/rknp
 The newly disclosed Dirty Wrap kTLS privilege-escalation vulnerability (CVE-2026-145930) is fixed upstream in these stable releases:
 
 - Linux 6.1.y: **6.1.195 or later**.
-- Linux 6.18.y: **6.18.68 or later**.
+
+Linux 6.18.y: **6.18.68 or later** (historical reference only; 6.18 is not an active Panther X2 route).
 
 Release decision:
 - If Panther X2's final delivered kernel remains on 6.1, upgrading the current 6.1.194 baseline to at least 6.1.195 is mandatory before release.
-- If final delivery uses 6.18, use at least 6.18.68 instead; do not treat 6.1.195 as a substitute for the matching 6.18 fix.
+- Linux 6.18 is currently excluded from the Panther X2 build and delivery plan because prior tests did not establish working network connectivity on this machine. Reopen only through a separately approved investigation.
 - Current 6.1.194 compile/build evidence remains valid for that exact historical baseline, but must not be relabelled as evidence for 6.1.195.
 - This is a release security floor, not authorization to change the current working branch or Panther device now.
 
 Before release, pin the exact stable source, rebase Panther patches, rebuild kernel/DTBs and RKNPU against the exact matching headers/config/Module.symvers, then validate the selected boot and NPU gates. Any physical-device validation requires separate explicit authorization. Do not use disabling kTLS as the final product solution.
+
+
+## 9. Active Panther X2 kernel line decision — 2026-12-18
+
+The active system-platform and NPU integration route is restricted to **Linux 6.1.y**. Prior Panther X2 testing did not establish working network connectivity on Linux 6.18, so 6.18 is not an active candidate for builds, driver migration, package validation, or delivery. The successful 6.1.194 evidence remains the current historical compile baseline; final delivery must move to 6.1.195 or a later 6.1.y stable release to meet the security floor. This decision does not authorize a kernel upgrade or any physical-device operation. Do not repeat 6.18 network troubleshooting unless the user explicitly reopens that work.
