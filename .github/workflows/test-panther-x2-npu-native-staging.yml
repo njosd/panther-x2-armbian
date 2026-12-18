@@ -65,6 +65,10 @@ jobs:
           grep -Fq 'cmp "$npu_package" "$staged_npu_deb"' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'sha256sum -c SHA256SUMS' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'Verified staged NPU package SHA256' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'rknn_init(&ctx' scripts/panther-x2-npu/rknn-api-smoke-test.c
+          grep -Fq 'rknn_inputs_set' scripts/panther-x2-npu/rknn-api-smoke-test.c
+          grep -Fq 'rknn_run' scripts/panther-x2-npu/rknn-api-smoke-test.c
+          grep -Fq 'rknn_outputs_get' scripts/panther-x2-npu/rknn-api-smoke-test.c
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
           bash tests/panther-x2-npu/test-runtime-helper-static.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
@@ -136,7 +140,12 @@ jobs:
           test -s "$temp/userpatches/panther-x2-npu/control"
           test -s "$temp/userpatches/panther-x2-npu/armbian-framework-commit"
           test -x "$temp/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
+          test -s "$temp/userpatches/panther-x2-npu/rknn-api-smoke-test.c"
+          test -x "$temp/userpatches/panther-x2-npu/build-rknn-smoke-test.sh"
+          test -x "$temp/userpatches/panther-x2-npu/run-rknn-smoke-test.sh"
           bash -n "$temp/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
+          bash -n "$temp/userpatches/panther-x2-npu/build-rknn-smoke-test.sh"
+          bash -n "$temp/userpatches/panther-x2-npu/run-rknn-smoke-test.sh"
           test "$(cat "$temp/userpatches/panther-x2-npu/armbian-framework-commit")" = "$(git -C "$temp" rev-parse HEAD)"
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' "$temp/userpatches/extensions/panther-x2-npu.sh"
 
