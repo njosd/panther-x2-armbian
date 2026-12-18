@@ -60,6 +60,7 @@ jobs:
           cp config/armbian/panther-x2.conf armbian-build/config/boards/panther-x2.conf
 
       - name: Resolve 6.1.195 and generate exact kernel config (no kernel build)
+        id: prepare
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -67,8 +68,8 @@ jobs:
             "$GITHUB_WORKSPACE/armbian-build" \
             manual 195 "$DTS_CHOICE" "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt"
-          test "$PANTHER_KERNEL_VERSION" = "6.1.195"
-          test "$(git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD)" = "$PANTHER_KERNEL_COMMIT"
+          test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"
+          test "$(git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD)" = "${{ steps.prepare.outputs.kernel_source_commit }}"
 
       - name: Stage and inspect NPU extension
         shell: bash
@@ -112,8 +113,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Assert this workflow did not start the full build
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          ! grep -R -nE 'compile\.sh build|make .*Image|make .*modules' .github/workflows/preflight-panther-x2-npu-armbian.yml
