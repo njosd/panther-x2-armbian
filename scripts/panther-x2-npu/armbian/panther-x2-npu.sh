@@ -27,10 +27,11 @@ function panther_x2_npu_input_file() {
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
-  local extension_file build_script control_file compiler_identity host_tools_identity
+  local extension_file build_script control_file framework_commit_file compiler_identity host_tools_identity
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
+  framework_commit_file="$(panther_x2_npu_input_file armbian-framework-commit)"
 
   [[ -s "$extension_file" ]] || exit_with_error "Panther X2 NPU extension copy is missing"
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
@@ -72,7 +73,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
       printf '%s\n' "compiler=${compiler_identity}"
       printf '%s\n' "host_tools=${host_tools_identity}"
-      sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
+      sha256sum "$extension_file" "$build_script" "$control_file" "$framework_commit_file" | cut -d' ' -f1
     } | sha256sum | cut -c1-16
   )"
 
