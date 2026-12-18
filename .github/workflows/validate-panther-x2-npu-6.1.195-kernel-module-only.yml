@@ -142,9 +142,12 @@ jobs:
           vermagic="$(modinfo -F vermagic "$module")"
           [[ "$vermagic" == 6.1.195-legacy-rockchip64* ]]
           cp "$module" "$evidence/rknpu.ko"
-          grep -Fq "Kernel source commit: $EXPECTED_KERNEL_COMMIT" "$manifest"
-          grep -Fq "RKNPU source commit: $EXPECTED_NPU_COMMIT" "$manifest"
-          grep -Eq 'MODPOST|MODPOST' output/npu-manifest/kernel-only-build.log
+          provenance="$evidence/package-root/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+          test -s "$provenance"
+          grep -Fxq "Kernel source commit: $EXPECTED_KERNEL_COMMIT" "$provenance"
+          grep -Fxq "RKNPU source commit: $EXPECTED_NPU_COMMIT" "$provenance"
+          grep -Fxq "Kernel release: 6.1.195-legacy-rockchip64" "$provenance"
+          grep -Eq 'MODPOST' output/npu-manifest/kernel-only-build.log
 
           {
             echo "Kernel source commit: $EXPECTED_KERNEL_COMMIT"
