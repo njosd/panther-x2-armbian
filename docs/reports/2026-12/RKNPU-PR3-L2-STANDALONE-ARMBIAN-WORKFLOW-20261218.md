@@ -1,58 +1,80 @@
-# RKNPU PR #3 L2 — standalone Armbian kernel-only workflow
+# RKNPU PR #3 L2 — standalone workflow consuming the existing NB #44 artifact
 
 Date: 2026-12-18  
-Status: **WORKFLOW IMPLEMENTED / STATIC SOURCE AUDIT PASSED / RUNTIME L2 PENDING**  
-Supersedes the integration-location decision in `RKNPU-PR3-L2-ARMBIAN-NATIVE-KBUILD-DECISION-20261218.md`.
+Status: **IMPLEMENTED / STATIC REVIEW IN PROGRESS / CURRENT PR #3 L2 NOT YET RUN**
 
-## User direction
+## User direction and boundary
 
-The NB workflow must remain untouched. L2 is implemented as a separate, manually dispatched workflow with its own Armbian checkout and isolated `userpatches` integration. It does not call, trigger, edit, or depend on a successful NB image workflow run.
+L2 is a separate manually dispatched workflow. It does not edit, trigger, or depend on a new NB workflow run. It consumes the already successful NB #44 / Linux 6.1.194 kernel artifact and builds only the current PR #3 external module.
 
-## New files
+The earlier implementation proposal that ran Armbian's `./compile.sh kernel` and used a `pre_package_kernel_headers` hook has been removed. That would have rebuilt and repackaged the kernel, violating the artifact-reuse boundary. No such hook remains in this PR.
 
-- `.github/workflows/test-rknpu-pr3-l2-armbian-kernel-only.yml`
-- `scripts/panther-x2-l2/armbian/panther-x2-rknpu-l2.sh`
+## Pinned reusable parent artifact
 
-The existing NB workflow file is not modified.
+Verified from GitHub Actions metadata and the NB #44 audit artifact:
 
-## Execution model
+- NB workflow run: `49060568694` (success)
+- Kernel artifact ID: `16656840085`
+- Kernel artifact name: `panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs`
+- Kernel artifact ZIP SHA-256: `40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461`
+- Headers DEB SHA-256: `d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861`
+- Audit artifact ID: `16656685525`
+- Audit artifact name: `panther-x2-nb-6.1.194-kernel_default-jp_tvbox-audit-report`
+- Audit artifact ZIP SHA-256: `908eb2b95fca6a1d5004be1b70fa27af8fb138dedbdca6f5cde1bf9d2bc5bfdb`
+- Kernel source: `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- Kernel release: `6.1.194-legacy-rockchip64`
+- Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`
+- NB audit manifest confirms `Build result: SUCCESS`, `kernel_default` DTS and `jp_tvbox` U-Boot.
 
-1. Check out the pinned Armbian framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
-2. Reuse the existing Panther X2 board configuration and source-preparation scripts, selecting generic Linux 6.1.194 and asserting that the resolved kernel commit is exactly `617de09a01778f2dd32faab2a3dc2630bded7eeb`.
-3. Disable the optional NPU image/package extension. Stage the exact RKNPU driver commit `c8209d42f7d35ffda13980ac871acce70d01db3c` into this isolated Armbian checkout.
-4. Enable a dedicated Armbian extension in the copied Panther X2 board config.
-5. Invoke only `./compile.sh kernel BOARD=panther-x2 BRANCH=legacy RELEASE=noble KERNEL_CONFIGURE=no`. No `build` command, rootfs, flashable image, or NB artifact download is involved.
-6. The extension implements Armbian's `pre_package_kernel_headers` hook. It verifies the completed Kbuild tree and then invokes Armbian's own `run_kernel_make_long_running "M=<driver>" modules` wrapper. This intentionally reuses Armbian's actual ARCH, LOCALVERSION, compiler prefix/LLVM selection and sanitized build environment instead of manually reconstructing compiler arguments.
-7. The hook validates ELF64/AArch64 and exact kernel vermagic, then exports the module, kernel config, Module.symvers, build log and provenance under `output/rknpu-pr3-l2/`.
-8. The workflow requires a PASS evidence report after the Armbian kernel command. If the hook did not execute (for example, if the headers hook was skipped), the workflow fails closed.
+The artifact list API confirmed both artifacts exist, are unexpired, and have the pinned digests. The audit ZIP was downloaded and inspected; its manifest contains the expected kernel source/framework identities and exact headers DEB checksum.
 
-## Scope boundaries
+## Reuse the existing exporter
 
-- L2 is external module Kbuild/modpost and module identity only.
-- DT overlay compilation/composition (L3) is excluded.
-- No changes to NB workflow, NB artifacts, production image target, Panther X2 device, storage, or services.
-- The old headers-package extraction/manual `modules_prepare` workflow remains historical and is not the active L2 path.
+The workflow calls the repository's existing `scripts/panther-x2-nb/export-kernel-build-inputs.sh`; it does not implement a second headers exporter.
 
-## Static source audit (2026-12-18)
+This PR extends that helper to:
+- validate the headers package, architecture, kernel release and generated UTS release;
+- validate `UTS_MACHINE`, `CONFIG_ARM64`, compiler identity consistency between `compile.h` and `.config`;
+- derive `ARCH=arm64`, `CROSS_COMPILE=aarch64-linux-gnu-`, `LOCALVERSION=-legacy-rockchip64` and the GCC version from the actual headers package;
+- export a machine-readable `KBUILD-CONTEXT.env` and manifest;
+- optionally copy the extracted headers tree to a disposable L2 workspace for Kbuild preparation.
 
-Reviewed the exact pinned Armbian source files at `3f3849bf50bfadff94d0d488eb968bdaf970dc72`:
+A regression test builds a small fixture headers DEB and verifies the exported Kbuild context.
 
-- `lib/functions/compilation/kernel.sh`: `compile_kernel` declares `kernel_work_dir` and `kernel_git_revision` in its dynamic Bash scope, runs the full Kbuild build/install phase, and then calls `kernel_package`.
-- `lib/functions/compilation/kernel-debs.sh`: after Kbuild `install`, `modules_install`, `headers_install` and `dtbs_install` have completed, `prepare_kernel_packaging_debs` calls `pre_package_kernel_headers` while both `kernel_work_dir` and `headers_target_dir` are in scope.
-- `lib/functions/compilation/kernel-make.sh`: `run_kernel_make_long_running` delegates to Armbian's `run_kernel_make_internal`, which supplies the framework's `ARCH`, `LOCALVERSION`, compiler prefix or `LLVM=1`, and sanitized make environment.
-- `lib/functions/general/extensions.sh`: `enable_extension` searches `${USERPATCHES_PATH}/extensions` and supports the floating `panther-x2-rknpu-l2.sh` form; extension methods use the `<hook>__<extension>` naming convention.
-- `lib/functions/host/docker.sh`: the Docker invocation bind-mounts the host `${USERPATCHES_PATH}` to the container's standard `userpatches` directory, so the staged driver checkout and extension are visible at `${USERPATCHES_PATH}/...` inside the build container.
-- Driver commit `c8209d42f7d35ffda13980ac871acce70d01db3c`: its root `Kbuild` declares `obj-m := rknpu.o`; invoking `M=<driver-dir> modules` uses that Kbuild file and does not invoke the top-level Makefile's DTBO targets.
+For the pinned NB #44 artifact, the compiler identity is GCC 14.2.0. The previously successful historical module-build log independently recorded Armbian's `LOCALVERSION_AUTO=n`; the workflow carries that setting and requires Kbuild's computed `kernelrelease` to equal the packaged release before module compilation.
 
-**One real implementation defect was found and fixed:** Armbian invokes the headers hook while the current directory can be the staged headers tree's `tools/` directory. The original module command did not change to the actual kernel Kbuild tree. The hook now runs the Armbian make wrapper from `${kernel_work_dir}` in a subshell, preserving the packaging caller's working directory.
+## L2 execution
 
-The workflow also runs `bash -n` on the staged extension before the expensive kernel command. The hook uses `readelf` only; no `modinfo` dependency is required. YAML has been manually reviewed, but no independent local YAML parser/actionlint run has yet been performed.
+1. Verify the two immutable NB #44 artifact IDs/digests through the GitHub Actions API.
+2. Download the existing NB #44 kernel Debian artifact and matching audit report. No NB workflow is dispatched.
+3. Verify the audit manifest and exact headers DEB SHA-256.
+4. Stage only the single headers DEB and call the shared exporter.
+5. Check out the exact kernel source commit solely to supply source-only Kbuild inputs omitted from the packaged headers tree.
+6. Derive Kbuild context from the exported headers and verify the source tree's computed `kernelrelease` against the package.
+7. Run `modules_prepare` only against a disposable copy of the NB #44 headers tree. This prepares required generated host tools/headers; it does not rebuild the kernel Image, in-tree modules or kernel Debian packages.
+8. Build the exact RKNPU PR #3 driver commit as an external module using the derived `ARCH`, `CROSS_COMPILE`, `LOCALVERSION` and host compiler.
+9. Fail on Kbuild/modpost errors or warnings; validate module name, ELF64/AArch64 and exact vermagic.
+10. Upload the module, logs, config, Module.symvers, derived Kbuild context, parent artifact identity and checksums.
 
-## Remaining checks before dispatch
+## Fixed L2 source identity
 
-- GitHub Actions' server-side workflow validation/availability still requires the workflow file to be present on the default branch; this PR remains Draft and has not been merged.
-- Runtime L2 result remains pending. No kernel build or packaging has been run from this PR.
+- Driver repository: `https://github.com/njosd/rknpu-module.git`
+- Driver commit: `c8209d42f7d35ffda13980ac871acce70d01db3c`
 
-## Expected outcome
+L3 DTBO compilation/composition is not part of this L2 gate. Historical L3 evidence is tracked separately and does not substitute for current HEAD L2.
 
-A single independently runnable Actions workflow that builds only the pinned Armbian kernel, compiles the exact RKNPU PR #3 external module from the completed native Kbuild tree, and emits auditable L2 evidence without involving NB.
+## Repository and workflow boundaries
+
+- NB workflow `.github/workflows/build-panther-x2-nb.yml` remains unchanged. Its blob SHA is identical on `main` and this PR branch: `220c3149efa91d365843d3ffa46f5fcee09c14b3`.
+- The standalone L2 workflow is `.github/workflows/test-rknpu-pr3-l2-armbian-kernel-only.yml`; despite its historical filename, it now consumes existing artifacts and does not run an Armbian kernel build.
+- The old Armbian in-process extension hook was removed.
+- No Panther X2 device, storage, production kernel pin, or services are touched.
+- PR #3 is not merged by this work.
+
+## Validation status
+
+- NB #44 parent artifact and audit manifest: **verified**.
+- Existing helper extended and fixture regression test added: **implemented; regression execution pending**.
+- Workflow source and shell syntax: **review pending final pass**.
+- Current PR #3 HEAD L2 runtime result: **pending**.
+- No kernel rebuild, kernel package rebuild, or L2 module build has been triggered from this PR.
