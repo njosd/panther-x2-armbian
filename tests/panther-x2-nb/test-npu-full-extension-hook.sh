@@ -110,7 +110,9 @@ copy_binary_runtime() {
   install -D -m 0755 "$resolved" "$dpkg_root/$target_path"
   while IFS= read -r library; do
     [[ -n "$library" && -e "$library" ]] || continue
-    install -D -m 0644 "$library" "$dpkg_root$library"
+    local library_mode
+    library_mode="$(stat -c '%a' "$library")"
+    install -D -m "$library_mode" "$library" "$dpkg_root$library"
   done < <(ldd "$resolved" | awk '{ for (i = 1; i <= NF; i++) if (substr($i, 1, 1) == "/") print $i }' | sort -u)
 }
 
