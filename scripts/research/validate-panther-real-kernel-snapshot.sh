@@ -181,7 +181,7 @@ if [[ "$STAGE" == "s1" ]]; then
   }
 
   target_blob_count="$(verify_target_blobs)"
-  history_commit_count="$(git -C "$tree" rev-list --count "refs/remotes/origin/$SOURCE_BRANCH")"
+  history_commit_count="$(git -C "$tree" rev-list --count "$SOURCE_COMMIT")"
   commit_date="$(git -C "$tree" show -s --format=%cI "$SOURCE_COMMIT")"
   commit_subject="$(git -C "$tree" show -s --format=%s "$SOURCE_COMMIT")"
   shallow="false"
@@ -283,7 +283,7 @@ git -C "$kernel_work_dir" diff --cached --quiet
 restored_dts_blob="$(git -C "$tree" rev-parse "$SOURCE_COMMIT:$DTS_PATH")"
 [[ "$restored_dts_blob" == "$DTS_BLOB" ]]
 restored_history_commit_count="$(git -C "$tree" rev-list --count "refs/heads/master")"
-[[ "$restored_history_commit_count" -ge 1 ]]
+[[ "$restored_history_commit_count" == "$HISTORY_COMMIT_COUNT" ]]
 
 printf 'RESULT=REAL_SOURCE_S2_PASS\nSOURCE_COMMIT=%s\nKERNEL_VERSION=%s\nSHALLOW=%s\nPARTIAL_CLONE_FILTER=%s\nTARGET_BLOB_COUNT=%s\nARCHIVE_SHA256=%s\n' \
   "$SOURCE_COMMIT" "$KERNEL_VERSION" "$SHALLOW" "$PARTIAL_CLONE_FILTER" \
