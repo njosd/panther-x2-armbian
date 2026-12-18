@@ -121,11 +121,12 @@ jobs:
           gcc -O2 -Wall -Wextra \
             -o kernel-source/scripts/basic/fixdep \
             kernel-source/scripts/basic/fixdep.c
-          # Use the kernel's top-level scripts target so Kbuild sets
-          # srctree/objtree correctly and builds its host helpers.
-          # This does not build Image or kernel modules.
+          # modpost lives in scripts/mod, which is only included in the
+          # scripts clean traversal, not the generic "scripts" target.
+          # Invoke its Kbuild directory with explicit in-tree paths.
           make -C kernel-source ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            LOCALVERSION=-legacy-rockchip64 scripts
+            LOCALVERSION=-legacy-rockchip64 srctree=. objtree=. \
+            -f scripts/Makefile.build obj=scripts/mod
           test -x kernel-source/scripts/basic/fixdep
           test -x kernel-source/scripts/mod/modpost
           install -D -m 0755 kernel-source/scripts/basic/fixdep \
