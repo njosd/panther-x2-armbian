@@ -299,7 +299,8 @@ jobs:
           dpkg-deb -e "$npu_package" "$lifecycle_control"
           test -s "$lifecycle_control/postinst"
           test -s "$lifecycle_control/postrm"
-          bash -n "$lifecycle_control/postinst" "$lifecycle_control/postrm"
+          bash -n "$lifecycle_control/postinst"
+          bash -n "$lifecycle_control/postrm"
           cat > "$lifecycle_bin/depmod" <<'EOF'
           #!/bin/sh
           printf '%s\n' "$*" >> "$DEPMOD_CALL_LOG"
