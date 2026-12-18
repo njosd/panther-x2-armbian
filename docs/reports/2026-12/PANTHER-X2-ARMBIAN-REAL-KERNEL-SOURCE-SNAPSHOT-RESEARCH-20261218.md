@@ -434,3 +434,93 @@ NB workflow 当前在 INCLUDE_NPU_SUPPORT=true 时，先执行 Guard incomplete 
 - S2 真实 patch apply：NOT_RUN；补丁后快照跨 Runner 恢复：NOT_RUN。
 - NB NPU production guard：保持 fail-closed。
 - 本节不授权 Actions、patch apply、内核编译或包构建；执行需用户明确授权。
+
+
+
+## 15. NC 单一入口的 S2 受控执行设计（Framework 静态审查）
+
+本节针对 NC 唯一正式入口的 S2 阶段，核实固定 Framework 是否已有可直接使用的原生 patch-only CLI。结论是：**有；优先使用 Armbian 的 `kernel-patches-to-git` 命令，而不是 `./compile.sh build`、`kernel-patch` 或自行复制一套 patcher。** 这是静态源码结论，尚未在 NC Runner 实际运行。
+
+### 15.1 固定 Framework 原生 CLI 证据
+
+固定 Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 核对：
+
+- `lib/functions/cli/commands.sh` 将 `kernel-patches-to-git` 注册为 `patch_kernel` handler。
+- `lib/functions/cli/cli-patch.sh` 的 `common_config_for_automated_patching()` 设置：
+  - `PATCH_ONLY=yes`：补丁应用成功后停止；
+  - `PATCHES_TO_GIT=yes`：将应用结果提交到本地 Git patch branch；
+  - `GIT_ARCHEOLOGY=yes`、`FAST_ARCHEOLOGY=yes`：启用 Framework patch provenance/历史追溯。
+- `cli_patch_kernel_run()` 完成配置初始化和源码 revision 解析后，调用 `prepare_host` 与 `compile_kernel`。
+- 固定 `lib/functions/compilation/kernel.sh` 中 `compile_kernel()` 的顺序为：
+  1. `kernel_prepare_bare_repo_decide_shallow_or_full`；
+  2. `kernel_prepare_bare_repo_from_oras_gitball`；
+  3. `kernel_prepare_git`；
+  4. `kernel_copy_extra_sources`；
+  5. `kernel_maybe_clean`；
+  6. `kernel_main_patching`；
+  7. 因 `PATCH_ONLY=yes` 立即 return。
+- 因而该命令不会进入 `kernel_determine_toolchain`、`kernel_config`、`kernel_prepare_build_and_package`，不会执行 Kbuild、Headers/DEB 打包或镜像构建。
+- `kernel-patches-to-git` 走 CLI patch handler，不走 kernel artifact packaging wrapper；无需伪造 `ARTIFACT_WILL_NOT_BUILD`，也不会把“patch-only 成功”包装成一个空 Kernel Artifact。
+
+### 15.2 与其他命令的区别
+
+| 命令/方式 | 固定 Framework 行为 | NC S2 判定 |
+|---|---|---|
+| `./compile.sh build` | 完整系统构建入口 | 禁止用于 S2-only |
+| `./compile.sh kernel-patch` | Artifact CLI shortcut；设置 `CREATE_PATCHES=yes`，进入交互式 patch 创建分支 | 不用作自动化 patch-only |
+| `./compile.sh kernel-patches-to-git` | 原生 CLI patch handler；设置 `PATCH_ONLY=yes` 和 `PATCHES_TO_GIT=yes`，执行原生 `compile_kernel()` 后停止 | **S2 首选候选** |
+| 自行调用 Python `patching.py` | 绕过 Framework 外层 Hook/collector 时序 | 不作为正式实现 |
+| 自定义复制/重写 patcher | 产生第二套 patch 语义 | 禁止 |
+
+### 15.3 S1 Artifact 恢复到 Armbian 原生路径
+
+固定 `lib/functions/compilation/kernel-git-oras.sh` 和 `lib/functions/general/git-oras-tree.sh` 证实：
+
+- Armbian 完整 Kernel bare tree 位置为 `${SRC}/cache/git-bare/kernel`。
+- 完整树完成标记为 `.git/armbian-bare-tree-done`。
+- `kernel_prepare_bare_repo_decide_shallow_or_full()` 会优先识别该 full tree 和 marker。
+- 随后的 `git_oras_tree_prepare_from_gitball()` 在 tree 与 marker 已存在时直接复用，不会下载 ORAS gitball。
+- 因此 NC S2 可将已验证 S1 Artifact 的 `.git` 元数据快照恢复到该路径；执行前必须验证父 Artifact ID/digest、marker、精确 Kernel commit 和目标 commit 全部 blob。Runner 必须是干净环境，不能继承旧 worktree registry 或旧 kernel worktree。
+- Armbian 随后通过原生 `kernel_prepare_git()` 创建/检出实际工作树。工作树路径应由固定 Framework/board 配置运行时解析并写入 manifest，不得仅凭研究 harness 中的示例路径硬编码。
+
+### 15.4 本地 Git 提交与远端推送边界
+
+`kernel-patches-to-git` 设置 `PATCHES_TO_GIT=yes`，所以 patcher 会在临时 Runner 的本地 Kernel Git 工作树/patch branch 中提交补丁结果。这是命令本身的语义，不是只留下未提交的 diff。
+
+- S2 应把这些本地 patch commits、最终 HEAD、tree hash、原始 base revision、实际 patch 列表和 patch hash 纳入输出 manifest。
+- 不得设置 `PUSH_TO_REPO` 或 `PUSH_TO_GITHUB`；运行前显式断言二者为空，避免触发远端推送。
+- 父 S1 Artifact 不可修改；所有 patch commit 只存在于本次临时 Runner 和 S2 输出快照。
+- 若未来 NC 需要保留“无 Git commit 的 patched worktree”语义，应另行验证原生 `compile_kernel()` 的受控调用方式；本轮不自定义覆盖 Framework patcher 参数。
+
+### 15.5 S2 Job 的建议控制流程
+
+1. NC 唯一入口接收 `target_stage=S2`，并要求显式父 S1 Run ID、Artifact ID 和预期 ZIP SHA-256；缺少任一值即 fail-closed。
+2. 在干净 Runner 恢复 S1 Artifact 至 Armbian full Kernel bare-tree 路径；验证 manifest、digest、marker、Kernel commit、目标对象完整性。
+3. 准备固定 Framework 和 Panther board/userpatches/extension 输入；核对所有 patch/config/DTS 选择和 Hash。NPU extension 输入身份必须登记，但不得把 RKNPU 三层 DTBO 当作 Kernel patch stack。
+4. 显式记录 `CLEAN_LEVEL` 及来源；本次 S2 运行前须固定其值。当前 `kernel_copy_extra_sources` no-op 是已静态审查结论；如该 Hook 实现发生变化，必须重新审查其输入与清理顺序。
+5. 预先断言 `PUSH_TO_REPO`、`PUSH_TO_GITHUB` 均为空；设置精确 Kernel source commit/branch、Framework commit 和其余 NB/NC 构建变量。
+6. 调用固定 Framework 原生 `./compile.sh kernel-patches-to-git`；日志必须证实 `PATCH_ONLY=yes`、`PATCHES_TO_GIT=yes`、正确 base revision，以及实际 Hook/patch 顺序。
+7. 验证没有进入 toolchain/config/build/package；导出补丁后 Git 元数据、worktree/tree、patch 清单、输入 Hash、父 S1 Artifact 引用和 Stage Manifest。
+8. 上传独立 S2 Artifact；再由独立 Runner 恢复并核对 payload digest、HEAD/tree hash、patch manifest 和 Git 状态。
+
+**离线约束仍是实现前必闭合项：** 已有真实 S1/S2 harness 证明目标 commit 和 79,130 个目标 blob 可在无网络补齐条件下恢复；但本轮没有实际运行完整 `kernel-patches-to-git` CLI，也未证明其 `obtain_kernel_git_info_and_makefile` 与后续所有 Git 调用在 NC Runner 上完全不触网。正式实现必须在运行前验证本地 source identity 可满足 CLI resolver，并对任何缺失对象/远端回退 fail-closed；不得把 S1/S2 harness 的离线证据扩大解释为 CLI 全链路离线已验证。
+
+### 15.6 NC 单一入口与阶段复用模型
+
+建议唯一正式入口为未来的 `.github/workflows/build-panther-x2-nc.yml`，当前仓库尚未实现。一个 workflow_dispatch 入口负责 S1–S4 和 L1–L4 的统一阶段路由；不为 S1、S2、S3、S4 或 L1–L4 分别建立长期平行 Workflow。
+
+- `target_stage` 选择本次只执行的一个阶段：S1/S2/S3/S4/L1/L2/L3/L4。
+- S2/S3/S4/L2/L3/L4 必须声明其所需父阶段 Artifact/Stage Manifest；不允许隐式依赖上一次 Runner 的工作目录。
+- 选择 S2 时，只下载并校验 S1 Artifact，再执行本节定义的 patch-only 命令；S1 不重跑。
+- S3 消费 S2 快照；S4 消费 S3 快照；L2 消费 S4 同次构建 ABI 材料；L3 消费 S2/S4 对应材料；L4 消费 S4 与已验收的 L2/L3 产物。
+- 每阶段输出不可变 Artifact + Stage Manifest，至少包含阶段名、状态、Framework/Kernel/Driver identity、父 Artifact ID/digest、输入 Hash、输出 Hash、Producer Run/Job/Attempt、关键日志和验证结果。
+- 输入身份完全一致且 Artifact digest 可复核才允许复用；输入变化只使依赖它的阶段及下游失效。失败阶段不得覆盖上游 Artifact。
+- L1–L4 是验收关卡，不是 S1–S4 的同义阶段；单一入口只负责统一路由，不把两组阶段强行一一映射。
+
+### 15.7 本节状态
+
+- 固定 Framework 的 `kernel-patches-to-git` patch-only 生命周期：STATIC_REVIEWED。
+- S1 Artifact 恢复到 Armbian full-tree 路径：原生路径/marker 语义 STATIC_REVIEWED；NC 真实入口未运行。
+- NC S2 完整 CLI、离线 fail-closed、patch commit、Artifact 导出/跨 Runner 恢复：NOT_RUN。
+- NC 单一入口与阶段路由：DESIGN_REVIEWED（本节方案），尚未实现。
+- 未修改 Workflow/脚本，未触发 Actions，未执行构建或设备操作。
