@@ -83,12 +83,13 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 构建与驱动集成严格遵循 [NB / NC 执行控制计划](../../docs/00-project/EXECUTION-CONTROL-PLAN.md)，不以本 README 中的旧任务顺序覆盖该计划：
 
-1. **NB 基础软件包基线：** 完成 Linux 6.1.y 的 Armbian 原生 Kernel / Headers / DTB / Modules Debian 构建与打包验证，固化构建身份、ABI 材料和 provenance。
-2. **NC-L1：** 审查并锁定 NPU 驱动源码、补丁、三层 DTBO、Extension、包控制文件、工具链和 Hash。
-3. **NC-L2：** 使用 NB 对应构建身份的精确 Kbuild / Headers / Module.symvers 编译 RKNPU 模块并完成 modpost、ELF、vermagic 验证。
-4. **NC-L3：** 验证 Panther X2 DTS/DTBO 顺序、资源关系和 Armbian Extension 集成。
-5. **NC-L4：** 使用 Armbian 原生机制生成并验收 Debian 包，完成 separate / bundle 交付；整体封装不重新构建上游阶段。
-6. **实机验收：** 仅在对应软件层通过并取得明确授权后执行。
+NB #44 / Linux 6.1.194 基础软件包原生构建、打包及 eMMC 实机基础验收已 **CLOSED / VERIFIED**，不再作为待办或重复审计。当前后续顺序为：
+
+1. **NC-L1：** 审查并锁定 NPU 驱动源码、补丁、三层 DTBO、Extension、包控制文件、工具链和 Hash。
+2. **NC-L2：** 使用 NB 已验证构建身份的精确 Kbuild / Headers / Module.symvers 编译 RKNPU 模块并完成 modpost、ELF、vermagic 验证。
+3. **NC-L3：** 验证 Panther X2 DTS/DTBO 顺序、资源关系和 Armbian Extension 集成。
+4. **NC-L4：** 使用 Armbian 原生机制生成并验收 Debian 包，完成 separate / bundle 交付；整体封装不重新构建上游阶段。
+5. **实机验收：** NC 软件层通过后，另行明确授权执行 NPU 相关实机验证。
 
 各阶段复用前阶段已验证产物。输入未变化时不重复执行；输入变化时只使受影响阶段及其下游失效。
 
