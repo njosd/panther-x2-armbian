@@ -4,6 +4,8 @@
 
 readonly PANTHER_NPU_SOURCE_REPO="https://github.com/njosd/rknpu-module.git"
 readonly PANTHER_NPU_SOURCE_COMMIT="c8209d42f7d35ffda13980ac871acce70d01db3c"
+# Armbian's build container does not retain the framework checkout's .git metadata.
+readonly PANTHER_NPU_ARMBIAN_FRAMEWORK_COMMIT="3f3849bf50bfadff94d0d488eb968bdaf970dc72"
 readonly PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
 readonly PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"
 readonly PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"
@@ -37,7 +39,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
   [[ "${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
   [[ "${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
-  framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
+  framework_commit="${PANTHER_NPU_ARMBIAN_FRAMEWORK_COMMIT}"
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
