@@ -250,6 +250,7 @@ jobs:
           grep -Fqx 'IOMMU and OPP/Devfreq are part of the default set.' "$extract/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt"
           test "$(modinfo -F version "$module")" = "0.9.8"
           test "$(modinfo -F vermagic "$module" | cut -d' ' -f1)" = "6.1.194-legacy-rockchip64"
+          mkdir -p output/nb-manifest
           {
             echo "RKNPU Debian package: $(basename "$package")"
             echo "RKNPU Debian package SHA256: $(sha256sum "$package" | cut -d' ' -f1)"
