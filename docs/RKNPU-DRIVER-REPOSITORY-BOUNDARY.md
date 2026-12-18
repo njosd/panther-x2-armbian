@@ -119,3 +119,16 @@ These items are deliberately retained as historical/design evidence, but are **n
 Run 49976880412 remains in progress at the latest check. Preparation of kernel host build tools is still running; the RKNPU module compile and evidence upload are pending. No driver-source failure has been reported. Do not launch a duplicate build or change driver code based on this incomplete host-preparation step.
 
 These labels prevent repeated audit; they do not indicate runtime validation and do not authorize deletion, merge, packaging, or device changes.
+
+
+## Mainline integration status — 2026-12-18
+
+The source migration and NB 6.1.194 compile/link gate are complete on the feature branch, but the changes are **not yet integrated into `njosd/rknpu-module:main`**. Treat the PR merge as a separate required closeout gate.
+
+- PR #1 (A3b IOMMU/reset fail-closed): Draft/Open, targets `main`, head `1a5f5f096d0a4d5a5c5cdfed774c7f130126789f`.
+- PR #2 (Panther legacy driver fixes): Draft/Open, currently targets PR #1's branch `work/a3b-iommu-fail-closed-20261217`, head `3419553ca18188461dee9f4253729324d978d6e8`. It is dependent on PR #1 and must not be treated as independently merge-ready against `main`.
+- Required order: review/merge PR #1; retarget PR #2 to `main`; inspect the recalculated diff and resolve any duplication/conflict; review/merge PR #2; verify the resulting `main` tree and run only the necessary post-merge validation.
+- The successful NB 6.1.194 build (Panther run `49985799206`) validated the combined feature branch. It is not a post-merge validation and does not prove runtime behavior.
+- Panther package source pin `8be8d4ad3885b0480a5aae4619392fff89230698` remains a feature-branch input until the final mainline tree is verified. Do not silently replace it with a guessed merge SHA.
+
+Legacy disposition remains unchanged: 0002/0003/0004 and GEM are migrated and retained in Panther as provenance-only; 0001 is not migrated and is not required for the NB compile gate, while devfreq runtime remains unverified. Panther platform DTS/kernel-side support stays in the Panther repository. No files are deleted and no device/runtime work is authorized by this status update.
