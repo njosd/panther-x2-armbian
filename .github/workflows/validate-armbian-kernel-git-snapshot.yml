@@ -43,7 +43,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: armbian-kernel-git-snapshot-s1
-          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/*
+          path: ${{ runner.temp }}/snapshot-artifacts/
           if-no-files-found: error
           retention-days: 3
 
@@ -86,6 +86,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: armbian-kernel-git-snapshot-s2-validation
-          path: ${{ runner.temp }}/snapshot-artifacts/{full,shallow}/s2-result.env
+          path: ${{ runner.temp }}/snapshot-artifacts/
           if-no-files-found: error
           retention-days: 3
