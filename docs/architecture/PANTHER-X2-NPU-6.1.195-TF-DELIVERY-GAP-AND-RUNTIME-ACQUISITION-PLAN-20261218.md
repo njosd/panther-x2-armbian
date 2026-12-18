@@ -6,16 +6,15 @@ Target: Linux 6.1.195 only.
 
 ## Decision
 
-The current PR #20 branch contains an independent Armbian-native full-image workflow, but the current output is **not yet the requested complete, immediately testable NPU TF delivery**.
+The current PR #20 branch contains an independent Armbian-native full-image workflow plus source implementations for same-build NPU package staging, license-gated Runtime acquisition, and first-inference test tooling. It is **not yet a validated, immediately testable NPU TF delivery**: the new static checks have not run, the full image has not been built, the Runtime has not been acquired, and no `.rknn` model has been generated.
 
-The workflow is a meaningful advance over the earlier kernel-only path. It pins the target to 6.1.195, invokes the pinned Armbian framework's `./compile.sh build`, builds the RKNPU package from the same kernel work tree, and validates the image and package identities. However:
+Implemented but unvalidated:
+1. The exact same-build NPU Debian package is staged into the image rootfs through Armbian's native rootfs hook. The full-image verifier checks package metadata, SHA256SUMS, byte identity and hash equality against the separately uploaded package.
+2. The three NPU DTBOs and merged alternative DTB remain in the separate NPU package and are intentionally not activated by default.
+3. A user-invoked Runtime helper pins the upstream v2.5.0 objects, prompts for explicit license acceptance before network access, and provides hash-guarded installation/status/uninstall operations.
+4. The rootfs staging directory also receives the C API harness, build/run scripts and a pinned MobileNetV2 INT8 model-preparation path.
 
-1. The NPU Debian package is uploaded separately and is not installed or staged inside the TF image.
-2. The three NPU DTBOs and merged alternative DTB are in that separate package, not in the base image. They are intentionally not activated by default.
-3. The proprietary RKNN Runtime is neither in the image nor in the NPU package. No user-side acquisition/installation helper currently closes this gap.
-4. The workflow's final checks validate the NPU .deb separately but do not prove that a freshly flashed image has the NPU package and a documented Runtime acquisition/test path available locally.
-
-Therefore the workflow must not yet be dispatched as the final requested deliverable. It can only be considered a candidate native build path pending the integration work below.
+The next gate is short static validation only. Do not dispatch the long full-image workflow until the static checks and source audit pass.
 
 ## Immutable review baseline
 
@@ -143,20 +142,19 @@ For this work:
 | G0 | Freeze 6.1.195 source tuple | Kernel, RKNPU and Armbian commits immutable | Partially passed; kernel-only evidence exists |
 | G1 | Native NPU package integration | Same-build module, ABI, DTBO and package checks | Kernel-only module/package evidence passed; full extension path not yet proven |
 | G2 | Rootfs package staging | Exact NPU .deb included in image via native hook and verified against separate artifact | Hook + read-only image verifier implemented; fixture/CI and image verification pending |
-| G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Implemented in source; no download/install run or CI pass yet |
+| G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Implemented in source; no download/install run or CI pass yet; smoke runner now verifies installed hashes before execution |
 | G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | C harness, build/run scripts and model-preparation path implemented; model not yet generated and no device test |
 | G5 | Full native TF image build | One image and matching package set; all post-build checks pass | Not run |
 | G6 | Offline artifact review | Image, staged .deb, package, Runtime helper, model/test docs and hashes form one consistent delivery set | Not run |
 | G7 | User authorization for device test | Explicit approval for SU08G only; eMMC/SN64G untouched | Not granted |
 
-## Immediate next implementation sequence
+## Immediate next validation sequence
 
-1. Extend the full-image post-build read-only verifier to prove the staged package is present in the image and hash-identical to the separately uploaded package.
-2. Execute the new rootfs staging fixture and existing short static validation workflow; inspect all results before proceeding. No full-image workflow dispatch.
-3. Add the interactive, pinned Runtime acquisition/install/uninstall helper. Do not download the proprietary binary in CI.
-4. Add the minimal C API smoke-test harness and pin a redistributable Model Zoo v2.5.0 RK3566 INT8 model with its own license/hash record.
-5. Add static regression tests for all new scripts and workflow contracts, then rerun short static validation.
-6. Re-audit the complete manifest and only then present the long full-image workflow for explicit dispatch approval.
+1. Run the short static validation workflow and inspect every job result. It must exercise the rootfs fixture, Runtime license/order contract, C harness syntax check, extension staging, shell/Python syntax and workflow YAML parsing.
+2. If static validation fails, fix only the failing gate and rerun that short workflow; do not dispatch the full-image workflow.
+3. Review the RKNN model preparation path and confirm Toolkit2 conversion API/input metadata on a licensed Linux x86_64 host before generating the model.
+4. After short CI passes, re-audit the complete native workflow and its rootfs image inspection logic.
+5. Only then present the long full-image workflow for explicit dispatch approval.
 
 ## Safety and execution status
 
@@ -203,3 +201,7 @@ The rootfs hook now stages these scripts and the C source under `/root/panther-x
 ### Validation boundary
 
 All of the above is committed implementation only. No Runtime download, installation, model download/conversion, C compilation, NPU module load, or inference has occurred. No Actions check run is associated with the latest PR head, so the fixture and static checks are not yet validated. The model hash can only be recorded after an actual Toolkit2 conversion; the smoke model's synthetic calibration is not suitable for accuracy claims.
+
+## Runtime smoke-runner integrity gate — 2026-12-18
+
+The smoke runner now invokes `acquire-rknn-runtime.sh status` before compiling or executing the C harness. This verifies that both installed shared libraries and the API header still match the locally recorded SHA256 manifest. The short static workflow asserts this preflight is present, and the full-image verifier compares the staged runner byte-for-byte with the repository source. This is a source-level safeguard only; it has not yet run in CI or on Panther X2.
