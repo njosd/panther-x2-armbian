@@ -87,7 +87,7 @@ make -C "$kernel_source_dir" ARCH=arm64 defconfig
 
 # Enable the in-tree RK356x RGA V4L2 mem2mem driver as a kernel module.
 # Keep this change limited to the RGA prerequisites already validated against
-# the exact generic Linux 6.1.194 source; do not add vendor RGA sources/overlays.
+# the selected exact generic Linux 6.1.y source; re-resolve and verify this config on every selected release. Do not add vendor RGA sources/overlays.
 "$kernel_source_dir/scripts/config" --file "$kernel_source_dir/.config" \
   --enable MODULES \
   --enable ARCH_ROCKCHIP \
