@@ -134,10 +134,10 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 - [待验证] Immich 部署后的峰值内存、压缩开销、批量任务与日常备份并行影响；当前空闲内存快照不作为满载能力结论。
 
 
-## NC 唯一正式构建入口（2026-12-15 补充）
+## NB / NC 构建执行模型（2026-12-18）
 
-NC 是用户唯一正式触发入口；NB 是 NC 内部复用的 Armbian-native 基础构建能力，不要求用户先运行 NB 再运行 NC。NC 应在一次标准 Armbian `./compile.sh build` 生命周期内完成基础系统构建，并在同一次内核构建输出中导出精确 `.config`、`Module.symvers`、headers、kernel release 和 provenance，供可选 RKNPU Debian 包构建消费。
+NB 是独立的 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证目标；NC 在 NB 已验证的构建能力上集成 RKNPU。NC 不要求用户先运行 NB workflow，NB workflow 也不是 NC 正式入口。NC 正式入口、阶段截断/复用和交付闭环尚待实现。
 
-Armbian 内核/DTS/板级补丁通过 Armbian 标准 patch/userpatches 路径集成；RKNPU 外部模块兼容补丁按固定 series 应用在 NC 的模块构建阶段。当前独立 RKNPU CI 是编译审计工具，不是最终生产打包入口；当前 TF 镜像封装 workflow 是阶段性测试流程，不代表最终 NC 交付。TF 独立验证与 eMMC 最终交付应使用同一 NC 构建体系和同一产物身份，不分叉成两套系统打包方案。
+NC 的 L1–L4 属于同一构建实现：L1 输入审查 → L2 精确 ABI 下模块编译 → L3 Panther X2 DTS/DTBO 与平台集成 → L4 Armbian 原生 Debian 打包和交付。各阶段必须记录输入/输出 Hash，复用未变化的上游成果；输入变化时只使受影响阶段及下游失效。详见 [权威执行控制计划](../../docs/00-project/EXECUTION-CONTROL-PLAN.md)。
 
-**尚未实现：** NC 正式 workflow 入口、NB 内部构建能力复用/重构、同次 Armbian 构建 ABI 材料导出与 RKNPU 包消费、NC 的三种交付形式闭环。
+历史独立 RKNPU CI 和 TF 镜像封装仅作为辅助验证证据，不是 NC 最终生产入口。
