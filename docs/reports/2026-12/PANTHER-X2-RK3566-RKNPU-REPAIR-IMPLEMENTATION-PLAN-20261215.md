@@ -420,3 +420,14 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 - 该结果只关闭真实源码跨 Job 快照与原生 checkout 门禁，不代表 patch apply、kernel build、RKNPU module/modpost 或 NC 同次构建 ABI 链通过。
 - **下一项：** 以固定源码身份为基线，逐项审查真实补丁前置 Hook：`kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`。确认每一步输入、输出、副作用、清理范围和 patch 顺序后，再建立补丁后快照机制。
 - 继续遵守 P0/NC 原则：独立 RKNPU CI 是验证工具；正式交付仍须在同次 Armbian kernel build 中导出并消费精确 `.config`、headers、`Module.symvers` 和 kernel release。当前不启动内核编译、不操作 Panther 实机。
+
+
+## 19. Armbian Hook 1 审查：`kernel_copy_extra_sources`（2026-12-18）
+
+- 固定 Framework：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+- Panther 当前启用的 eth0/NPU extensions 均未定义 `kernel_copy_extra_sources__*`；Rockchip64 family 也未定义该 Hook。Extension manager 对未实现 Hook 不执行任何动作，因此当前 Panther 路径为 no-op。
+- 调用顺序位于 `kernel_prepare_git` 之后、`kernel_maybe_clean` 与 `kernel_main_patching` 之前。
+- `kernel_maybe_clean` 在 CLEAN_LEVEL 含 `make-kernel` 时执行 `git clean -xfdq`；`kernel_main_patching_python` 随后始终将工作树 reset 回基线 revision 并删除 untracked files。早期 copy hook 中的 tracked 修改/普通 untracked 文件无法作为后续 patch/config/build 的可靠持久输入；ignored 文件也会被 make-kernel clean 删除。
+- **状态：SOURCE AUDIT PASS / ACTUAL HOOK EXECUTION NOT RUN。** 当前无需实现该 Hook；NPU/DTB 修改继续通过固定 patch 或明确的 post-patching extension 阶段处理。
+- 研究报告：`PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md` §10。
+- 下一项：静态审查 `kernel_maybe_clean` 的 CLEAN_LEVEL 取值来源、清理范围及对源码/快照的影响；在确认前不执行清理命令。
