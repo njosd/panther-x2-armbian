@@ -1531,3 +1531,21 @@ The research patch captures only the second context, which is the one needed to 
 5. If the patch fails, fix only the disposable research patch and rerun the affected validation; do not alter the production Workflow or Framework pin.
 
 No production code, Workflow, NPU driver, or Panther device was changed by preparing this patch.
+
+
+### 21.23 Harness source-level corrections after reviewing the exact CLI and cleanup code
+
+A further pass checked the trace command against the pinned `commands.sh`, `utils-cli.sh`, `config-prepare.sh`, and `extensions.sh` implementations.
+
+Confirmed:
+- The command dictionary maps command IDs to handler names, and dispatch constructs exactly `cli_<handler>_pre_run` and `cli_<handler>_run`; the proposed `panther-extension-trace` → `panther_extension_trace` naming is correct.
+- `commands.sh` is already part of the normal CLI library load path; this command does not require a new `lib/library-functions.sh` include entry.
+- `prep_conf_main_minimal_ni()` runs `config_early_init`, board source, config pre-main, main configuration/Extension Manager initialization, extra configuration, and post-main configuration. It does not itself dispatch `compile_kernel()`.
+- `initialize_extension_manager_counter` is a real integer global initialized by `extension_manager_declare_globals()`; it is incremented by `initialize_extension_manager()`.
+- The Extension Manager cleanup handler is registered as an exit cleanup. Therefore the trace command can export the in-memory maps and copy the temporary directory after `prep_conf_main_minimal_ni()` returns but before the CLI process exits.
+- The patch's output directory is now resolved only after native configuration preparation, because `DEST` is finalized during `config_early_init()`/configuration preparation. This avoids relying on a possibly unset early CLI value.
+- The patch hunk line counts have been reconciled against the actual pinned source context.
+
+**Still not established:** successful `git apply --check`, Bash syntax validation, and execution. The research patch remains untested as a patch artifact; corrected hunk counts are not equivalent to a successful apply.
+
+The exact Framework source review also confirms that `prep_conf_main_minimal_ni()` sets `skip_kernel=no` for Board builds and runs `config_post_main()` with kernel configuration enabled. That is intentional: the experiment needs the final Board/Family-derived kernel identity fields, while the fail-fast guards prevent any source acquisition, patching, Kbuild, or packaging path from being entered.
