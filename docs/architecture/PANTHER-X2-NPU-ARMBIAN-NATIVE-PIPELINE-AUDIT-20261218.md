@@ -157,13 +157,13 @@ A dedicated repair branch, `fix/npu-workflow-gates-20261218`, was created from t
 - The module builder now checks that `rknpu.ko` is an AArch64 ELF object.
 - The build workflow now checks for exactly one image, headers, DTB and libc-dev package of the expected package families, checks kernel package architecture, and verifies the exact module path `/lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko`.
 
-### Still open before a full build
+### Remaining acceptance gates before a full build
 
-- Automated static workflow execution has not yet passed on the repair branch.
-- Manual preflight has not yet been run after these changes.
-- The full image/package acceptance still needs stricter package version/type checks, rootfs read-only inspection of default DTBO/DTB/armbianEnv state, and verification of the U-Boot raw-sector payload against the selected U-Boot Debian package.
-- Debian install/upgrade/remove/reinstall lifecycle tests remain outstanding.
-- No long build or hardware validation is authorized by this checkpoint.
+- Static validation on the repair branch passed at commit `fc375e4214977c21c20e70468af0da84f4792d78` (Actions run `50281182856`). Subsequent package-acceptance edits require a fresh static run.
+- Manual preflight has not been run; the GitHub connector available in this session does not expose workflow dispatch.
+- The native build acceptance now requires exactly one compressed image, exactly four expected kernel package identities, ARM64 architecture, matching versions across the four kernel packages, exactly one Panther X2 U-Boot package, and valid U-Boot package payload checksums.
+- Still outstanding: read-only inspection of the completed image's default DTB, user-overlay files and `armbianEnv.txt`; byte-for-byte comparison of the U-Boot package payload with the raw image sectors written by Armbian; and Debian install/upgrade/remove/reinstall lifecycle tests.
+- No preflight, long build, package build or hardware validation has been run after the repair changes. No long build or hardware validation is authorized by this checkpoint.
 
 The repair branch changes only NPU workflows, NPU scripts and this NPU audit document. It does not modify the NB workflow, NB scripts, `config/armbian/`, or NB-owned tests. No workflow was manually dispatched as part of this checkpoint.
 
@@ -182,3 +182,16 @@ The repair PR's automatic static validation completed successfully:
 - No full Armbian build, preflight dispatch, package build, or hardware operation was performed.
 
 The PR's changed-file list contains only the three NPU workflows, two NPU Armbian scripts, the NPU Debian control template, and this NPU audit document. No NB-owned path or `config/armbian/` file is included.
+
+
+### Artifact acceptance tightening — 2026-12-18
+
+The native build workflow's output gate was tightened on the repair branch:
+
+- The final image count must be exactly one (not merely at least one).
+- The kernel package set explicitly excludes the U-Boot package and must contain exactly the four expected package identities: image, headers, DTB and libc-dev.
+- Each kernel package must be ARM64 and all four package versions must match the kernel image package version.
+- Exactly one `linux-u-boot-legacy-panther-x2` package must exist, be ARM64, and contain both `idbloader.img` and `u-boot.itb`; the package's shipped SHA256 manifest is verified after extraction.
+- These are CI artifact/package checks only. They do not flash or modify Panther X2 hardware.
+
+Not yet verified: the exact U-Boot payload bytes at the raw image's 32 KiB and 8 MiB offsets, and the boot/root filesystem's default DTB/overlay/boot-environment state. The next static run must validate the latest workflow edits before any manual preflight is considered.
