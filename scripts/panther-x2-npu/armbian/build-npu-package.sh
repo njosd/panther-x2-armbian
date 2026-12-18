@@ -161,7 +161,8 @@ function panther_x2_npu_package_callback() {
   npu_autoconf_h_sha256="$(sha256sum "${kernel_work_dir}/include/generated/autoconf.h" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
   npu_module_sha256="$(sha256sum "$npu_module_source" | cut -d' ' -f1)"
-  npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
+  npu_framework_commit="$(cat "$(panther_x2_npu_input_file armbian-framework-commit)")"
+  [[ "$npu_framework_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Staged Armbian framework identity is invalid"
 
   install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir" "$npu_dtb_dir" "$npu_doc_dir"
   install -m 0644 "$npu_module_source" "${npu_module_dir}/rknpu.ko"
