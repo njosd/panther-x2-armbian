@@ -121,8 +121,10 @@ jobs:
           gcc -O2 -Wall -Wextra \
             -o kernel-source/scripts/basic/fixdep \
             kernel-source/scripts/basic/fixdep.c
+          # Kbuild exposes modpost as an always-built host program in
+          # scripts/mod/Makefile; it is not a top-level file target.
           make -C kernel-source ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-            LOCALVERSION=-legacy-rockchip64 scripts/mod/modpost
+            LOCALVERSION=-legacy-rockchip64 -f scripts/Makefile.build obj=scripts/mod
           test -x kernel-source/scripts/basic/fixdep
           test -x kernel-source/scripts/mod/modpost
           install -D -m 0755 kernel-source/scripts/basic/fixdep \
