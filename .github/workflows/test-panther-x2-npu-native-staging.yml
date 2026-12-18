@@ -76,6 +76,10 @@ jobs:
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq './compile.sh kernel' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           ! grep -Fq './compile.sh build' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          grep -Fq 'output/packages-hashed/global' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          ! grep -Fq 'find output/debs' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          grep -Fq 'if: always()' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          ! grep -Fq 'test ! -d output/images' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           ! grep -Eq '^  (push|pull_request|workflow_run|workflow_call):' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           python3 - <<'PY'
           import pathlib
