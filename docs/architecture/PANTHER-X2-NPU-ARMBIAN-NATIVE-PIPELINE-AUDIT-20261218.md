@@ -603,3 +603,19 @@ Cause remains recorded: the duplicate was automatically queued by the temporary 
 - This is a short static test only; it does not build the kernel or RKNPU module and does not complete the ABI evidence gate.
 
 **Next execution gate:** the repaired kernel-only workflow has been re-read and is still `workflow_dispatch` only. The available GitHub connection supports read operations and reruns of existing jobs, but does not expose the Actions `workflow_dispatch` endpoint. Re-running the cancelled/old job would reuse its original workflow revision and is not a valid way to test the repaired verifier. Therefore the next valid kernel-only run must be started from the GitHub Actions UI using the current PR branch. No PR trigger will be reintroduced.
+
+### Default-branch manual-dispatch registration — 2026-12-18
+
+GitHub requires a `workflow_dispatch` workflow file to exist on the repository default branch before the Actions UI exposes the **Run workflow** button. The kernel-only workflow previously existed only on the PR branch, which is why its Actions page had no launch control.
+
+To register the workflow without merging PR #20 or triggering a build, a minimal stub was added on `main` at the same workflow path:
+
+`.github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml`
+
+- Default-branch registration commit: `be396ac9e08871cfe8233aa56636bf45589dc91d`.
+- The `main` stub is `workflow_dispatch` only. It performs no checkout, kernel build, RKNPU build, package, image or artifact operation. If accidentally run against `main`, it only prints guidance and exits successfully.
+- The actual full kernel-only workflow remains on `fix/npu-workflow-gates-20261218`; its file contents were verified unchanged after adding the default-branch stub.
+- In Actions, open this workflow and select branch `fix/npu-workflow-gates-20261218` in the **Branch** dropdown before clicking **Run workflow**. Do not select `main`.
+- No PR merge, full rootfs/OS image build, hardware operation, installation or deployment is authorized or performed by this registration change.
+
+This registration change resolves the missing UI button. The actual kernel-only build remains a separate, user-initiated manual dispatch.
