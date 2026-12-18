@@ -252,23 +252,24 @@ This run is platform-integration evidence for NPU build/package creation, not a 
 
 ## 8. Updated evidence status and next work
 
-### Verified from primary artifacts/logs
+### Verified from primary artifacts and pinned Framework source
 
-- Exact NB #44 headers package, metadata, `.config` and `Module.symvers` hashes/content inspected.
-- Historical successful L2 workflow commands reconstructed.
-- Native `prepare`, external module Kbuild, and modpost completion directly evidenced.
-- Compiler-version mismatch warning recorded.
-- Current full Armbian run built the image and NPU Debian package; its subsequent verifier failed on the assumed package output directory.
+- Exact NB #44 headers package, metadata, `.config`, and `Module.symvers` hashes/content were inspected.
+- Historical successful L2 workflow commands were reconstructed; native `prepare`, external-module Kbuild, and modpost completion are directly evidenced for the historical driver commit.
+- Current full Armbian run `50220640860` / job `154888740648` is complete: native kernel/image build, NPU module, three DTBOs, DTB merge/validation, and NPU Debian package creation succeeded. The job failed only in the subsequent exact-package verifier because it searched the wrong directory.
+- Pinned Framework `compile_kernel()` is a full kernel build-and-package entry point, not a cheap context initializer. It prepares/patches the source, resolves the toolchain, configures the kernel, then calls `kernel_prepare_build_and_package()`; that path builds kernel targets and image, installs modules/headers/DTBs, and only then packages them.
+- The Panther NPU `pre_package_kernel_headers` integration hook is downstream of that full kernel build. It is suitable for same-build integration, but cannot serve as the fast standalone L2 entry point.
+- The Framework package writer resolves the final path as `${PACKAGES_HASHED_STORAGE}/${artifact_deb_rel_path}`; the relative path comes from `artifact_map_debs[${artifact_deb_id}]`. Therefore the observed `output/packages-hashed/global` location is a runtime-resolved artifact-store path, not a universal hard-coded `output/debs` path.
 
-### Still open
+### Remaining implementation work
 
-1. Inspect the current PR #3 HEAD Makefile and confirm the historical native Kbuild entry remains supported.
-2. Compare the current PR #3 L2 workflow (including its LOCALVERSION correction) with the reconstructed recipe line by line.
-3. Finalize compiler identity/mismatch policy in the Framework adapter.
-4. Confirm package output directory from the pinned Framework package callback contract and define a robust artifact discovery method.
-5. Implement the adapter and stage runner only after these checks are resolved.
+1. Finalize the pinned Framework adapter as a lightweight resolver/manifest exporter; it must not call `compile_kernel()` for L2/L3/L4.
+2. Define a cacheable prepared-headers context keyed by Framework/kernel source identity, release, config hash, `Module.symvers` hash, architecture, and toolchain identity.
+3. Finalize the compiler identity policy and distinguish `KERNEL_COMPILER` (GCC cross-prefix or the literal `clang` selector) from the actual compiler executable/version.
+4. Resolve artifact-store paths from Framework maps and runtime variables; never hard-code `output/debs`.
+5. Define L4's isolated package context and package-output contract without re-entering the full kernel build pipeline.
 
-No workflow was modified and no build was triggered during this audit.
+No workflow was modified and no new build was triggered during this audit.
 
 ## 9. Current PR #3 L2 workflow comparison
 
@@ -310,23 +311,37 @@ When the Framework changes, add or update an adapter and its tests. Do not silen
 
 ## 11. Current evidence and open items
 
-### Verified by static source inspection
+### Verified by static source inspection at Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 
-- The pinned Framework constructs kernel make parameters and a controlled environment in `run_kernel_make_internal()`.
+- `run_kernel_make_internal()` constructs the native make parameter array and controlled `env -i` environment. GCC mode passes `CROSS_COMPILE`; Clang mode passes `LLVM=1`. Both standard and custom make hooks can modify the arrays before invocation.
+- `kernel_determine_toolchain()` treats `KERNEL_COMPILER=clang` as the LLVM selector; otherwise it checks and versions the executable named `${KERNEL_COMPILER}gcc`. In the make parameter array, GCC mode places `KERNEL_COMPILER` in `CROSS_COMPILE` (with optional ccache/distcc prefixes). The variable is therefore not itself the compiler version or a fully resolved executable path.
 - Kernel config is modified through Armbian/custom hooks and normalized by `olddefconfig`.
-- Native kernel build and install targets run before kernel package creation.
+- `compile_kernel()` proceeds to `kernel_prepare_build_and_package()`; the latter runs kernel build/install targets and then kernel package construction. This is the expensive full native path that the staged validator must avoid when consuming existing artifacts.
+- `pre_package_kernel_headers` executes inside headers-package creation, after the kernel build/install stage; it is not an early or standalone L2 hook.
 - The headers package is populated from `kernel_work_dir` and explicitly includes `Module.symvers`.
-- `pre_package_kernel_headers` is called during headers packaging and is documented to modify the prepared headers package directory.
-- The audited Framework version does not yet use a separate `O=` output directory in its kernel make wrapper; source comments mark this as TODO.
+- The Framework package output is composed from `PACKAGES_HASHED_STORAGE` plus the artifact-map relative path. The final directory is therefore resolved from Framework state; a verifier must discover/consume that resolved path rather than assume `output/debs`.
+- The audited Framework version does not use a separate `O=` output directory in its kernel make wrapper; source comments mark that as TODO.
 
 ### Not yet verified / must not be claimed
 
-- That the currently available NB #44 headers artifact is complete and identity-matched until its contents and provenance are inspected for the current run.
-- That every required compiler flag can be reconstructed solely from the packaged headers.
-- That the historical successful L2 workflow and current L2 workflow are command-for-command equivalent.
-- That the current full Armbian build run has succeeded. At the time of this audit, run `50220640860`, job `154888740648`, was still in progress.
-- That L3 evidence from an earlier driver commit can be reused without checking the current overlay source blob hashes.
-- That the normalized context contract has been implemented in code or covered by CI tests.
+- That a minimal Framework bootstrap can safely source and resolve all required context without entering `compile_kernel()`; this requires a controlled adapter prototype and regression test.
+- That all Framework globals and artifact maps required by `create_kernel_deb()` can be initialized independently for L4 without unintended kernel build/package side effects.
+- That the current PR #3 HEAD has a successful L2 run with verbose compiler command capture and explicit modpost evidence.
+- That compiler mismatch can be universally accepted; historical GCC 13.3.0 kernel / GCC 14.2.0 module success is evidence for that one build only.
+- That any older L3 artifact is reusable until the current overlay source blob hashes and exact base-DTB identity are rechecked.
+
+The full integration run `50220640860` is no longer in progress; its final state and failure boundary are recorded in Section 7.
+
+## 12. Immediate next work
+
+1. Design the Framework adapter as a **non-building context resolver**: verify the pinned Framework commit, load only the required board/family/source/toolchain/config metadata, and emit a normalized manifest. It must reject any path that would invoke `compile_kernel()` or kernel image targets.
+2. Use the existing NB #44 headers artifact for L2. Prepare the extracted headers/build tree only as required for host tools, cache that prepared context by immutable input hashes, then run external-module Kbuild/modpost. A failed module compile must be rerunnable without rebuilding or repackaging the kernel.
+3. Treat L3 as a separate consumer of the exact base-DTB artifact and pinned overlay sources; it must not depend on rerunning L2 or the full kernel build.
+4. Prototype L4 independently. Reuse the package metadata conventions, but isolate package staging, artifact-map resolution, package creation, install/remove tests, and output collection from the kernel build lifecycle.
+5. Add adapter contract tests and stage-cutoff regression tests before wiring any GitHub Actions workflow.
+6. Only after the design is reviewed, request authorization for workflow changes and a short, targeted validation run.
+
+The immediate acceptance criterion is that selecting L2 cannot enter the native kernel build/image/package path. The first test should prove this by asserting that no kernel image/build/install target is invoked, while a deliberately failing module build remains independently rerunnable.
 
 ## 12. Immediate next work
 
