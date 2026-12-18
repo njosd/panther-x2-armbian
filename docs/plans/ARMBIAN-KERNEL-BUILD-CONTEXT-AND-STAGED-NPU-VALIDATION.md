@@ -342,14 +342,3 @@ The full integration run `50220640860` is no longer in progress; its final state
 6. Only after the design is reviewed, request authorization for workflow changes and a short, targeted validation run.
 
 The immediate acceptance criterion is that selecting L2 cannot enter the native kernel build/image/package path. The first test should prove this by asserting that no kernel image/build/install target is invoked, while a deliberately failing module build remains independently rerunnable.
-
-## 12. Immediate next work
-
-1. Finish read-only inspection of the historical successful L2 run and its exact commands/artifact contents.
-2. Inspect the current NB #44 headers artifact and prove its release, config, Module.symvers, and source provenance.
-3. Inspect the current Panther NPU extension hook implementation and map each consumed variable/path to the Framework lifecycle.
-4. Finalize the adapter contract and a concrete adapter for Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
-5. Add regression tests and a single staged validation entry point only after the contract is reviewed.
-6. Keep the current full native Armbian run as separate platform-integration evidence; do not redefine it as the mandatory L2 path.
-
-No workflow has been changed and no new build has been triggered as part of this specification.
