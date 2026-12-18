@@ -6,7 +6,7 @@
 
 ## Latest delivery checkpoint — 2026-12-18
 
-- [Linux 6.1.195 TF delivery gap review and Runtime acquisition plan](../architecture/PANTHER-X2-NPU-6.1.195-TF-DELIVERY-GAP-AND-RUNTIME-ACQUISITION-PLAN-20261218.md): current PR #20 native workflow has advanced to a full Armbian image build path, but the NPU .deb is still separate from the image and the proprietary RKNN Runtime is not yet acquired/installed. The report pins the official Toolkit2 v2.5.0 Runtime source objects, records the license boundary, and defines the required rootfs staging, user-authorized Runtime acquisition, smoke-test assets and acceptance gates. **6.1.195 is the only target; the historical 6.1.194 TF preflight is superseded and must not be run.** No full build, Runtime download, TF write/boot or device operation was performed.
+- [Linux 6.1.195 TF delivery gap review and Runtime acquisition plan](../architecture/PANTHER-X2-NPU-6.1.195-TF-DELIVERY-GAP-AND-RUNTIME-ACQUISITION-PLAN-20261218.md): current PR #20 native workflow invokes the pinned Armbian full-image path but has not been dispatched. The same-build NPU .deb rootfs-staging hook and fixture test are now implemented; CI validation and the final image hash-equality check remain pending. The proprietary RKNN Runtime still requires a user-accepted, pinned acquisition/install helper; no SDK binary is redistributed. The report pins the official Toolkit2 v2.5.0 Runtime source objects and defines the remaining smoke-test assets and acceptance gates. **6.1.195 is the only target; the historical 6.1.194 TF preflight is superseded and must not be run.** No full build, Runtime download, TF write/boot or device operation was performed.
 
 ## 当前进度（2026-12-15）
 
