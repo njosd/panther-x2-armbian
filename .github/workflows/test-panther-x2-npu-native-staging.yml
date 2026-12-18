@@ -6,6 +6,7 @@ on:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - ".github/workflows/test-panther-x2-npu-native-staging.yml"
+      - ".github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml"
       - "scripts/panther-x2-npu/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
@@ -73,6 +74,9 @@ jobs:
           ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-npu/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq './compile.sh kernel' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          ! grep -Fq './compile.sh build' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          ! grep -Eq '^  (push|pull_request|workflow_run|workflow_call):' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           python3 - <<'PY'
           import pathlib
           import re
@@ -121,5 +125,5 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); YAML.load_file(".github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml"); puts "workflow YAML parse passed"'
 
