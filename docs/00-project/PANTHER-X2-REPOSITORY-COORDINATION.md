@@ -2,6 +2,8 @@
 
 更新时间：2026-12-18
 
+> **执行顺序约束：** 本文记录跨仓库职责和 PR 历史，不定义当前构建阶段顺序。当前唯一执行主线为 [NB / NC 执行控制计划](EXECUTION-CONTROL-PLAN.md)：NB 基础软件包原生构建验证 → NC-L1 → NC-L2 → NC-L3 → NC-L4。PR #3 的状态只作为 NC-L1 驱动源码候选输入，不得将独立 PR L2 Workflow 或 PR 合并流程插到 NB 之前，也不得替代 NC-L1 至 NC-L4。
+
 ## 1. 统一项目归属
 
 Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一目标下的两个技术工作方向，不是两个互不相关的产品或独立项目。
@@ -40,7 +42,7 @@ Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一�
 5. **状态分层记录**：源码审查、补丁应用、CI 编译、模块加载、NPU 推理、复位恢复和长期稳定性分别记录，不以某一层通过替代其他层。
 6. **跨仓库变更保持最小化**：只修改与当前问题直接相关的文件；不为了文档统一而批量重命名历史资料。
 
-## 5. 当前 NPU 驱动适配状态（2026-12-18）
+## 5. NPU 驱动 PR #3 状态快照（2026-12-18；非当前阶段执行顺序）
 
 当前驱动仓库的三个堆叠 PR 已完成关系收敛，现只保留一个权威候选 PR：
 
@@ -65,7 +67,7 @@ PR #3 综合范围：
 - 已验证模块编译/链接/modpost、模块元数据、AArch64 ELF，以及三层 DTBO 编译、叠加和结构断言。
 - 精确测试源码为 `8be8d4ad3885b0480a5aae4619392fff89230698`；PR #3 head 后续提交中有文档更新。该证据仍只覆盖 6.1.194 编译与静态结构，不是实机运行验证。
 
-**PR #3 的合并门槛不包含实机验证。** 所有 RKNPU 驱动功能目前均尚未进行 Panther X2 实机验证；正式包正是后续实机验收的输入，因此不得以“尚未实机验证”为由阻止源码整合或正式打包。当前正确顺序为：完成 PR #3 综合源码审查与必要修正 → 完成驱动/平台 CI 和正式 Debian 包验收 → 在源码与包审查通过且无已知阻断问题后，将 PR 转为 Ready for review 并合并 → 核对合并后的 main 源码身份并更新 Panther 包 pin → 生成最终目标内核基线的正式包 → 经用户明确授权后开展实机验证。实机验证项目包括模块加载与 NPU probe、IOMMU/DMA、OPP/Devfreq/SCMI、RKNN inference、timeout recovery 和 reset。当前 6.1.194 证据仅为历史编译基线；最终交付仍须达到 6.1.195 或更高。
+**PR #3 是 NC-L1 可选驱动源码候选的跨仓库状态快照，不是当前独立执行阶段。** 其源码审查、合并状态及最终生产 pin 必须在 NC-L1 中按当前目标输入重新核对；不得把该 PR 的独立 L2 workflow 当作 NC-L2 最终实现。PR 合并策略和时间不改变 NB → NC-L1 → NC-L2 → NC-L3 → NC-L4 的主阶段顺序。实机验证仍需单独授权。实机验证项目包括模块加载与 NPU probe、IOMMU/DMA、OPP/Devfreq/SCMI、RKNN inference、timeout recovery 和 reset。当前 6.1.194 证据仅为历史编译基线；最终交付仍须达到 6.1.195 或更高。
 
 当前 PR 入口：[rknpu-module PR #3](https://github.com/njosd/rknpu-module/pull/3)。PR #1、#2 仅作为已关闭的历史记录保留。
 
@@ -81,7 +83,7 @@ PR #3 综合范围：
 未经明确授权，不安装软件、不修改实机系统配置、内核、驱动或网络服务；不影响现有服务和正在进行的存储测试。
 
 
-## 7. RKNPU driver-source mainline integration — consolidated PR #3 (2026-12-18)
+## 7. Historical driver-source PR #3 snapshot (2026-12-18)
 
 The driver repository has been reorganized. PR #1 and PR #2 are **closed as superseded**; their commits remain ancestors of the sole retained consolidated candidate, PR #3. Neither #1 nor #2 should be reopened or merged separately.
 
@@ -95,7 +97,7 @@ The driver repository has been reorganized. PR #1 and PR #2 are **closed as supe
 
 Migration inventory: 0002 hrtimer/remove, 0003 DMA-BUF namespace, 0004 shared-IRQ validation and GEM compatibility are migrated into driver source; Panther copies remain provenance-only. 0001 devfreq-disable is not migrated because rknpu_devfreq.o compiled without it; devfreq runtime remains unverified. Keep board DTS, platform clock/power/IOMMU descriptions and kernel-side support in the Panther repository.
 
-**Correct merge/validation order:** consolidated source review → required CI and formal Debian package acceptance → merge PR #3 when source review and CI/package gates pass → verify final driver main identity and reconcile the Panther package pin → build the final package against the selected delivery kernel (6.1.195 or later) → only after explicit user authorization, perform Panther X2 hardware validation. The lack of hardware validation is expected at this stage and is **not** a pre-merge or pre-package blocker. No device access, installation, overlay application, firmware write, SCMI RATE_SET or deployment is authorized by this repository work.
+**历史 PR 记录说明：** 上述 PR 状态、commit 和验证顺序是 2026-12-18 的快照。当前执行时，应在 NC-L1 重新核对驱动候选及 PR 状态；NC-L2/L3/L4 按统一 NC 构建实现执行。此历史快照不授权设备访问、安装、Overlay 应用、固件写入、SCMI RATE_SET 或部署。
 
 ## 8. Kernel security release floor — CVE-2026-145930 (2026-12-18)
 
