@@ -48,8 +48,8 @@ PY
 verify_elf() {
   local file="$1" header
   header="$(readelf -h "$file")"
-  grep -Fq 'Class:                             ELF64' <<<"$header" || die "$file is not ELF64"
-  grep -Fq 'Machine:                           AArch64' <<<"$header" || die "$file is not AArch64"
+  grep -Eq 'Class:[[:space:]]+ELF64' <<<"$header" || die "$file is not ELF64"
+  grep -Eq 'Machine:[[:space:]]+AArch64' <<<"$header" || die "$file is not AArch64"
 }
 
 show_license() {
@@ -166,7 +166,7 @@ do_status() {
   fi
   local name actual expected
   for name in librknnrt.so librknnmrt.so; do
-    [[ -s "$PREFIX/$name" ]] || die "Installed library is missing: $name"
+    [[ -f "$PREFIX/$name" && ! -L "$PREFIX/$name" ]] || die "Installed library is missing or is not a regular file: $name"
     actual="$(sha256sum "$PREFIX/$name" | awk '{print $1}')"
     expected="$(sed -n "s/^SHA256: //p" "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n "$([[ "$name" == "librknnrt.so" ]] && echo 1p || echo 2p)")"
     [[ -n "$expected" && "$actual" == "$expected" ]] || die "Installed library hash differs from its manifest: $name"
@@ -187,8 +187,9 @@ do_uninstall() {
   [[ "$(cat "$CONF")" == "$PREFIX" ]] || die "Loader configuration differs from the helper-managed value; refusing removal"
 
   local name actual expected
+  [[ "$(find "$PREFIX" -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 3 ]] || die "Unexpected files or non-file entries in the Runtime directory; refusing removal"
   for name in librknnrt.so librknnmrt.so; do
-    [[ -s "$PREFIX/$name" ]] || die "Library missing; refusing partial uninstall: $name"
+    [[ -f "$PREFIX/$name" && ! -L "$PREFIX/$name" ]] || die "Library missing or not a regular file; refusing partial uninstall: $name"
     actual="$(sha256sum "$PREFIX/$name" | awk '{print $1}')"
     expected="$(sed -n "s/^SHA256: //p" "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n "$([[ "$name" == "librknnrt.so" ]] && echo 1p || echo 2p)")"
     [[ -n "$expected" && "$actual" == "$expected" ]] || die "$name has changed since installation; preserving all files"
