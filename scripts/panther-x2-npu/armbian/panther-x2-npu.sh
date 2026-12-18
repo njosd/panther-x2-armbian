@@ -153,13 +153,11 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
   [[ -n "${SDCARD:-}" && -d "${SDCARD}" ]] || exit_with_error "Panther X2 NPU staging hook cannot locate the target rootfs"
-  [[ -n "${DEB_STORAGE:-}" && -d "${DEB_STORAGE}" ]] || exit_with_error "Armbian reversioned Debian package storage is unavailable during NPU rootfs staging"
-  [[ -v artifact_map_debs_reversioned["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no reversioned artifact path for the Panther X2 NPU package"
+  [[ -n "${SRC:-}" && -d "${SRC}/output/npu-manifest" ]] || exit_with_error "Same-build NPU package staging directory is unavailable"
   [[ -v artifact_map_packages["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no package name for the Panther X2 NPU artifact"
 
-  local relative_deb_path="${artifact_map_debs_reversioned[${PANTHER_NPU_PACKAGE_ID}]}"
   local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
-  local source_deb="${DEB_STORAGE}/${relative_deb_path}"
+  local source_deb="${SRC}/output/npu-manifest/panther-x2-npu-same-build.deb"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
   local runtime_helper="${USERPATCHES_PATH}/panther-x2-npu/acquire-rknn-runtime.sh"
   local smoke_source="${USERPATCHES_PATH}/panther-x2-npu/rknn-api-smoke-test.c"
@@ -167,7 +165,7 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   local smoke_run="${USERPATCHES_PATH}/panther-x2-npu/run-rknn-smoke-test.sh"
   local model_prepare="${USERPATCHES_PATH}/panther-x2-npu/prepare-mobilenetv2-int8.sh"
   local model_convert="${USERPATCHES_PATH}/panther-x2-npu/convert-mobilenetv2-int8.py"
-  local package_name package_version package_arch image_version
+  local package_name package_version package_arch image_package expected_image_version package_depends
 
   [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
   [[ -s "${runtime_helper}" ]] || exit_with_error "Pinned RKNN Runtime acquisition helper is missing: ${runtime_helper}"
@@ -181,10 +179,11 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   [[ "${package_name}" == "${expected_package}" ]] || exit_with_error "NPU package name mismatch: expected ${expected_package}, got ${package_name}"
   [[ "${package_arch}" == "arm64" ]] || exit_with_error "NPU package architecture must be arm64, got ${package_arch}"
 
-  [[ -v artifact_map_packages[linux-image] ]] || exit_with_error "Armbian linux-image artifact package mapping is unavailable"
-  [[ -v artifact_map_debs_reversioned[linux-image] ]] || exit_with_error "Armbian reversioned linux-image artifact path is unavailable"
-  image_version="$(dpkg-deb -f "${DEB_STORAGE}/${artifact_map_debs_reversioned[linux-image]}" Version)"
-  [[ "${package_version}" == "${image_version}" ]] || exit_with_error "NPU package version ${package_version} does not match same-build kernel image package ${image_version}"
+  image_package="linux-image-${BRANCH}-${LINUXFAMILY}"
+  package_depends="$(dpkg-deb -f "$source_deb" Depends)"
+  expected_image_version="$(printf '%s\\n' "$package_depends" | grep -oE "${image_package} \\(= [^)]+\\)" | sed -E 's/^[^(]+\\(= ([^)]+)\\)$/\\1/')"
+  [[ -n "$expected_image_version" ]] || exit_with_error "NPU package does not declare an exact dependency on ${image_package}"
+  [[ "${package_version}" == "${expected_image_version}" ]] || exit_with_error "NPU package version ${package_version} does not match its exact kernel image dependency ${expected_image_version}"
 
   install -d -m 0700 "${stage_dir}"
   install -m 0644 "${source_deb}" "${stage_dir}/${package_name}_${package_version}_${package_arch}.deb"
