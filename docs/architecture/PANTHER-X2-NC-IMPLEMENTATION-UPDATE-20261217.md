@@ -1,5 +1,7 @@
 # Panther X2 NC implementation update — 2026-12-17
 
+> **状态口径更新（2026-12-18）：** 本文保留当日代码与 CI 的历史实现证据；其旧 NB/NC 入口描述及“NC 唯一正式入口、NB 内部复用阶段”口径已由 [权威执行控制计划](../00-project/EXECUTION-CONTROL-PLAN.md) 取代。当前 NB 独立负责 Linux 6.1.y 基础软件包原生构建验证；NC 在其已验证能力之上集成 NPU，并以 L1–L4 分段复用方式构建交付。本文中的局部测试结果不能替代 NC 正式阶段验收。
+
 ## 最新实现状态补充 — 2026-12-17
 
 本节为当前权威状态；下方原始记录是较早阶段快照，凡与本节关于单层/可选 Overlay、未执行测试等描述冲突之处，均以本节为准。
@@ -46,7 +48,7 @@ RKNPU 源码固定到 `njosd/rknpu-module` commit `8be8d4ad3885b0480a5aae4619392
 
 ---
 
-本文是 PANTHER-X2-NC-OUTPUT-MODEL.md 的实现状态补充。若原规格第 7、8 节中的“待实现 / 尚未实现”描述与本文冲突，以本文和 PANTHER-X2-NPU-PACKAGE-IMPLEMENTATION-STATUS.md 的当前状态为准。
+本文是 2026-12-17 的实现状态快照；如与 2026-12-18 权威执行控制计划或更新后的 NC 输出模型冲突，以后两者为准。
 
 ## 当前结论
 
