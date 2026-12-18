@@ -74,7 +74,7 @@ jobs:
 
           workflow = pathlib.Path(".github/workflows/build-panther-x2-npu-armbian-native.yml").read_text()
           prepare = re.search(
-              r"(?ms)^      - name: Resolve exact 6\\.1\\.195 source and prepare NPU kernel configuration.*?(?=^      - name: |\\Z)",
+              r"(?ms)^      - name: Resolve exact 6[.]1[.]195 source and prepare NPU kernel configuration.*?(?=^      - name: |\\Z)",
               workflow,
           )
           verify = re.search(
