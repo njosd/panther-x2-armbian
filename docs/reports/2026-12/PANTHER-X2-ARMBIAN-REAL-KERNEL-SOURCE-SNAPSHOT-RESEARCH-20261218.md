@@ -325,3 +325,58 @@ PATCHES_TO_GIT 默认为 no（除非 Framework 环境另行覆盖），所以正
 ### 12.7 下一步
 
 前三个 pre-build hooks 的静态审查已完成。下一步先做一次 patch-input closure 清单：逐项核对 NB 当前生成的 config、vendor pcie_mhi patch、可选 DTS A patch、NPU extension/overlay 输入，以及哪些内容参与 artifact hash；清单审阅通过后再决定是否启动仅 patching 的真实 NB 验证。当前不启动内核编译。
+
+
+## 13. Patch-input closure 与 Kernel Artifact Hash 静态核对（2026-12-18）
+
+固定 Framework：3f3849bf50bfadff94d0d488eb968bdaf970dc72。核对文件：lib/functions/artifacts/artifact-kernel.sh、lib/functions/compilation/kernel-config.sh、lib/functions/compilation/kernel-patching.sh，以及当前 NB workflow、board config、准备脚本和 NPU extension/build 脚本。
+
+### 13.1 NB 普通 Kernel 构建输入闭环
+
+| 输入 | 实际来源 | Kernel Artifact Hash | 状态 |
+|---|---|---|---|
+| Kernel 源码 | KERNELSOURCE + KERNELBRANCH=commit:<resolved SHA>；Framework 获取实际 commit | 内建 S 段包含源码 commit 短 SHA | SOURCE AUDIT PASS |
+| Kernel config | prepare-armbian-build.sh 生成 userpatches/config/kernel/panther-x2-generic-6.1.config；LINUXCONFIG 指向 panther-x2-generic-6.1 | 内建 C 段对实际选中的 config 文件计算 hash | SOURCE AUDIT PASS |
+| Kernel config extension 修改 | Armbian kernel config hooks | 内建 H 段对 canonicalized config modifications 计算 hash | SOURCE AUDIT PASS |
+| Panther vendor pcie_mhi patch | prepare-armbian-build.sh 生成 userpatches/kernel/panther-x2-generic-6.1/0001-disable-vendor-pcie-mhi.patch | 内建 P 段递归计算 KERNELPATCHDIR 对应 core + userpatches 目录文件 hash | SOURCE AUDIT PASS |
+| DTS A patch（可选） | 同一 userpatches kernel patch 目录下生成 0001-panther-x2-dts-a-version.patch | 同一内建 P 段；默认 DTS 则由 kernel source commit 身份覆盖 | SOURCE AUDIT PASS |
+| Armbian kernel build bash logic | 固定 Framework lib/functions/compilation/kernel*.sh 等 | 内建 B 段 | SOURCE AUDIT PASS |
+| Kernel artifact variables | LINUXFAMILY、LINUXCONFIG、BRANCH、KERNEL_MAJOR_MINOR、KERNELSOURCE、KERNELBRANCH、KERNELPATCHDIR、ARCH、EXTRAWIFI 等 | artifact input config dump / version variables | SOURCE AUDIT PASS |
+
+重要：artifact_kernel_config_dump 明确不把 BOARD 本身作为 kernel artifact 输入；当前 NB 的 Panther 差异必须通过源码 commit、LINUXCONFIG/config、KERNELPATCHDIR/patches、扩展 hash 或其他明确变量反映，不能只依赖 board config 文件发生变化。
+
+### 13.2 NPU opt-in 输入闭环（代码路径静态核对）
+
+NB workflow 当前在 INCLUDE_NPU_SUPPORT=true 时，先执行 Guard incomplete NPU package pipeline 并以 exit 2 结束。因此下表只证明实现和 hash 设计，不代表当前 NB 已经实际运行 NPU extension 或生成 NPU package。
+
+| NPU 输入 | 实际来源 | Hash / 身份覆盖 | 状态 |
+|---|---|---|---|
+| NPU extension 本身 | userpatches/extensions/panther-x2-npu.sh | 自定义 N 段计算该文件 SHA256 | SOURCE AUDIT PASS |
+| NPU build script | userpatches/panther-x2-npu/build-npu-package.sh | 自定义 N 段计算 SHA256 | SOURCE AUDIT PASS |
+| Debian control template | userpatches/panther-x2-npu/control | 自定义 N 段计算 SHA256 | SOURCE AUDIT PASS |
+| RKNPU module source | 固定 repo + 40 位 commit | N 段纳入 commit；build script checkout 后校验 HEAD | SOURCE AUDIT PASS |
+| Base Resource / IOMMU / OPP overlay DTS | 同一 RKNPU commit 中三个路径 | N 段纳入路径和预期 Git blob SHA1；build script 再验证 blob | SOURCE AUDIT PASS |
+| Overlay 顺序 | base-resource,iommu,opp-devfreq | N 段纳入顺序字符串 | SOURCE AUDIT PASS |
+| 编译架构、Kernel ARCH、base DTB 文件名 | Armbian 变量 | N 段纳入 ARCH、ARCHITECTURE、BOOT_FDT_FILE | SOURCE AUDIT PASS |
+| 编译器和 host tools | Armbian 选择的 compiler 与 make/cpp/dtc/fdtoverlay/fdtget | N 段纳入工具版本/身份字符串 | SOURCE AUDIT PASS |
+| Kernel config / ABI | 同一 Kernel Artifact 的 C/H/S 身份；NPU package build 使用同一 kernel_work_dir、.config、Module.symvers | Kernel 基础 artifact 身份覆盖配置和源码；package 构建时校验并记录 config 与 Module.symvers SHA256 | SOURCE AUDIT PASS |
+| 合并后的 DTB、DTBO、rknpu.ko | 同一构建阶段产物 | 由上游固定输入生成；产物 SHA256 写入 package provenance，不作为构建前输入 | SOURCE AUDIT PASS |
+
+### 13.3 发现的 hash 边界与注意事项
+
+1. 固定 Framework 的通用 hash_hooks 列表包含 pre_package_kernel_image、kernel_copy_extra_sources、pre_package_kernel_headers、kernel_extra_create_patches，但不包含 artifact_kernel_version_parts 本身。NPU extension 的自定义 artifact_kernel_version_parts hook 因此不能依赖“自身自动进入 hook hash”；当前实现通过独立 N 段显式 hash extension 文件、build script、control、源码 commit、overlay blob identities、工具和关键构建变量，弥补了这一点。
+2. kernel patch hash 对 KERNELPATCHDIR 对应的 core 与 userpatches 目录计算文件 hash，因此生成的 patch 和目录中的 README 等文件都会影响 P 段。NB 的生成脚本和实际生成结果要同时纳入审查：脚本逻辑变更若导致输出变化，输出 hash 会变化；若逻辑变化但最终输入文件完全相同，则 Kernel patch 输入身份仍相同。
+3. NPU 自定义 N 段包含 BOOT_FDT_FILE 文件名，但没有直接读取/哈希最终 base DTB 文件字节。当前默认 DTS 由 kernel source commit 锚定；DTS A 通过 userpatches patch 纳入 P 段，因此在当前两种受控来源下，base DTS 身份分别由 S/P 间接覆盖。若未来允许外部替换 DTB 或通过不进入 patch/source identity 的 Hook 修改 DTB，必须将最终 base DTB SHA256 显式加入 N 段。
+4. NPU package provenance 会记录最终 base DTB、merged DTB、三份 DTBO、.config、Module.symvers 的 SHA256；这些是构建后审计证据，不等同于全部在构建前参与 cache key。
+5. U-Boot binary asset 属于独立 U-Boot artifact 输入，通过 UBOOT_HASH_EXTRA 和二进制 Git blob 校验管理；不应把它混入 Kernel patch closure。
+6. 当前 NB workflow 的 NPU true guard 在 Armbian build 前安全停止；所以 NPU extension 的实际加载、N 段落地、NPU package artifact cache behavior 均未被真实 runner 验证。
+
+### 13.4 总体结论与验收状态
+
+- NB 普通 kernel 的源码、config、vendor patch、可选 DTS A patch 均有固定 Framework 对应的 artifact identity 入口：SOURCE AUDIT PASS。
+- NPU extension 的主要源码、脚本、control、RKNPU commit、三个 overlay blob、工具链身份均由自定义 N 段覆盖：SOURCE AUDIT PASS（代码静态核对）。
+- 外部/未来 DTB 输入必须显式加入 N 段；当前受控 DTS 来源由 kernel commit 或 patch hash 间接覆盖。
+- NPU true 路径当前被 workflow guard 阻止；真实 extension/hash/package 行为 NOT RUN。
+- 实际 kernel artifact version 字符串、cache hit/miss 行为、patch hash、N 段值及 package 构建均 NOT VERIFIED。
+
+**本轮没有执行 Armbian 构建、patch apply、NPU module 编译或实机操作。** 下一步应先整理正式构建前验收清单，尤其列出 NPU guard 的解除条件和 base DTB hash 未来约束；未经用户审阅不启动真实 patch-only 或 kernel build。
