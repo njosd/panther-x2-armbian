@@ -69,7 +69,14 @@ In `kernel-debs.sh`, `kernel_package_callback_linux_headers()` builds the header
 
 The callback then invokes the `pre_package_kernel_headers` extension hook. The hook documentation says it is for modifying the prepared headers package directory (`headers_target_dir`); the kernel source/build tree is available as `kernel_work_dir`.
 
-**Important boundary:** this hook runs during headers-package construction, not as a generic early kernel-build hook. Do not treat it as a free-standing L2 entry point or assume its package-directory mutations are equivalent to modifying the live kernel build tree. Any Panther extension behavior using this hook must be described according to the exact variables and paths it actually consumes.
+The Panther NPU extension hook audited at the current full-build run commit does the following in this lifecycle:
+- requires `KERNEL_HAS_WORKING_HEADERS=yes`, same-build `kernel_work_dir/.config` and `Module.symvers`, and Armbian architecture/compiler identity;
+- sources `build-npu-package.sh`;
+- checks out the pinned driver commit and verifies all three overlay source blob hashes;
+- selects `ARCH=${ARCHITECTURE}`, `KDIR=${kernel_work_dir}`, and either GCC `CROSS_COMPILE=${KERNEL_COMPILER}` or Clang `CC=clang LLVM=1`;
+- builds the module and three DTBOs, merges them against the selected installed Base DTB, validates phandles/OPPs/resources, then calls Armbian `create_kernel_deb()` to create the NPU package.
+
+**Important boundary:** this hook runs during headers-package construction, not as a generic early kernel-build hook. It is a valid same-build native integration point because it consumes the live `kernel_work_dir` and DTB install staging paths. A standalone staged L2/L3/L4 runner must not call it blindly: it must either supply/adapt the exact Framework packaging context or define a separate package-construction path for L4. Hook execution is not equivalent to simply modifying the packaged headers directory.
 
 ### 3.5 `Module.symvers` and `modules_prepare`
 
@@ -237,6 +244,7 @@ Run `50220640860`, job `154888740648`, has completed with overall **failure**, b
 - `Build Panther X2 with Armbian native pipeline` passed and produced the compressed image.
 - The NPU extension compiled `rknpu.ko`, built all three overlays, merged and validated them, and created the Debian package. The log records the package under `output/packages-hashed/global`.
 - The later `Verify exact PR3 NPU package output` step failed immediately because it searched `output/debs`. This is an output-path assumption mismatch in the verifier, not evidence of a module, DTBO, merge, or package-construction failure.
+- The NPU package creation log shows the package under `output/packages-hashed/global`; the subsequent verifier searched `output/debs`. A future verifier should use the Framework-resolved package output path or discover the exact package by package name under the known output root, then assert exactly one match.
 - A separate image-build log reported inability to create `/boot/uInitrd` symlink in its rootfs environment, but Armbian nevertheless reported image creation complete. Keep this separate from NPU extension success.
 - Final provenance/checksum and image/package upload steps were skipped because the verifier failed.
 
