@@ -288,4 +288,4 @@ printf 'RESULT=REAL_SOURCE_S2_PASS\nSOURCE_COMMIT=%s\nKERNEL_VERSION=%s\nSHALLOW
   "$SOURCE_COMMIT" "$EXPECTED_KERNEL_VERSION" "$SNAPSHOT_SHALLOW" "$SNAPSHOT_PARTIAL_CLONE_FILTER" \
   "$target_blob_count" "$actual_archive_sha256" > "$ARTIFACT_DIR/s2-result.env"
 
-echo "REAL_SOURCE_S2_PASS source=$SOURCE_URL commit=$SOURCE_COMMIT version=$EXPECTED_KERNEL_VERSION shallow=$SHALLOW partial_filter=blob:none target_blobs=$target_blob_count archive_sha256=$actual_archive_sha256"
+echo "REAL_SOURCE_S2_PASS source=$SOURCE_URL commit=$SOURCE_COMMIT version=$EXPECTED_KERNEL_VERSION shallow=$SNAPSHOT_SHALLOW partial_filter=blob:none target_blobs=$target_blob_count archive_sha256=$actual_archive_sha256"
