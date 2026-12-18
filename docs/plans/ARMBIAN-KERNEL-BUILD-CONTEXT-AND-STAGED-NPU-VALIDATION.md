@@ -1471,3 +1471,63 @@ The two profiles should use separate fresh checkouts and separate processes. The
 **Source-verified in this pass:** `NETWORKING_STACK=none` is explicitly supported; the normal `build` command invokes the Docker-or-sudo relaunch pre-run; the config-dump command has a different image-artifact resolution path.
 
 **Not yet executed:** no disposable checkout was created, no temporary CLI command was registered, and no runtime trace was collected.
+
+
+### 21.20 Disposable trace command patch prepared
+
+A research-only patch is now stored at `research/armbian-extension-manager-trace-command.patch`. It adds a temporary `panther-extension-trace` CLI command to the pinned Framework's `lib/functions/cli/commands.sh`, without changing the production Armbian checkout or Panther NB workflow.
+
+The command:
+- has no Docker/sudo relaunch pre-run and requests no host dependency installation;
+- invokes the native `prep_conf_main_minimal_ni()` path with `skip_host_config=yes`, `use_board=yes`, and `skip_kernel=no`;
+- does not call the normal image artifact resolver or any build dispatcher;
+- overrides the top-level kernel/image/Docker build entry functions with fail-fast guards;
+- exports the four Extension Manager maps and copies the manager temporary metadata directory before the CLI cleanup handler removes it;
+- writes a whitelist of resolved configuration variables, rather than dumping the complete environment (which could contain secrets);
+- restricts the trace output directory to a child of the disposable checkout's `DEST`.
+
+The command should be invoked from inside an already available disposable Armbian build container, with the pinned checkout mounted read-write and network disabled. Example argument profile:
+
+```bash
+./compile.sh panther-extension-trace \
+  BOARD=panther-x2 BRANCH=legacy RELEASE=noble \
+  BUILD_DESKTOP=no BUILD_MINIMAL=no \
+  KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no \
+  CONFIG_DEFS_ONLY=yes COMPRESS_OUTPUTIMAGE=sha,img,xz
+```
+
+Profile A leaves `NETWORKING_STACK` unset. Profile B adds `NETWORKING_STACK=none`. Use two fresh disposable checkouts/processes, each with the exact prepared Panther board file and userpatches extension files. The board's `PANTHER_KERNEL_COMMIT` must be replaced by a real 40-character commit SHA recorded by the NB source resolver; do not use an invented or placeholder commit in the evidence run. Keep NPU disabled for the baseline NB profile unless deliberately testing the opt-in extension closure.
+
+### 21.21 Docker host-dependency preflight is a separate extension lifecycle
+
+The Docker build path has a second Extension Manager lifecycle on the Runner host, distinct from the board/family configuration inside the build container:
+
+1. `cli_docker_run()` calls `docker_cli_prepare()`.
+2. `docker_cli_prepare_dockerfile()` calls `enable_extensions_with_hostdeps_builtin_and_user("add_host_dependencies", "host_dependencies_known")`.
+3. That function scans built-in `extensions/` and `USERPATCHES_PATH/extensions` for files defining those two hook families, enables the matching extensions, and initializes a separate Extension Manager.
+4. The Docker preparation path then calls `early_prepare_host_dependencies` to construct Dockerfile host-dependency layers.
+
+This preflight is not the same as loading the Panther Board file or running the container's `prep_conf_main_minimal_ni()`. It must not be conflated with the S1/S2/S3 extension profile. A repository search of the current Panther NB source found no `add_host_dependencies__*`, `host_dependencies_known__*`, or `early_prepare_host_dependencies__*` functions in its Panther-specific extension files, so those files do not currently add a Panther-specific host-dependency hook to this scan.
+
+For the kernel-stage design, record these as two separate contexts:
+- **Docker host-dependency context:** generic extension scan used only to prepare the build container image.
+- **Kernel configuration context:** Board/Family/main configuration and its normal Extension Manager hooks inside the container.
+
+The research patch captures only the second context, which is the one needed to compare the NB image profile against the kernel-only resolver profile. The first context has been source-audited and does not need to be rerun for every kernel stage.
+
+### 21.22 Harness status and remaining validation
+
+**Prepared but not executed:**
+- the research-only CLI patch exists in the Panther research branch;
+- the patch is not applied to Armbian's production source and is not part of any production workflow;
+- no Docker container was started and no runtime trace was collected;
+- the patch has not yet been tested with `git apply --check`, ShellCheck, or an actual Framework process.
+
+**Next validation sequence:**
+1. In a disposable local checkout, verify the patch applies cleanly to exactly Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+2. Run `bash -n` on the patched `commands.sh`; then execute the trace command in an already available disposable build container with `--network=none`.
+3. Confirm the fail-fast guards are not reached, Extension Manager initialization count is exactly one, and all expected trace files are copied before cleanup.
+4. Run the two profiles from clean checkouts and compare extension file closure, defined hooks, executed hook order/source, and the selected kernel-context variables.
+5. If the patch fails, fix only the disposable research patch and rerun the affected validation; do not alter the production Workflow or Framework pin.
+
+No production code, Workflow, NPU driver, or Panther device was changed by preparing this patch.
