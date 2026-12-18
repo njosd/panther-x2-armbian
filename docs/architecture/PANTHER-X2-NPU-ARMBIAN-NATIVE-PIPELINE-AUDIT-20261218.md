@@ -675,3 +675,34 @@ All substantive job steps passed, including immutable input validation, exact Li
 **Still unverified:** loading this module on the actual Panther X2, successful NPU device initialization, RKNN runtime/ userspace compatibility, inference execution/performance, and boot-time DT overlay behavior. Kernel-only CI success is not hardware/runtime proof.
 
 PR #20 remains Draft/open. No full rootfs/OS image build, hardware operation, installation, deployment or merge occurred.
+
+
+### RKNN Runtime userspace compatibility and redistribution audit — 2026-12-18
+
+This is a read-only source/documentation audit. No SDK binary was downloaded, installed, copied into the repository or uploaded as a CI artifact; no Panther X2 device was accessed.
+
+**Official SDK facts**
+- The maintained official repository is `airockchip/rknn-toolkit2`; its README lists RK3566/RK3568 as supported RKNPU2 platforms and distinguishes PC-side Toolkit2, board-side Toolkit-Lite2, C/C++ Runtime and the kernel driver. The current published release is v2.5.0.
+- Official v2.5.0 release notes identify runtime fixes including dma-buf/fd and error-path memory leaks and internal memory reuse. These are release notes, not evidence that v2.5.0 fixes the Panther X2 task-submit failure.
+- Official deployment documentation places the Linux ARM64 runtime at `rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so`. `rknn_server` is for PC-to-board proxy/debug workflows; native ARM64 applications call Runtime directly and do not require the server as a normal inference prerequisite.
+- Official sources: https://github.com/airockchip/rknn-toolkit2 ; https://github.com/airockchip/rknn-toolkit2/releases ; https://github.com/airockchip/rknn-toolkit2/blob/v2.5.0/rknpu2/runtime/Linux/
+
+**Independent compatibility evidence — limited scope**
+- FriendlyELEC's published NPU guide documents a successful RKNN v2.5.0 YOLOv5 C++ inference on NanoPi R5C (RK3568), Ubuntu 26.04.1, Linux 6.12.86+, with RKNPU driver 0.9.8 and Runtime 2.5.0. It reports SDK 2.5.0 / driver 0.9.8 and successful detection output.
+- This is useful evidence that Runtime 2.5.0 can operate with driver 0.9.8 on at least one RK3568 BSP. It is **not** a Panther X2 test, not an RK3566 board test, and not evidence for this project's Linux 6.1.195 kernel/config/DT/clock/IOMMU integration.
+- Source: https://wiki.friendlyelec.com/wiki/index.php/NPU
+
+**Panther X2 evidence must remain distinct**
+- The existing Panther X2 SU08G report records Runtime 2.3.2 on Linux 6.1.194 with RKNPU driver 0.9.8: `rknn_init()=0`, `rknn_inputs_set()=0`, then `rknn_run()=-1 / failed submit`, approximately six-second timeout, IRQ status/raw status zero and soft reset. This proves initialization/input preparation but not completed inference.
+- The earlier test's Runtime binary SHA256 is `d31fc19c85b85f6091b2bd0f6af9d962d5264a4e410bfb536402ec92bac738e8`; its model SHA256 is `92b36515616fc568ddc573f07a345cf28441efe0d24ecc9b98051fe8bcfad980`. These identities are historical evidence for the 2.3.2 test, not identities for v2.5.0.
+- The 2.3.2 failure does not establish a Runtime-version root cause. The 2.5.0 external RK3568 success does not establish that upgrading Runtime will fix it. Do not repeat the old 2.3.2 test unchanged or modify multiple kernel/DT/clock/IOMMU variables.
+
+**License / redistribution gate**
+- The current official `airockchip/rknn-toolkit2/LICENSE` is a Rockchip SDK license agreement, not a permissive OSI license for the complete SDK. It grants limited use/reproduction/modification and redistribution of modifications or derivative works made for compatible Rockchip applications; it does not clearly grant general redistribution of the unmodified proprietary Runtime binary in this project's public Debian package or GitHub Actions artifacts. It also states third-party components may have separate terms.
+- Until Rockchip or the relevant supplier explicitly confirms the intended redistribution rights, do not place `librknnrt.so`, Toolkit-Lite2 wheels, `rknn_server`, or SDK binary bundles in this public repository, public CI artifacts, or the NPU driver .deb. A user-side download/installation flow also needs a separately reviewed license acceptance and provenance design; do not assume that avoiding CI artifacts alone resolves licensing.
+- License source: https://github.com/airockchip/rknn-toolkit2/blob/master/LICENSE
+
+**Decision**
+- Runtime v2.5.0 is now a stronger technical candidate than the previously tested v2.3.2, because it is official, lists RK3566 support, and has independent driver-0.9.8 success evidence on RK3568. It remains **not validated on Panther X2**.
+- Technical compatibility and redistribution permission are separate gates. The technical gate still requires an authorized, isolated SU08G test with exact Runtime/model hashes, SDK/driver version query, API initialization, input setup, `rknn_run()`, output retrieval, and post-run/reset status. The legal gate requires explicit confirmation of rights for the intended distribution method.
+- No new build, hardware action, SDK binary acquisition, install, deployment or PR merge was performed.
