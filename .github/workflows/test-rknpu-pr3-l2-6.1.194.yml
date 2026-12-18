@@ -1,0 +1,145 @@
+name: RKNPU PR #3 L2 — Armbian 6.1.194 headers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rknpu-pr3-l2-6.1.194
+  cancel-in-progress: false
+
+jobs:
+  build-module:
+    name: Build PR #3 HEAD against exact NB 6.1.194 headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DRIVER_REPO: https://github.com/njosd/rknpu-module.git
+      DRIVER_COMMIT: c8209d42f7d35ffda13980ac871acce70d01db3c
+      KERNEL_REPO: https://github.com/unifreq/linux-6.1.y.git
+      KERNEL_COMMIT: 617de09a01778f2dd32faab2a3dc2630bded7eeb
+      KERNEL_RELEASE: 6.1.194-legacy-rockchip64
+      HEADERS_RUN_ID: "49060568694"
+      HEADERS_ARTIFACT: panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs
+      HEADERS_DEB_SHA256: d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861
+    steps:
+      - name: Check out platform repository
+        uses: actions/checkout@v4
+
+      - name: Download the existing NB 6.1.194 kernel Debian artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.HEADERS_ARTIFACT }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.HEADERS_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded-kernel-debs
+
+      - name: Install ARM64 module build dependencies
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y             bc bison dpkg-dev flex gcc-14-aarch64-linux-gnu             libelf-dev libssl-dev make pahole python3
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
+          aarch64-linux-gnu-gcc --version
+          gcc --version
+
+      - name: Verify and extract the exact Armbian headers package
+        run: |
+          set -euxo pipefail
+          mapfile -t header_debs < <(find downloaded-kernel-debs -type f -name 'linux-headers-legacy-rockchip64_*6.1.194*.deb')
+          test "${#header_debs[@]}" -eq 1
+          HEADER_DEB="${header_debs[0]}"
+          echo "HEADER_DEB=$HEADER_DEB" >> "$GITHUB_ENV"
+          echo "${HEADERS_DEB_SHA256}  $HEADER_DEB" | sha256sum --check -
+          test "$(dpkg-deb -f "$HEADER_DEB" Package)" = "linux-headers-legacy-rockchip64"
+          test "$(dpkg-deb -f "$HEADER_DEB" Architecture)" = "arm64"
+          mkdir -p headers-root
+          dpkg-deb -x "$HEADER_DEB" headers-root
+          KDIR="$GITHUB_WORKSPACE/headers-root/usr/src/linux-headers-$KERNEL_RELEASE"
+          test -s "$KDIR/Makefile"
+          test -s "$KDIR/.config"
+          test -s "$KDIR/Module.symvers"
+          test -s "$KDIR/include/generated/autoconf.h"
+          test -s "$KDIR/include/config/kernel.release"
+          test "$(cat "$KDIR/include/config/kernel.release")" = "$KERNEL_RELEASE"
+          echo "KDIR=$KDIR" >> "$GITHUB_ENV"
+          sha256sum "$KDIR/.config" "$KDIR/Module.symvers" | tee headers-inputs.sha256
+
+      - name: Check out the exact PR #3 driver candidate
+        run: |
+          set -euxo pipefail
+          git init rknpu-module
+          git -C rknpu-module remote add origin "$DRIVER_REPO"
+          git -C rknpu-module fetch --depth=1 origin "$DRIVER_COMMIT"
+          git -C rknpu-module checkout --detach FETCH_HEAD
+          test "$(git -C rknpu-module rev-parse HEAD)" = "$DRIVER_COMMIT"
+          git -C rknpu-module status --short
+          git -C rknpu-module diff --check
+          echo "DRIVER_SOURCE_SHA=$DRIVER_COMMIT" >> "$GITHUB_ENV"
+
+      - name: Prepare Kbuild host tools and compile the external module
+        run: |
+          set -euxo pipefail
+          exec > >(tee "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log") 2>&1
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export HOSTCC=gcc
+          test "$(make -s -C "$KDIR" ARCH=arm64 kernelrelease)" = "$KERNEL_RELEASE"
+          # The Armbian headers package contains the matching Kbuild sources,
+          # but does not ship prebuilt fixdep/modpost host binaries.
+          # Ask this exact Kbuild tree to prepare its host tools; do not rebuild
+          # the kernel Image or any in-tree kernel modules.
+          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
+          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC"             M="$GITHUB_WORKSPACE/rknpu-module" modules
+          test -s rknpu-module/rknpu.ko
+          if grep -E 'WARNING: modpost:|ERROR: modpost:' "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log"; then
+            echo "modpost emitted a warning or error."
+            exit 1
+          fi
+
+      - name: Verify module architecture, vermagic, and provenance
+        run: |
+          set -euxo pipefail
+          MODULE="$GITHUB_WORKSPACE/rknpu-module/rknpu.ko"
+          test "$(readelf -h "$MODULE" | awk -F: '/Class:/{gsub(/[[:space:]]/,"",$2); print $2}')" = "ELF64"
+          readelf -h "$MODULE" | grep -Fq 'AArch64'
+          test "$(modinfo -F name "$MODULE")" = "rknpu"
+          test "$(modinfo -F vermagic "$MODULE" | awk '{print $1}')" = "$KERNEL_RELEASE"
+          {
+            echo "result=PASS"
+            echo "driver_repository=$DRIVER_REPO"
+            echo "driver_commit=$DRIVER_COMMIT"
+            echo "kernel_repository=$KERNEL_REPO"
+            echo "kernel_commit=$KERNEL_COMMIT"
+            echo "kernel_release=$KERNEL_RELEASE"
+            echo "headers_workflow_run=$HEADERS_RUN_ID"
+            echo "headers_artifact=$HEADERS_ARTIFACT"
+            echo "headers_deb_sha256=$HEADERS_DEB_SHA256"
+            echo "toolchain=$($(command -v aarch64-linux-gnu-gcc) --version | head -n1)"
+            echo "host_compiler=$(gcc --version | head -n1)"
+            echo "module_vermagic=$(modinfo -F vermagic "$MODULE")"
+            echo "module_sha256=$(sha256sum "$MODULE" | awk '{print $1}')"
+            echo "config_sha256=$(sha256sum "$KDIR/.config" | awk '{print $1}')"
+            echo "module_symvers_sha256=$(sha256sum "$KDIR/Module.symvers" | awk '{print $1}')"
+          } | tee rknpu-pr3-l2-build-report.txt
+          cp "$KDIR/.config" rknpu-pr3-l2-kernel.config
+          cp "$KDIR/Module.symvers" rknpu-pr3-l2-Module.symvers
+
+      - name: Upload L2 build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-pr3-l2-6.1.194
+          path: |
+            rknpu-pr3-l2-build.log
+            rknpu-pr3-l2-build-report.txt
+            rknpu-pr3-l2-kernel.config
+            rknpu-pr3-l2-Module.symvers
+            headers-inputs.sha256
+            rknpu-module/rknpu.ko
+          if-no-files-found: warn
+          retention-days: 30
