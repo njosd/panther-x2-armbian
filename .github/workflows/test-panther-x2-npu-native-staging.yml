@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
+      - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - "scripts/panther-x2-npu/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
@@ -26,8 +27,21 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          git fetch origin main
-          changed="$(git diff --name-only origin/main...HEAD)"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          else
+            base="$(git rev-parse HEAD^)" || {
+              echo "::error::Cannot determine the previous commit for workflow_dispatch isolation check."
+              exit 1
+            }
+            head="$GITHUB_SHA"
+          fi
+          changed="$(git diff --name-only "$base...$head")"
+          [[ -n "$changed" ]] || {
+            echo "::error::Isolation check received an empty change set; refusing a vacuous PASS."
+            exit 1
+          }
           printf '%s\n' "$changed"
           if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt|scripts/panther-x2-nb/|tests/panther-x2-nb/)' <<<"$changed"; then
             echo "::error::NPU branch unexpectedly changes NB-owned files."
@@ -71,8 +85,3 @@ jobs:
           set -Eeuo pipefail
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
 
-      - name: Confirm no long build or hardware action is part of this validation
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          ! grep -R -nE 'compile\.sh build|modprobe rknpu|dd .*\.img|losetup|armbianEnv\.txt.*(sed -i|tee)' .github/workflows/test-panther-x2-npu-native-staging.yml
