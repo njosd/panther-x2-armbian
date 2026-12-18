@@ -106,14 +106,29 @@ jobs:
           test -s "$COMBINED_DTB"
           ls -l rknpu-module/dts/*.dtbo "$COMBINED_DTB"
 
-      - name: Supply the exact kernel's standalone Kbuild fixdep helper
+      - name: Build exact-kernel Kbuild host helpers for the headers fixture
         run: |
           set -euxo pipefail
-          mkdir -p "$KERNEL_HEADERS_ROOT/scripts/basic"
+          # The packaged headers omit host-side build helpers that exist in
+          # Armbian's live kernel_work_dir. Recreate only these helpers from
+          # the exact matching kernel source; do not build Image or modules.
+          cp "$KERNEL_HEADERS_ROOT/.config" kernel-source/.config
+          cp "$KERNEL_HEADERS_ROOT/Module.symvers" kernel-source/Module.symvers
+          mkdir -p kernel-source/include/generated kernel-source/include/config
+          cp -a "$KERNEL_HEADERS_ROOT/include/generated/." kernel-source/include/generated/
+          cp -a "$KERNEL_HEADERS_ROOT/include/config/." kernel-source/include/config/
+          mkdir -p kernel-source/scripts/basic
           gcc -O2 -Wall -Wextra \
-            -o "$KERNEL_HEADERS_ROOT/scripts/basic/fixdep" \
+            -o kernel-source/scripts/basic/fixdep \
             kernel-source/scripts/basic/fixdep.c
-          test -x "$KERNEL_HEADERS_ROOT/scripts/basic/fixdep"
+          make -C kernel-source ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            LOCALVERSION=-legacy-rockchip64 scripts/mod/modpost
+          test -x kernel-source/scripts/basic/fixdep
+          test -x kernel-source/scripts/mod/modpost
+          install -D -m 0755 kernel-source/scripts/basic/fixdep \
+            "$KERNEL_HEADERS_ROOT/scripts/basic/fixdep"
+          install -D -m 0755 kernel-source/scripts/mod/modpost \
+            "$KERNEL_HEADERS_ROOT/scripts/mod/modpost"
 
       - name: Run isolated Debian package callback test
         env:
