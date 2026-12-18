@@ -1447,3 +1447,27 @@ The temporary command is an experiment aid, not the proposed production `panther
 **Execution status:** this pass only inspected the pinned source and NB repository scripts. The disposable runtime harness has not been created or run; no workflow was dispatched and no production code or Panther hardware was changed.
 
 **Correction to §21.11:** the exact NB workflow's Docker relaunch path is now source-verified. The container-side extension dependency closure and runtime hook trace remain unverified.
+
+
+### 21.18 `NETWORKING_STACK=none` is a valid native setting
+
+The pinned `main-config.sh` explicitly handles `NETWORKING_STACK=none`:
+- it emits the “Not adding networking extensions” path;
+- it does not fall through to an invalid-value warning;
+- it adds neither `net-network-manager`/`net-chrony` nor the `systemd-networkd` pair.
+
+This confirms that the proposed B profile is using a supported Framework value, not an undocumented sentinel. It remains a **candidate for the kernel-only resolver profile**, not a proposed change to the normal NB image configuration. The normal image build must retain its existing default NetworkManager/Chrony behavior.
+
+### 21.19 Runtime test harness decision
+
+The current native `configdump` command is not sufficient because it runs the full image artifact resolver and does not persist the in-memory Extension Manager maps. The normal `build` command is also unsuitable for this experiment because its pre-run deliberately relaunches into Docker or sudo.
+
+The clean experiment entry point is therefore a temporary CLI command registered only in the disposable Framework checkout. It must have no Docker/sudo pre-run and must call `prep_conf_main_minimal_ni()` directly after normal CLI argument/config initialization. This retains the Framework's native parameter parsing, config loading and library runtime without invoking the production image build path.
+
+A useful guard is to make the temporary handler abort if any of the following functions is called: `compile_kernel`, `kernel_prepare_git`, `kernel_main_patching`, U-Boot source/tool preparation, artifact download/build handlers, rootfs preparation, or image packaging. The harness should export trace state immediately after configuration prep, before any post-build cleanup path can run.
+
+The two profiles should use separate fresh checkouts and separate processes. The candidate B profile changes only `NETWORKING_STACK=none`; all other inputs, including the prepared Panther Board and userpatches files, must be byte-identical. A profile comparison is invalid if the two resolved kernel-context variable manifests differ beyond expected image-only/package variables.
+
+**Source-verified in this pass:** `NETWORKING_STACK=none` is explicitly supported; the normal `build` command invokes the Docker-or-sudo relaunch pre-run; the config-dump command has a different image-artifact resolution path.
+
+**Not yet executed:** no disposable checkout was created, no temporary CLI command was registered, and no runtime trace was collected.
