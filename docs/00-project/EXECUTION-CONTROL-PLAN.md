@@ -1,137 +1,144 @@
-# Panther X2 构建与 RKNPU 项目执行控制计划
+# Panther X2 NB / NC 构建与分段验证执行控制计划
 
 状态：ACTIVE  
 更新日期：2026-12-18  
-当前优先目标：**完成 RKNPU 驱动 PR #3 的 L2 CI 验证，然后完成 PR #3 合并。**  
-后续目标：复用同一套 Armbian 共用构建流水线完成整体打包，再进入经单独授权的 Panther X2 实机验证。
+权威性：本文件是 NB / NC 工作分工、阶段顺序和本项目后续实施的唯一执行主线。其他计划、报告和 README 必须与本文件一致；冲突时以本文件为准。
 
-## 1. 不可偏离的总目标
+## 1. 项目目标与职责边界
 
-建立一套基于固定版本 Armbian Build Framework 的 Panther X2 共用构建体系。内核、驱动、平台 DTS/DTBO 与 NPU 软件包使用同一套实现和输入管理；通过明确的阶段截断点，支持源码准备、补丁、内核构建、外部模块、软件包和系统镜像等不同阶段的独立验证及跨 Job 交接。
+### NB — Linux 6.1.y 基础软件包原生构建与验证
 
-当前不是重新研究 Armbian 的阶段。已有研究优先作为实施依据，只有当前任务遇到具体阻塞时才补充研究。
+NB 的唯一目标是完成 Panther X2 的 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证。
 
-## 2. 固定优先级
+范围：
+- 固定 Armbian Build Framework、Linux 6.1.y 源码及构建工具身份。
+- 应用 Panther X2 基础配置、DTS 和必要平台补丁。
+- 使用 Armbian 原生 Kernel 构建、Headers / Modules 构建及 Debian 软件包打包机制。
+- 验证 Kernel Image、Headers、DTB、内核模块及其 Debian 软件包。
+- 输出可复用的构建身份、ABI 材料、provenance、校验和及验证证据。
 
-1. **P5 — RKNPU PR #3 L2 CI：第一优先级。**
-   针对 `njosd/rknpu-module` PR #3 当前 HEAD，使用固定的 Panther Linux 6.1.194 构建输入完成外部模块编译及 modpost 验证。
-2. **P6 — PR #3 合并准备与合并：第二优先级。**
-   L2 通过后，完成 PR #3 当前 HEAD 的 L1 审查及适用的 L3 证据核对，确认保护条件满足后，将 PR 标记为 Ready 并合并。不得把尚未完成的未来 L4 或实机验证擅自增加为该驱动源码 PR 的合并门槛；以 PR 自身声明的适用门槛和统一 CI 标准为准。
-3. **P7 — 共用 Armbian 流水线整体打包：后续。**
-   PR 合并后，更新平台仓库的生产驱动 pin（使用合并后的最终 commit），再沿共用流水线完成 Kernel、Headers、RKNPU 模块、NPU 软件包及系统打包验收。
-4. **P8 — Panther X2 实机验证：最后。**
-   仅在整体打包产物和验证计划准备完成后，另行取得用户对具体设备操作的明确授权，再执行实机验证。
+NB 不负责 RKNPU 驱动集成，不承担 NC 最终交付职责。现有 `.github/workflows/build-panther-x2-nb.yml` 和 `scripts/panther-x2-nb/` 是 NB 当前实现及后续可复用的基础能力；不能因此把 NB 定义成 NC 的内部阶段或正式用户入口。
 
-任何工作不得跳过上述优先级。P7/P8 的研究或准备不得阻塞当前 P5/P6，除非发现直接影响当前阶段正确性的具体问题。
+### NC — 基础软件包 + NPU 驱动集成与交付
 
-## 3. 共用构建流水线（长期技术架构）
+NC 在 NB 已验证的基础软件包构建能力之上，完成 NPU 驱动集成和正式交付：
+- 复用 NB 已验证的 Armbian 构建环境、板级配置、源码解析、补丁管理和基础软件包构建能力。
+- 在同一套固定 Armbian 构建体系内集成 RKNPU 驱动、平台 DTS/DTBO 和必要补丁。
+- 使用与目标 Kernel 完全匹配的源码、最终配置、Module.symvers、Headers、工具链和 ABI 身份构建 RKNPU 模块。
+- 通过 Armbian 原生打包机制生成基础软件包和 NPU Debian 包；支持整体交付或分包交付。
+- 维护 Kernel、Headers、Module.symvers、RKNPU 模块、DTBO、NPU 包之间一致且可追溯的构建身份。
+- RKNN Runtime 是独立用户态组件，单独管理版本、来源、兼容性和许可，不与 RKNPU 内核驱动混为一谈。
 
-共用流水线的阶段概念如下；各阶段通过受控截断点输出可验证产物，不为每个阶段复制一套独立构建实现：
+NC 不另起一套内核或系统打包体系，也不要求先由用户独立运行 NB 再运行 NC。NB 与 NC 是职责不同的构建目标：NB 建立基础软件包基线，NC 消费并扩展这套已验证能力。
 
-1. 固定 Armbian Framework、Kernel 源码与工具链身份。
-2. 配置准备及 Panther 输入准备。
-3. Panther patches / DTS 选择与应用。
-4. Kernel 配置、Kernel 编译。
-5. Kernel / Headers / Module.symvers 等产物及 provenance。
-6. RKNPU 外部模块编译。
-7. NPU Debian 软件包集成。
-8. Armbian 原生系统镜像打包。
-9. 单独授权的实机验证。
+## 2. L1–L4 分段验证模型
 
-已完成的源码 S1/S2 跨 Job 验证、Hook 生命周期静态审查、Patch 输入闭包和 Artifact Hash 研究均作为既有成果复用。不得为了“重新确认”而重复执行没有输入变化的测试。
+L1–L4 是 NC 构建流程中的验证关卡，不是四套独立 Workflow，也不是每一层都重新执行完整构建。核心目的是阶段产物可复用、失败后从受影响阶段恢复，避免重复源码准备、内核编译和打包。
 
-## 4. 当前 P5 状态
+- **L1 — 源码与静态审查：** 锁定并审查驱动源码、补丁、DTS/DTBO、构建脚本、输入清单及依赖关系。
+- **L2 — 目标内核驱动编译：** 使用目标 Kernel 精确匹配的构建树、配置、Module.symvers、Headers 和工具链，完成 RKNPU 外部模块编译及 modpost，并核对 ELF、架构、vermagic。
+- **L3 — Panther X2 平台集成：** 在同一构建身份下验证 Panther DTS/DTBO、有序叠加、资源关系、IOMMU、时钟、电源、OPP/Devfreq 和 Extension 接入。
+- **L4 — Armbian 原生软件包与交付：** 使用 Armbian 原生打包机制生成并检查 Kernel / Headers / Modules / NPU Debian 包，验证依赖、文件清单、安装脚本及适用的升级/卸载/回退行为，并完成 separate / bundle 交付组织。
 
-### 固定 L2 目标输入（以本次运行前再次核对为准）
+各阶段必须保存：
+- 精确输入身份及输入 Hash；
+- 可复用的阶段输出及输出 Hash；
+- Framework / Kernel / Driver commit、配置、工具链和 ABI 身份；
+- 日志、验证报告和产物索引；
+- 阶段状态及失败边界。
 
-- Driver repository：`https://github.com/njosd/rknpu-module.git`
-- Driver PR：`#3`
-- 已记录 PR HEAD：`c8209d42f7d35ffda13980ac871acce70d01db3c`
-- Kernel repository：`https://github.com/unifreq/linux-6.1.y.git`
-- Kernel commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
-- Kernel release：`6.1.194-legacy-rockchip64`
-- Armbian Framework：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`
-- Headers 来源 NB run：`49060568694`
-- Headers artifact：`panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs`
-- Headers DEB SHA256：`d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861`
-- L2 workflow：`.github/workflows/test-rknpu-pr3-l2-6.1.194.yml`（`workflow_dispatch` only）
-- 当前 Headers artifact ID：`16656840085`，未过期，GitHub 显示到期时间 `2027-01-12T04:31:22Z`。
-- L2 说明：`docs/00-project/PR3-L2-6.1.194-VALIDATION.md`
+### 阶段复用与失效规则
 
-已有证据：
-- S1/S2 真实 Kernel 源码跨 Runner 快照：**VERIFIED**。
-- Headers provenance / package identity 的既有核验：**VERIFIED（针对记录的 NB artifact）**。
-- L2 Workflow source/output-tree 修正：**已提交并静态回读**。
-- 旧 L2 尝试：在 modules_prepare 阶段失败，外部模块编译未开始；不能算驱动编译失败。
-- 修正后的 L2 workflow 新运行：**PENDING / NOT RUN**。当前会话的 GitHub connector 没有 workflow-dispatch 写入能力，因此需从 GitHub Actions 页面手动触发；不得把静态回读写成 CI 已运行。
-- 当前 PR #3 L2 PASS：**NOT VERIFIED**。
+1. 后一阶段消费前一阶段已验证的产物，不重新构建未变化的输入。
+2. 输入 Hash、构建身份和工具链均未变化且产物可复核时，允许复用已有阶段结果。
+3. 某输入变化时，只使依赖该输入的阶段及其下游失效；不得无差别清空全部成果。
+4. 每个阶段支持独立执行和受控截断；各阶段仍属于同一套 NC 构建实现，不拆成四套长期平行 Workflow。
+5. 缓存键必须覆盖所有影响产物正确性的输入；缓存命中必须能证明产物与本次输入身份一致。
+6. 任何阶段失败，只修复失败阶段及其受影响下游；不重复已通过且输入未变化的上游工作。
 
-注意：`8be8d4ad3885b0480a5aae4619392fff89230698` 是平台生产 Extension 当前 pin；`c8209d42f7d35ffda13980ac871acce70d01db3c` 是 PR #3 L2 候选 HEAD。两者角色不同，不得混用。
+## 3. 当前阶段与执行顺序
 
-### P5 完成标准
+### 阶段 NB — 基础软件包构建基线
 
-- 运行前确认 PR #3 HEAD 未变化；若变化，先重新锁定候选 SHA 并更新 L2 输入。
-- 确认 NB headers artifact 仍可下载且 provenance、SHA256、release、架构、`.config`、`Module.symvers` 均匹配；若过期，不得静默替换。
-- 使用修正后的 Workflow：Kernel 源码树作为 `KSRC`，headers/build tree 作为 `O=$KDIR`。
-- 外部模块编译及 modpost 成功。
-- 检查模块 AArch64 ELF64、名称、vermagic。
-- 保存完整日志、输入身份、配置与 Module.symvers hash、模块文件及 SHA256。
-- 结果同步到验证文档和项目状态索引，并回读仓库提交。
+目标：确认并固化 Linux 6.1.y 的 Armbian 原生基础软件包构建与打包能力。
 
-如果失败，只修复失败阶段的具体原因；保持在 P5，不重新启动已通过且输入未变化的前置验证，不扩大到整体打包。
+完成标准：
+- Framework、Kernel 源码、配置、补丁、工具链均精确锁定。
+- Armbian 原生构建产生 Kernel Image、Headers、DTB、Modules 等适用产物及 Debian 包。
+- 包名、版本、架构、依赖、内容、ABI 材料和 provenance 可复核。
+- 产物及日志可供 NC 后续阶段直接消费。
+- 结论明确区分已验证、静态审查、待验证和未执行。
 
-## 5. P6 — PR #3 合并门槛
+已有 NB #44 / Linux 6.1.194 构建及 eMMC 启动证据可作为现有基线；它不自动证明所有基础 Debian 包内容、ABI 导出和 NC 所需复用接口均已完整验收。只补齐缺口，不重复已有且输入未变化的构建验证。
 
-目标 PR 是 **`njosd/rknpu-module` 的 PR #3**（不是 Panther 平台仓库中编号相同的其他 PR）。
+### 阶段 NC-L1 — NPU 集成输入审查
 
-合并前：
-1. 当前 HEAD 的 L1 审查完成。
-2. 当前 HEAD 的目标 Kernel 6.1.194 L2 通过。
-3. PR 声明的三层 Panther X2 DTBO / Base DTB 相关 L3 证据完成核对；历史测试不能自动替代当前 HEAD 的证据。
-4. 日志、产物、hash、provenance 和未执行项目均记录清楚。
-5. PR 从 Draft 转为 Ready；确认最终合并策略并合并。
-6. 记录最终 main commit SHA。
+锁定 NC 使用的 RKNPU 源码 pin、补丁 series、三层 DTBO 输入及顺序、Extension、包控制文件、工具链和 hash 清单。区分平台生产 pin 与驱动 PR 候选 commit，不得混用。
 
-不得在合并前提前修改平台生产 pin。合并后单独提交平台仓库 pin 更新，并保留从 PR HEAD 到最终合并 commit 的可追溯关系。
+### 阶段 NC-L2 — RKNPU 目标内核编译
 
-## 6. P7/P8 后续边界
+消费 NB 对应构建身份的可复用 Kernel / Headers / Module.symvers 等材料，编译 RKNPU 模块并执行 modpost、ELF 和 vermagic 检查。不得仅凭相同 Kernel 版本号认定 ABI 匹配。
 
-P7 整体打包将复用同一 Armbian Extension、补丁、DTS/DTBO 和软件包实现。重点包括 Kernel / Headers、三层 NPU overlay（base-resource → iommu → opp-devfreq）、IOMMU、OPP/devfreq、RKNPU 模块、RKNN Runtime 依赖、NPU 包保护门、Artifact Hash 与 provenance。当前保护门未解除前，不得声称完整 NPU 软件包流水线已通过。
+### 阶段 NC-L3 — Panther X2 平台集成
 
-P8 实机验证必须单独授权。CI 成功不构成刷写、安装、模块加载、overlay 应用或设备配置变更授权。
+消费 L1/L2 已验证输入，验证平台 DTS/DTBO 顺序和结构、资源关系及 Extension 集成。对输入未变化且证据可复核的既有结果可引用，不重复编译。
 
-## 7. 执行纪律（每轮必须遵守）
+### 阶段 NC-L4 — Armbian 原生包与交付
 
-每轮开始先读取本文件及当前阶段记录，并只回答/执行：
-- 当前阶段与唯一当前任务；
-- 已有且可复用的证据；
-- 本轮必要操作；
-- 明确完成标准。
+通过 Armbian 原生包机制生成匹配的 NPU Debian 包及基础包交付物；完成包内容、依赖、安装脚本和适用生命周期检查。支持：
+- 分包：基础软件包/系统产物与 NPU 包分别发布；
+- 整体：将已验证的独立产物封装为一个交付单元，内部仍保持可独立识别和维护。
 
-执行规则：
-- 只推进当前阶段；新发现的问题先归类记录，不擅自变成新主线。
-- 不重复已有、输入未变化且可复核的测试。
-- 不擅自增加前置条件或改变阶段顺序。
-- 只读检查可在任务范围内执行；仓库修改应说明文件和目的，完成后回读；CI 运行、编译及实机操作遵守相应授权边界。
-- 若必须改变计划，先说明原因、影响和最小替代方案，等待用户决定。
-- 用户说“继续”表示继续当前阶段的下一项计划任务，不代表授权跳阶段或扩大范围。
-- 每项有实质结果的工作及时同步仓库。
+整体封装不得重新构建内核、模块或 Debian 包。
 
-每轮结束固定汇报：
-1. 当前阶段；
-2. 本轮完成；
-3. 验证状态（VERIFIED / STATIC_REVIEWED / FAILED / PENDING / NOT_RUN / N/A）；
-4. 仓库提交 SHA 及回读结果；
-5. 当前阻塞；
-6. 唯一下一步。
+### 阶段 H — 实机验收
 
-## 8. 验证状态术语
+仅在 NB / NC 所需软件层验证完成后制定单独实机计划。刷写、安装、模块加载、Overlay 应用、启动配置变更和服务变更均需另行明确授权。CI 成功不构成设备操作授权。
+
+## 4. 当前实现与证据边界
+
+- NB 当前实现：`.github/workflows/build-panther-x2-nb.yml` 及 `scripts/panther-x2-nb/`。其定位为基础构建实现，不是 NC 正式入口。
+- 固定 Armbian Framework：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+- 已有真实 Kernel 源码 S1/S2 跨 Runner 验证、Armbian Hook 生命周期静态审查、Patch 输入闭包和 Artifact Hash 研究：按原报告复用，不重跑相同输入的研究。
+- 已有 NB #44 / Linux 6.1.194 模块、三层 DTBO 和 base DTB 组合证据，以及 NPU package callback harness 证据；这些不等于 NC 正式 Armbian 全流程、最终 NPU deb 和交付闭环通过。
+- NPU 生产源码 pin：`8be8d4ad3885b0480a5aae4619392fff89230698`。
+- PR #3 候选 HEAD `c8209d42f7d35ffda13980ac871acce70d01db3c` 属于驱动 PR 审查候选，不得自动替代生产 pin。
+- 现有独立 PR #3 L2 Workflow 及其运行记录仅为历史/辅助验证材料，不是 NC-L2 的最终生产实现，也不应成为当前唯一执行主线。
+- NPU 开启路径当前仍有 fail-closed 保护；不得宣称 NC NPU-enabled Armbian 构建或完整交付已通过。
+- RKNN Runtime、BL31/SCMI 固件和设备端推理能力分别管理；不得推断它们已随 NPU 驱动包交付或验证。
+
+## 5. 当前唯一执行任务
+
+当前处于**执行计划纠偏与主线固化**阶段。先完成仓库文档统一，使所有现行计划准确反映本文件的 NB / NC 职责和 L1–L4 分段复用模型。文档统一完成后，按阶段 NB 的真实缺口推进；不跳到 NC-L2，不触发独立 L2 Workflow，不提前改造生产 Workflow。
+
+本阶段文档范围：
+1. 本文件为权威执行控制计划。
+2. `PANTHER-X2-NC-OUTPUT-MODEL.md`：修正 NB / NC 职责、输入入口、阶段复用和交付状态。
+3. `PANTHER-X2-CI-VERIFICATION-STANDARD.md`：保持 L1–L4 技术定义，修正其与 NB / NC 的对应关系。
+4. 项目 C 架构文档、NPU 包状态文档、PR #3 L2 验证说明、README 和相关索引：消除与本计划冲突的现行描述；历史事实保留并明确标记历史/辅助。
+5. 通过仓库搜索检查同类冲突，不能只改上述已知文件而遗漏其他现行计划。
+
+## 6. 执行纪律
+
+- 每轮先读取本文件和当前阶段记录，只推进当前唯一任务。
+- 不擅自增加前置条件、改变路线、跳阶段或扩大范围。
+- 新发现的问题先归类记录，不自动变成新主线。
+- 只读审查可在任务范围内执行；仓库修改前说明文件与目的，修改后逐文件回读。
+- 不擅自触发 Actions、运行编译、合并 PR 或执行实机操作。
+- 不重复输入未变化且已有可复核证据的测试。
+- 有实质结果及时同步仓库；状态、证据、Hash 和提交记录保持一致。
+- 任何计划调整先说明原因、影响和最小方案，等待用户决定。
+- 用户说“继续”表示继续当前阶段下一项任务，不代表授权跳阶段或扩大范围。
+
+每轮结束固定汇报：当前阶段、本轮完成、验证状态、仓库提交 SHA 与回读结果、阻塞、唯一下一步。
+
+## 7. 状态术语
 
 - **VERIFIED**：有精确输入对应的可复核实际结果。
-- **STATIC_REVIEWED**：仅静态审查确认，不代表实际执行。
-- **FAILED**：实际验证失败，须注明失败阶段。
+- **STATIC_REVIEWED**：静态审查确认，不代表实际构建或运行。
+- **FAILED**：实际验证失败，标明失败阶段及原因。
 - **PENDING**：尚待执行或补充证据。
-- **NOT_RUN**：本次未执行。
-- **N/A**：明确不适用并说明理由。
+- **NOT_RUN**：本轮或本阶段未执行。
+- **N/A**：不适用并说明理由。
 
-不得以“整体通过”掩盖未通过或未执行的阶段。
+不得用“整体通过”掩盖任何未通过或未执行的阶段。
