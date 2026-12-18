@@ -7,6 +7,7 @@ readonly VERSION="2.5.0"
 readonly COMMIT="2c723177a94fac65cbc036d722907ddbc91980cf"
 readonly LICENSE_URL="https://github.com/airockchip/rknn-toolkit2/blob/${COMMIT}/LICENSE"
 readonly BASE_URL="https://raw.githubusercontent.com/airockchip/rknn-toolkit2/${COMMIT}/rknpu2/runtime/Linux/librknn_api/aarch64"
+readonly HEADER_URL="https://raw.githubusercontent.com/airockchip/rknn-toolkit2/${COMMIT}/rknpu2/runtime/Linux/librknn_api/include/rknn_api.h"
 readonly PREFIX="/usr/local/lib/panther-x2-rknn-runtime-${VERSION}"
 readonly CONF="/etc/ld.so.conf.d/panther-x2-rknn-runtime-${VERSION}.conf"
 readonly LOCK="/run/lock/panther-x2-rknn-runtime.lock"
@@ -16,6 +17,7 @@ declare -A EXPECTED_BLOB_SHA1=(
   [librknnrt.so]="1893dd0025a39b4c466f1bdfe99d5ab88e33a5ce"
   [librknnmrt.so]="ca08e584e934781d9a2cdcc13339bf977e3e0fe3"
 )
+readonly HEADER_BLOB_SHA1="0cc4fce2ed7e688d9497859288ccc277469d58a5"
 
 usage() {
   cat <<'EOF'
@@ -110,6 +112,11 @@ do_install() {
     verify_elf "$work/$name"
   done
 
+  curl --fail --location --silent --show-error --retry 3 "$HEADER_URL" -o "$work/rknn_api.h"
+  [[ -s "$work/rknn_api.h" ]] || die "Downloaded RKNN API header is empty"
+  actual_blob="$(git_blob_sha1 "$work/rknn_api.h")"
+  [[ "$actual_blob" == "$HEADER_BLOB_SHA1" ]] || die "Git blob SHA1 mismatch for rknn_api.h: expected $HEADER_BLOB_SHA1, got $actual_blob"
+
   {
     echo "RKNN Runtime version: $VERSION"
     echo "Upstream repository: https://github.com/airockchip/rknn-toolkit2"
@@ -123,6 +130,11 @@ do_install() {
       echo "SHA256: $(sha256sum "$work/$name" | awk '{print $1}')"
       echo "Source URL: ${BASE_URL}/${name}"
     done
+    echo "File: rknn_api.h"
+    echo "Size: $(stat -c %s "$work/rknn_api.h")"
+    echo "Git blob SHA1: $HEADER_BLOB_SHA1"
+    echo "SHA256: $(sha256sum "$work/rknn_api.h" | awk '{print $1}')"
+    echo "Source URL: $HEADER_URL"
   } > "$work/RUNTIME-MANIFEST.txt"
 
   install -d -m 0755 "$(dirname "$PREFIX")"
@@ -130,13 +142,16 @@ do_install() {
   local installed_conf=false
   rollback_install() {
     rm -f "$CONF"
-    rm -f "$PREFIX/librknnrt.so" "$PREFIX/librknnmrt.so" "$PREFIX/RUNTIME-MANIFEST.txt"
+    rm -f "$PREFIX/librknnrt.so" "$PREFIX/librknnmrt.so" "$PREFIX/RUNTIME-MANIFEST.txt" "$PREFIX/include/rknn_api.h"
+    rmdir "$PREFIX/include" 2>/dev/null || true
     rmdir "$PREFIX" 2>/dev/null || true
     ldconfig || true
   }
   if ! install -m 0644 "$work/librknnrt.so" "$PREFIX/librknnrt.so" ||
      ! install -m 0644 "$work/librknnmrt.so" "$PREFIX/librknnmrt.so" ||
-     ! install -m 0644 "$work/RUNTIME-MANIFEST.txt" "$PREFIX/RUNTIME-MANIFEST.txt"; then
+     ! install -m 0644 "$work/RUNTIME-MANIFEST.txt" "$PREFIX/RUNTIME-MANIFEST.txt" ||
+     ! install -d -m 0755 "$PREFIX/include" ||
+     ! install -m 0644 "$work/rknn_api.h" "$PREFIX/include/rknn_api.h"; then
     rollback_install
     die "Could not install the Runtime files; rolled back newly created files"
   fi
@@ -187,14 +202,20 @@ do_uninstall() {
   [[ "$(cat "$CONF")" == "$PREFIX" ]] || die "Loader configuration differs from the helper-managed value; refusing removal"
 
   local name actual expected
-  [[ "$(find "$PREFIX" -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 3 ]] || die "Unexpected files or non-file entries in the Runtime directory; refusing removal"
+  [[ "$(find "$PREFIX" -mindepth 1 -maxdepth 1 | wc -l)" -eq 4 ]] || die "Unexpected files or non-file entries in the Runtime directory; refusing removal"
+  [[ -f "$PREFIX/include/rknn_api.h" && ! -L "$PREFIX/include/rknn_api.h" ]] || die "RKNN API header is missing or not a regular file; refusing removal"
+  header_actual="$(sha256sum "$PREFIX/include/rknn_api.h" | awk '{print $1}')"
+  header_expected="$(sed -n 's/^SHA256: //p' "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n '3p')"
+  [[ -n "$header_expected" && "$header_actual" == "$header_expected" ]] || die "RKNN API header hash differs from its manifest; preserving all files"
+  [[ "$(find "$PREFIX/include" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ]] || die "Unexpected files in Runtime include directory; refusing removal"
   for name in librknnrt.so librknnmrt.so; do
     [[ -f "$PREFIX/$name" && ! -L "$PREFIX/$name" ]] || die "Library missing or not a regular file; refusing partial uninstall: $name"
     actual="$(sha256sum "$PREFIX/$name" | awk '{print $1}')"
     expected="$(sed -n "s/^SHA256: //p" "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n "$([[ "$name" == "librknnrt.so" ]] && echo 1p || echo 2p)")"
     [[ -n "$expected" && "$actual" == "$expected" ]] || die "$name has changed since installation; preserving all files"
   done
-  rm -f "$CONF" "$PREFIX/librknnrt.so" "$PREFIX/librknnmrt.so" "$PREFIX/RUNTIME-MANIFEST.txt"
+  rm -f "$CONF" "$PREFIX/librknnrt.so" "$PREFIX/librknnmrt.so" "$PREFIX/RUNTIME-MANIFEST.txt" "$PREFIX/include/rknn_api.h"
+  rmdir "$PREFIX/include"
   rmdir "$PREFIX" || die "Runtime files removed but install directory is not empty; inspect it manually"
   ldconfig
   echo "Removed helper-managed RKNN Runtime v${VERSION}"
