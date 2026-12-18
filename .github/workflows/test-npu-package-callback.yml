@@ -149,4 +149,6 @@ jobs:
           BASE_DTB: ${{ env.BASE_DTB }}
         run: |
           bash -n project-main/tests/panther-x2-nb/test-npu-full-extension-hook.sh
+          # The full-hook harness also installs/removes the generated arm64 deb
+          # in a disposable dpkg root and verifies real depmod postinst/postrm.
           bash -x project-main/tests/panther-x2-nb/test-npu-full-extension-hook.sh
