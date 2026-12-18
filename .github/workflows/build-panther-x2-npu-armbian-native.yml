@@ -59,7 +59,6 @@ jobs:
           }
           [[ "$DTS_CHOICE" == "kernel_default" || "$DTS_CHOICE" == "a_version" ]]
           [[ "$UBOOT_VARIANT" == "jp_tvbox" || "$UBOOT_VARIANT" == "uboot_116" ]]
-          ! grep -R -nE 'build-panther-x2-nb|workflow_call|workflow_run' .github/workflows/package-panther-x2-npu-tf-image.yml || true
           test -s config/armbian/panther-x2.conf
           test -s scripts/panther-x2-npu/prepare-armbian-build.sh
           test -s scripts/panther-x2-npu/prepare-npu-extension.sh
