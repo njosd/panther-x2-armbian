@@ -29,7 +29,7 @@
 
 - [NB / NC 构建模型](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NB 独立完成 Linux 6.1.y 基础软件包原生构建与打包验证；NC 在此基础上集成 NPU，并通过 L1–L4 阶段复用完成原生 Debian 包及整体/分包交付。NC 正式入口和完整端到端流程尚待实现。
 
-- [Armbian 真实内核源码快照研究（2026-12-18）](docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成 Git 跨 Job S1/S2 已验证；真实 NB #44 / 6.1.194 源码 S1/S2 workflow 已建立，待运行。
+- [Armbian 真实内核源码快照研究（2026-12-18）](docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成 Git 跨 Job S1/S2 已验证；真实 NB #44 / 6.1.194 源码 S1/S2 已由 Run #50240498282 验证通过。
 
 ## RGA / RKNPU 实施架构
 
@@ -39,17 +39,20 @@
 
 ## 当前任务顺序
 
-1. 按权威执行计划完成 NB Linux 6.1.y 基础软件包构建与打包缺口验收；其中 RGA 模块包内容作为 NB 适用检查项。
-2. 审计官方 Rockchip 与移植版 RKNPU 0.9.8 源码，设计独立 Debian 包生成流程。
-3. NB 阶段完成后，按 NC-L1 至 NC-L4 顺序推进 NPU 集成与原生打包；不以独立 RKNPU workflow 替代 NC 验证。，确认 CPU、NPU 设备树/驱动/设备节点、MMC/USB、网卡驱动与速率及 `wlan0` 归属。
-2. 研究 RKNN Runtime 与 Immich 加速兼容性，严格区分设备树、驱动、Runtime 和实际模型执行。
-3. Docker 基础环境已完成；评估 Immich 在 4GB RAM 下的资源需求、存储布局和部署方式，尚不部署应用。
-4. 设计照片存储、手机备份、去重审核、外部存储、iMac 访问、独立备份与恢复方案。
-5. 评估局域网临时算力协作，形成最终架构和采购建议；评估完成前不急于采购。
+构建与驱动集成严格遵循 [权威执行控制计划](docs/00-project/EXECUTION-CONTROL-PLAN.md)，本 README 不另设并行顺序：
+
+1. **NB：** 完成 Linux 6.1.y 基础软件包的 Armbian 原生构建与 Debian 打包验证。
+2. **NC-L1：** 审查并锁定 NPU 驱动、补丁、DTS/DTBO、Extension、工具链及输入 Hash。
+3. **NC-L2：** 使用 NB 对应构建身份的精确 Kbuild / Headers / Module.symvers 编译 RKNPU 模块并完成 modpost、ELF、vermagic 验证。
+4. **NC-L3：** 验证 Panther X2 平台 DTS/DTBO、资源关系和 Armbian Extension 集成。
+5. **NC-L4：** 使用 Armbian 原生机制生成 Debian 包并完成 separate / bundle 交付；整体封装不重复构建。
+6. **实机验收：** 软件层验收完成后，另行取得明确授权再执行。
+
+每阶段复用前阶段已验证产物。输入未变化不重复执行；输入变化只使受影响阶段及下游失效。Immich、存储、备份恢复、iMac 访问和采购评估属于平台应用阶段，不改变 NB / NC 构建顺序。
 
 ## 强制约束
 
-- 复用现有 NA 打包程序，不复制出第二套打包器，不创建并行 workflow。
+- NB / NC 的职责、阶段顺序和产物复用以执行控制计划为唯一依据；不以历史 NA 流程替代当前 Armbian-native NB / NC 设计。
 - 一个镜像只运行一个 Actions 构建流程；保留分步构建、缓存复用和单一 Etcher artifact。
 - 当前阶段是研究和验证；未经明确授权，不安装软件、不启停服务、不修改系统配置或驱动。
 - 64GB SN64G TF 已于 2026-12-13 经用户明确授权清空并改作 Docker 数据盘；SU08G 仍为独立测试卡。
