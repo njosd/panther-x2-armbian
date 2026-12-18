@@ -594,3 +594,12 @@ The queued duplicate Actions run `50294306679` was subsequently started automati
 - This cancellation does not affect the first run's verified build-log evidence or the corrected workflow's static validation result `50300111399`.
 
 Cause remains recorded: the duplicate was automatically queued by the temporary PR-trigger window introduced during the earlier launch attempt; the user did not manually dispatch it. The workflow is now manual-dispatch-only. Do not add PR triggers to start future builds.
+
+### Latest static validation after duplicate-run cancellation — 2026-12-18
+
+- Actions run [50300900493](https://github.com/njosd/panther-x2-armbian/actions/runs/50300900493) completed **SUCCESS**.
+- Job `static-validation` passed all steps: NB isolation, shell syntax/Armbian integration contracts, extension staging fixture, and workflow YAML parsing.
+- The PR head at this run is `20ed62a24fa846d0b29a563f5509c65f7656678f`, including the duplicate-run cancellation record.
+- This is a short static test only; it does not build the kernel or RKNPU module and does not complete the ABI evidence gate.
+
+**Next execution gate:** the repaired kernel-only workflow has been re-read and is still `workflow_dispatch` only. The available GitHub connection supports read operations and reruns of existing jobs, but does not expose the Actions `workflow_dispatch` endpoint. Re-running the cancelled/old job would reuse its original workflow revision and is not a valid way to test the repaired verifier. Therefore the next valid kernel-only run must be started from the GitHub Actions UI using the current PR branch. No PR trigger will be reintroduced.
