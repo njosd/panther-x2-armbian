@@ -4,6 +4,10 @@
 
 保存 RK3566 NPU 驱动来源、内核适配、设备节点、IOMMU/电源依赖、RKNN runtime 和真实推理验证。基础系统稳定前不将 NPU 作为启动条件。
 
+## Latest delivery checkpoint — 2026-12-18
+
+- [Linux 6.1.195 TF delivery gap review and Runtime acquisition plan](../architecture/PANTHER-X2-NPU-6.1.195-TF-DELIVERY-GAP-AND-RUNTIME-ACQUISITION-PLAN-20261218.md): current PR #20 native workflow has advanced to a full Armbian image build path, but the NPU .deb is still separate from the image and the proprietary RKNN Runtime is not yet acquired/installed. The report pins the official Toolkit2 v2.5.0 Runtime source objects, records the license boundary, and defines the required rootfs staging, user-authorized Runtime acquisition, smoke-test assets and acceptance gates. **6.1.195 is the only target; the historical 6.1.194 TF preflight is superseded and must not be run.** No full build, Runtime download, TF write/boot or device operation was performed.
+
 ## 当前进度（2026-12-15）
 
 - [RKNPU 故障修复实施计划（2026-12-15）](../reports/2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：逐项修复计划，包含 P0–P9 门禁；A1 patch 0004 已通过 strict patch apply、目标 kernel build、RKNPU module compile 与 modpost（run 49513911309）；尚未完成 IRQ 隔离运行时验证；A2 源码审计完成；已按 RK3566 单核目标收敛范围，并确认需与 A3 reset gate 配合，暂不提交独立 A2 patch；A3 源码审计与 A2 联合设计已完成，尚未制作代码补丁；A4 未开始。P0 的 NC 打包接口静态研究已完成，NC 生产 workflow 与同次 ABI 集成仍未实现。实机模块保持不动。
