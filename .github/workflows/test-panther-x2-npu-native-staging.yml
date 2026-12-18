@@ -58,6 +58,11 @@ jobs:
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'create_kernel_deb' scripts/panther-x2-npu/armbian/build-npu-package.sh
+          grep -Fq 'panther_x2_npu_verify_kernel_config' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'include/config/auto.conf' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'include/generated/autoconf.h' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'Depends: @IMAGE_PACKAGE@ (= @VERSION@), kmod' scripts/panther-x2-npu/npu-package/control
+          ! grep -Fq 'command -v depmod' scripts/panther-x2-npu/armbian/build-npu-package.sh
           grep -Fq 'boot/overlay-user' scripts/panther-x2-npu/armbian/build-npu-package.sh
           grep -Fq 'user_overlays=' scripts/panther-x2-npu/armbian/build-npu-package.sh
           ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-npu/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
