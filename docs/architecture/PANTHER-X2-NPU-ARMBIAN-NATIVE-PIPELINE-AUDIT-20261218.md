@@ -444,3 +444,44 @@ The fixture now creates an empty baseline commit before invoking the staging scr
 - Workflow YAML parsing: PASS.
 
 **Gate A update:** the framework identity handoff correction now passes the static validation gate. This confirms the host staging logic and file contract, not a complete Dockerized Armbian build. The full build, final Kconfig resolution, RKNPU module compilation, Debian packaging, image acceptance and hardware validation remain unexecuted. PR #20 remains Draft/open; no full build was dispatched or authorized.
+
+
+## Final kernel configuration and external-module hook timing audit — 2026-12-18
+
+Pinned framework: `armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+Pinned 6.1.195 source candidate currently resolved by the repository's resolver history: `unifreq/linux-6.1.y@13199b9faf2472900137cfd7384a8ad4c26c1293` (Makefile version 6.1.195, commit subject "up to 6.1.195"). The workflow's runtime resolver still independently selects this commit from the fetched main-branch history; the manual preflight has not been run in this session.
+
+### Verified Armbian configuration sequence
+
+- `lib/functions/compilation/kernel.sh::compile_kernel` calls `kernel_config` after kernel source checkout/patching and before kernel compilation.
+- `kernel_config_initialize` selects the config in this order: `$USERPATCHES_PATH/$LINUXCONFIG.config`, then `$USERPATCHES_PATH/config/kernel/$LINUXCONFIG.config`, then framework `config/kernel/$LINUXCONFIG.config`.
+- Panther's board config sets `LINUXCONFIG="panther-x2-generic-6.1"`; the prepare script stages the generated config at `userpatches/config/kernel/panther-x2-generic-6.1.config`. This is the exact second-priority path recognized by the pinned framework.
+- The framework copies that file to the kernel work tree's `.config`, calls its kernel config extension hooks, then runs `make olddefconfig`. Therefore `KERNEL_CONFIGURE=no` does not bypass config initialization or olddefconfig; it only prevents the interactive menuconfig path.
+- After config initialization, `kernel_prepare_build_and_package` runs the kernel build and install targets. Only after that does `kernel_package` call `prepare_kernel_packaging_debs`.
+- In pinned `lib/functions/compilation/kernel-debs.sh`, the `pre_package_kernel_headers` extension hook is invoked during headers Debian package preparation. At that point the full kernel build has completed, and the original `kernel_work_dir` is still available. The framework's headers packaging itself explicitly collects `Module.symvers`, and its build-time generated config sidecars are taken from that same source tree.
+- Thus the Panther NPU hook's use of the same-build `kernel_work_dir` for `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, `Module.symvers`, and external-module compilation is correctly placed after final Kconfig resolution and the kernel build. It is not an early/pre-build hook.
+
+### Verified 6.1.195 Kconfig definitions and dependencies
+
+Inspected the exact source commit above:
+
+- `IOMMU_SUPPORT`: bool, depends on `MMU`, default y.
+- `OF_IOMMU`: `def_bool y`, depends on `OF && IOMMU_API`.
+- `IOMMU_DMA`: `def_bool ARM64 || IA64 || X86`; it is y on this ARM64 target.
+- `ROCKCHIP_IOMMU`: bool, depends on `ARCH_ROCKCHIP || COMPILE_TEST`, selects `IOMMU_API`.
+- `PM_GENERIC_DOMAINS_OF`: `def_bool y`, depends on `PM_GENERIC_DOMAINS && OF`.
+- `PM_OPP`: bool, selects `SRCU`.
+- `PM_DEVFREQ`: bool, selects `SRCU` and `PM_OPP`.
+- `DMA_SHARED_BUFFER`: bool, default n; DRM also selects it.
+- `DRM_GEM_SHMEM_HELPER`: tristate, depends on `DRM && MMU`; with `DRM=y` and `MMU=y`, module=m is a valid requested setting.
+
+The generic ARM64 defconfig at this exact commit contains `ARCH_ROCKCHIP=y`, `ROCKCHIP_IOMMU=y`, and `ROCKCHIP_PM_DOMAINS=y`. The latter selects `PM_GENERIC_DOMAINS`; with ARM64's `OF=y`, `PM_GENERIC_DOMAINS_OF` resolves to y. It also starts with `DRM=m`; the Panther preparation script explicitly changes DRM to y before setting `DRM_GEM_SHMEM_HELPER=m`. This dependency chain is coherent in source and the current requested values are Kconfig-valid in principle.
+
+### Acceptance status and remaining limitation
+
+- Verified statically: config staging path is consumed by pinned Armbian; `olddefconfig` runs after config selection; the pre-package-headers hook runs after kernel compilation; all nine requested symbols have definitions/dependencies consistent with the generated ARM64 defconfig and explicit script changes.
+- Not verified by execution: the actual 6.1.195 `make defconfig` + Panther config script + `olddefconfig` output, and the generated `.config` / `auto.conf` / `autoconf.h` / `Module.symvers` hashes. This requires the short manual preflight workflow, which does not run `compile.sh build`.
+- Not verified: real RKNPU external module compilation and Debian package generation. Those require the separately authorized full native build.
+- No full build was dispatched and no Panther X2 hardware was touched.
+
+Conclusion: no hook-timing or config-path redesign is indicated by the pinned Armbian source. The existing pre-package-headers hook is the correct stage. The next meaningful gate is to run the existing short preflight and inspect its exact 6.1.195 config artifact before authorizing any long build.
