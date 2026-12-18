@@ -126,7 +126,7 @@ jobs:
           # Armbian's packaged release suffix is supplied as LOCALVERSION.
           # Verify both the generated UTS release and Kbuild's computed release.
           test "$(sed -n 's/^#define UTS_RELEASE "\(.*\)"/\1/p' "$KDIR/include/generated/utsrelease.h")" = "$KERNEL_RELEASE"
-          test "$(make -s -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "$KERNEL_RELEASE"
+          test "$(make -s -C "$KSRC" O="$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "$KERNEL_RELEASE"
           # Use the exact pinned source checkout as the Kbuild source tree,
           # and the matching Debian headers tree as the prepared output tree.
           # This supplies source-only inputs omitted from linux-headers (for
