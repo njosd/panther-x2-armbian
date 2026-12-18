@@ -108,13 +108,16 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=aarch64-linux-gnu-
           export HOSTCC=gcc
-          test "$(make -s -C "$KDIR" ARCH=arm64 kernelrelease)" = "$KERNEL_RELEASE"
+          # Armbian's packaged release suffix is supplied as LOCALVERSION.
+          # Verify both the generated UTS release and Kbuild's computed release.
+          test "$(sed -n 's/^#define UTS_RELEASE "\(.*\)"/\1/p' "$KDIR/include/generated/utsrelease.h")" = "$KERNEL_RELEASE"
+          test "$(make -s -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "$KERNEL_RELEASE"
           # The Armbian headers package contains the matching Kbuild sources,
           # but does not ship prebuilt fixdep/modpost host binaries.
           # Ask this exact Kbuild tree to prepare its host tools; do not rebuild
           # the kernel Image or any in-tree kernel modules.
-          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
-          make -C "$KDIR" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC"             M="$GITHUB_WORKSPACE/rknpu-module" modules
+          make -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
+          make -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC"             M="$GITHUB_WORKSPACE/rknpu-module" modules
           test -s rknpu-module/rknpu.ko
           if grep -E 'WARNING: modpost:|ERROR: modpost:' "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log"; then
             echo "modpost emitted a warning or error."
