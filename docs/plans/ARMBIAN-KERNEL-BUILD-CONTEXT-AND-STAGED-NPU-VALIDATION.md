@@ -1400,3 +1400,50 @@ The runtime harness should also capture the complete `extension_function_info` m
 - Whether setting `NETWORKING_STACK=none` changes any non-image context used by the kernel stages.
 
 **Next test:** use a disposable pinned Framework checkout and a temporary wrapper that calls the same native configuration functions with the NB inputs, but does not call `compile_kernel()`, any artifact acquisition command, U-Boot build/fetch hooks, rootfs preparation or image packaging. Dump the Extension Manager maps immediately after `prep_conf_main_minimal_ni()` returns. Run two profiles side-by-side: exact NB image configuration, and the candidate kernel-stage configuration with `NETWORKING_STACK=none`. Compare resolved kernel context fields and approved kernel-hook inventory. Instrument filesystem writes and outbound network attempts. This remains a local disposable research test; do not dispatch a GitHub Actions workflow or modify production code as part of it.
+
+
+### 21.15 Correction: the production NB workflow does run the build inside Docker
+
+The earlier statement in §21.11 that the current NB workflow runs directly on the GitHub-hosted Ubuntu host was incorrect.
+
+The workflow invokes `./compile.sh build`. In the pinned Framework:
+- `build` maps to `cli_standard_build_pre_run()` in `lib/functions/cli/cli-build.sh`.
+- That pre-run calls `cli_standard_relaunch_docker_or_sudo()`.
+- On a non-root Linux runner with usable Docker and default `PREFER_DOCKER=yes`, the command is redirected to the Docker launcher.
+- The Docker launcher prepares/relaunches the original build command inside the Armbian container.
+
+Therefore the production NB build is expected to run its actual configuration/build inside Docker on the GitHub-hosted runner. This also means the runtime experiment must distinguish host-side preparation (the NB scripts, source resolver and host APT dependency installation) from the container-side Armbian configuration and Extension Manager execution.
+
+This correction supersedes the sentence in §21.11 claiming that Docker's host-dependency extension discovery path is not part of the workflow. It is part of the normal `build` command's Docker relaunch path, and must be included in the production-build provenance analysis. The actual container-side extension closure still needs runtime capture.
+
+### 21.16 Why the existing config-dump command is not a sufficient trace harness
+
+The native `configdump` command calls `do_capturing_defs config_board_and_remove_useless`, which invokes:
+
+```bash
+skip_host_config=yes use_board=yes skip_kernel=no do_logging=no prep_conf_main_minimal_ni
+```
+
+This is useful for native configuration preparation, but it then calculates the full image artifact set and serializes selected configuration variables. It does not export the Extension Manager's in-memory associative maps (`extension_function_info`, `defined_hook_point_functions`, and the hook trace source/line maps) as a durable trace artifact.
+
+It also runs the normal `extension_prepare_config` and `extension_finish_config` lifecycle, so it is not a safe shortcut for the proposed kernel-only profile unless its loaded extensions and hooks are intentionally being measured.
+
+### 21.17 Revised disposable runtime harness design
+
+Use a **temporary, isolated CLI command** in a disposable checkout of the pinned Framework, rather than dispatching the production `build` command or reusing the image-oriented `configdump` output.
+
+Harness outline:
+
+1. Create a disposable checkout at exactly `3f3849bf50bfadff94d0d488eb968bdaf970dc72`; inject the exact Panther board file and the exact userpatches files produced by the NB preparation scripts. Do not edit the production repository or its workflow.
+2. Add a temporary command name and handler only inside that disposable checkout. Its pre-run must not request basic build dependencies, Docker, sudo, or a build relaunch. It should execute the normal native CLI initialization and then call the native configuration preparation function.
+3. Pass the same board/kernel inputs as NB: `BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no`, plus the resolved `PANTHER_KERNEL_COMMIT`, `PANTHER_UBOOT_VARIANT`, NPU selection and the same userpatches tree. The temporary command must explicitly set `CONFIG_DEFS_ONLY=yes`, `skip_host_config=yes`, `use_board=yes`, and `skip_kernel=no` where required, and must not invoke the image build handler.
+4. Run `prep_conf_main_minimal_ni()` in the same Bash process that loaded the Framework libraries. Immediately after it returns, serialize all Extension Manager maps and trace files before process exit. Also serialize the resolved kernel-context variables and the exact values of `EXT`, `ENABLE_EXTENSIONS`, `NETWORKING_STACK`, `USERPATCHES_PATH`, `BOARD`, `BOARDFAMILY`, `LINUXFAMILY`, `BRANCH`, `KERNELSOURCE`, `KERNELBRANCH`, `KERNELPATCHDIR`, `LINUXCONFIG`, `KERNEL_MAJOR_MINOR`, `ARCH`, `ARCHITECTURE`, `KERNEL_COMPILER`, and `KERNEL_EXTRA_CFLAGS`.
+5. Run two separate disposable checkouts (not two profiles in one shell): (A) exact NB config with default `NETWORKING_STACK`; (B) the same config with `NETWORKING_STACK=none`. Separate processes avoid readonly/global state contamination and Extension Manager one-shot initialization.
+6. Place both checkouts under disposable temporary directories. Capture process environment, filesystem writes (including outside the checkout), and outbound network attempts. If reliable syscall/network tracing is unavailable, mark that evidence unavailable rather than claiming zero side effects.
+7. Assert that the harness never enters `compile_kernel()`, `kernel_prepare_git()`, U-Boot source/tool hooks, package builders, rootfs/image code, or any artifact download path. The purpose is config lifecycle observation only.
+
+The temporary command is an experiment aid, not the proposed production `panther-kernel-stage` interface. The production adapter still needs its own design and review.
+
+**Execution status:** this pass only inspected the pinned source and NB repository scripts. The disposable runtime harness has not been created or run; no workflow was dispatched and no production code or Panther hardware was changed.
+
+**Correction to §21.11:** the exact NB workflow's Docker relaunch path is now source-verified. The container-side extension dependency closure and runtime hook trace remain unverified.
