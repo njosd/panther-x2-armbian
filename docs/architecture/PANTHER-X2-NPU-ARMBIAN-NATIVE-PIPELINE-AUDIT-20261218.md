@@ -243,3 +243,15 @@ The automatic PR static workflow passed on head commit `b209abf679e9ff3b98965439
 - Workflow YAML parsing: PASS.
 
 The log confirms these static checks ran successfully. It does **not** execute the native build workflow's inline post-build acceptance block. In particular, U-Boot raw-sector comparison, read-only loop/mount image inspection, and the generated Debian package maintainer-script smoke test remain unexecuted pending an authorized full build. Manual preflight has also not been dispatched.
+
+### Static validation after audit-document synchronization — 2026-12-18
+
+The latest PR head `16ab1544e447c60fd9b6422104540c29b5bddc19` was validated by Actions run #24 (`50283375022`):
+
+- Job `static-validation`: SUCCESS.
+- No failed steps.
+- PR #20 remains open and draft; no merge was performed.
+
+The preflight workflow was also re-read at this head. It is a manual-only workflow and its scope is limited to resolving the pinned Armbian/kernel source, generating the requested kernel configuration, staging the NPU extension, checking the input config symbols, and uploading a manifest/config artifact. It does not invoke `compile.sh build`, compile the kernel or RKNPU module, install packages, or touch Panther X2 hardware.
+
+The preflight has not been dispatched. The GitHub connector available in this session does not expose a workflow-dispatch action, so execution requires a manual Actions run by the repository owner. For the intended validation, select branch `fix/npu-workflow-gates-20261218`, DTS `kernel_default`, and U-Boot `jp_tvbox` unless the owner explicitly wants a different candidate.
