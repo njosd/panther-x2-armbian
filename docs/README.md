@@ -4,6 +4,10 @@
 
 本目录保存 Panther X2 项目 A 的架构决策、构建资料、硬件技术参考和历史测试证据，并归档独立的内核版本筛选记录（最初阶段编号 N10）。
 
+## 当前 Armbian / NPU 构建规范
+
+- [Armbian Kernel Build Context 与 L2/L3/L4 分阶段 NPU 验收规范](plans/ARMBIAN-KERNEL-BUILD-CONTEXT-AND-STAGED-NPU-VALIDATION.md)：基于固定 Armbian Framework commit 的源码审计，明确原生构建生命周期、headers/Module.symvers 来源、统一 Build Context 合同及分阶段验收边界（v0.1，静态研究规范，尚未实现）。
+
 ## 当前实机基线
 
 - [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收（2026-12-12）](reports/2026-12/PANTHER-X2-NB-42-6.1.194-EMMC-BOOT-AND-BASELINE-20261212.md)：Armbian-native NB 构建、Etcher 写入、eMMC 启动、板型识别、根分区、内存及 DHCPv4 结果。
