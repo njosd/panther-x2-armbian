@@ -29,6 +29,8 @@
 
 - [NC：NB 扩展构建与三种交付形式](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NPU 默认关闭；开启后支持基础镜像与 NPU 包分离交付，或将两者封装为一个整合下载包。该文档是已确认的目标规格，workflow 与 NPU 包流程尚待实现。
 
+- [Armbian 真实内核源码快照研究（2026-12-18）](docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成 Git 跨 Job S1/S2 已验证；真实 NB #44 / 6.1.194 源码 S1/S2 workflow 已建立，待运行。
+
 ## RGA / RKNPU 实施架构
 
 - [项目 C 实施架构与计划：NB 稳定底座、RGA 原生模块、RKNPU 独立 Debian 包](docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)
