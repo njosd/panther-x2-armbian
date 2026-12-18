@@ -174,7 +174,7 @@ Armbian user overlay files (not enabled by default):
 Complete merged alternative DTB: /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb
 The merged DTB already contains all three layers; use it as one FDT.
 Do not apply the three DTBOs on top of the merged DTB.
-IOMMU and OPP/Devfreq are part of the default set.
+The overlays are shipped disabled; enable them only through an explicit user_overlays setting after review.
 Apply only after reviewing the target boot configuration.
 EOF
 
