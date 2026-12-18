@@ -1152,3 +1152,17 @@ The config preparation path can also read host/distro metadata and invoke host c
 - **Source-verified:** the normal wrapper's variable declarations/order, native subfunction dependencies above, the bare-repo decision's cache/storage/interactive behavior, the patcher's reset-and-clean behavior, and Kconfig's make/runtime dependency.
 - **Not yet verified by execution:** a Panther stage wrapper that initializes only this inventory; whether every globally enabled extension hook can safely run in the stage lifecycle; exact minimal host package/runtime set; deterministic stage artifact export/restore; whether a fresh runner can reproduce the S3 host-tool state without a full kernel build.
 - **Next validation (still non-deployment):** implement no code yet. First produce a per-function call graph for the Panther-enabled Extension hooks and a shell-scope prototype in a disposable Framework checkout, then test Resolve-only with side-effect monitoring before attempting S1.
+
+
+### 20.8 Current Panther NPU extension hook audit
+
+The current branch's `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` was inspected directly.
+
+- It defines `artifact_kernel_version_parts__panther_x2_npu`, which is artifact identity logic. It reads the Framework HEAD, pinned driver/overlay identities, base DTB selector, compiler identity and host tool versions, and hashes the extension/build-script/control inputs. It is not a source/patch/config hook.
+- It defines `artifact_kernel_extra_packages__panther_x2_npu`, which registers the opt-in package name.
+- It defines `pre_package_kernel_headers__panther_x2_npu`, which requires the live `kernel_work_dir`, final `.config`, `Module.symvers`, architecture and compiler identity, then sources `build-npu-package.sh` and runs `panther_x2_npu_build_and_package`.
+- It does **not** currently define Panther-specific `kernel_copy_extra_sources`, `kernel_extra_create_patches`, `custom_kernel_config`, `kernel_make_config`, or `custom_kernel_make_params` hooks. This narrows the current Panther-specific S1/S2/S3 hook surface; it does not eliminate other Armbian/global Extension hooks or future Panther hook additions.
+- The NPU extension's artifact-version function invokes tool discovery/version commands and reads input files. It must only run in the artifact identity lifecycle where its dependencies are expected; it is not necessary for a stage-only S1/S2/S3 invocation unless the stage adapter deliberately uses the kernel artifact identity machinery.
+- The existing packaging hook is opt-in gated by `PANTHER_INCLUDE_NPU_SUPPORT=yes`. A resolver or S1/S2/S3-only run must not enter `pre_package_kernel_headers`; a stage dispatcher should reject any fallthrough to `obtain_complete_artifact()` / full kernel packaging.
+
+**Verified scope:** no Panther-specific source-copy, patch-generation, Kconfig, or make-parameter hook is present in this extension file at the current reviewed branch. **Not verified:** the complete set of globally enabled Armbian extensions and all functions they may register for this board/family; that requires auditing the resolved Extension manager inventory in the pinned build environment.
