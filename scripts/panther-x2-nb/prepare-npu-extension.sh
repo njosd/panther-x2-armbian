@@ -35,7 +35,7 @@ case "$INCLUDE_NPU_SUPPORT" in
       echo "Panther X2 board config does not enable the NPU extension" >&2
       exit 1
     }
-    grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="8be8d4ad3885b0480a5aae4619392fff89230698"' "$extension_dst"
+    grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$extension_dst"
     grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$extension_dst"
