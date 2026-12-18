@@ -70,7 +70,14 @@ The image acceptance step must then verify, read-only:
 - the package itself contains the exact 6.1.195 module and the three ordered DTBOs;
 - the base image still has no NPU overlay enabled and no NPU DTBO/DTB extracted into the active boot tree.
 
-The extension hook timing and availability of the package output directory must be validated against the pinned Armbian framework before implementation is accepted. Do not assume hook timing from its name alone.
+The rootfs hook timing is now verified against the pinned Armbian framework source:
+- `lib/functions/rootfs/post-tweaks.sh` invokes `call_extension_method "post_post_debootstrap_tweaks"`.
+- The hook contract explicitly says this is the last chance to touch `${SDCARD}` before it is copied to final media.
+- `lib/functions/main/rootfs-image.sh` invokes `post_debootstrap_tweaks` after kernel/U-Boot and distribution package installation, then unmounts the rootfs and only afterward prepares partitions and creates the image.
+- The existing Panther eth0 extension already uses this exact hook and writes into `${SDCARD}`, proving the extension pattern is already in this project.
+- The pinned `lib/functions/compilation/kernel-debs.sh` creates kernel and extra kernel packages during kernel packaging, before the rootfs/image stage. The current workflow expects the generated packages under `output/debs`.
+
+This establishes a suitable native rootfs staging point. The implementation must still fail closed unless exactly one same-build NPU .deb is found, verify its package identity/version/architecture and SHA256, copy it into `${SDCARD}/root/panther-x2-npu/`, and have the final image verifier compare the staged bytes against the separately uploaded package. Do not install the driver or enable DT overlays automatically.
 
 ## Delivery gap 2 — Runtime acquisition is known, but not implemented
 
