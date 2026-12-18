@@ -216,3 +216,8 @@ The check uses temporary runner files and read-only loop/mount operations. It do
 The post-build package gate now extracts the generated NPU package control metadata and runs its actual `postinst` and `postrm` scripts through representative configure/remove/purge/upgrade arguments with a mocked `depmod` executable. It checks shell syntax and asserts that every invocation requests `depmod -a 6.1.195-legacy-rockchip64`.
 
 This is a maintainer-script contract smoke test only. It does not perform a real `dpkg` install/upgrade/remove/reinstall in a disposable root, resolve/install dependencies, or verify the kernel module database against a live kernel tree. Those remain separate runtime validation work.
+
+
+### Latest static validation checkpoint
+
+At commit `1a79cfdb41b8e29867a043153204d11d364d88ea`, automatic static validation run `50282205897` (run #20) completed successfully. NB isolation, shell/integration contract checks, extension staging regression and workflow YAML parsing all passed. This validates the static workflow gate only; the full-build inline image/package acceptance steps, including read-only image inspection and maintainer-script smoke execution, have not yet run because no full build has been dispatched.
