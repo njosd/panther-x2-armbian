@@ -151,7 +151,7 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 - **设备安全：** 不采用 `armbian-install` 将 TF 系统整体迁移到 eMMC；设备端安装、模块加载和 Overlay 应用均需单独授权。
 - **禁止推断：** 有 NPU 包构建产物不代表 NPU 已在设备可用；驱动加载成功也不代表 RKNN 或 Immich 已实际使用 NPU。
 
-## 7. NC 构建入口与 Armbian 原生构建集成边界
+## 8. NC 构建入口与 Armbian 原生构建集成边界
 
 **NB 与 NC 是两个职责不同的构建目标：NB 独立验证基础软件包；NC 在此基础上完成 NPU 集成。NC 需要自己的正式构建入口，但不得把 NB workflow 直接改称 NC，也不得要求用户先运行 NB workflow 再运行 NC。**
 
@@ -166,7 +166,7 @@ NPU 包必须绑定目标 NB 构建身份，至少记录：
 
 **当前实现状态：** NB 基础构建实现已存在；NC 正式构建入口、阶段截断/复用编排和 NPU-enabled Armbian 原生端到端打包尚未完成。现有独立驱动编译 workflow 和历史 TF 镜像封装流程只作为辅助/历史证据，不是 NC-L1 至 NC-L4 的正式生产实现。
 
-## 8. Armbian extension 与 NPU 附加包集成设计（2026-12-17）
+## 9. Armbian extension 与 NPU 附加包集成设计（2026-12-17）
 
 本节记录对固定 Armbian Build Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的只读源码核查结果。以下是已核实的原生接口与建议设计，不表示 NC extension 已实现或构建已通过。
 
@@ -230,7 +230,7 @@ Armbian 会依据 artifact 版本决定是否复用缓存。固定版本 `artifa
 **下一步顺序：** extension 文件注入路径已经核实，无需再追查 Docker 环境变量传递。下一步只需收敛 NPU artifact 摘要的文件清单和版本字段，再确定单一 NPU extension 的三个 hook（`artifact_kernel_version_parts`、`artifact_kernel_extra_packages`、`pre_package_kernel_headers`）及最小参数接口。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
 
 
-## 9. NB kernel source snapshot transport research（2026-12-18）
+## 10. NB kernel source snapshot transport research（2026-12-18）
 
 为后续 NPU L2 跨 Job 构建准备精确源码输入，新增独立研究记录：[Panther X2 Armbian 真实内核源码快照研究](../reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)。
 
