@@ -1,0 +1,77 @@
+name: Panther X2 NPU — native pipeline static validation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - "scripts/panther-x2-npu/**"
+      - "config/panther-x2-npu-excluded-kernel-versions.txt"
+      - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify this change set is isolated from NB
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git fetch origin main
+          changed="$(git diff --name-only origin/main...HEAD)"
+          printf '%s\n' "$changed"
+          if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt|scripts/panther-x2-nb/|tests/panther-x2-nb/)' <<<"$changed"; then
+            echo "::error::NPU branch unexpectedly changes NB-owned files."
+            exit 1
+          fi
+
+      - name: Check shell syntax and Armbian integration contracts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-npu/*.sh
+          bash -n scripts/panther-x2-npu/armbian/*.sh
+          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
+          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'create_kernel_deb' scripts/panther-x2-npu/armbian/build-npu-package.sh
+          grep -Fq 'boot/overlay-user' scripts/panther-x2-npu/armbian/build-npu-package.sh
+          grep -Fq 'user_overlays=' scripts/panther-x2-npu/armbian/build-npu-package.sh
+          ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-npu/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
+          grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
+
+      - name: Validate extension staging without building Armbian
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          temp="$RUNNER_TEMP/armbian-staging-fixture"
+          mkdir -p "$temp/config/boards"
+          git -C "$temp" init -q
+          cp config/armbian/panther-x2.conf "$temp/config/boards/panther-x2.conf"
+          bash scripts/panther-x2-npu/prepare-npu-extension.sh "$temp" true
+          grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$temp/config/boards/panther-x2.conf"
+          test -s "$temp/userpatches/extensions/panther-x2-npu.sh"
+          test -s "$temp/userpatches/panther-x2-npu/build-npu-package.sh"
+          test -s "$temp/userpatches/panther-x2-npu/control"
+          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' "$temp/userpatches/extensions/panther-x2-npu.sh"
+
+      - name: Parse workflow YAML
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); puts "workflow YAML parse passed"'
+
+      - name: Confirm no long build or hardware action is part of this validation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ! grep -R -nE 'compile\.sh build|modprobe rknpu|dd .*\.img|losetup|armbianEnv\.txt.*(sed -i|tee)' .github/workflows/test-panther-x2-npu-native-staging.yml
