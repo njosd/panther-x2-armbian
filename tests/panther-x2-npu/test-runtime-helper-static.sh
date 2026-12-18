@@ -18,7 +18,7 @@ grep -Fq 'ca08e584e934781d9a2cdcc13339bf977e3e0fe3' "$HELPER"
 grep -Fq '0cc4fce2ed7e688d9497859288ccc277469d58a5' "$HELPER"
 grep -Fq 'I ACCEPT THE ROCKCHIP RKNN SDK LICENSE FOR MY OWN USE' "$HELPER"
 grep -Fq 'rknn_api.h' "$HELPER"
-accept_line="$(grep -n '[[ "$answer" == "$ACCEPT_TEXT" ]]' "$HELPER" | cut -d: -f1)"
+accept_line="$(grep -Fn '[[ "$answer" == "$ACCEPT_TEXT" ]]' "$HELPER" | cut -d: -f1)"
 download_line="$(grep -n 'curl --fail' "$HELPER" | cut -d: -f1)"
 [[ -n "$accept_line" && -n "$download_line" && "$accept_line" -lt "$download_line" ]]
 
