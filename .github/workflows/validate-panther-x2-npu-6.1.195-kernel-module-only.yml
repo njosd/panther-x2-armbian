@@ -1,0 +1,196 @@
+name: Panther X2 NPU — 6.1.195 kernel-only and RKNPU module validation
+
+run-name: Panther X2 NPU 6.1.195 kernel-only module validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-npu-kernel-only-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+  KERNEL_VERSION_NUMBER: "195"
+  DTS_CHOICE: "kernel_default"
+  UBOOT_VARIANT: "jp_tvbox"
+  EXPECTED_KERNEL_COMMIT: "13199b9faf2472900137cfd7384a8ad4c26c1293"
+  EXPECTED_NPU_COMMIT: "30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
+
+jobs:
+  kernel-and-module:
+    name: Build Linux kernel artifact and compile RKNPU only (no rootfs/image)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Validate immutable build pins and scripts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -s config/armbian/panther-x2.conf
+          test -s scripts/panther-x2-npu/prepare-armbian-build.sh
+          test -s scripts/panther-x2-npu/prepare-npu-extension.sh
+          test -s scripts/panther-x2-npu/armbian/build-npu-package.sh
+          grep -Fq "$EXPECTED_NPU_COMMIT" scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          bash -n scripts/panther-x2-npu/*.sh
+          bash -n scripts/panther-x2-npu/armbian/*.sh
+
+      - name: Prepare runner storage
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Register QEMU binfmt handlers for ARM builds
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm,arm64
+
+      - name: Check out pinned Armbian build framework
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/armbian/build.git armbian-build
+          git -C armbian-build checkout --detach "$ARMBIAN_COMMIT"
+          test "$(git -C armbian-build rev-parse HEAD)" = "$ARMBIAN_COMMIT"
+          cp config/armbian/panther-x2.conf armbian-build/config/boards/panther-x2.conf
+
+      - name: Resolve exact Linux 6.1.195 source and prepare kernel config
+        id: prepare
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-npu/prepare-armbian-build.sh \
+            "$GITHUB_WORKSPACE/armbian-build" \
+            manual "$KERNEL_VERSION_NUMBER" "$DTS_CHOICE" "$UBOOT_VARIANT" \
+            "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/KERNEL-MODULE-MANIFEST.txt"
+
+      - name: Verify exact resolver output
+        shell: bash
+        env:
+          RESOLVED_KERNEL_VERSION: ${{ steps.prepare.outputs.kernel_version }}
+          RESOLVED_KERNEL_COMMIT: ${{ steps.prepare.outputs.kernel_source_commit }}
+        run: |
+          set -Eeuo pipefail
+          test "$RESOLVED_KERNEL_VERSION" = "6.1.195"
+          test "$RESOLVED_KERNEL_COMMIT" = "$EXPECTED_KERNEL_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD)" = "$EXPECTED_KERNEL_COMMIT"
+
+      - name: Stage pinned RKNPU extension
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-npu/prepare-npu-extension.sh "$GITHUB_WORKSPACE/armbian-build" true
+          grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' armbian-build/config/boards/panther-x2.conf
+          grep -Fxq "$ARMBIAN_COMMIT" armbian-build/userpatches/panther-x2-npu/armbian-framework-commit
+
+      - name: Build Armbian kernel artifact only (no rootfs or image)
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p output/npu-manifest
+          set -o pipefail
+          ./compile.sh kernel \
+            BOARD=panther-x2 \
+            BRANCH=legacy \
+            RELEASE=noble \
+            BUILD_DESKTOP=no \
+            BUILD_MINIMAL=no \
+            KERNEL_CONFIGURE=no \
+            UBOOT_CONFIGURE=no \
+            2>&1 | tee output/npu-manifest/kernel-only-build.log
+
+      - name: Verify kernel ABI, module and MODPOST evidence
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::Evidence verification failed at line ${LINENO} (exit ${rc})."; exit "$rc"' ERR
+          manifest="output/npu-manifest/KERNEL-MODULE-MANIFEST.txt"
+          evidence="output/npu-manifest/kernel-module-evidence"
+          mkdir -p "$evidence"
+
+          test -s "$manifest"
+          # Pinned Armbian emits packages to packages-hashed/global, confirmed by run 50294293070.
+          package_dir="output/packages-hashed/global"
+          test -d "$package_dir"
+          mapfile -t npu_debs < <(find "$package_dir" -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
+          printf 'NPU Debian packages found: %s\n' "${#npu_debs[@]}"
+          printf '%s\n' "${npu_debs[@]}"
+          test "${#npu_debs[@]}" -eq 1
+          test "$(dpkg-deb -f "${npu_debs[0]}" Package)" = "panther-x2-npu-legacy-rockchip64"
+          test "$(dpkg-deb -f "${npu_debs[0]}" Architecture)" = "arm64"
+
+          # Reject real OS image payloads, not an empty directory created by the framework.
+          if [[ -d output/images ]] && find output/images -type f \
+            \( -iname '*.img' -o -iname '*.img.xz' -o -iname '*.img.gz' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' \) \
+            -print -quit | grep -q .; then
+            echo "::error::Unexpected OS image payload found under output/images."
+            exit 1
+          fi
+
+          mapfile -t configs < <(find cache/sources -mindepth 2 -maxdepth 3 -type f -name .config -print)
+          test "${#configs[@]}" -eq 1
+          kernel_work_dir="$(dirname "${configs[0]}")"
+          printf 'Kernel work tree: %s\n' "$kernel_work_dir"
+          test -s "$kernel_work_dir/include/config/auto.conf"
+          test -s "$kernel_work_dir/include/generated/autoconf.h"
+          test -s "$kernel_work_dir/Module.symvers"
+          cp "$kernel_work_dir/.config" "$evidence/kernel.config"
+          cp "$kernel_work_dir/include/config/auto.conf" "$evidence/auto.conf"
+          cp "$kernel_work_dir/include/generated/autoconf.h" "$evidence/autoconf.h"
+          cp "$kernel_work_dir/Module.symvers" "$evidence/Module.symvers"
+
+          dpkg-deb -x "${npu_debs[0]}" "$evidence/package-root"
+          mapfile -t modules < <(find "$evidence/package-root/lib/modules" -type f -name rknpu.ko -print)
+          test "${#modules[@]}" -eq 1
+          module="${modules[0]}"
+          test -s "$module"
+          readelf -h "$module" | grep -Eq 'Machine:[[:space:]]+AArch64'
+          vermagic="$(modinfo -F vermagic "$module")"
+          [[ "$vermagic" == 6.1.195-legacy-rockchip64* ]]
+          cp "$module" "$evidence/rknpu.ko"
+          provenance="$evidence/package-root/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+          test -s "$provenance"
+          grep -Fxq "Kernel source commit: $EXPECTED_KERNEL_COMMIT" "$provenance"
+          grep -Fxq "RKNPU source commit: $EXPECTED_NPU_COMMIT" "$provenance"
+          grep -Fxq "Kernel release: 6.1.195-legacy-rockchip64" "$provenance"
+          grep -Fq 'MODPOST /armbian/cache/sources/panther-x2-rknpu-module/Module.symvers' output/npu-manifest/kernel-only-build.log
+
+          {
+            echo "Kernel source commit: $EXPECTED_KERNEL_COMMIT"
+            echo "Kernel release: $vermagic"
+            echo "Armbian framework commit: $ARMBIAN_COMMIT"
+            echo "RKNPU source commit: $EXPECTED_NPU_COMMIT"
+            echo "Kernel config SHA256: $(sha256sum "$evidence/kernel.config" | cut -d' ' -f1)"
+            echo "Kbuild auto.conf SHA256: $(sha256sum "$evidence/auto.conf" | cut -d' ' -f1)"
+            echo "Kbuild autoconf.h SHA256: $(sha256sum "$evidence/autoconf.h" | cut -d' ' -f1)"
+            echo "Module.symvers SHA256: $(sha256sum "$evidence/Module.symvers" | cut -d' ' -f1)"
+            echo "rknpu.ko SHA256: $(sha256sum "$evidence/rknpu.ko" | cut -d' ' -f1)"
+            echo "RKNPU vermagic: $vermagic"
+            echo "Build mode: Armbian kernel artifact only; no rootfs or image target requested."
+          } >> "$manifest"
+          (cd "$evidence" && sha256sum kernel.config auto.conf autoconf.h Module.symvers rknpu.ko > SHA256SUMS)
+          cat "$manifest"
+
+      - name: Upload kernel and RKNPU module validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-linux-6.1.195-kernel-rknpu-module-evidence
+          path: |
+            armbian-build/output/npu-manifest/KERNEL-MODULE-MANIFEST.txt
+            armbian-build/output/npu-manifest/kernel-only-build.log
+            armbian-build/output/npu-manifest/
+            armbian-build/output/packages-hashed/global/panther-x2-npu-*.deb
+          if-no-files-found: warn
+          compression-level: 6
+          retention-days: 30

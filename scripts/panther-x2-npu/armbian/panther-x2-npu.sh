@@ -27,17 +27,17 @@ function panther_x2_npu_input_file() {
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
-  local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
+  local extension_file build_script control_file framework_commit_file compiler_identity host_tools_identity
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
+  framework_commit_file="$(panther_x2_npu_input_file armbian-framework-commit)"
 
   [[ -s "$extension_file" ]] || exit_with_error "Panther X2 NPU extension copy is missing"
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
   [[ "${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
   [[ "${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
   [[ "${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
-  framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
@@ -58,7 +58,6 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   local input_digest
   input_digest="$(
     {
-      printf '%s\n' "framework_commit=${framework_commit}"
       printf '%s\n' "source_commit=${PANTHER_NPU_SOURCE_COMMIT}"
       printf '%s\n' "base_overlay_path=${PANTHER_NPU_BASE_OVERLAY_PATH}"
       printf '%s\n' "base_overlay_blob=${PANTHER_NPU_BASE_OVERLAY_BLOB}"
@@ -74,7 +73,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
       printf '%s\n' "compiler=${compiler_identity}"
       printf '%s\n' "host_tools=${host_tools_identity}"
-      sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
+      sha256sum "$extension_file" "$build_script" "$control_file" "$framework_commit_file" | cut -d' ' -f1
     } | sha256sum | cut -c1-16
   )"
 
@@ -90,12 +89,52 @@ function artifact_kernel_extra_packages__panther_x2_npu() {
   artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
 }
 
+function panther_x2_npu_verify_kernel_config() {
+  local config="${kernel_work_dir}/.config"
+  local auto_conf="${kernel_work_dir}/include/config/auto.conf"
+  local autoconf_h="${kernel_work_dir}/include/generated/autoconf.h"
+  local item symbol value macro
+  local required=(
+    "IOMMU_SUPPORT=y"
+    "OF_IOMMU=y"
+    "IOMMU_DMA=y"
+    "ROCKCHIP_IOMMU=y"
+    "PM_GENERIC_DOMAINS_OF=y"
+    "PM_OPP=y"
+    "PM_DEVFREQ=y"
+    "DMA_SHARED_BUFFER=y"
+    "DRM_GEM_SHMEM_HELPER=m"
+  )
+
+  [[ -s "$config" ]] || exit_with_error "Final kernel .config is missing"
+  [[ -s "$auto_conf" ]] || exit_with_error "Final Kbuild include/config/auto.conf is missing"
+  [[ -s "$autoconf_h" ]] || exit_with_error "Final Kbuild include/generated/autoconf.h is missing"
+  [[ -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Final kernel Module.symvers is missing"
+
+  for item in "${required[@]}"; do
+    symbol="${item%%=*}"
+    value="${item#*=}"
+    grep -Fxq "CONFIG_${symbol}=${value}" "$config" || exit_with_error "Final .config does not satisfy CONFIG_${symbol}=${value}"
+    grep -Fxq "CONFIG_${symbol}=${value}" "$auto_conf" || exit_with_error "Kbuild auto.conf does not satisfy CONFIG_${symbol}=${value}"
+    if [[ "$value" == "m" ]]; then
+      macro="#define CONFIG_${symbol}_MODULE 1"
+    else
+      macro="#define CONFIG_${symbol} 1"
+    fi
+    grep -Fxq "$macro" "$autoconf_h" || exit_with_error "Generated autoconf.h does not satisfy CONFIG_${symbol}=${value}"
+  done
+
+  declare -g PANTHER_NPU_CONFIG_SHA256="$(sha256sum "$config" | cut -d' ' -f1)"
+  declare -g PANTHER_NPU_AUTO_CONF_SHA256="$(sha256sum "$auto_conf" | cut -d' ' -f1)"
+  declare -g PANTHER_NPU_AUTOCONF_H_SHA256="$(sha256sum "$autoconf_h" | cut -d' ' -f1)"
+  declare -g PANTHER_NPU_SYMVERS_SHA256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
+}
+
 function pre_package_kernel_headers__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   [[ "${KERNEL_HAS_WORKING_HEADERS:-no}" == "yes" ]] || exit_with_error "NPU module packaging requires Armbian working kernel headers"
   [[ -n "${kernel_work_dir:-}" && -d "${kernel_work_dir}" ]] || exit_with_error "Same-build kernel_work_dir is unavailable"
-  [[ -s "${kernel_work_dir}/.config" ]] || exit_with_error "Same-build kernel .config is missing"
-  [[ -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build Module.symvers is missing"
+  panther_x2_npu_verify_kernel_config
   [[ -n "${ARCHITECTURE:-}" && -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "Armbian kernel architecture/toolchain identity is incomplete"
 
   local build_script
