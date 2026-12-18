@@ -6,7 +6,7 @@
 
 ## 当前基线
 
-当前实机基线已更新为 NB #44 / Linux 6.1.194，系统已写入 eMMC 并成功启动。NB 是独立的 Armbian-native workflow；既有 NA / 6.1.193 记录保留为历史验证资料，不与 NB 构建流程混用。
+当前实机基线已更新为 NB #44 / Linux 6.1.194，系统已写入 eMMC 并成功启动。NB 是独立的 Linux 6.1.y 基础软件包原生构建与验证目标；NC 在 NB 已验证能力之上集成 NPU。两者职责及执行顺序以 [权威执行控制计划](../../docs/00-project/EXECUTION-CONTROL-PLAN.md) 为准。既有 NA / 6.1.193 记录保留为历史验证资料。
 
 - 仓库：`njosd/panther-x2-armbian`
 - 当前主线：`main`
@@ -51,20 +51,20 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 温度 25°C CPU / 26.1°C GPU 是当时空闲观测值，不代表持续负载温度。当前证据和边界见 `docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md`。
 
-## NC 构建与交付规格（2026-12-14）
+## NC 构建与交付规格（以 2026-12-18 执行计划为准）
 
 - [NC：NB 扩展构建与三种交付形式](../../docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)。这是已确认的目标规格，尚不代表 workflow / NPU 包流程已实现。
 - NPU 选项默认关闭；关闭时保持 NB 原有构建行为。开启时可分离交付基础镜像和 NPU 功能包，或将两者封装为一个整合下载包；整合包内部仍保留两个独立产物。
-- NB workflow 已增加 `include_npu_support` 与 `npu_delivery_mode` 输入；目前 NPU 选项开启会在构建前安全停止，因为最终 NB `.config` / `Module.symvers` / ABI provenance 尚未从同一次 Armbian 构建导出并接入驱动包流程。该安全门用于防止误发与 NB ABI 不匹配的模块，不代表 NPU 包已可构建。
+- 当前 NB workflow 中的 NPU 选项/ fail-closed guard 属于过渡实现，不构成 NC 正式入口或完整交付。NC 应在自身统一入口中组织构建参数与 NPU 交付方式，并按 L1–L4 阶段复用成果。最终 ABI 材料必须来自对应的精确 Armbian Kernel 构建身份。
 - 不使用 `armbian-install` 将 TF 系统整体迁移到 eMMC；先在 SU08G 验证，再在获得明确授权后单独安装功能包。
 
 ## RGA / RKNPU 实施原则（2026-12-13）
 
 项目 C 的加速组件采用分层维护架构，详细权威计划见[《项目 C：实施架构与执行计划》](../../docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)。
 
-- **NB：** 唯一基础系统镜像主线，继续使用 Armbian-native workflow；目标是稳定后安装到 eMMC 长期运行。
+- **NB：** 独立完成 Linux 6.1.y 基础软件包的 Armbian 原生构建与打包验证，不承担 NPU 驱动集成。
 - **RGA：** 使用 NB 内核树原生 `CONFIG_VIDEO_ROCKCHIP_RGA=m` 模块，不引入额外厂商 RGA 源码或未经验证的 Overlay。当前已在 NB 准备脚本中加入配置和依赖断言，CI、模块包内容及实机功能仍待验收。
-- **RKNPU：** 与基础镜像分离，后续独立生成可安装/卸载/升级/回退的 Debian 驱动包；不另建完整内核构建系统，优先消费与 NB 精确匹配的源码、配置、`Module.symvers` 和构建 provenance。
+- **NC / RKNPU：** NC 在 NB 已验证的基础构建能力上集成 RKNPU 驱动、DTS/DTBO，并使用 Armbian 原生机制生成 Debian 包；按 L1–L4 分段验证，支持整体或分包交付。
 - **升级复用：** 驱动源码、补丁、构建脚本和打包规则可复用；编译好的模块包不能默认跨内核 ABI 复用。内核升级后需按新内核构建材料重新编译并验证。
 - **用户态分层：** RKNPU driver、RKNN Runtime、模型工具分别管理；驱动可加载不等于 RKNN 可执行，更不等于 Immich 已获得 NPU 加速。
 - **操作边界：** 不自动改 U-Boot、基础 DTB、时钟/电压/OPP/IOMMU，不在设备上安装/加载/卸载驱动，除非另行获得明确授权。
