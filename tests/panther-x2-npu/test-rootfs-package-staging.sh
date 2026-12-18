@@ -19,7 +19,8 @@ display_alert() {
 }
 
 bash -n "$EXTENSION"
-mkdir -p "$TMP/storage" "$TMP/rootfs" "$TMP/bin"
+mkdir -p "$TMP/storage" "$TMP/rootfs" "$TMP/bin" "$TMP/userpatches/panther-x2-npu"
+printf '#!/bin/sh\\necho runtime-helper-fixture\\n' > "$TMP/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
 printf 'same-build NPU package fixture\n' > "$TMP/storage/npu.deb"
 printf 'same-build kernel package fixture\n' > "$TMP/storage/kernel.deb"
 
@@ -71,6 +72,7 @@ declare -gA artifact_map_packages=(
 PANTHER_INCLUDE_NPU_SUPPORT=yes
 PANTHER_NPU_PACKAGE_ID=panther-x2-npu
 DEB_STORAGE="$TMP/storage"
+USERPATCHES_PATH="$TMP/userpatches"
 SDCARD="$TMP/rootfs"
 BRANCH=legacy
 LINUXFAMILY=rockchip64
@@ -79,6 +81,8 @@ post_post_debootstrap_tweaks__panther_x2_npu
 
 stage="$SDCARD/root/panther-x2-npu"
 [[ -s "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test195_arm64.deb" ]] || fail "staged package missing"
+[[ -x "$stage/acquire-rknn-runtime.sh" ]] || fail "Runtime acquisition helper missing or not executable"
+grep -Fq 'runtime-helper-fixture' "$stage/acquire-rknn-runtime.sh" || fail "Runtime helper content changed"
 cmp "$TMP/storage/npu.deb" "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test195_arm64.deb" || fail "staged package bytes changed"
 (
   cd "$stage"
