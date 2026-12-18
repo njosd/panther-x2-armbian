@@ -40,17 +40,34 @@ Panther X2 是一个统一主项目。系统平台与 NPU 驱动适配是同一�
 5. **状态分层记录**：源码审查、补丁应用、CI 编译、模块加载、NPU 推理、复位恢复和长期稳定性分别记录，不以某一层通过替代其他层。
 6. **跨仓库变更保持最小化**：只修改与当前问题直接相关的文件；不为了文档统一而批量重命名历史资料。
 
-## 5. 当前 NPU 驱动适配状态（2026-12-17）
+## 5. 当前 NPU 驱动适配状态（2026-12-18）
 
-- 当前专项：A3b IOMMU fail-closed 与 soft-reset recovery。
-- 驱动仓库 PR：[`njosd/rknpu-module#1`](https://github.com/njosd/rknpu-module/pull/1)。
-- 开发分支：`work/a3b-iommu-fail-closed-20261217`。
-- PR 状态：Draft / Open / 未合并。
-- 补丁包括 IOMMU 域状态检查与失败关闭、软复位期间域切换串行化、Job domain reference ownership 保护，以及同步 PC 模式错误码保留。
-- **CI：已通过一次 edge 构建**（run [49967415976](https://github.com/njosd/rknpu-module/actions/runs/49967415976)），成功编译并上传 `rknpu.ko`。该次实际使用 DietPi `7.3.8-edge-rockchip64` headers，不能代表 Panther X2 当前 `6.1.194` 基线兼容性。
-- 驱动专项审查记录：[A3b IOMMU fail-closed review](https://github.com/njosd/rknpu-module/blob/work/a3b-iommu-fail-closed-20261217/docs/development/a3b-iommu-fail-closed-review.md)。
-- 当前阶段：源码初审完成、edge 构建通过；目标内核基线编译和 Panther X2 实机运行时验证待完成。
-- 保持 Draft，不合并、不部署到实机，直至目标基线及后续审查完成。
+当前驱动仓库的三个堆叠 PR 已完成关系收敛，现只保留一个权威候选 PR：
+
+- **PR #1：已关闭（superseded）**。A3b IOMMU fail-closed / soft-reset / domain-reference 保护提交已完整包含在 PR #3 的祖先历史中。
+- **PR #2：已关闭（superseded）**。Panther legacy driver fixes migration（hrtimer/remove、DMA-BUF namespace、shared IRQ、GEM compatibility）已完整包含在 PR #3 的祖先历史中。
+- **PR #3：唯一保留的综合候选，Draft / Open / 未合并**。已将 base 从 PR #2 的分支调整为 `main`，head 为 `work/rknpu-a2b-a3-minimal-recovery-20261217`，head SHA `faa9d47198ca50170caea711e2f353ecc8ae69a8`。
+
+关系核对证据（GitHub compare）：
+- PR #1 head `1a5f5f096d0a4d5a5c5cdfed774c7f130126789f` 是 PR #3 的祖先；PR #3 相对该点增加 94 个提交，无分叉。
+- PR #2 head `3419553ca18188461dee9f4253729324d978d6e8` 是 PR #3 的祖先；PR #3 相对该点增加 73 个提交，无分叉。
+- PR #3 已重定向到 `main`。当前比较为 104 commits ahead / 3 behind；落后的 main 提交是此前核实过的 README-only 更新。GitHub 当前报告 mergeable=true。
+- PR #1、#2 关闭时均附有 superseded 说明；提交历史没有删除。不要重新打开或分别合并这两个 PR。
+
+PR #3 综合范围：
+1. A3b IOMMU fail-closed、软复位与 domain reference 保护；
+2. Panther legacy driver API/IRQ/GEM 兼容迁移；
+3. 单核 timeout、reset、IRQ、job 生命周期恢复；
+4. Panther X2 base-resource、默认启用 IOMMU、OPP/Devfreq 三层 DTBO 及有序构建验证。
+
+构建证据：
+- Panther NB #44 / Linux 6.1.194 驱动构建与 DTBO 验证：run `50075500590`，job `154381964080`。
+- 已验证模块编译/链接/modpost、模块元数据、AArch64 ELF，以及三层 DTBO 编译、叠加和结构断言。
+- 精确测试源码为 `8be8d4ad3885b0480a5aae4619392fff89230698`；PR #3 head 后续提交中有文档更新。该证据仍只覆盖 6.1.194 编译与静态结构，不是实机运行验证。
+
+**PR #3 暂不合并，继续保持 Draft。** 原因是其修改 reset、timeout、IRQ、job ownership 和 IOMMU 生命周期路径，目前缺少 Panther X2 实机的模块加载、NPU probe、IOMMU/DMA、Devfreq/SCMI、RKNN inference、timeout recovery 和 reset 验证。并且最终交付内核必须达到 6.1.195 或更高；当前 6.1.194 仅为历史编译基线。完成相应审查、最终内核基线 CI 和经授权的运行验证后，再决定是否转 Ready for review 并合并。
+
+当前 PR 入口：[rknpu-module PR #3](https://github.com/njosd/rknpu-module/pull/3)。PR #1、#2 仅作为已关闭的历史记录保留。
 
 ## 6. 统一验收原则
 
