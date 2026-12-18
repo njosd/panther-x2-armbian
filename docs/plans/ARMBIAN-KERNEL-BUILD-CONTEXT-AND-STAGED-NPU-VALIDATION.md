@@ -1334,3 +1334,69 @@ A practical next implementation experiment is now narrower:
 6. Do not run `fetch_sources_tools`, `build_host_tools`, U-Boot preparation, `compile_kernel()`, artifact packaging, or any rootfs/image hook.
 
 This experiment is not yet run. No CI workflow, Framework code, production extension, driver source, or Panther device has been modified as part of this audit.
+
+
+### 21.11 Corrected lifecycle timeline and exact NB configuration
+
+A further line-by-line review of the pinned `main-config.sh` and current NB workflow clarifies the exact ordering. The Extension Manager is initialized **inside** `do_main_configuration()`, but not at the beginning of that function:
+
+1. `config_source_board_file()` has already sourced `panther-x2.conf`; the board has already enabled `panther-x2-eth0` and, when requested, `panther-x2-npu`.
+2. `do_main_configuration()` enables the always-on `armbian-config`, `uboot-binman-fix-pkg-resources`, and `uboot-fix-pylibfdt-swig` extensions.
+3. It resolves `NETWORKING_STACK`. The current NB workflow does not pass this variable, and `BUILD_MINIMAL=no`, so the pinned Framework defaults it to `network-manager` and enables `net-network-manager` plus `net-chrony`.
+4. It sources the family configuration. For `BOARDFAMILY=rk35xx`, `rk35xx.conf` sources `rockchip64_common.inc`, which unconditionally enables `rkbin-tools`, and then `rockchip_vendor_common.inc`.
+5. It evaluates kernel CVE extension selection. The current Panther board resolves to vendor source `https://github.com/unifreq/linux-6.1.y.git`, so the mainline CVE extension is not selected by the vendor-source branch.
+6. It initializes the Extension Manager. At this point all extensions enabled by the board, main config, family, `ENABLE_EXTENSIONS`/`EXT`, and any recursive dependencies must already have been sourced.
+7. It calls `post_family_config` and branch-specific family hooks.
+8. Later in `do_main_configuration()`, it calls `user_config` and `extension_prepare_config`.
+9. `config_post_main()`, with `skip_kernel=no` as set by `prep_conf_main_minimal_ni` when `use_board=yes`, calls `late_family_config`, derives kernel paths/header support, then calls `extension_finish_config`.
+
+This corrects any reading that the Extension Manager is initialized only after all of `do_main_configuration()`: the manager is initialized partway through it, before post-family, user-config, and extension-prepare hooks.
+
+The current NB workflow invokes `./compile.sh build` directly on `ubuntu-24.04`; it does not invoke the Docker launcher. Thus Docker's `enable_extensions_with_hostdeps_builtin_and_user()` discovery path is not part of this workflow. The workflow also does not pass `EXT` or `ENABLE_EXTENSIONS`; these should nevertheless be captured in the runtime environment manifest rather than assumed empty.
+
+### 21.12 Kernel-stage extension profile: safe reduction candidate
+
+For a kernel-only staged invocation, the current workflow's `NETWORKING_STACK=network-manager` is an image-userspace choice, not a kernel source/patch/config input. A stage invocation can explicitly pass `NETWORKING_STACK=none` to avoid enabling `net-network-manager` and `net-chrony`, provided the runtime comparison confirms no Panther kernel context field or approved hook depends on those extensions.
+
+Other extensions are enabled earlier or unconditionally:
+- `panther-x2-eth0` is enabled by the board file before main configuration.
+- `armbian-config`, `uboot-binman-fix-pkg-resources`, and `uboot-fix-pylibfdt-swig` are enabled unconditionally by main configuration.
+- `rkbin-tools` is enabled unconditionally by the RK35xx family include.
+
+The family include's `rkbin-tools` extension supplies Rockchip host-tool/source hooks used by U-Boot paths; the Panther kernel-only S1/S2/S3 stages do not need to execute those hooks. The Panther board's `BOOT_SCENARIO=spl-blobs` and `RKBIN_DIR` still matter to a full image/U-Boot build, but do not imply that S1/S2/S3 should fetch rkbin or install its host tools.
+
+A first-stage implementation should therefore distinguish:
+- **Loaded for native board/family compatibility:** extensions that native config currently enables and whose top-level source is proven safe.
+- **Allowed to execute in kernel-stage mode:** only hooks explicitly approved for Resolve/S1/S2/S3.
+- **Forbidden during kernel-stage mode:** rootfs/image, networking package, U-Boot source/tool, kernel artifact identity and packaging hooks unless a later stage explicitly consumes them.
+
+Do not simply omit an extension whose enablement is hard-coded in board/family/main config. Either retain it but block unapproved hook execution through a small, explicit stage policy in the Panther adapter, or make a narrowly scoped Framework adapter change that skips only the known image-only enablement paths. The choice must be validated against the native full-build path, which must remain unchanged.
+
+### 21.13 Runtime trace capture: what the pinned manager actually exposes
+
+The Extension Manager provides more evidence than a plain log:
+- `extension_function_info`: functions defined by each sourced extension, with extension name, resolved file path and enabling stack trace.
+- `defined_hook_point_functions`: all hook implementations discovered when the manager is initialized.
+- `hook_point_function_trace_sources` and `hook_point_function_trace_lines`: implementations that were actually invoked, with Bash source and line traces.
+- `EXTENSION_MANAGER_TMP_DIR/hook_point_calls.txt`: hook points called, in order.
+- Per-hook `.orig.md`, `.compat`, `.exports`, and `.vars` files: call-site documentation and environment-name snapshots.
+
+Important lifecycle detail: the arrays are in-memory Bash associative arrays. The normal `run_after_build__999_finish_extension_manager` hook exposes them to `extension_metadata_ready`, after which the manager's temporary directory is cleaned. A configuration-only test that returns directly from `prep_conf_main_minimal_ni()` should not assume the normal post-build metadata callback will run. Its disposable wrapper must dump the arrays and trace files immediately after configuration preparation returns, before process exit or cleanup.
+
+The runtime harness should also capture the complete `extension_function_info` map. `hook_point_calls.txt` alone records hook-point names, not the extension files that defined them; the in-memory maps are needed to connect loaded files, defined functions, and actually executed functions.
+
+### 21.14 Revised confidence and next test boundary
+
+**Source-verified after this pass:**
+- Exact ordering of board, main-config, family, network-extension selection, manager initialization, post-family, user-config, extension-prepare, late-family and extension-finish phases.
+- Current NB workflow is direct-host `compile.sh build`, not Docker launcher.
+- Current NB workflow leaves networking stack at the Framework default, so network-manager and chrony are enabled in normal image mode.
+- The manager's in-memory and on-disk trace structures and their cleanup lifecycle.
+
+**Still not runtime-verified:**
+- Actual values of `EXT`/`ENABLE_EXTENSIONS` and all host environment inputs in the workflow runner.
+- Recursive extension dependency closure and actual sourced file list for this exact build.
+- All top-level source-time effects and actual Hook call trace under the Panther profile.
+- Whether setting `NETWORKING_STACK=none` changes any non-image context used by the kernel stages.
+
+**Next test:** use a disposable pinned Framework checkout and a temporary wrapper that calls the same native configuration functions with the NB inputs, but does not call `compile_kernel()`, any artifact acquisition command, U-Boot build/fetch hooks, rootfs preparation or image packaging. Dump the Extension Manager maps immediately after `prep_conf_main_minimal_ni()` returns. Run two profiles side-by-side: exact NB image configuration, and the candidate kernel-stage configuration with `NETWORKING_STACK=none`. Compare resolved kernel context fields and approved kernel-hook inventory. Instrument filesystem writes and outbound network attempts. This remains a local disposable research test; do not dispatch a GitHub Actions workflow or modify production code as part of it.
