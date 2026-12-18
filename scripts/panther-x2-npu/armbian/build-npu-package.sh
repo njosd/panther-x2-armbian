@@ -25,6 +25,7 @@ function panther_x2_npu_build_and_package() {
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is required to compile the NPU DT overlay"
   command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is required to validate the NPU overlay against the selected Panther X2 DTB"
   command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is required to verify the built module vermagic"
+  command -v readelf >/dev/null 2>&1 || exit_with_error "readelf is required to verify the built module architecture"
   command -v fdtget >/dev/null 2>&1 || exit_with_error "fdtget is required to verify the merged NPU device tree"
 
   if [[ ! -d "${npu_source_dir}/.git" ]]; then
@@ -58,6 +59,7 @@ function panther_x2_npu_build_and_package() {
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
 
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
+  readelf -h "${npu_source_dir}/rknpu.ko" | grep -Eq 'Machine:[[:space:]]+AArch64' || exit_with_error "RKNPU module is not an AArch64 ELF object"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu-overlay.dtbo" ]] || exit_with_error "RKNPU Base Resource overlay build did not produce its DTBO"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu-iommu-overlay.dtbo" ]] || exit_with_error "RKNPU IOMMU overlay build did not produce its DTBO"
   [[ -s "${npu_source_dir}/dts/rk3566-rknpu-opp-overlay.dtbo" ]] || exit_with_error "RKNPU OPP overlay build did not produce its DTBO"
