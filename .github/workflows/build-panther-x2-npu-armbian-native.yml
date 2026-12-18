@@ -279,13 +279,19 @@ jobs:
           }
           staged_npu_deb="${staged_npu_debs[0]}"
           staged_npu_dir="${staged_npu_dirs[0]}"
-          [[ "$(basename "$staged_npu_deb")" == "$(basename "$npu_package")" ]] || {
-            echo "::error::Staged NPU package filename mismatch"
+          staged_package_name="$(dpkg-deb -f "$staged_npu_deb" Package)"
+          staged_package_version="$(dpkg-deb -f "$staged_npu_deb" Version)"
+          staged_package_arch="$(dpkg-deb -f "$staged_npu_deb" Architecture)"
+          test "$staged_package_name" = "panther-x2-npu-legacy-rockchip64"
+          test "$staged_package_version" = "$image_version"
+          test "$staged_package_arch" = "arm64"
+          expected_staged_npu_filename="${staged_package_name}_${staged_package_version}_${staged_package_arch}.deb"
+          [[ "$(basename "$staged_npu_deb")" == "$expected_staged_npu_filename" ]] || {
+            echo "::error::Staged NPU package filename does not match its Debian control metadata"
             exit 1
           }
-          test "$(dpkg-deb -f "$staged_npu_deb" Package)" = "panther-x2-npu-legacy-rockchip64"
-          test "$(dpkg-deb -f "$staged_npu_deb" Version)" = "$image_version"
-          test "$(dpkg-deb -f "$staged_npu_deb" Architecture)" = "arm64"
+          # Armbian's reversioned output filename has an additional __<original-hash>
+          # suffix; compare package bytes, not the two intentionally different names.
           cmp "$npu_package" "$staged_npu_deb"
           (cd "$staged_npu_dir" && sha256sum -c SHA256SUMS)
           test -s "$staged_npu_dir/README.txt"
