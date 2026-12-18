@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 Armbian Hook 3：kernel_main_patching 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 的 patch reset/clean、BASE_GIT_REVISION、NB userpatches 路径及补丁优先级已静态核实；实际 patch apply 与最终 patch hash 未验证。下一步为 patch-input closure 清单。
+
 - [Panther X2 Armbian Hook 2：kernel_maybe_clean 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下仅在 CLEAN_LEVEL 包含 make-kernel 时对 kernel worktree 执行 git clean -xfdq；NB workflow 未显式传入该变量，NB/NC 实际值与触发状态未验证。未执行清理；下一项审查 kernel_main_patching。
 
 - [Panther X2 Armbian Hook 1：kernel_copy_extra_sources 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下 Panther 当前 extension 集合没有该 Hook 实现，故当前为 no-op；其后 kernel_maybe_clean / kernel_main_patching 会清理早期复制内容。SOURCE AUDIT PASS，实际 Hook 未执行；下一项审查 kernel_maybe_clean。
