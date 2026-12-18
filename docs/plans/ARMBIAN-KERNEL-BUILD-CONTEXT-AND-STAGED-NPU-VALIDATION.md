@@ -465,3 +465,141 @@ The current best-fit architecture is:
 - **Context manifest boundary:** configuration resolution exports intent and identity only. Actual source commit, applied patch set, final `.config`, compiler identity, `Module.symvers`, DTB/DTBO and package hashes are added only by the stage that produces or verifies them.
 
 The next audit should compare the native `configdump` JSON schema against the exact Panther context fields required by L2/L3/L4, and inspect the Panther extension's reachable `extension_prepare_config`, `late_family_config`, and `extension_finish_config` hooks for side effects. No workflow or driver changes are authorized by this research step.
+
+
+## 15. Config-dump coverage and Panther context manifest contract
+
+Audited the pinned Framework's `artifact_kernel_config_dump()`, config-dump command, and the current Panther board/NPU extension source.
+
+### 15.1 What native kernel artifact config-dump actually captures
+
+The native kernel artifact input map explicitly captures:
+
+- `LINUXFAMILY`
+- `LINUXCONFIG`
+- `ARMBIAN_KERNEL_DEB_NAME` (derived from family and branch)
+- `BRANCH`
+- `KERNEL_MAJOR_MINOR`
+- `KERNELSOURCE`
+- `KERNELBRANCH`
+- `KERNELPATCHDIR`
+- `ARCH`
+- `EXTRAWIFI` (with Framework default)
+- `KERNEL_CVE_PATCHES` (with Framework default)
+
+The generic config-dump command captures the variables that survive its `do_capturing_defs` wrapper and also derives wanted artifact names and each artifact's declared input-variable set. This is useful for native artifact identity and cache invalidation. It is not a ready-made complete Kbuild context: the kernel artifact input map is intentionally a subset of the full shell state.
+
+Notably absent from that explicit kernel input map are at least `ARCHITECTURE`, `KERNEL_COMPILER`, compiler executable/version, `LOCALVERSION`, `KERNEL_EXTRA_CFLAGS`, effective make environment, final generated `.config`, `Module.symvers`, prepared host tools, and the actual checked-out/patched source tree identity. Some of these may appear in the broad JSON variable capture depending on the loaded config and capture filters, but they are not guaranteed by the kernel artifact input contract and must not be treated as authoritative build outputs.
+
+### 15.2 Panther-specific board and extension facts
+
+The current Panther board config supplies, through its family hook:
+
+- fixed kernel series `6.1`;
+- source repository `https://github.com/unifreq/linux-6.1.y.git`;
+- immutable kernel commit via `PANTHER_KERNEL_COMMIT` / `KERNELBRANCH=commit:<sha>`;
+- `KERNEL_GIT_SHA1` pinned to that commit;
+- `LINUXFAMILY=rockchip64`;
+- `LINUXCONFIG=panther-x2-generic-6.1`;
+- `KERNELPATCHDIR=panther-x2-generic-6.1`;
+- `EXTRAWIFI=no`;
+- Panther X2 base DTB identity via `BOOT_FDT_FILE`.
+
+The NPU extension currently registers these relevant hooks:
+
+- `artifact_kernel_version_parts__panther_x2_npu`: adds a digest based on Framework commit, driver commit, three overlay blob identities/order, architecture, base DTB, compiler/tool identity and extension input files;
+- `artifact_kernel_extra_packages__panther_x2_npu`: registers the opt-in package ID;
+- `pre_package_kernel_headers__panther_x2_npu`: builds module/DTBO/package using the live same-build `kernel_work_dir`, final `.config`, and `Module.symvers`.
+
+The first two hooks participate in artifact identity/package mapping; the third is a packaging-time build hook and must never be run by context-only resolution. The extension's current input-digest hook also calls `git rev-parse`, `command -v`, and compiler/tool version commands; these are reads, but require the Framework checkout and selected host tools to exist. The header hook performs compilation, filesystem writes and Debian package creation and is explicitly forbidden in resolver mode.
+
+### 15.3 Context fields: native resolution vs stage-produced evidence
+
+The manifest is divided into three classes so configuration intent is never confused with completed build evidence.
+
+**A. Native-resolved configuration (context stage):**
+
+- Framework repository and exact commit;
+- board, board type, board family, Linux family, branch;
+- kernel series, source URL, source ref, pinned source commit (when board config provides it);
+- kernel config selector and patch directory selector;
+- target `ARCH` and Armbian `ARCHITECTURE`;
+- target base DTB path;
+- effective relevant feature switches, including `EXTRAWIFI`, NPU opt-in and DTB build mode;
+- Armbian kernel artifact input-variable map and native artifact name/package map;
+- resolved kernel worktree path *as a path intent only*.
+
+**B. Kernel preparation/build evidence (produced by the stage that performs it):**
+
+- actual source commit checked out;
+- source tree clean-state and applied patch inventory/digest;
+- final generated `.config` SHA256 after extension config hooks and `olddefconfig`;
+- `Module.symvers` SHA256 and size;
+- generated Kbuild host tools inventory/identity;
+- kernel release / UTS release;
+- compiler mode, executable path, full version, cross-prefix, LLVM selection and effective Kbuild flags;
+- Framework make environment and relevant reproducibility metadata;
+- source/output tree relationship (`-C source O=output` versus packaged headers as both source/output tree).
+
+**C. Later-stage artifacts and verification evidence:**
+
+- module source commit and input digest;
+- module build log, modpost completion evidence, module metadata, architecture, vermagic and SHA256;
+- Base DTB source/hash, each DTBO source/blob/hash, overlay order, merged DTB hash and structural/resource validation report;
+- Debian package name/version/architecture, exact resolved output path, package SHA256 and install/remove test report;
+- producer stage ID, context ID, artifact ID, input manifest hash, toolchain identity and output hashes.
+
+### 15.4 Proposed normalized manifest schema (Panther-owned)
+
+This is a contract proposal, not an existing Armbian schema or implemented file:
+
+```json
+{
+  "schema": "panther.kernel-build-context/v1",
+  "context_id": "<sha256-of-canonical-context-inputs>",
+  "framework": {
+    "repository": "https://github.com/armbian/build.git",
+    "commit": "<40-hex>"
+  },
+  "target": {
+    "board": "panther-x2",
+    "linux_family": "rockchip64",
+    "branch": "legacy",
+    "kernel_series": "6.1",
+    "arch": "arm64",
+    "architecture": "arm64",
+    "base_dtb": "rockchip/rk3566-panther-x2.dtb"
+  },
+  "kernel_source": {
+    "url": "https://github.com/unifreq/linux-6.1.y.git",
+    "ref": "commit:<40-hex>",
+    "expected_commit": "<40-hex>",
+    "config_selector": "panther-x2-generic-6.1",
+    "patch_selector": "panther-x2-generic-6.1"
+  },
+  "native_artifact": {
+    "name": "kernel-rockchip64-legacy",
+    "input_variables": {}
+  },
+  "features": {
+    "npu": true,
+    "extra_wifi": false
+  },
+  "evidence": {
+    "source_checkout": null,
+    "patch_digest": null,
+    "final_config_sha256": null,
+    "module_symvers_sha256": null,
+    "compiler": null,
+    "kernel_release": null
+  }
+}
+```
+
+The context ID must hash canonicalized configuration inputs plus pinned source identities and relevant Framework/extension implementation identities. It must not include nondeterministic timestamps, runner paths, or outputs that do not yet exist. Stage-produced evidence is attached in immutable stage manifests linked to the context ID; it must not retroactively change the context ID.
+
+### 15.5 Important correction to the proposed resolver design
+
+Native `artifact-config-dump-json` is a strong reference and can provide native artifact input semantics, but should not automatically be the production resolver command. Its config-dump path computes the complete image artifact matrix and invokes each artifact's config-dump logic, which is broader than the Panther kernel/NPU stage context. The next implementation design should reuse the native board/family configuration and kernel artifact input map, while exporting only the fields required by Panther's stage contract. It must not invoke `pre_package_kernel_headers` or other build/package hooks.
+
+No workflow, Framework, extension or driver code has been changed in this audit.
