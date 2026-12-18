@@ -1352,7 +1352,7 @@ A further line-by-line review of the pinned `main-config.sh` and current NB work
 
 This corrects any reading that the Extension Manager is initialized only after all of `do_main_configuration()`: the manager is initialized partway through it, before post-family, user-config, and extension-prepare hooks.
 
-The current NB workflow invokes `./compile.sh build` directly on `ubuntu-24.04`; it does not invoke the Docker launcher. Thus Docker's `enable_extensions_with_hostdeps_builtin_and_user()` discovery path is not part of this workflow. The workflow also does not pass `EXT` or `ENABLE_EXTENSIONS`; these should nevertheless be captured in the runtime environment manifest rather than assumed empty.
+The current NB workflow invokes `./compile.sh build` on `ubuntu-24.04`. The `build` command's pre-run redirects the actual build into Docker when the runner has usable Docker and the default Docker preference is active. Docker preparation also performs a separate host-side extension scan for `add_host_dependencies` and `host_dependencies_known`; see §21.21. The container-side Board/Family configuration and normal Extension Manager lifecycle are a distinct second context. The workflow does not explicitly pass `EXT` or `ENABLE_EXTENSIONS`; capture their effective values inside the container rather than assuming they are empty.
 
 ### 21.12 Kernel-stage extension profile: safe reduction candidate
 
