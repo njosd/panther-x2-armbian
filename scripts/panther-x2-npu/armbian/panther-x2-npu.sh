@@ -161,9 +161,11 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
   local source_deb="${DEB_STORAGE}/${relative_deb_path}"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
+  local runtime_helper="${USERPATCHES_PATH}/panther-x2-npu/acquire-rknn-runtime.sh"
   local package_name package_version package_arch image_version
 
   [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
+  [[ -s "${runtime_helper}" ]] || exit_with_error "Pinned RKNN Runtime acquisition helper is missing: ${runtime_helper}"
   command -v dpkg-deb >/dev/null 2>&1 || exit_with_error "dpkg-deb is required to validate the staged NPU package"
 
   package_name="$(dpkg-deb -f "${source_deb}" Package)"
@@ -179,6 +181,7 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
 
   install -d -m 0700 "${stage_dir}"
   install -m 0644 "${source_deb}" "${stage_dir}/${package_name}_${package_version}_${package_arch}.deb"
+  install -m 0755 "${runtime_helper}" "${stage_dir}/acquire-rknn-runtime.sh"
   (
     cd "${stage_dir}"
     sha256sum "${package_name}_${package_version}_${package_arch}.deb" > SHA256SUMS
@@ -202,8 +205,11 @@ Verify:
 Install only after review:
   sudo apt install ./${package_name}_${package_version}_${package_arch}.deb
 
-Runtime acquisition and first-inference instructions are separate; do not
-assume the proprietary RKNN Runtime is included in this package.
+The proprietary RKNN Runtime is NOT included. After reading and accepting the
+upstream license, acquire it on this device with:
+  sudo bash /root/panther-x2-npu/acquire-rknn-runtime.sh install
+Check or remove this helper-managed Runtime with the same script's status or
+uninstall command. No network access occurs until the license is accepted.
 EOF
   chmod 0644 "${stage_dir}/README.txt"
 
