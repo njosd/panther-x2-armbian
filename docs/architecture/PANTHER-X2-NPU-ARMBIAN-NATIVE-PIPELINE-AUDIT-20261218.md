@@ -427,3 +427,20 @@ Commits for this correction:
 - `621c1416`: add static regression assertions.
 
 **Validation status:** source-level Docker mount behavior has been verified against the pinned Armbian source. The new static Actions run has not yet completed. No full Armbian build has been dispatched; no kernel/module compilation, Debian package creation, image creation, or hardware operation has occurred. The next required result is the static validation workflow, including the staging fixture.
+
+
+### Framework provenance handoff static validation — PASS — 2026-12-18
+
+The first static run for the framework identity handoff (run `50291104462`, job `155121172827`) passed shell/integration checks but failed in the staging fixture because the fixture ran `git init` without creating a commit; the staging script correctly requires a resolvable checkout HEAD. This was a test-fixture defect, not a failure of the staging implementation.
+
+The fixture now creates an empty baseline commit before invoking the staging script. The subsequent static run passed:
+
+- Actions run #44: `50291161005`.
+- Job `static-validation`: SUCCESS (job ID `155121368434`).
+- NB isolation: PASS.
+- Shell syntax and Armbian integration contracts: PASS.
+- Regression assertion rejecting `git -C "$SRC" rev-parse HEAD`: PASS.
+- Extension staging fixture: PASS, including equality between the staged framework identity file and the fixture checkout's HEAD.
+- Workflow YAML parsing: PASS.
+
+**Gate A update:** the framework identity handoff correction now passes the static validation gate. This confirms the host staging logic and file contract, not a complete Dockerized Armbian build. The full build, final Kconfig resolution, RKNPU module compilation, Debian packaging, image acceptance and hardware validation remain unexecuted. PR #20 remains Draft/open; no full build was dispatched or authorized.
