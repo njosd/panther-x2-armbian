@@ -160,3 +160,29 @@ Earlier NA reports describe a custom raw-image packer, fixed SU08G geometry, fix
 Do not extend those custom assumptions into the Armbian-native design. Re-evaluate each hardware-specific value against the pinned Armbian source and Panther X2 evidence. A value may remain only when the source audit and hardware requirements justify it through Armbian's standard board/platform integration points.
 
 The existing NA workflow remains the migration starting point. Its reproducible inputs, source pinning, DTS selection, provenance, checksums and cache identity controls should be preserved where compatible with the native Armbian build pipeline.
+
+
+## 10. Security release floor — Dirty Wrap (CVE-2026-145930), 2026-12-18
+
+A newly disclosed kernel TLS (kTLS) local privilege-escalation vulnerability, CVE-2026-145930 ("Dirty Wrap"), has a public proof of concept. Upstream stable maintainers explicitly instructed users of the 6.1 series to upgrade. The upstream fixed release floors are:
+
+| Kernel line | Minimum fixed stable release | Delivery rule |
+|---|---:|---|
+| 6.1.y | **6.1.195** | Any Panther image/package delivered on the 6.1 line must be based on 6.1.195 or a later 6.1.y stable release, or carry an independently verified backport of the exact fix. |
+| 6.18.y | **6.18.68** | If the final product moves to 6.18, do not ship a pre-6.18.68 baseline; use 6.18.68 or a later stable release, or verify the exact backport. |
+
+This is a security acceptance floor, not an instruction to change the current working branch immediately. Keep the current 6.1.194 evidence intact as historical build evidence. If 6.1 remains the selected final line, add 6.1.195 as a required upgrade/validation step before release. If 6.18 becomes the final line, evaluate the matching 6.18 stable fix instead; upgrading 6.1.194 to 6.1.195 and then separately moving to 6.18 would be unnecessary unless the 6.1 branch is itself delivered.
+
+The vulnerability is in kTLS (net/tls), not in the Panther-specific RKNPU driver. The upstream fix is small, but the 6.1.195 stable release also contains the normal accumulated stable fixes. Do not assume Panther is unaffected merely because kTLS is not part of the intended product workload; confirm the final kernel config/module availability and still meet the fixed-release floor.
+
+Required validation when selecting 6.1.195:
+1. Pin the exact upstream stable tag/commit and record the Armbian/NB source commit derived from it.
+2. Rebase/apply Panther kernel and DTS changes onto that source with a minimal, reviewed diff.
+3. Rebuild the exact NB kernel headers, kernel image and DTBs; do not reuse 6.1.194 artifacts as if they represented 6.1.195.
+4. Rebuild the RKNPU module against the exact resulting headers, .config, and Module.symvers; preserve the current 6.1.194 build as a separate historical baseline.
+5. Run the existing boot/network/storage and NPU compile gates applicable to the selected image. Physical-device tests still require explicit authorization.
+6. Verify the final kernel actually boots at the fixed release and that the fix is present (upstream commit/backport identity); CI compilation alone is not sufficient.
+
+Do not apply the temporary tls module-blocking workaround as a substitute for the fixed kernel in the final product. It can disable kTLS-dependent workloads and is only an interim mitigation where a fixed kernel cannot yet be deployed.
+
+This requirement does not authorize device changes or deployment.
