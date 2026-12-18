@@ -431,3 +431,14 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 - **状态：SOURCE AUDIT PASS / ACTUAL HOOK EXECUTION NOT RUN。** 当前无需实现该 Hook；NPU/DTB 修改继续通过固定 patch 或明确的 post-patching extension 阶段处理。
 - 研究报告：`PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md` §10。
 - 下一项：静态审查 `kernel_maybe_clean` 的 CLEAN_LEVEL 取值来源、清理范围及对源码/快照的影响；在确认前不执行清理命令。
+
+
+## 20. Armbian Hook 2：kernel_maybe_clean（2026-12-18）
+
+- 固定 Framework 3f3849bf50bfadff94d0d488eb968bdaf970dc72 的实现：仅当 CLEAN_LEVEL 包含 make-kernel 时，在 ${SRC}/cache/sources/${LINUXSOURCEDIR} 执行 git clean -xfdq。
+- 命令只清理 kernel worktree 中的 untracked/ignored 文件和目录，不重置 tracked 修改；worktree 外的 SRC/output、git bundle cache 和独立源码快照 Artifact 不在其直接作用范围内。
+- NB workflow 未显式设置/传入 CLEAN_LEVEL；当前没有足够证据确定 Framework 最终默认值或 NB/NC runner 的实际值。实际值及分支执行状态均 NOT VERIFIED，不得猜测。
+- 后续 kernel_main_patching 另有 reset/clean，因此 Hook 1 的早期 tracked/untracked 复制内容仍不能作为持久输入。
+- **状态：SOURCE AUDIT PASS / ACTUAL CLEAN NOT RUN / NB-NC VALUE NOT VERIFIED。** 未运行清理命令、未编译内核、未操作实机。
+- 研究报告：PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md §11。
+- 下一项：审查 kernel_main_patching 的完整实现与 patch 顺序。
