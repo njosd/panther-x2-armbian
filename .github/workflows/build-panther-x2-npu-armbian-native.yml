@@ -215,8 +215,8 @@ jobs:
           uboot_itb_size="$(stat -c %s "$uboot_dir/u-boot.itb")"
           test "$idbloader_size" -gt 0
           test "$uboot_itb_size" -gt 0
-          dd if="$raw_image" of="$root_mount/idbloader.from-image" bs=1 skip=32768 count="$idbloader_size" status=none
-          dd if="$raw_image" of="$root_mount/u-boot.from-image" bs=1 skip=8388608 count="$uboot_itb_size" status=none
+          dd if="$raw_image" of="$root_mount/idbloader.from-image" bs=1M iflag=skip_bytes,count_bytes skip=32768 count="$idbloader_size" status=none
+          dd if="$raw_image" of="$root_mount/u-boot.from-image" bs=1M iflag=skip_bytes,count_bytes skip=8388608 count="$uboot_itb_size" status=none
           cmp "$uboot_dir/idbloader.img" "$root_mount/idbloader.from-image"
           cmp "$uboot_dir/u-boot.itb" "$root_mount/u-boot.from-image"
 
@@ -306,16 +306,18 @@ jobs:
           printf '%s\n' "$*" >> "$DEPMOD_CALL_LOG"
           EOF
           chmod 0755 "$lifecycle_bin/depmod"
-          export DEPMOD_CALL_LOG="$lifecycle_dir/depmod.log"
-          export PATH="$lifecycle_bin:$PATH"
-          sh "$lifecycle_control/postinst" configure
-          sh "$lifecycle_control/postrm" remove
-          sh "$lifecycle_control/postrm" purge
-          sh "$lifecycle_control/postrm" upgrade
-          test "$(wc -l < "$DEPMOD_CALL_LOG")" -eq 4
+          (
+            export DEPMOD_CALL_LOG="$lifecycle_dir/depmod.log"
+            export PATH="$lifecycle_bin:$PATH"
+            sh "$lifecycle_control/postinst" configure
+            sh "$lifecycle_control/postrm" remove
+            sh "$lifecycle_control/postrm" purge
+            sh "$lifecycle_control/postrm" upgrade
+          )
+          test "$(wc -l < "$lifecycle_dir/depmod.log")" -eq 4
           while IFS= read -r invocation; do
             [[ "$invocation" == "-a 6.1.195-legacy-rockchip64" ]]
-          done < "$DEPMOD_CALL_LOG"
+          done < "$lifecycle_dir/depmod.log"
           rm -rf "$lifecycle_dir"
 
           {
