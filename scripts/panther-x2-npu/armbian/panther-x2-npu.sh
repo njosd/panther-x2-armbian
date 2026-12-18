@@ -232,7 +232,9 @@ initialization, input submission, NPU execution and output retrieval, not
 classification accuracy or production workload performance.
 
 Model preparation is performed on a separate Linux x86_64 machine with
-RKNN Toolkit2 2.5.0 already installed and licensed:
+RKNN Toolkit2 2.5.0 already installed and licensed. Copy both
+prepare-mobilenetv2-int8.sh and convert-mobilenetv2-int8.py to that host in
+the same directory, then run:
   bash ./prepare-mobilenetv2-int8.sh
 Copy the generated .rknn model to this Panther X2, then run the smoke test.
 The included calibration images are synthetic and smoke-test-only; they are
