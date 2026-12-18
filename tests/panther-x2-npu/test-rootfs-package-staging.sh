@@ -25,6 +25,9 @@ printf '%s\n' '/* C smoke test fixture */' > "$TMP/userpatches/panther-x2-npu/rk
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$TMP/userpatches/panther-x2-npu/build-rknn-smoke-test.sh"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$TMP/userpatches/panther-x2-npu/run-rknn-smoke-test.sh"
 chmod 0755 "$TMP/userpatches/panther-x2-npu/build-rknn-smoke-test.sh" "$TMP/userpatches/panther-x2-npu/run-rknn-smoke-test.sh"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$TMP/userpatches/panther-x2-npu/prepare-mobilenetv2-int8.sh"
+printf '%s\n' '# model converter fixture' > "$TMP/userpatches/panther-x2-npu/convert-mobilenetv2-int8.py"
+chmod 0755 "$TMP/userpatches/panther-x2-npu/prepare-mobilenetv2-int8.sh"
 printf 'same-build NPU package fixture\n' > "$TMP/storage/npu.deb"
 printf 'same-build kernel package fixture\n' > "$TMP/storage/kernel.deb"
 
@@ -88,6 +91,7 @@ stage="$SDCARD/root/panther-x2-npu"
 [[ -x "$stage/acquire-rknn-runtime.sh" ]] || fail "Runtime acquisition helper missing or not executable"
 grep -Fq 'runtime-helper-fixture' "$stage/acquire-rknn-runtime.sh" || fail "Runtime helper content changed"
 [[ -s "$stage/rknn-api-smoke-test.c" && -x "$stage/build-rknn-smoke-test.sh" && -x "$stage/run-rknn-smoke-test.sh" ]] || fail "C API smoke-test assets missing"
+[[ -x "$stage/prepare-mobilenetv2-int8.sh" && -s "$stage/convert-mobilenetv2-int8.py" ]] || fail "MobileNetV2 model preparation assets missing"
 cmp "$TMP/storage/npu.deb" "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test195_arm64.deb" || fail "staged package bytes changed"
 (
   cd "$stage"
