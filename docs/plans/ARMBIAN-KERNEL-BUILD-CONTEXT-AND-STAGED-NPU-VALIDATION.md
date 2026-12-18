@@ -1020,3 +1020,17 @@ Do not silently call the existing full-build callback with fabricated partial gl
 Use a single early-registered `panther-kernel-stage` CLI command backed by a small Framework adapter patch. Reuse native initialization and native kernel subfunctions; do not use `compile_kernel()` as a stage dispatcher. Keep the existing full-build extension hook intact for ordinary Armbian builds, while staged L2/L3/L4 receive explicit input/output contracts.
 
 This conclusion is a source-level design review. The command, Framework patch, adapter, workflows and tests have not been implemented or executed.
+
+
+### 19.9 Framework adapter patch footprint: generated function library must be updated
+
+A follow-up check of the pinned Framework's `lib/single.sh` and `lib/library-functions.sh` found that `single.sh` sources the generated `library-functions.sh`, which statically sources the individual function files. A new `cli-panther-stage.sh` file will not become available merely by adding it to the repository.
+
+If the dedicated handler is implemented as a new file, the Framework patch must also regenerate/update `lib/library-functions.sh` using the pinned Framework's library-generation mechanism. The minimal patch footprint is therefore:
+- `lib/functions/cli/commands.sh`: register the command ID and handler;
+- `lib/functions/cli/cli-panther-stage.sh`: define the handler's pre-run/run functions;
+- `lib/library-functions.sh`: generated source inclusion for the new handler.
+
+To reduce the patch surface, another option is to define the two handler functions in an already-included CLI source file and change only that file plus `commands.sh`. Prefer the dedicated file plus generated index if the generator can reproduce it deterministically and the resulting diff remains small. This must be confirmed by running the pinned generator in a disposable checkout before implementation.
+
+The command's pre-run must remain lightweight and must not initialize a kernel artifact. The run handler executes after ordinary config files are sourced, so it can call the native board/family configuration preparation with the final parsed Panther parameters. This preserves Armbian's normal CLI parameter precedence while avoiding the artifact CLI's `initialize_artifact()` and `obtain_complete_artifact()` path.
