@@ -22,6 +22,7 @@ env:
   KERNEL_RELEASE: "6.1.194-legacy-rockchip64"
   ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
   HEADERS_RUN_ID: "49060568694"
+  HEADERS_RUN_SHA: "be87f88492eb06b6b86da23c0fd22c542b9144b8"
   HEADERS_ARTIFACT_ID: "16656840085"
   HEADERS_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs"
   HEADERS_ARTIFACT_SHA256: "40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461"
@@ -29,6 +30,7 @@ env:
   HEADERS_AUDIT_ARTIFACT_ID: "16656685525"
   HEADERS_AUDIT_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-audit-report"
   HEADERS_AUDIT_ARTIFACT_SHA256: "908eb2b95fca6a1d5004be1b70fa27af8fb138dedbdca6f5cde1bf9d2bc5bfdb"
+  HEADERS_MANIFEST_SHA256: "2b67abf7fbbfe3e460a9f61b1317a9b1981a3d3e4a77cf36f4419fd948130f87"
 
 jobs:
   l2:
@@ -49,6 +51,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$HEADERS_RUN_ID")"
+          test "$(jq -r '.status' <<< "$run")" = "completed"
+          test "$(jq -r '.conclusion' <<< "$run")" = "success"
+          test "$(jq -r '.head_sha' <<< "$run")" = "$HEADERS_RUN_SHA"
+          test "$(jq -r '.path' <<< "$run")" = ".github/workflows/build-panther-x2-nb.yml"
+
           artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$HEADERS_RUN_ID/artifacts?per_page=100")"
           verify_artifact() {
             local artifact_id="$1" artifact_name="$2" expected_digest="$3" row
@@ -91,6 +99,7 @@ jobs:
           grep -Fxq "Selected kernel version: $KERNEL_VERSION" "$manifest"
           grep -Fxq "Selected DTS: kernel_default" "$manifest"
           grep -Fxq "Selected U-Boot: jp_tvbox" "$manifest"
+          echo "$HEADERS_MANIFEST_SHA256  $manifest" | sha256sum --check -
           grep -Fq "$HEADERS_DEB_SHA256  output/debs/linux-headers-legacy-rockchip64_" "$manifest"
 
           mapfile -t header_debs < <(find downloaded-kernel-debs -type f \
