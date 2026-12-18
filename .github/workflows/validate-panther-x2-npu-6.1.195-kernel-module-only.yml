@@ -3,6 +3,13 @@ name: Panther X2 NPU — 6.1.195 kernel-only and RKNPU module validation
 run-name: Panther X2 NPU 6.1.195 kernel-only module validation
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml"
+      - "scripts/panther-x2-npu/**"
+      - "config/armbian/panther-x2.conf"
   workflow_dispatch:
 
 permissions:
