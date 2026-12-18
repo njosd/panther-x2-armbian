@@ -1,8 +1,10 @@
 # L2 validation — Armbian-native Kbuild integration decision
 
 Date: 2026-12-18  
-Status: **AUDIT COMPLETE / IMPLEMENTATION NOT YET STARTED**  
+Status: **SUPERSEDED — HISTORICAL RESEARCH ONLY**  
 Repository: `njosd/panther-x2-armbian`
+
+> **Superseded on 2026-12-18:** The active implementation is the standalone L2 workflow documented in `RKNPU-PR3-L2-STANDALONE-ARMBIAN-WORKFLOW-20261218.md`. The proposal below to integrate L2 into the NB workflow is retained only as historical research and must not guide current implementation. NB remains unchanged.
 
 ## 1. Scope and fixed acceptance target
 
