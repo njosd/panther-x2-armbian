@@ -140,4 +140,4 @@ The expected sequence is therefore:
 
 The full build workflow produces a matched delivery set: a native Armbian `.img.xz` image plus a separate matching NPU Debian extra package and native kernel Debian packages. The NPU package is intentionally not auto-installed into the image; after installing the package, the user may opt into the overlays through Armbian's `user_overlays=` setting. This preserves a safe default boot configuration and avoids silently enabling unverified NPU OPP/voltage settings.
 
-Current PR head at this checkpoint: `51819c9fbcd7789e65218c72647042df48aae852`.
+The current branch/PR head is available from the linked pull request; do not treat an earlier commit hash in this report as the live head.
