@@ -10,8 +10,9 @@ index 0000000..0000000 100644
  		["distccd"]="distccd"      # implemented in cli_distccd_pre_run and cli_distccd_run
  		["flash"]="flash"          # implemented in cli_flash_pre_run and cli_flash_run
  
-@@ -169,3 +171,81 @@ function armbian_register_commands() {
+@@ -168,4 +170,82 @@ function armbian_register_commands() {
  
+ 	# Keep a running array of config files needed for relaunch.
  	declare -g -a ARMBIAN_CLI_RELAUNCH_CONFIGS=()
  }
 +
