@@ -108,7 +108,8 @@ jobs:
             "$DTS_CHOICE" \
             "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/BUILD-MANIFEST.txt"
-          test "$PANTHER_KERNEL_VERSION" = "6.1.195"
+          test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"
+          test -n "${{ steps.prepare.outputs.kernel_source_commit }}"
 
       - name: Stage independent Panther X2 NPU Armbian extension
         shell: bash
