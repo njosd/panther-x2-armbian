@@ -1,0 +1,272 @@
+name: "RKNPU PR #3 L2 — reuse pinned NB #44 kernel artifact"
+
+run-name: "RKNPU PR #3 L2 artifact-reuse validation"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: rknpu-pr3-l2-artifact-reuse
+  cancel-in-progress: false
+
+env:
+  DRIVER_REPO: "https://github.com/njosd/rknpu-module.git"
+  DRIVER_COMMIT: "c8209d42f7d35ffda13980ac871acce70d01db3c"
+  KERNEL_REPO: "https://github.com/unifreq/linux-6.1.y.git"
+  KERNEL_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
+  KERNEL_VERSION: "6.1.194"
+  KERNEL_RELEASE: "6.1.194-legacy-rockchip64"
+  ARMBIAN_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+  HEADERS_RUN_ID: "49060568694"
+  HEADERS_ARTIFACT_ID: "16656840085"
+  HEADERS_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs"
+  HEADERS_ARTIFACT_SHA256: "40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461"
+  HEADERS_DEB_SHA256: "d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861"
+  HEADERS_AUDIT_ARTIFACT_ID: "16656685525"
+  HEADERS_AUDIT_ARTIFACT: "panther-x2-nb-6.1.194-kernel_default-jp_tvbox-audit-report"
+  HEADERS_AUDIT_ARTIFACT_SHA256: "908eb2b95fca6a1d5004be1b70fa27af8fb138dedbdca6f5cde1bf9d2bc5bfdb"
+
+jobs:
+  l2:
+    name: "Build exact PR #3 module against reused NB #44 headers"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Test the shared kernel-input exporter
+        shell: bash
+        run: bash tests/panther-x2-nb/test-export-kernel-build-inputs.sh
+
+      - name: Verify pinned NB #44 artifact identities
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$HEADERS_RUN_ID/artifacts?per_page=100")"
+          verify_artifact() {
+            local artifact_id="$1" artifact_name="$2" expected_digest="$3" row
+            row="$(jq -ce --arg id "$artifact_id" --arg name "$artifact_name" \
+              '.artifacts[] | select((.id | tostring) == $id and .name == $name)' <<< "$artifacts")"
+            test "$(jq -r '.expired' <<< "$row")" = "false"
+            test "$(jq -r '.digest' <<< "$row")" = "sha256:$expected_digest"
+          }
+          verify_artifact "$HEADERS_ARTIFACT_ID" "$HEADERS_ARTIFACT" "$HEADERS_ARTIFACT_SHA256"
+          verify_artifact "$HEADERS_AUDIT_ARTIFACT_ID" "$HEADERS_AUDIT_ARTIFACT" "$HEADERS_AUDIT_ARTIFACT_SHA256"
+
+      - name: Download the existing NB #44 kernel Debian artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.HEADERS_ARTIFACT }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.HEADERS_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded-kernel-debs
+
+      - name: Download the matching NB #44 build audit artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.HEADERS_AUDIT_ARTIFACT }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.HEADERS_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded-build-audit
+
+      - name: Verify source provenance and stage the exact headers package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          manifest="$(find downloaded-build-audit -type f -name BUILD-MANIFEST.txt -print -quit)"
+          test -n "$manifest"
+          grep -Fxq "Build result: SUCCESS" "$manifest"
+          grep -Fxq "Armbian commit: $ARMBIAN_COMMIT" "$manifest"
+          grep -Fxq "Kernel source repository: $KERNEL_REPO" "$manifest"
+          grep -Fxq "Kernel source commit: $KERNEL_COMMIT" "$manifest"
+          grep -Fxq "Selected kernel version: $KERNEL_VERSION" "$manifest"
+          grep -Fxq "Selected DTS: kernel_default" "$manifest"
+          grep -Fxq "Selected U-Boot: jp_tvbox" "$manifest"
+          grep -Fq "$HEADERS_DEB_SHA256  output/debs/linux-headers-legacy-rockchip64_" "$manifest"
+
+          mapfile -t header_debs < <(find downloaded-kernel-debs -type f \
+            -name 'linux-headers-legacy-rockchip64_*6.1.194*.deb' -print)
+          test "${#header_debs[@]}" -eq 1
+          echo "$HEADERS_DEB_SHA256  ${header_debs[0]}" | sha256sum --check -
+
+          mkdir -p nb-artifact/output/debs
+          install -m 0644 "${header_debs[0]}" \
+            nb-artifact/output/debs/$(basename "${header_debs[0]}")
+          sha256sum "$manifest" | tee headers-build-manifest.sha256
+
+      - name: Export and validate the shared Kbuild inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nb/export-kernel-build-inputs.sh \
+            "$GITHUB_WORKSPACE/nb-artifact" \
+            "$KERNEL_VERSION" \
+            "$KERNEL_COMMIT" \
+            "$ARMBIAN_COMMIT" \
+            "$GITHUB_WORKSPACE/l2-inputs" \
+            "$GITHUB_WORKSPACE/l2-inputs/headers-tree"
+
+          # The exporter derives these values from compile.h/.config and the
+          # package's kernel.release; they are not duplicated workflow inputs.
+          # shellcheck disable=SC1091
+          source l2-inputs/KBUILD-CONTEXT.env
+          test "$KBUILD_ARCH" = "arm64"
+          test "$KBUILD_LOCALVERSION" = "-legacy-rockchip64"
+          test "$KBUILD_COMPILER_VERSION" = "14.2.0"
+          {
+            echo "KBUILD_ARCH=$KBUILD_ARCH"
+            echo "KBUILD_CROSS_COMPILE=$KBUILD_CROSS_COMPILE"
+            echo "KBUILD_LOCALVERSION=$KBUILD_LOCALVERSION"
+            echo "KBUILD_LOCALVERSION_AUTO=$KBUILD_LOCALVERSION_AUTO"
+            echo "KBUILD_COMPILER_EXECUTABLE=$KBUILD_COMPILER_EXECUTABLE"
+            echo "KBUILD_COMPILER_VERSION=$KBUILD_COMPILER_VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Install the matching target compiler and Kbuild host tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison flex gcc-14-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu kmod libelf-dev libssl-dev \
+            make pahole python3
+          sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 \
+            /usr/local/bin/aarch64-linux-gnu-gcc
+          test "$(aarch64-linux-gnu-gcc -dumpfullversion)" = "$KBUILD_COMPILER_VERSION"
+          gcc --version | head -n 1
+          aarch64-linux-gnu-gcc --version | head -n 1
+
+      - name: Check out the exact kernel source for source-only Kbuild inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init linux-kernel-source
+          git -C linux-kernel-source remote add origin "$KERNEL_REPO"
+          git -C linux-kernel-source fetch --depth=1 origin "$KERNEL_COMMIT"
+          git -C linux-kernel-source checkout --detach FETCH_HEAD
+          KSRC="$GITHUB_WORKSPACE/linux-kernel-source"
+          KDIR="$GITHUB_WORKSPACE/l2-inputs/headers-tree"
+          test "$(git -C "$KSRC" rev-parse HEAD)" = "$KERNEL_COMMIT"
+          test -s "$KSRC/arch/arm64/tools/gen-cpucaps.awk"
+          test "$(cat "$KDIR/include/config/kernel.release")" = "$KERNEL_RELEASE"
+          test "$(make -s -C "$KSRC" O="$KDIR" \
+            ARCH="$KBUILD_ARCH" LOCALVERSION="$KBUILD_LOCALVERSION" \
+            LOCALVERSION_AUTO="$KBUILD_LOCALVERSION_AUTO" kernelrelease)" = "$KERNEL_RELEASE"
+          echo "KSRC=$KSRC" >> "$GITHUB_ENV"
+          echo "KDIR=$KDIR" >> "$GITHUB_ENV"
+
+      - name: Check out the exact RKNPU PR #3 source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git init rknpu-module
+          git -C rknpu-module remote add origin "$DRIVER_REPO"
+          git -C rknpu-module fetch --depth=1 origin "$DRIVER_COMMIT"
+          git -C rknpu-module checkout --detach FETCH_HEAD
+          test "$(git -C rknpu-module rev-parse HEAD)" = "$DRIVER_COMMIT"
+          test -z "$(git -C rknpu-module status --porcelain)"
+          git -C rknpu-module diff --check
+          echo "DRIVER_SOURCE_SHA=$DRIVER_COMMIT" >> "$GITHUB_ENV"
+
+      - name: Prepare only Kbuild host tools and compile the external module
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          exec > >(tee "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log") 2>&1
+          export ARCH="$KBUILD_ARCH"
+          export CROSS_COMPILE="$KBUILD_CROSS_COMPILE"
+          export LOCALVERSION="$KBUILD_LOCALVERSION"
+          export LOCALVERSION_AUTO="$KBUILD_LOCALVERSION_AUTO"
+          export HOSTCC=gcc
+
+          test "$(sed -n 's/^#define UTS_RELEASE "\(.*\)"/\1/p' \
+            "$KDIR/include/generated/utsrelease.h")" = "$KERNEL_RELEASE"
+          test "$(make -s -C "$KSRC" O="$KDIR" ARCH="$ARCH" \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            kernelrelease)" = "$KERNEL_RELEASE"
+
+          # This only prepares generated host tools in the disposable L2 copy
+          # of the NB #44 headers tree. It does not rebuild Image, in-tree
+          # modules, or any Kernel Debian package.
+          make -C "$KSRC" O="$KDIR" ARCH="$ARCH" \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
+
+          make -C "$KSRC" O="$KDIR" ARCH="$ARCH" \
+            LOCALVERSION="$LOCALVERSION" LOCALVERSION_AUTO="$LOCALVERSION_AUTO" \
+            CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" \
+            M="$GITHUB_WORKSPACE/rknpu-module" modules
+
+          test -s rknpu-module/rknpu.ko
+          if grep -E 'WARNING: modpost:|ERROR: modpost:' "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log"; then
+            echo "modpost emitted a warning or error."
+            exit 1
+          fi
+
+      - name: Verify module ABI and write auditable provenance
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          MODULE="$GITHUB_WORKSPACE/rknpu-module/rknpu.ko"
+          test "$(readelf -h "$MODULE" | awk -F: '/Class:/{gsub(/[[:space:]]/,"",$2); print $2}')" = "ELF64"
+          readelf -h "$MODULE" | grep -Fq 'AArch64'
+          test "$(modinfo -F name "$MODULE")" = "rknpu"
+          test "$(modinfo -F vermagic "$MODULE" | awk '{print $1}')" = "$KERNEL_RELEASE"
+
+          {
+            echo "result=PASS"
+            echo "driver_repository=$DRIVER_REPO"
+            echo "driver_commit=$DRIVER_COMMIT"
+            echo "kernel_repository=$KERNEL_REPO"
+            echo "kernel_commit=$KERNEL_COMMIT"
+            echo "kernel_release=$KERNEL_RELEASE"
+            echo "armbian_framework_commit=$ARMBIAN_COMMIT"
+            echo "headers_run_id=$HEADERS_RUN_ID"
+            echo "headers_artifact_id=$HEADERS_ARTIFACT_ID"
+            echo "headers_artifact_sha256=$HEADERS_ARTIFACT_SHA256"
+            echo "headers_deb_sha256=$HEADERS_DEB_SHA256"
+            echo "kbuild_arch=$KBUILD_ARCH"
+            echo "kbuild_cross_compile=$KBUILD_CROSS_COMPILE"
+            echo "kbuild_localversion=$KBUILD_LOCALVERSION"
+            echo "kernel_compiler=$KBUILD_COMPILER_EXECUTABLE $KBUILD_COMPILER_VERSION"
+            echo "host_compiler=$(gcc --version | head -n1)"
+            echo "module_vermagic=$(modinfo -F vermagic "$MODULE")"
+            echo "module_sha256=$(sha256sum "$MODULE" | awk '{print $1}')"
+            echo "config_sha256=$(sha256sum "$KDIR/.config" | awk '{print $1}')"
+            echo "module_symvers_sha256=$(sha256sum "$KDIR/Module.symvers" | awk '{print $1}')"
+            echo "modules_prepare=host-tools-only-on-disposable-headers-copy"
+            echo "kernel_image_rebuilt=false"
+            echo "kernel_debs_rebuilt=false"
+          } | tee rknpu-pr3-l2-build-report.txt
+
+          cp "$KDIR/.config" rknpu-pr3-l2-kernel.config
+          cp "$KDIR/Module.symvers" rknpu-pr3-l2-Module.symvers
+          cp l2-inputs/KBUILD-CONTEXT.env rknpu-pr3-l2-KBUILD-CONTEXT.env
+          cp l2-inputs/KERNEL-BUILD-INPUTS-MANIFEST.txt rknpu-pr3-l2-input-manifest.txt
+
+      - name: Upload L2 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rknpu-pr3-l2-nb44-artifact-reuse
+          path: |
+            rknpu-pr3-l2-build.log
+            rknpu-pr3-l2-build-report.txt
+            rknpu-pr3-l2-kernel.config
+            rknpu-pr3-l2-Module.symvers
+            rknpu-pr3-l2-KBUILD-CONTEXT.env
+            rknpu-pr3-l2-input-manifest.txt
+            headers-build-manifest.sha256
+            rknpu-module/rknpu.ko
+          if-no-files-found: warn
+          retention-days: 30
