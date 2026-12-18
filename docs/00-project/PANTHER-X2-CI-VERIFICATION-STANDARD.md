@@ -247,10 +247,11 @@ L2 的正式验收入口应调用实际 Armbian Extension hook，而不是单独
 |---|---|
 | 固定 Framework 的 Extension hook 与 `kernel_work_dir` 可用性 | 静态审查确认 |
 | Panther 现有 Extension 通过 Kbuild 使用同次 kernel worktree | 静态审查确认；当前 PR #3 HEAD 待验证 |
-| RKNPU 当前 PR #3 HEAD 的目标 6.1.194 L2 | 待验证 |
+| RKNPU 当前 PR #3 HEAD 的目标 6.1.194 L2 | Actions run [50218042355](https://github.com/njosd/panther-x2-armbian/actions/runs/50218042355) 运行中；结果待定 |
 | 三层 DTBO 对 NB #44 base DTB 的旧 SHA 验证 | 已有历史证据；不能替代当前 HEAD 的 L2/L3 |
-| 完整 Extension hook 对当前 PR #3 HEAD 的构建 | 待验证 |
-| Debian 包及隔离 dpkg install/remove | 旧 SHA 有历史测试；当前 HEAD 待验证 |
+| 完整 Extension hook 对当前 PR #3 HEAD 的构建 | 同一 native Armbian run 50218042355 运行中；结果待定 |
+| Debian NPU 包构建 | 同一 native Armbian run 50218042355 运行中；结果待定 |
+| Debian 包隔离 dpkg install/remove | 旧 SHA 有历史测试；当前 HEAD 待验证 |
 | Panther X2 实机运行 | 未执行，须另行授权 |
 
 在当前 PR #3 HEAD 的目标 L2 通过前，不得更新生产 driver pin、标记 PR Ready 或合并；也不得将旧 SHA 的包测试写成当前 HEAD 已通过。
