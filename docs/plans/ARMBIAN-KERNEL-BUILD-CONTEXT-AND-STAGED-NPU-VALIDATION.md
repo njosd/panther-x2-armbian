@@ -1594,3 +1594,18 @@ Corrected `research/armbian-extension-manager-trace-command.patch`:
 - retained the handler body unchanged.
 
 Re-ran an exact hunk comparison against Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`: both hunks now have matching declared/actual old and new line counts, and every context/removal line matches the pinned source. This is a deterministic source-context check, **not** an actual `git apply --check`; the latter and full-file `bash -n` remain pending. Updated patch commit: `3dffe2de15376f4d3f2fb0c1c2852ec25c8a8133`.
+
+
+### 21.28 Local full-file patch application and CLI registration checks
+
+Using the complete `commands.sh` content fetched from pinned Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` and the latest research patch (`3dffe2de15376f4d3f2fb0c1c2852ec25c8a8133`), a disposable local fixture was reconstructed and checked:
+
+- Base file line count: 171, matching the fetched pinned file.
+- `git apply --check research.patch`: **PASS**.
+- `git apply research.patch`: **PASS**.
+- `bash -n` on the base file: **PASS**.
+- `bash -n` on the patched full file: **PASS**.
+- Sourcing the patched file, calling `armbian_register_commands()`, and checking the new command-to-handler mapping plus both handler definitions: **PASS**.
+- Reverse-apply check also passed, confirming the patch can be cleanly removed from the fixture.
+
+This is now an actual `git apply` and full-file Bash parse check against a local reconstruction of the fetched pinned file, rather than only a hunk-context comparison. It is still not a runtime test of a complete Armbian checkout. The current execution environment has no Docker executable and does not contain the full pinned Framework tree, so the Extension Manager trace command itself has **not** been run. No production workflow, CI, device, driver, or system configuration was changed.
