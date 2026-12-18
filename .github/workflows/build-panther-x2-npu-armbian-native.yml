@@ -108,8 +108,17 @@ jobs:
             "$DTS_CHOICE" \
             "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/BUILD-MANIFEST.txt"
-          test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"
-          test -n "${{ steps.prepare.outputs.kernel_source_commit }}"
+      
+      - name: Verify resolved kernel source outputs
+        shell: bash
+        env:
+          RESOLVED_KERNEL_VERSION: ${{ steps.prepare.outputs.kernel_version }}
+          RESOLVED_KERNEL_COMMIT: ${{ steps.prepare.outputs.kernel_source_commit }}
+        run: |
+          set -Eeuo pipefail
+          test "$RESOLVED_KERNEL_VERSION" = "6.1.195"
+          test -n "$RESOLVED_KERNEL_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/panther-kernel-resolver/linux-6.1.y" rev-parse HEAD)" = "$RESOLVED_KERNEL_COMMIT"
 
       - name: Stage independent Panther X2 NPU Armbian extension
         shell: bash
