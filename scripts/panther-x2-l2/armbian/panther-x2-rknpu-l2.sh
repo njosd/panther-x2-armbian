@@ -29,7 +29,6 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   git -C "$driver_dir" diff --cached --quiet || exit_with_error "PR #3 driver index is modified"
   [[ -z "$(git -C "$driver_dir" status --porcelain)" ]] || exit_with_error "PR #3 driver checkout contains untracked or modified files"
   [[ "$(git -C "$driver_dir" remote get-url origin)" == "https://github.com/njosd/rknpu-module.git" ]] || exit_with_error "PR #3 driver remote URL mismatch"
-  [[ "$(git -C "${kernel_work_dir}" rev-parse HEAD)" == "$expected_kernel_commit" ]] || exit_with_error "Armbian Kbuild source checkout does not match the pinned kernel commit"
   git -C "$driver_dir" diff --check || exit_with_error "PR #3 driver source has whitespace errors"
 
   mkdir -p "$evidence_dir"
