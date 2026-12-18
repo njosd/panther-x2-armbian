@@ -342,3 +342,67 @@ The full integration run `50220640860` is no longer in progress; its final state
 6. Only after the design is reviewed, request authorization for workflow changes and a short, targeted validation run.
 
 The immediate acceptance criterion is that selecting L2 cannot enter the native kernel build/image/package path. The first test should prove this by asserting that no kernel image/build/install target is invoked, while a deliberately failing module build remains independently rerunnable.
+
+
+## 13. Native CLI initialization audit — pinned Framework
+
+Framework commit: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`.
+
+### 13.1 Native CLI parameter handling is reusable
+
+The pinned `compile.sh` does very little itself: it establishes `SRC`, sources `lib/single.sh`, initializes logging/traps, and calls `cli_entrypoint "$@"`. The CLI entrypoint:
+
+1. Captures the original argv.
+2. Registers native commands and handlers.
+3. Parses `KEY=VALUE` arguments separately from positional command/config arguments.
+4. Applies command-line values before config loading and reapplies them after config files, so CLI parameters override config defaults.
+5. Resolves the command and its pre-run hooks.
+6. Sources selected config files.
+7. Runs the selected command handler.
+
+This is the right native parameter transport and precedence model for Panther stages. Panther should add its stage parameters at the adapter/command layer and let Armbian continue to own argument parsing, config precedence, and board/family resolution. Do not create a parallel parser.
+
+### 13.2 A minimal configuration path exists, but it is not side-effect-free
+
+The kernel artifact adapter's native config-prep hook calls:
+
+`use_board="yes" prep_conf_main_minimal_ni`
+
+The minimal initializer performs, in order:
+
+- `config_early_init` (including process umask and configuration tracking setup);
+- optionally `check_basic_host` (skipped when `CONFIG_DEFS_ONLY=yes`);
+- board configuration sourcing when `use_board=yes`;
+- `config_pre_main`;
+- `do_main_configuration` (initializes extension manager and invokes extension preparation hooks);
+- `do_extra_configuration` (also runs extension preparation work);
+- `config_post_main` (runs extension finish hooks and calculates board/kernel-related derived values according to `skip_kernel`).
+
+This path is materially lighter than a kernel build: it does not itself call `compile_kernel()`, fetch the kernel source, apply kernel patches, generate the kernel `.config`, or invoke Kbuild. It is therefore a strong candidate for resolving board/family/source-selection metadata.
+
+However, it is not a pure read-only function. It sources board/family/user configuration and runs extension hooks. Those scripts can mutate the current shell and may perform arbitrary work. The adapter must audit the Panther-relevant hooks and guard against downloads, host package installation, source checkout, writes outside an isolated workspace, or build invocations. `CONFIG_DEFS_ONLY=yes` only suppresses the host sanity/dependency check in this path; it does not make arbitrary config/extension code side-effect-free.
+
+### 13.3 Important trap: the normal kernel artifact command continues into artifact acquisition
+
+The normal kernel artifact command sequence is:
+
+- `initialize_artifact(WHAT)` resolves the artifact handler and creates artifact functions;
+- `artifact_kernel_cli_adapter_pre_run()` requests basic host dependencies and may relaunch under Docker/sudo;
+- `artifact_kernel_cli_adapter_config_prep()` calls the minimal board configuration path;
+- `cli_artifact_run()` performs artifact setup and then calls `obtain_complete_artifact`.
+
+Even with `CONFIG_DEFS_ONLY=yes`, `cli_artifact_run()` still reaches `obtain_complete_artifact`; the flag suppresses ORAS setup and basic-host checks, not the artifact acquisition/build lifecycle. Therefore invoking the ordinary `kernel` artifact command is not an acceptable context-only entry point.
+
+### 13.4 Toolchain resolution boundary
+
+`kernel_determine_toolchain()` is called inside `compile_kernel()` after kernel source checkout, clean handling, and patch application, and before `kernel_config`. It checks target-vs-host architecture and resolves the compiler executable from `KERNEL_COMPILER` (`clang` or `${KERNEL_COMPILER}gcc`), then obtains its full version.
+
+The function itself is comparatively narrow, but its normal call site is too late in the full compile lifecycle for a lightweight resolver. A Panther adapter may reuse the same resolution semantics after native configuration has supplied `ARCH` and `KERNEL_COMPILER`, but should not call `compile_kernel()` just to reach it. It must separately account for cross-toolchain prefixes, compiler mode, executable path, and version.
+
+### 13.5 Current design decision
+
+Use the native `compile.sh` / `cli_entrypoint` parameter parser and the native minimal board/family configuration path as the initialization substrate. Add a Panther-specific context-export command/adapter that terminates after validated configuration resolution and emits a normalized, immutable context manifest.
+
+Do **not** use the normal kernel artifact command as the resolver, and do not treat `CONFIG_DEFS_ONLY=yes` as a global no-side-effects switch. Before implementing the adapter, inspect every extension hook reachable from the Panther board/family configuration and define an allowlist/denylist for resolver mode.
+
+The remaining source audit is to map command registration/custom handler extension points and trace the exact `config_post_main` derived-variable path for `skip_kernel`, then prototype the resolver only in an isolated CI workspace with assertions that no source checkout, patch application, Kconfig write, Kbuild target, package creation, or host package installation occurred.
