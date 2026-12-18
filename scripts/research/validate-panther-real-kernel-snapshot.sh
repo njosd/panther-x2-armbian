@@ -280,12 +280,12 @@ git -C "$kernel_work_dir" diff --cached --quiet
 [[ "$(git -C "$tree" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]]
 
 restored_dts_blob="$(git -C "$tree" rev-parse "$SOURCE_COMMIT:$DTS_PATH")"
-[[ "$restored_dts_blob" == "$DTS_BLOB" ]]
+[[ "$restored_dts_blob" == "$SNAPSHOT_DTS_BLOB" ]]
 restored_history_commit_count="$(git -C "$tree" rev-list --count "refs/heads/master")"
 [[ "$restored_history_commit_count" == "$SNAPSHOT_HISTORY_COMMIT_COUNT" ]]
 
 printf 'RESULT=REAL_SOURCE_S2_PASS\nSOURCE_COMMIT=%s\nKERNEL_VERSION=%s\nSHALLOW=%s\nPARTIAL_CLONE_FILTER=%s\nTARGET_BLOB_COUNT=%s\nARCHIVE_SHA256=%s\n' \
-  "$SOURCE_COMMIT" "$KERNEL_VERSION" "$SHALLOW" "$PARTIAL_CLONE_FILTER" \
+  "$SOURCE_COMMIT" "$EXPECTED_KERNEL_VERSION" "$SNAPSHOT_SHALLOW" "$SNAPSHOT_PARTIAL_CLONE_FILTER" \
   "$target_blob_count" "$actual_archive_sha256" > "$ARTIFACT_DIR/s2-result.env"
 
-echo "REAL_SOURCE_S2_PASS source=$SOURCE_URL commit=$SOURCE_COMMIT version=$KERNEL_VERSION shallow=$SHALLOW partial_filter=blob:none target_blobs=$target_blob_count archive_sha256=$actual_archive_sha256"
+echo "REAL_SOURCE_S2_PASS source=$SOURCE_URL commit=$SOURCE_COMMIT version=$EXPECTED_KERNEL_VERSION shallow=$SHALLOW partial_filter=blob:none target_blobs=$target_blob_count archive_sha256=$actual_archive_sha256"
