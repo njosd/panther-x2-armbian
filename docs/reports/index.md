@@ -16,7 +16,7 @@
 
 - [RKNPU P0 构建基线静态审计（2026-12-15）](2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：固定 RKNPU/NB kernel 源码身份、Panther config、现有兼容层及两条成功 CI；发现 patch 0003 与 workflow 内嵌修改双轨、构建流程和工具链尚未统一，P0 暂时阻塞。
 
-- [Panther X2 RK3566 RKNPU 故障修复实施计划（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：正式逐项修复计划，按 P0–P9 门禁推进 A1 IRQ 有效性、A2 同步 timeout job 生命周期、A3 soft reset 与失败回滚、A4 同步/NONBLOCK 清理统一，并在全部修复及隔离验证通过后执行 P9 全流程与压力测试。当前代码修复尚未开始，实机模块保持不动。
+- [Panther X2 RK3566 RKNPU 故障修复实施计划（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：历史驱动修复研究与 A1–A4 技术证据；当前实施阶段顺序服从 NB / NC 执行控制计划，独立 CI 仅作辅助验证。当前代码修复尚未开始，实机模块保持不动。
 
 - [Panther X2 RK3566 RKNPU 任务超时与 soft reset 源码路径审查（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-TIMEOUT-RESET-SOURCE-REVIEW-20261215.md)：实机模块 SHA256 与 CI 构建产物闭环对应。静态审查确认 IRQF_SHARED handler 在验证状态前设置 `irq_entry`，invalid-status 分支不清除；同步 timeout abort 可能因此保留悬空 job slot 并释放 job，构成条件性 UAF/调度阻塞风险。soft reset 不清理软件 job slot/todo-list/task count。历史 `/tmp` 日志已不可恢复，故历史是否触发仍未知；不为补日志复现故障。
 - [Panther X2 RK3566 RKNN Context 销毁与重建 B1 实机验证（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNN-CONTEXT-REBUILD-B1-20261215.md)：同进程 C1 完成推理并成功 destroy，随后 C2 重新 init、完成推理并成功 destroy；两轮均成功。测试使用 DRM NULL shim，单次 B1 成功不证明历史 timeout 根因已消失。
