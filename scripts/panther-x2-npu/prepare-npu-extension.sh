@@ -7,6 +7,11 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 [[ -d "$ARMBIAN_DIR/.git" ]] || { echo "Armbian source checkout is missing" >&2; exit 1; }
 board_config="$ARMBIAN_DIR/config/boards/panther-x2.conf"
+framework_commit="$(git -C "$ARMBIAN_DIR" rev-parse HEAD)"
+[[ "$framework_commit" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Unable to resolve the checked-out Armbian framework commit" >&2
+  exit 1
+}
 grep -q '__PANTHER_INCLUDE_NPU_SUPPORT__' "$board_config" || {
   echo "Panther X2 board config NPU selection placeholder is missing" >&2
   exit 1
@@ -20,6 +25,7 @@ case "$INCLUDE_NPU_SUPPORT" in
     control_src="$ROOT/scripts/panther-x2-npu/npu-package/control"
     extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-npu.sh"
     npu_input_dir="$ARMBIAN_DIR/userpatches/panther-x2-npu"
+    framework_commit_file="$npu_input_dir/armbian-framework-commit"
 
     for file in "$extension_src" "$builder_src" "$control_src"; do
       [[ -s "$file" ]] || { echo "Required NPU build input is missing: $file" >&2; exit 1; }
@@ -30,6 +36,8 @@ case "$INCLUDE_NPU_SUPPORT" in
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
+    printf '%s\\n' "$framework_commit" > "$framework_commit_file"
+    chmod 0644 "$framework_commit_file"
 
     grep -Fq 'enable_extension "panther-x2-npu"' "$board_config" || {
       echo "Panther X2 board config does not enable the NPU extension" >&2
@@ -60,7 +68,8 @@ grep -Fxq "PANTHER_INCLUDE_NPU_SUPPORT=\"$npu_value\"" "$board_config" || {
 }
 
 if [[ "$npu_value" == "yes" ]]; then
-  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" ]]
+  [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" && -s "$npu_input_dir/armbian-framework-commit" ]]
+  grep -Fxq "$framework_commit" "$npu_input_dir/armbian-framework-commit"
   echo "Prepared opt-in Panther X2 NPU extension and package inputs."
 else
   echo "NPU support disabled; Panther X2 base build path remains unchanged."
