@@ -209,3 +209,10 @@ The native build workflow now includes CI-only checks against the completed comp
 - If `fdtfile=` is explicitly set, verifies that the selected DTB exists in the image's boot DTB tree.
 
 The check uses temporary runner files and read-only loop/mount operations. It does not access Panther X2 hardware or alter the image. The first static Actions run after this workflow change must pass before the image-inspection logic is considered syntactically validated. Runtime behavior remains unverified until an authorized full build produces an image.
+
+
+### Debian maintainer-script lifecycle smoke test added — 2026-12-18
+
+The post-build package gate now extracts the generated NPU package control metadata and runs its actual `postinst` and `postrm` scripts through representative configure/remove/purge/upgrade arguments with a mocked `depmod` executable. It checks shell syntax and asserts that every invocation requests `depmod -a 6.1.195-legacy-rockchip64`.
+
+This is a maintainer-script contract smoke test only. It does not perform a real `dpkg` install/upgrade/remove/reinstall in a disposable root, resolve/install dependencies, or verify the kernel module database against a live kernel tree. Those remain separate runtime validation work.
