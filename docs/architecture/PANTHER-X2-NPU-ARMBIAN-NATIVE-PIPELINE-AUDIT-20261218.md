@@ -827,3 +827,64 @@ Only after explicit checklist approval, manually dispatch `.github/workflows/pac
 - Verified: all four source runs completed successfully where applicable; artifacts were unexpired at preflight; exact workflow input identities and expected package/DTB hashes are pinned in the existing packager.
 - Not yet verified: a newly assembled output image, its output SHA256, successful first boot from SU08G, NPU driver load, Runtime 2.5.0 inference.
 - Not performed: package workflow dispatch, image assembly, TF write, eMMC/SN64G access, or Panther X2 device operation.
+
+
+### RK3566 U-Boot raw-image offset verification — 2026-12-19
+
+A focused read-only audit of the exact Armbian framework commit pinned by the native workflow,
+`3f3849bf50bfadff94d0d488eb968bdaf970dc72`, closes the earlier uncertainty about the two
+raw-image offsets used by the final-image verifier.
+
+**Board and family selection**
+
+- The staged Panther board config selects `BOARDFAMILY="rk35xx"`, `BOOT_SOC="rk3566"`,
+  `BOOT_SOC_MKIMAGE="rk3568"`, and `BOOT_SCENARIO="spl-blobs"`.
+- In the pinned framework's `config/sources/families/rk35xx.conf`, the family sources
+  `config/sources/families/include/rockchip64_common.inc`.
+- The common include has an explicit `rk3566)` branch. It defaults to `spl-blobs`,
+  selects the RK3566 DDR blob, and sets `BOOT_SOC_MKIMAGE="rk3568"` because mkimage
+  does not recognize rk3566. The Panther board's explicit mkimage setting agrees with
+  this upstream branch.
+- For `spl-blobs`, `prepare_boot_configuration()` defines the standard output pair
+  `idbloader.img` and `u-boot.itb`. The Panther board's custom U-Boot extension
+  deliberately supplies a pinned prebuilt pair and marks `EXTENSION_BUILT_UBOOT=yes`;
+  Armbian skips source compilation but still packages the pair and the family-provided
+  `write_uboot_platform()` installer function.
+
+**Exact write locations**
+
+In `config/sources/families/include/rockchip64_common.inc`, the generic Rockchip64
+`write_uboot_platform()` handles the `idbloader.img + u-boot.itb` pair as follows:
+
+- `idbloader.img`: `dd ... seek=64` with the default 512-byte block size = 32,768 bytes
+  = 32 KiB.
+- `u-boot.itb`: `dd ... seek=16384` with the default 512-byte block size = 8,388,608 bytes
+  = 8 MiB.
+
+These are the exact byte offsets currently used by the Native workflow's read-only image
+verifier (`skip=32768` and `skip=8388608`). Its offset assumptions therefore match the
+pinned framework's actual RK3566 `spl-blobs` writer, rather than relying on a generic
+Rockchip convention.
+
+Armbian's `lib/functions/compilation/uboot.sh` also confirms that:
+- `build_custom_uboot` is called before normal U-Boot compilation;
+- `EXTENSION_BUILT_UBOOT=yes` skips normal compilation;
+- the package builder writes `write_uboot_platform()` and related helpers into
+  `/usr/lib/u-boot/platform_install.sh`;
+- the platform installer calls `write_uboot_platform` when performing an explicit
+  bootloader update. The native image path uses the same family-level writer to place
+  the bootloader in the raw image.
+
+**Conclusion and remaining boundary**
+
+- Verified by pinned framework source: RK3566 selects the `spl-blobs` path; the package
+  contains the prebuilt pair; the framework writer places the pair at 32 KiB and 8 MiB.
+- Verified by workflow source: the final-image verifier extracts those exact ranges from
+  the decompressed image and compares them byte-for-byte with the selected package payload.
+- Not verified: an actual full image build, the resulting package/image contents, successful
+  first boot, or Panther X2 hardware operation.
+- No code or device configuration was changed as part of this source audit. No workflow
+  was dispatched; SU08G, SN64G and eMMC remain untouched.
+
+This closes the U-Boot offset source-audit item only. It does not authorize or imply that
+the full native image build has run or that a flashable artifact has been delivered.
