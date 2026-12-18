@@ -186,7 +186,11 @@ do_status() {
     expected="$(sed -n "s/^SHA256: //p" "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n "$([[ "$name" == "librknnrt.so" ]] && echo 1p || echo 2p)")"
     [[ -n "$expected" && "$actual" == "$expected" ]] || die "Installed library hash differs from its manifest: $name"
   done
-  echo "RKNN Runtime v${VERSION}: installed; recorded SHA256 values match"
+  [[ -f "$PREFIX/include/rknn_api.h" && ! -L "$PREFIX/include/rknn_api.h" ]] || die "Installed RKNN API header is missing or is not a regular file"
+  actual="$(sha256sum "$PREFIX/include/rknn_api.h" | awk '{print $1}')"
+  expected="$(sed -n 's/^SHA256: //p' "$PREFIX/RUNTIME-MANIFEST.txt" | sed -n '3p')"
+  [[ -n "$expected" && "$actual" == "$expected" ]] || die "Installed RKNN API header hash differs from its manifest"
+  echo "RKNN Runtime v${VERSION}: libraries and API header match recorded SHA256 values"
   cat "$PREFIX/RUNTIME-MANIFEST.txt"
 }
 
