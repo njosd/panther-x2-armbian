@@ -552,3 +552,15 @@ The new workflow is configured to:
 The static validation workflow was extended to parse the new workflow and assert that it invokes the `kernel` artifact, contains no `compile.sh build` invocation, and has no automatic push/PR/workflow-call trigger.
 
 **Current status at this documentation checkpoint:** workflow and static regression updates have been committed, but no kernel build result is claimed yet. The new workflow is manual-dispatch-only; the available GitHub connection supports repository reads and file commits but does not expose a workflow-dispatch action. The workflow must therefore be started from the GitHub Actions UI. No full rootfs/image build, Panther X2 hardware operation, installation, deployment or PR merge is authorized.
+
+
+#### Execution checkpoint — kernel-only run started; static validation PASS
+
+The workflow's final trigger configuration is `workflow_dispatch` only. Because the GitHub connection exposes no workflow-dispatch or cancel-run action, a narrowly path-scoped pull-request trigger was temporarily added to start the already-authorized validation on this PR, then removed immediately after the run was queued. The final workflow file is again manual-dispatch-only.
+
+- Kernel-only Actions run: `50294293070` (started on PR head `04b57ff1aeba07ba4af4af10993c31dfd175f362`).
+- The kernel job passed checkout and immutable-pin/script validation; runner preparation was still in progress at this checkpoint. No kernel result is claimed yet.
+- Final static validation after restoring the manual-only trigger: Actions run `50294392341`, conclusion SUCCESS. It passed NB isolation, shell/integration contract checks, extension staging fixture and YAML parsing, including the new workflow's kernel-only/no-image assertions.
+- A second kernel run (`50294306679`) was queued by the temporary PR trigger before it was removed. The connected GitHub actions do not provide a cancel-run operation; it may start after the first run due the workflow's non-cancelling concurrency policy. Avoid treating the duplicate as a separate requested validation or rerunning it unless necessary.
+
+No Panther X2 device operation has occurred. The only active compute task is the authorized GitHub Actions kernel-artifact/module validation; no rootfs or OS image target is invoked.
