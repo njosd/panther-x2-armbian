@@ -24,6 +24,6 @@ download_line="$(grep -n 'curl --fail' "$HELPER" | cut -d: -f1)"
 
 # Runtime binaries must never be downloaded by CI or embedded in this repo.
 ! grep -R -nE 'curl .*librknn(rt|mrt)[.]so' "$ROOT/.github/workflows"
-! grep -R -nE 'librknn(rt|mrt)[.]so' "$ROOT/scripts/panther-x2-npu" --exclude='acquire-rknn-runtime.sh'
+[[ -z "$(find "$ROOT" -type f \( -name 'librknnrt.so' -o -name 'librknnmrt.so' \) -print -quit)" ]]
 
 echo "RKNN Runtime helper static contract passed"
