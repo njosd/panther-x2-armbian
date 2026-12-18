@@ -224,3 +224,15 @@ Armbian 会依据 artifact 版本决定是否复用缓存。固定版本 `artifa
 | NC 正式 workflow 与交付 | 尚未实现 |
 
 **下一步顺序：** extension 文件注入路径已经核实，无需再追查 Docker 环境变量传递。下一步只需收敛 NPU artifact 摘要的文件清单和版本字段，再确定单一 NPU extension 的三个 hook（`artifact_kernel_version_parts`、`artifact_kernel_extra_packages`、`pre_package_kernel_headers`）及最小参数接口。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
+
+
+## 9. NB kernel source snapshot transport research（2026-12-18）
+
+为后续 NPU L2 跨 Job 构建准备精确源码输入，新增独立研究记录：[Panther X2 Armbian 真实内核源码快照研究](../reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)。
+
+- **已验证（合成仓库）：** Run #50239003257 的 Full/Shallow S1 导出、Artifact 上传、独立 Job 下载/恢复及 Armbian 原生 checkout 全部通过。
+- **已建立、待运行（真实源码）：** 独立 workflow `.github/workflows/validate-panther-real-kernel-source-snapshot.yml`，固定 NB #44 的 `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb` 和 Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+- 真实源码实验复用 NB resolver 的完整历史 `blob:none` partial clone 形态，S1/S2 调用固定 Framework 的 `kernel_prepare_git()`；S2 关闭 promisor remote 外网回退，检查目标 commit 的全部文件 blob 在恢复对象库中可用。
+- 这不是 Armbian ORAS Full/Shallow gitball 的实际下载验证，也不是 kernel build。补丁、最终 `.config`、`Module.symvers`、headers、compiler identity 和 L2 package 尚未由本轮验证。
+- 生产 NB workflow、NB kernel pin、实机和现有服务均未修改。NPU L2 后续必须继续消费同一次 Armbian 构建的精确 headers / `Module.symvers`，不能用源码快照替代 ABI 构建材料。
+
