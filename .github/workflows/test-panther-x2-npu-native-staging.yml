@@ -59,9 +59,10 @@ jobs:
           bash -n scripts/panther-x2-npu/armbian/*.sh
           bash -n tests/panther-x2-npu/*.sh
           grep -Fq 'post_post_debootstrap_tweaks__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'DEB_STORAGE' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'artifact_map_debs_reversioned' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'artifact_map_debs' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'SRC}/output/npu-manifest' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'panther-x2-npu-same-build.deb' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'artifact_map_debs[' scripts/panther-x2-npu/armbian/build-npu-package.sh
+          grep -Fq 'Preserved same-build NPU package' scripts/panther-x2-npu/armbian/build-npu-package.sh
           grep -Fq 'staged_npu_debs=()' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'expected_staged_npu_filename=' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'cmp "$npu_package" "$staged_npu_deb"' .github/workflows/build-panther-x2-npu-armbian-native.yml
