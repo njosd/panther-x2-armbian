@@ -129,3 +129,39 @@ L2 只执行 RKNPU 外部模块编译、modpost、ELF、vermagic、符号依赖�
 
 结合 Run #50075500590 已对三层 DTBO、顺序组合和 NB #44 base DTB 结构做过验收，**L3 的源输入身份连续性已得到确认，可复用旧 Run 的 L3 证据**；仍须在正式验收记录中引用原 Run 和精确 DTS tree identity，不能把旧 driver module build 当作当前 HEAD 的 L2 证据。
 
+
+
+## 8. 实际解包 NB #44 Headers DEB：Kbuild 身份字段可自动读取
+
+已下载并校验来源为 Run #49060568694 的 Kernel Debian Artifact ZIP（Artifact ID `16656840085`，ZIP SHA-256 `40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461`），只在临时分析目录解包 Headers DEB，没有修改仓库或设备。
+
+实际 Headers DEB 核对结果：
+
+- Package：`linux-headers-legacy-rockchip64`
+- Architecture：`arm64`
+- Headers tree：`/usr/src/linux-headers-6.1.194-legacy-rockchip64`
+- `include/config/kernel.release`：`6.1.194-legacy-rockchip64`
+- `include/generated/compile.h`：
+  - `UTS_MACHINE="aarch64"`
+  - `LINUX_COMPILER="aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0, GNU ld ..."`
+- `.config`：
+  - `CONFIG_ARM64=y`
+  - `CONFIG_CC_VERSION_TEXT="aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0"`
+  - `CONFIG_GCC_VERSION=140200`
+  - `CONFIG_CLANG_VERSION=0`
+- `Module.symvers`、`.config`、生成头文件和 Kbuild Makefile 均存在。
+
+因此当前 NB #44 的 L2 Kbuild 参数无需再手工写死：
+
+| Kbuild 字段 | 自动来源 |
+|---|---|
+| `ARCH=arm64` | Headers DEB Architecture + `UTS_MACHINE` + `CONFIG_ARM64` |
+| `CROSS_COMPILE=aarch64-linux-gnu-` | `LINUX_COMPILER` / `CONFIG_CC_VERSION_TEXT` 中的编译器 executable |
+| Compiler identity/version | `compile.h` 与 `.config` |
+| `KERNEL_RELEASE` | `include/config/kernel.release` |
+| `LOCALVERSION` | Kernel source `kernelversion` 与上述 release 的差值；执行时由精确 source tree 自动计算并再次核验 |
+| `Module.symvers` / `.config` | 同一个 Headers DEB 内直接读取并计算 Hash |
+
+`HOSTCC` 可使用 Runner 原生 host compiler 默认值，不应作为用户输入。若 Headers 中无法解析出架构、编译器或 release，或 source tree 计算的 release 与 Headers 不一致，L2 应立即 fail-closed。
+
+这次实际解包关闭了“这些参数能否从 Armbian 原生 Headers 产物继承”的关键疑问。下一步可把解析逻辑写成有回归测试的 resolver，并让临时 PR #3 L2 harness 消费它；仍不需要重新构建 Kernel。
