@@ -913,3 +913,110 @@ The authoritative registry entry should record artifact ID, artifact digest, sou
 - Measure S2/S3 artifact sizes and transfer times before selecting retention and any durable external artifact store.
 
 No workflow, driver, Framework or extension code was changed in this audit.
+
+
+## 19. Re-entering Armbian's native lifecycle without invoking the full kernel build
+
+This audit compared the pinned Framework CLI lifecycle, kernel artifact command path, kernel native subfunctions, and the current Panther NPU extension. The goal is to identify a safe stage entrypoint, not to implement it in this change.
+
+### 19.1 Native initialization and configuration are reusable, but not a stage runner
+
+The normal entry sequence is:
+
+`compile.sh` → source `lib/single.sh` → `cli_entrypoint` → register commands → parse `NAME=value` parameters → command pre-run → source userpatches config files → command run.
+
+The command registry is populated before ordinary userpatches config files are sourced. The pinned Framework explicitly has a TODO for a super-early userpatches config hook that could register custom commands/interceptors. Therefore a normal Panther config file or Extension hook cannot register a new CLI command in the same invocation.
+
+The native `prep_conf_main_minimal_ni` path is reusable for resolving the board/family/extension configuration. It does not fetch kernel source, apply kernel patches, generate final `.config`, or compile the kernel. However, it does execute board/family code and extension prepare/finish hooks, so the stage adapter must use the same pinned repository/config inputs and treat these hooks as executable code, not as a pure data parser.
+
+### 19.2 Existing `kernel` / `kernel-config` commands are not independent stage entrypoints
+
+The native artifact CLI pre-run calls `initialize_artifact` and its adapter. The run path calls artifact configuration preparation and eventually `obtain_complete_artifact`.
+
+The `kernel-config` shortcut reaches the normal `compile_kernel()` path. It performs source acquisition, extra-source hooks, clean handling, patching, toolchain resolution and `kernel_config()`; it stops after config only when `KERNEL_CONFIGURE=yes` and the command is `kernel-config`. It is therefore a useful native stop point for a one-shot source→patch→config preparation, but not a way to run S1, S2 or S3 as independently restartable jobs. It also enters artifact initialization/version/cache logic, which is broader than a minimal stage context resolver.
+
+Similarly, `PATCH_ONLY=yes` is a valid stop after native patching, but it still follows the normal kernel artifact invocation and does not export/restore an immutable S2 artifact by itself.
+
+Do not treat `CONFIG_DEFS_ONLY=yes`, `configdump`, `artifact-config-dump-json`, or the ordinary `kernel` artifact command as a complete stage runner. Configdump is a useful native configuration export reference, while the ordinary kernel artifact lifecycle eventually builds/packages the full kernel.
+
+### 19.3 Native subfunctions can be reused if Panther supplies their required invocation context
+
+The native functions remain the implementation of Armbian semantics:
+
+- S1 uses the same bare-repository/fetch logic and `kernel_prepare_git()`.
+- S2 uses `kernel_copy_extra_sources`, `kernel_maybe_clean()` (with a controlled non-clean policy), and `kernel_main_patching()`.
+- S3 uses `kernel_determine_toolchain()` and `kernel_config()`, including the extension config hooks and `olddefconfig`.
+
+But these functions are not all self-contained. The normal `compile_kernel()` wrapper creates important invocation state such as `kernel_work_dir`, bare-repository/bundle paths, checked-out revision variables and the base revision timestamp. It then calls the subfunctions in a strict order. The stage adapter must reconstruct that minimal state explicitly, rather than calling `compile_kernel()` and trying to interrupt it later.
+
+The adapter must also preserve native destructive semantics deliberately:
+- S1 may fetch/checkout the exact source but must verify expected HEAD and worktree state.
+- S2 must start from the exact S1 snapshot because the patching tool resets to the base revision and removes untracked files.
+- S3 must start from the exact S2 snapshot and use the native config hooks/olddefconfig.
+- A restored S3 artifact must never be passed through source fetch, clean, patch or config initialization again.
+
+This is the key distinction between reusing native functions and re-entering the full native artifact lifecycle.
+
+### 19.4 Recommended command integration: one small early-registered Panther stage command
+
+The cleanest interface is a narrow Framework adapter patch:
+
+1. Add one command ID, for example `panther-kernel-stage`, to the static command registry in `lib/functions/cli/commands.sh`.
+2. Add a small handler that accepts the already-supported `NAME=value` parameters and dispatches only the requested stage/cutoff.
+3. The handler invokes native board/family configuration preparation, then calls the corresponding native kernel subfunctions through a Panther-owned wrapper that initializes their required local/global state.
+4. Keep stage orchestration, artifact export/import, manifest validation and resume decisions in Panther-owned scripts; keep source/patch/config semantics in Armbian native functions.
+5. Do not add a second kernel source/patch/config implementation, and do not call `compile_kernel()` from the stage handler.
+
+This is a small, reviewable Framework integration point and is preferable to abusing `kernel-config`, overriding `cli_artifact_run`, or relying on a config file to register a command too late. The new command can be proposed upstream or maintained as a small pinned Framework patch if upstream acceptance is not practical.
+
+An alternative is to add a Panther stage dispatch to an existing handler, but that couples stage behavior to an unrelated command and its pre-run artifact initialization. It is not recommended unless the Framework maintainers reject the small registry/handler extension.
+
+### 19.5 Proposed invocation contract
+
+Illustrative CLI:
+
+```bash
+./compile.sh panther-kernel-stage \
+  BOARD=panther-x2 BRANCH=legacy \
+  BUILD_STAGE=S2 BUILD_CUTOFF=S2 \
+  FRAMEWORK_REF=3f3849bf50bfadff94d0d488eb968bdaf970dc72 \
+  KERNEL_SOURCE_REF=<pinned-kernel-commit> \
+  INPUT_ARTIFACTS=<validated-stage-input-manifest> \
+  OUTPUT_ARTIFACTS=<stage-output-directory>
+```
+
+The command should validate:
+- allowed stage/cutoff combinations;
+- exact Framework and Panther adapter commits;
+- exact board config, family, source ref, patch set and extension inputs;
+- required parent artifact IDs and payload hashes;
+- clean stage work directory and no accidental reuse of mutable state;
+- that the requested operation cannot fall through into `kernel_prepare_build_and_package()`.
+
+The command should return a machine-readable stage result and exit non-zero on any missing/mismatched input. No package/image build is implied by S1-S3.
+
+### 19.6 S1/S2/S3 stage execution outline
+
+| Stage | Native operations | Panther wrapper responsibility | Stop condition |
+|---|---|---|---|
+| S1 Source | bare repo preparation + `kernel_prepare_git()` | initialize native paths; pin/verify checkout; export immutable source snapshot and manifest | source identity verified |
+| S2 Patch | extra-source hook + controlled clean + `kernel_main_patching()` | restore S1; reconstruct base revision vars; export patch inventory/tree identity | patch tree verified |
+| S3 Config | `kernel_determine_toolchain()` + `kernel_config()` | restore S2; supply final config/toolchain context; export config/Kbuild inputs | final .config and generated state verified |
+
+S3 must not invoke `kernel_prepare_build_and_package()`. L2/L3/L4 are separate consumers of S3 (or its derived headers package) and their own exact input artifacts.
+
+### 19.7 Existing Panther extension boundary
+
+The current NPU extension's `pre_package_kernel_headers__panther_x2_npu` hook is intentionally tied to the same-build `kernel_work_dir`, final `.config`, `Module.symvers` and DTB install staging path. It is a valid full native build/package integration hook, not a standalone stage entrypoint.
+
+The staged architecture should therefore keep two explicit modes:
+- **Native full-build packaging mode:** existing extension hook remains responsible for packaging from the live Framework build context.
+- **Staged validation mode:** Panther stage adapter restores verified S3/L2/L3 inputs and invokes the NPU module/DTBO/package recipes without entering the full kernel artifact build. Any packaging callback that requires `tmp_kernel_install_dirs` or other live full-build staging state must receive an explicit staged equivalent or be replaced by a dedicated L4 adapter.
+
+Do not silently call the existing full-build callback with fabricated partial globals. The callback's dependency contract must be made explicit before reusing its packaging subroutines.
+
+### 19.8 Decision
+
+Use a single early-registered `panther-kernel-stage` CLI command backed by a small Framework adapter patch. Reuse native initialization and native kernel subfunctions; do not use `compile_kernel()` as a stage dispatcher. Keep the existing full-build extension hook intact for ordinary Armbian builds, while staged L2/L3/L4 receive explicit input/output contracts.
+
+This conclusion is a source-level design review. The command, Framework patch, adapter, workflows and tests have not been implemented or executed.
