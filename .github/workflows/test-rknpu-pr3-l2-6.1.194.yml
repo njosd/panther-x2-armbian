@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update
-          sudo apt-get install -y             bc bison dpkg-dev flex gcc-14-aarch64-linux-gnu             libelf-dev libssl-dev make pahole python3
+          sudo apt-get install -y             bc bison dpkg-dev flex gcc-14-aarch64-linux-gnu             kmod libelf-dev libssl-dev make pahole python3
           sudo ln -sf /usr/bin/aarch64-linux-gnu-gcc-14 /usr/local/bin/aarch64-linux-gnu-gcc
           aarch64-linux-gnu-gcc --version
           gcc --version
