@@ -63,7 +63,7 @@ Use a pinned Armbian native rootfs extension hook (not post-build image mutation
 
 The image must retain the safe default boot configuration: do not auto-enable NPU overlays, do not change the active DTB, and do not silently load the driver during first boot.
 
-The image acceptance step must then verify, read-only:
+The image acceptance step must verify, read-only:
 - exactly one staged NPU .deb exists in the rootfs;
 - its package name, version and architecture match the separately uploaded .deb;
 - its SHA256 is byte-for-byte identical to the same-build package in `output/debs`;
@@ -77,7 +77,9 @@ The rootfs hook timing is now verified against the pinned Armbian framework sour
 - The existing Panther eth0 extension already uses this exact hook and writes into `${SDCARD}`, proving the extension pattern is already in this project.
 - The pinned `lib/functions/compilation/kernel-debs.sh` creates kernel and extra kernel packages during kernel packaging, before the rootfs/image stage. The current workflow expects the generated packages under `output/debs`.
 
-This establishes a suitable native rootfs staging point. The implementation must still fail closed unless exactly one same-build NPU .deb is found, verify its package identity/version/architecture and SHA256, copy it into `${SDCARD}/root/panther-x2-npu/`, and have the final image verifier compare the staged bytes against the separately uploaded package. Do not install the driver or enable DT overlays automatically.
+This establishes a suitable native rootfs staging point. The implementation is now present in `post_post_debootstrap_tweaks__panther_x2_npu` in `scripts/panther-x2-npu/armbian/panther-x2-npu.sh`: it resolves the exact NPU .deb through Armbian's `artifact_map_debs` and `PACKAGES_HASHED_STORAGE`, validates package name/architecture/version against the same-build kernel image package, stages the byte-identical .deb under `${SDCARD}/root/panther-x2-npu/`, and writes SHA256SUMS plus manual-install instructions. The driver is not installed and DT overlays are not enabled automatically.
+
+A focused fixture test now exists at `tests/panther-x2-npu/test-rootfs-package-staging.sh`; the static validation workflow invokes it and includes the test path in its PR path filter. This test has not yet executed in Actions: the GitHub integration available in this session can commit files but cannot dispatch workflows, and no check run is currently associated with the latest commit. Therefore the hook is implemented but not yet CI-validated. The full-image workflow's read-only verifier still needs a matching check that the staged .deb exists in the image and has the same SHA256 as the separately uploaded package.
 
 ## Delivery gap 2 — Runtime acquisition is known, but not implemented
 
@@ -140,7 +142,7 @@ For this work:
 |---|---|---|---|
 | G0 | Freeze 6.1.195 source tuple | Kernel, RKNPU and Armbian commits immutable | Partially passed; kernel-only evidence exists |
 | G1 | Native NPU package integration | Same-build module, ABI, DTBO and package checks | Kernel-only module/package evidence passed; full extension path not yet proven |
-| G2 | Rootfs package staging | Exact NPU .deb included in image via native hook | Not implemented |
+| G2 | Rootfs package staging | Exact NPU .deb included in image via native hook | Implemented; fixture/CI validation pending |
 | G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Not implemented |
 | G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | Not implemented |
 | G5 | Full native TF image build | One image and matching package set; all post-build checks pass | Not run |
@@ -149,11 +151,11 @@ For this work:
 
 ## Immediate next implementation sequence
 
-1. Validate the pinned Armbian rootfs extension hook timing and package-output path with source inspection; add a rootfs staging hook for the same-build NPU .deb.
-2. Extend the post-build read-only image verifier to prove the staged package is present and hash-identical to the uploaded package.
+1. Extend the full-image post-build read-only verifier to prove the staged package is present in the image and hash-identical to the separately uploaded package.
+2. Execute the new rootfs staging fixture and existing short static validation workflow; inspect all results before proceeding. No full-image workflow dispatch.
 3. Add the interactive, pinned Runtime acquisition/install/uninstall helper. Do not download the proprietary binary in CI.
 4. Add the minimal C API smoke-test harness and pin a redistributable Model Zoo v2.5.0 RK3566 INT8 model with its own license/hash record.
-5. Add static regression tests for all new scripts and workflow contracts. Run only the short static validation workflow.
+5. Add static regression tests for all new scripts and workflow contracts, then rerun short static validation.
 6. Re-audit the complete manifest and only then present the long full-image workflow for explicit dispatch approval.
 
 ## Safety and execution status
