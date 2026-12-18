@@ -130,8 +130,8 @@ jobs:
           test "$(dpkg-deb -f "${npu_debs[0]}" Architecture)" = "arm64"
 
           # Reject real OS image payloads, not an empty directory created by the framework.
-          if [[ -d output/images ]] && find output/images -type f \\
-            \( -iname '*.img' -o -iname '*.img.xz' -o -iname '*.img.gz' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' \) \\
+          if [[ -d output/images ]] && find output/images -type f \
+            \( -iname '*.img' -o -iname '*.img.xz' -o -iname '*.img.gz' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' \) \
             -print -quit | grep -q .; then
             echo "::error::Unexpected OS image payload found under output/images."
             exit 1
