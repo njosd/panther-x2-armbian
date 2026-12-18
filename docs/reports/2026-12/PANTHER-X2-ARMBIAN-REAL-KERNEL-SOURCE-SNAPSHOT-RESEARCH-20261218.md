@@ -248,3 +248,80 @@ Extension manager 的 `call_extension_method()` 仅在已经注册的同名 hook
 ### 11.5 下一项
 
 下一项审查 kernel_main_patching：固定 Python patching 实现、patch branch/base revision、patch 目录选择、reset/clean 的精确顺序及其对 Panther patch stack 的影响。继续不运行 patch apply、清理命令或内核编译。
+
+
+## 12. Armbian Hook 3：kernel_main_patching 静态审查（2026-12-18）
+
+### 12.1 固定 Framework 调用链
+
+固定 Framework commit：3f3849bf50bfadff94d0d488eb968bdaf970dc72。
+
+compile_kernel() 在 kernel_prepare_git 后记录 checked_out_revision 为 kernel_git_revision，随后经过 kernel_copy_extra_sources、kernel_maybe_clean，再调用 kernel_main_patching。kernel_main_patching 的顺序为：
+
+1. kernel_drivers_create_patches：生成/准备驱动补丁及其 hash。
+2. 调用 kernel_extra_create_patches extension hook：允许额外 stage 补丁；发生在 Python patching 之前。
+3. kernel_main_patching_python：以显式 env -i 环境调用 lib/tools/patching.py。
+4. PATCH_ONLY=yes 时返回；否则可继续 CREATE_PATCHES 交互流程。
+
+Python 参数由 Framework 明确传入：GIT_WORK_DIR=kernel_work_dir、BASE_GIT_REVISION=kernel_git_revision、BRANCH_FOR_PATCHES=kernel-${LINUXFAMILY}-${KERNEL_MAJOR_MINOR}、PATCH_DIRS_TO_APPLY=KERNELPATCHDIR、USERPATCHES_PATH、APPLY_PATCHES=yes。故 patch base 不是任意默认分支，而是本次 kernel_prepare_git 实际 checkout 的精确源码 commit。
+
+### 12.2 Reset / clean 的精确语义
+
+patching.py 在 APPLY_PATCHES=yes 时打开 GIT_WORK_DIR，解析 BASE_GIT_REVISION，然后调用 prepare_clean_git_tree_for_patching()：
+
+- 将 HEAD 临时指向 BASE_GIT_REVISION 并 reset index + working tree；tracked 修改全部回到该 commit。
+- 强制创建/重建 branch kernel-${LINUXFAMILY}-${KERNEL_MAJOR_MINOR}，再 reset index + working tree。
+- 遍历 repo.untracked_files 并逐个删除；该函数注释明确说明不删除 ignored 文件。
+- 随后才对收集到的补丁执行 apply。
+
+因此，Hook 1 的 tracked 修改会被 reset，untracked 文件会被删除；ignored 文件不会被该 Python 清理函数删除，但如果前置 kernel_maybe_clean 命中 make-kernel，仍可能已被 git clean -xfdq 删除。这个清理只作用于 GIT_WORK_DIR，不是整个 Armbian SRC。
+
+### 12.3 NB 的补丁目录与来源已从工作流/准备脚本核对
+
+当前 NB workflow 将项目 board config 复制到固定 Armbian checkout 的 config/boards/panther-x2.conf；prepare-armbian-build.sh 在 runner 上创建：
+
+- ${ARMBIAN_DIR}/userpatches/config/kernel/panther-x2-generic-6.1.config
+- ${ARMBIAN_DIR}/userpatches/kernel/panther-x2-generic-6.1/0001-disable-vendor-pcie-mhi.patch
+- 当选择 DTS A 时，另生成 0001-panther-x2-dts-a-version.patch
+
+Panther board config 的 post_family_config 将 KERNELPATCHDIR 设为 panther-x2-generic-6.1。Python patching 按 PATCH_DIRS_TO_APPLY 查找 core 与 userpatches 两类根目录；kernel patch 类型下分别对应 Armbian SRC/patch/kernel/... 和 SRC/userpatches/kernel/...。kernel 的 BOARD 参数在 Framework 调用中被注释未传，因此本次 patch directory 子层只包含 common，不选择 board_<name> 子目录。
+
+固定 NB 当前准备脚本只在 userpatches 路径生成上述 Panther 补丁；项目仓库根目录的 patches/kernel/0001-pcie-mhi-make-qca-nss-integration-explicit.patch 并未由该 NB prepare 脚本复制到 userpatches，也不应误认为它会自动参与 NB patch stack。
+
+### 12.4 补丁排序与覆盖规则
+
+固定 patching.py 的收集/排序规则：
+
+1. EXTRA_PATCH_FILES_FIRST（本次来自 kernel_drivers_create_patches）最先应用。
+2. common 目录中的 series.conf 补丁按 patch root 顺序读取，放在普通补丁之前。
+3. 普通补丁按文件名排序；core 根目录先于 user 根目录。同名普通补丁后出现的 userpatches 项覆盖 core 项；空的同名 user patch 可禁用低优先级 core patch。
+4. 当前 NB 未给 Python patching 传 BOARD，因此 board 专属 patch 子目录不参与。
+
+PATCHES_TO_GIT 默认为 no（除非 Framework 环境另行覆盖），所以正常 NB patch apply 不要求把每个补丁转成 Git commit；但补丁仍会实际应用到 worktree。实际执行结果必须以本次 patching log / patch summary 为准。
+
+### 12.5 重要边界与风险
+
+- kernel_main_patching_python 在应用补丁前无条件执行基线 reset/clean（因为 Framework 显式传 APPLY_PATCHES=yes），不是可选的“仅当工作树脏时才清理”。
+- patching 的 reset 会丢弃源码 checkout 后、补丁阶段前对 tracked 文件所做的临时修改；untracked 文件也会删除。需要保留的改动必须进入 patch stack，或在该阶段之后通过受控 Hook 生成。
+- ignored 文件在 Python helper 的 untracked 清理中保留，但不能据此依赖其长期存在：前置 make-kernel clean 可能移除它们；同时不应把 patch 输入藏在 ignored 工作树文件中。
+- NB prepare 脚本在 Armbian userpatches 下生成补丁文件，位于 kernel worktree 之外，不会被该 worktree reset/clean 删除。这是当前 Panther 补丁进入 patch stack 的可追溯入口。
+- 仍需在真实 NB build 的 patch log 中核对最终发现的补丁数、文件名、顺序、应用结果及最终 patch hash；本轮仅静态核对输入生成路径与 Framework 算法。
+
+### 12.6 验收状态
+
+| 项目 | 状态 |
+|---|---|
+| 固定 Framework 调用顺序与显式 Python 参数 | SOURCE AUDIT PASS |
+| BASE_GIT_REVISION 来源 | SOURCE AUDIT PASS：本次 checkout 的 kernel_git_revision |
+| reset / untracked / ignored 清理语义 | SOURCE AUDIT PASS |
+| NB KERNELPATCHDIR 与 userpatches 生成路径 | SOURCE AUDIT PASS |
+| patch root、common 子目录、排序/覆盖规则 | SOURCE AUDIT PASS |
+| Panther 补丁实际应用结果与最终 patch hash | NOT RUN |
+| NB/NC 实际 patch log 与补丁顺序 | NOT VERIFIED |
+| 内核编译、实机操作 | NOT RUN |
+
+**结论：** NB 当前明确把 Panther kernel patches 放在 Armbian SRC/userpatches/kernel/panther-x2-generic-6.1，由固定 Framework 的 kernel_main_patching_python 在精确 checkout commit 上 reset/clean 后统一应用。项目根目录 patches/kernel 下的文件不会自动加入该 NB patch stack。实际 patch apply 尚未执行，不能宣称补丁已通过。
+
+### 12.7 下一步
+
+前三个 pre-build hooks 的静态审查已完成。下一步先做一次 patch-input closure 清单：逐项核对 NB 当前生成的 config、vendor pcie_mhi patch、可选 DTS A patch、NPU extension/overlay 输入，以及哪些内容参与 artifact hash；清单审阅通过后再决定是否启动仅 patching 的真实 NB 验证。当前不启动内核编译。
