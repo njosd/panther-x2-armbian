@@ -504,3 +504,17 @@ The manual preflight was completed successfully against current PR head `92da171
 **Interpretation / boundary:** this closes the short source-resolution, generated *input-config*, extension-staging and provenance-upload preflight gate on the current PR head. It does not resolve the full-build tree's final `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, or `Module.symvers`; those checks run only after Armbian's native kernel build. No `compile.sh build`, kernel/module compilation, Debian package creation, image creation, package lifecycle test, or hardware operation was performed. This does not establish that RKNPU compiles or that RKNN inference/hardware acceleration works.
 
 **Next gate:** continue source-level review of the pinned RKNPU revision, kernel API compatibility, DTBO/merged-DTB contents and OPP values; then review the native build workflow and acceptance gates. Any full Armbian build remains a separate operation requiring explicit authorization. No Panther X2 hardware action is authorized by this preflight.
+
+### RKNPU source identity and 6.1.194-to-6.1.195 compatibility checkpoint — 2026-12-18
+
+A read-only identity check was completed before considering a module-only build:
+
+- The exact RKNPU source used by the successful Panther 6.1.194 native module/DTBO validation is PR #3 HEAD `c8209d42f7d35ffda13980ac871acce70d01db3c`. The PR #3 closeout record identifies Panther Actions run `50220640860`, kernel source `617de09a01778f2dd32faab2a3dc2630bded7eeb`, kernel release `6.1.194-legacy-rockchip64`, and pinned Armbian framework `3f3849bf50bfadff94d0d488eb968bdaf970dc72`. The run's overall conclusion is failure at the final report-write stage after the module/DTBO/package assertions; it is not represented as a clean all-green workflow run.
+- The current platform pin `30c0facabe8a7bd44dfa821bdc9b034c53b8483a` is the PR #3 merge commit. GitHub blob identities for all nine module source/header files checked (`rknpu_drv.c`, `rknpu_iommu.c`, `rknpu_job.c`, `rknpu_reset.c`, `rknpu_gem.c`, `rknpu_debugger.c`, and the three corresponding headers) are byte-identical between the tested PR HEAD and the merged pin. Therefore the merge operation did not introduce a new driver-source delta relative to the 6.1.194-tested candidate.
+- The prior successful build of commit `8be8d4ad3885b0480a5aae4619392fff89230698` is older evidence and is not substituted for the later current-HEAD run.
+- The 6.1.195 preflight separately resolved `unifreq/linux-6.1.y@13199b9faf2472900137cfd7384a8ad4c26c1293`, generated the input config, and staged the RKNPU source. It did not compile the module or produce final Kbuild configuration.
+
+**Compatibility conclusion:** the exact current driver source has strong target-line evidence from the Panther 6.1.194 build path, and the pinned merged source is identical to that tested candidate. However, Linux 6.1.195 compatibility is still **not verified**: no module build/modpost has yet been performed against the exact 6.1.195 kernel work tree, and no complete header/API delta audit has been completed. A patch-level kernel update makes compatibility plausible, not proven.
+
+**Next controlled gate:** a module-only build against the exact 6.1.195 kernel source/build tree, without image creation or hardware access, is the appropriate next executable validation. It must be a separate explicitly authorized operation; no such build was started in this checkpoint.
+
