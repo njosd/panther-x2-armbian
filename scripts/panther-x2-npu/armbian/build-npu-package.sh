@@ -135,6 +135,17 @@ function panther_x2_npu_build_and_package() {
   display_alert "Panther X2 RKNPU toolchain" "$npu_toolchain_version" "info"
 
   create_kernel_deb "${PANTHER_NPU_PACKAGE_NAME}" "${SRC}/cache/sources" panther_x2_npu_package_callback "${PANTHER_NPU_PACKAGE_ID}"
+
+  # Preserve the exact same-build package before Armbian's artifact reversion
+  # removes the hashed source .deb. Rootfs staging runs after that lifecycle.
+  local npu_package_relpath="${artifact_map_debs[${PANTHER_NPU_PACKAGE_ID}]}"
+  local npu_package_source="${PACKAGES_HASHED_STORAGE}/${npu_package_relpath}"
+  local npu_staging_dir="${SRC}/output/npu-manifest"
+  [[ -s "$npu_package_source" ]] || exit_with_error "Freshly built Panther X2 NPU package is missing before artifact reversion: $npu_package_source"
+  install -d -m 0700 "$npu_staging_dir"
+  install -m 0600 "$npu_package_source" "$npu_staging_dir/panther-x2-npu-same-build.deb"
+  display_alert "Preserved same-build NPU package for rootfs staging" "$npu_staging_dir/panther-x2-npu-same-build.deb" "info"
+
   cd "$npu_previous_pwd" || exit_with_error "Unable to restore working directory after NPU package creation"
 }
 
