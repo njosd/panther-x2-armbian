@@ -619,3 +619,35 @@ To register the workflow without merging PR #20 or triggering a build, a minimal
 - No PR merge, full rootfs/OS image build, hardware operation, installation or deployment is authorized or performed by this registration change.
 
 This registration change resolves the missing UI button. The actual kernel-only build remains a separate, user-initiated manual dispatch.
+
+
+### Kernel-only run #3 — verifier failure isolated and retention fix committed — 2026-12-18
+
+Actions run [50301811336](https://github.com/njosd/panther-x2-armbian/actions/runs/50301811336), job `155157462664`, completed after approximately 40 minutes with overall conclusion **FAILURE**. The failure is in the post-build evidence verifier, not the kernel or RKNPU compilation.
+
+**Verified successful build work:**
+- Exact Linux 6.1.195 source, pinned Armbian framework, and pinned RKNPU extension staging all passed.
+- Armbian kernel artifact build completed successfully. The log records `Kernel build finished` and `Docker run finished ... successful`.
+- The RKNPU external module completed module-specific MODPOST, `LD [M] .../rknpu.ko`, and BTF.
+- Armbian successfully created the NPU Debian package `panther-x2-npu-legacy-rockchip64` for arm64.
+- The build generated a kernel deb-tar artifact containing the package set.
+
+**Actual failure, established from the full job log and pinned framework source:**
+- The verifier expected exactly one NPU `.deb` still to exist under `output/packages-hashed/global/`.
+- Armbian's normal `artifact_reversion_for_deployment` lifecycle runs after the deb-tar is packed. In the pinned `lib/functions/artifacts/artifacts-reversion.sh`, `standard_artifact_reversion_for_deployment` deletes each original hashed `.deb` unless `KEEP_HASHED_DEB_ARTIFACTS=yes`.
+- The run log confirms this exact cleanup: the NPU `.deb` and kernel package `.deb` files were removed immediately after the deb-tar was created.
+- Consequently, the verifier printed `NPU Debian packages found: 0` and failed at its first package-count assertion (reported as verifier line 14). The later package extraction, ELF, vermagic, provenance, final config, Module.symvers and SHA256 checks did not run.
+- This is a lifecycle/retention assumption in the workflow verifier. It is not evidence of a kernel compile failure, RKNPU API incompatibility, missing module, or MODPOST failure.
+
+**Corrective change committed to the PR branch:**
+- Kernel-only workflow now passes the pinned Armbian CLI parameter `KEEP_HASHED_DEB_ARTIFACTS=yes` to `./compile.sh kernel`. The framework source confirms this variable is the exact guard controlling deletion of hashed package files; setting it preserves the original package artifacts for the verifier while retaining the kernel-only command boundary.
+- Static validation now asserts that this retention parameter remains present.
+- The workflow remains `workflow_dispatch` only. No PR trigger was added; no build was dispatched by this commit.
+
+PR branch commits:
+- `51d54299807070ad36e0b2f8e02661600ffc7c07` — preserve hashed kernel/NPU packages for evidence verification.
+- `e63a845380a8b9407673f092a7e6762040752897` — add static regression guard for the retention setting.
+
+**Evidence boundary:** kernel build, RKNPU module compilation/MODPOST, NPU package creation and package cleanup cause are verified. The actual packaged `rknpu.ko` has not yet passed independent extracted-package ELF/vermagic/provenance checks in this run because the package was removed before verification. No hardware module load, NPU runtime test, rootfs/OS image build, installation, deployment or PR merge occurred.
+
+**Next gate:** run the short static validation against the updated PR head, inspect its result, then request a new manual kernel-only run from the Actions UI. Do not rerun the old workflow revision or reintroduce PR triggers.
