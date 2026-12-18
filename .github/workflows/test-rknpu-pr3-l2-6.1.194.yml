@@ -24,6 +24,7 @@ jobs:
       KERNEL_RELEASE: 6.1.194-legacy-rockchip64
       HEADERS_RUN_ID: "49060568694"
       HEADERS_ARTIFACT: panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs
+      HEADERS_AUDIT_ARTIFACT: panther-x2-nb-6.1.194-kernel_default-jp_tvbox-audit-report
       HEADERS_DEB_SHA256: d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861
     steps:
       - name: Check out platform repository
@@ -37,6 +38,25 @@ jobs:
           run-id: ${{ env.HEADERS_RUN_ID }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: downloaded-kernel-debs
+
+      - name: Download the matching NB build provenance report
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.HEADERS_AUDIT_ARTIFACT }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.HEADERS_RUN_ID }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded-build-audit
+
+      - name: Verify kernel source provenance from the NB manifest
+        run: |
+          set -euxo pipefail
+          MANIFEST="$(find downloaded-build-audit -type f -name BUILD-MANIFEST.txt -print -quit)"
+          test -n "$MANIFEST"
+          grep -Fx "Kernel source repository: $KERNEL_REPO" "$MANIFEST"
+          grep -Fx "Kernel source commit: $KERNEL_COMMIT" "$MANIFEST"
+          grep -F "$HEADERS_DEB_SHA256  output/debs/linux-headers-legacy-rockchip64_" "$MANIFEST"
+          sha256sum "$MANIFEST" | tee headers-build-manifest.sha256
 
       - name: Install ARM64 module build dependencies
         run: |
@@ -140,6 +160,8 @@ jobs:
             rknpu-pr3-l2-kernel.config
             rknpu-pr3-l2-Module.symvers
             headers-inputs.sha256
+            headers-build-manifest.sha256
+            downloaded-build-audit/nb-manifest/BUILD-MANIFEST.txt
             rknpu-module/rknpu.ko
           if-no-files-found: warn
           retention-days: 30
