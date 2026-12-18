@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 NB Patch-input closure 与 Kernel Artifact Hash 核对（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：静态核对 kernel source/config/patch 与 NPU 自定义 N 段的输入覆盖，指出未来外部 DTB 必须纳入 SHA256；当前 NPU true 路径仍被 workflow guard 阻止，实际 hash/cache/package 未验证。
+
 - [Panther X2 Armbian Hook 3：kernel_main_patching 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 的 patch reset/clean、BASE_GIT_REVISION、NB userpatches 路径及补丁优先级已静态核实；实际 patch apply 与最终 patch hash 未验证。下一步为 patch-input closure 清单。
 
 - [Panther X2 Armbian Hook 2：kernel_maybe_clean 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下仅在 CLEAN_LEVEL 包含 make-kernel 时对 kernel worktree 执行 git clean -xfdq；NB workflow 未显式传入该变量，NB/NC 实际值与触发状态未验证。未执行清理；下一项审查 kernel_main_patching。
