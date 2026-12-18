@@ -262,7 +262,29 @@ This run is platform-integration evidence for NPU build/package creation, not a 
 
 No workflow was modified and no build was triggered during this audit.
 
-## 9. Framework version adapter policy
+## 9. Current PR #3 L2 workflow comparison
+
+The current main-branch workflow `.github/workflows/test-rknpu-pr3-l2-6.1.194.yml` (blob `dc61158ddeb6581b83c5f245ad193a2198f4f966`) was compared with the reconstructed historical successful recipe.
+
+### What it already gets right
+
+- Pins the current driver commit `c8209d42f7d35ffda13980ac871acce70d01db3c`, kernel source commit, NB headers run/artifact, exact headers package SHA-256, and expected release.
+- Verifies the NB build manifest's source repository/commit and the downloaded headers package checksum/architecture.
+- Verifies `.config`, `Module.symvers`, generated autoconf and kernel release files, then records config/symvers hashes.
+- Supplies the Armbian release suffix as `LOCALVERSION=-legacy-rockchip64`; this addresses the earlier vermagic/release mismatch.
+- Separates module build from full image build and uploads build evidence.
+
+### Differences still requiring resolution
+
+1. **Preparation entry point:** current workflow runs `make -C "$KDIR" ... modules_prepare`; the historical proven recipe checked out the exact source tree and ran top-level `make -C "$source_tree" O="$KDIR" ... prepare`. The headers package has source/build files but lacks prebuilt executable `fixdep` and `modpost`. The current path may generate them from packaged files, but equivalence to the source-tree/output-tree preparation path has not yet been demonstrated. Do not silently treat these as the same invocation.
+2. **External Kbuild entry:** current workflow runs `make -C "$KDIR" ... M=... modules`; historical run invoked the kernel top-level Makefile with `-C "$source_tree" O="$KDIR"`. The driver's current Makefile still exposes `all` as `make -C "$KDIR" M=... modules`, but that alone does not prove both kernel-tree entry points resolve identical source/output context.
+3. **ARM64 stack protector flags:** historical successful build explicitly passed `-mstack-protector-guard=sysreg`, `-mstack-protector-guard-reg=sp_el0`, and `-mstack-protector-guard-offset=1168` through `KCFLAGS`, and checked their presence in the verbose compiler log. The current workflow does not explicitly pass or assert these flags. Since the target config enables `CONFIG_STACKPROTECTOR_PER_TASK=y` and `CONFIG_CC_HAVE_STACKPROTECTOR_SYSREG=y`, the adapter must determine from actual Kbuild output whether the flags are injected automatically by this exact header/source layout. Until then, this is an unresolved ABI/compiler-context gap, not a proven build failure.
+4. **Compiler identity:** current workflow installs GCC 14 for the module and host GCC from Ubuntu. NB #44 package metadata does not state the kernel compiler version; historical log shows GCC 13.3.0 for the kernel and GCC 14.2.0 for the module. Current workflow records compiler versions but does not enforce an exact match. Apply the compiler policy defined above.
+5. **LOCALVERSION_AUTO:** historical recipe explicitly sets `LOCALVERSION_AUTO=n` both for release resolution and Kbuild. Current workflow supplies `LOCALVERSION` but does not explicitly set `LOCALVERSION_AUTO=n`. Its release assertion may still pass, but the adapter should preserve and verify the complete release-input tuple rather than assuming LOCALVERSION alone is sufficient.
+
+**Decision:** the current L2 workflow is closer after the LOCALVERSION correction, but is not yet demonstrated to be equivalent to the historical successful recipe. Do not call it a validated Framework adapter until the prepare/build entry points, stack-protector flags, compiler identity, and LOCALVERSION_AUTO behavior are resolved from the actual pinned Kbuild outputs.
+
+## 10. Framework version adapter policy
 
 Do not encode one permanent list of Armbian make variables in the L2/L3/L4 workflows.
 
@@ -278,7 +300,7 @@ Each adapter is keyed by the exact Framework commit or a verified compatible ver
 
 When the Framework changes, add or update an adapter and its tests. Do not silently reinterpret an older adapter against a new Framework revision.
 
-## 10. Current evidence and open items
+## 11. Current evidence and open items
 
 ### Verified by static source inspection
 
@@ -298,7 +320,7 @@ When the Framework changes, add or update an adapter and its tests. Do not silen
 - That L3 evidence from an earlier driver commit can be reused without checking the current overlay source blob hashes.
 - That the normalized context contract has been implemented in code or covered by CI tests.
 
-## 11. Immediate next work
+## 12. Immediate next work
 
 1. Finish read-only inspection of the historical successful L2 run and its exact commands/artifact contents.
 2. Inspect the current NB #44 headers artifact and prove its release, config, Module.symvers, and source provenance.
