@@ -564,3 +564,20 @@ The workflow's final trigger configuration is `workflow_dispatch` only. Because 
 - A second kernel run (`50294306679`) was queued by the temporary PR trigger before it was removed. The connected GitHub actions do not provide a cancel-run operation; it may start after the first run due the workflow's non-cancelling concurrency policy. Avoid treating the duplicate as a separate requested validation or rerunning it unless necessary.
 
 No Panther X2 device operation has occurred. The only active compute task is the authorized GitHub Actions kernel-artifact/module validation; no rootfs or OS image target is invoked.
+
+
+#### Execution result and evidence-gate repair — 2026-12-18
+
+Kernel-only Actions run [50294293070](https://github.com/njosd/panther-x2-armbian/actions/runs/50294293070) completed its kernel artifact build and NPU package hook, but the post-build evidence-verification step failed. The job log establishes:
+
+- Linux 6.1.195 kernel build and kernel Debian artifact packaging completed.
+- The pinned RKNPU external module compiled against the same kernel work tree. The log contains its `CC [M]`, `LD [M]`, module-specific `MODPOST .../panther-x2-rknpu-module/Module.symvers`, `LD [M] .../rknpu.ko`, and BTF steps.
+- The NPU Debian package was successfully created as `panther-x2-npu-legacy-rockchip64` for `arm64`; the build log shows it under `output/packages-hashed/global/`.
+- The verifier failed at its first incorrect filesystem assumption, `test -d output/debs`: the pinned Armbian framework emits packages to `output/packages-hashed/global/`. The workflow had not reached the subsequent image-directory or module/provenance/config-copy checks. Therefore the image-directory assertion was not the cause of this run's failure.
+- Artifact upload was skipped because it depended on successful verification. It now runs with `if: always()` and warns on missing files so logs and available package artifacts are retained after a verification failure.
+
+The verifier now uses the confirmed package directory, resolves the module path from the extracted Debian package, checks for actual OS-image payloads rather than an empty directory, explicitly verifies the module-specific MODPOST record, and reports the failing line. Static regression checks guard the path and artifact-retention contracts.
+
+**Evidence boundary:** 6.1.195 RKNPU compilation and module-specific MODPOST are verified PASS from the build log; package creation is verified PASS. Final extracted-package ABI/provenance/config evidence and its SHA256 bundle remain pending a successful verification rerun. Module loading and NPU runtime operation on Panther X2 are unverified. No rootfs/OS image, device operation, installation, deployment or PR merge was performed.
+
+The corrected workflow remains manual-dispatch-only. The GitHub connection does not expose a workflow-dispatch action, so a new kernel-only run must be started manually from the Actions UI after this commit; do not re-enable PR triggers to launch it.
