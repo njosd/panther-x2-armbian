@@ -81,12 +81,18 @@ NB #44 使用 Armbian 原生构建生命周期、Ubuntu Noble 24.04 用户空间
 
 ## 项目 C 当前任务顺序
 
-1. **NB RGA 验收：** 完成当前 NB CI，确认 RGA 配置解析、模块构建、进入最终 Armbian 模块 Debian 包及镜像校验；随后再安排只读实机核查。\n2. **RKNPU 独立包准备：** 审计官方/移植版驱动兼容性，设计消费 NB 精确内核构建材料的独立 Debian 包生成流程；不把驱动并入基础镜像。\n3. **NB #42 只读硬件枚举：** 在当前 6.1.194 eMMC 系统上一次性核实 CPU、NPU 设备树/驱动/设备节点、MMC/USB、板载网卡驱动与协商速率，以及 `wlan0` 的 sysfs 归属；不重复已经通过的启动、DHCP、根分区和内存识别检查。
-4. **NPU/RKNN 能力评估：** 区分设备树节点、驱动绑定、设备节点、RKNN Runtime 和实际模型执行；不把其中任一层的存在等同于 Immich 可加速。
-5. **Immich 资源与部署评估：** Docker 基础环境已完成并记录；基于当前 4GB RAM、64GB TF 数据盘和未来外置 SSD 规划，评估 Immich 服务组合、数据库/媒体目录、模型处理及局域网临时算力协作。尚不部署应用。
-6. **存储、备份与恢复架构：** 评估 eMMC、TF、外部存储和 iMac 数据访问，形成独立备份、校验、恢复演练及回滚方案。
-7. **局域网临时算力协作：** 评估首次批量导入和高负载任务由其他局域网机器协助的可行性，Panther X2 保持长期常驻服务角色。
-8. **采购决策：** 在硬件、软件和存储评估完成前不急于购买新主机或存储设备。
+构建与驱动集成严格遵循 [NB / NC 执行控制计划](../../docs/00-project/EXECUTION-CONTROL-PLAN.md)，不以本 README 中的旧任务顺序覆盖该计划：
+
+1. **NB 基础软件包基线：** 完成 Linux 6.1.y 的 Armbian 原生 Kernel / Headers / DTB / Modules Debian 构建与打包验证，固化构建身份、ABI 材料和 provenance。
+2. **NC-L1：** 审查并锁定 NPU 驱动源码、补丁、三层 DTBO、Extension、包控制文件、工具链和 Hash。
+3. **NC-L2：** 使用 NB 对应构建身份的精确 Kbuild / Headers / Module.symvers 编译 RKNPU 模块并完成 modpost、ELF、vermagic 验证。
+4. **NC-L3：** 验证 Panther X2 DTS/DTBO 顺序、资源关系和 Armbian Extension 集成。
+5. **NC-L4：** 使用 Armbian 原生机制生成并验收 Debian 包，完成 separate / bundle 交付；整体封装不重新构建上游阶段。
+6. **实机验收：** 仅在对应软件层通过并取得明确授权后执行。
+
+各阶段复用前阶段已验证产物。输入未变化时不重复执行；输入变化时只使受影响阶段及其下游失效。
+
+Immich、存储、备份恢复、局域网临时算力和采购评估属于项目 C 的平台应用与运行阶段，按照片中心总体路线另行推进，不得插入或改变 NB / NC 构建阶段顺序。
 
 ## 强制约束
 
