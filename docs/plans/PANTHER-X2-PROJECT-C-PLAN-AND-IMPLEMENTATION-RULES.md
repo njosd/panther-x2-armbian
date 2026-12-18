@@ -127,6 +127,15 @@ No unresolved, hardware-relevant difference may be silently normalized during mi
 8. **Controlled hardware validation:** only after explicit user authorization, test TF/USB boot, installation to eMMC, independent eMMC boot and native update behavior. No device write or system change is authorized by this plan itself.
 
 ## 7. Scope and safety constraints
+## 7.1 每轮工作的强制执行规则
+
+- **每次开始新的任务或继续实施前，先重新阅读本实施计划及当前任务直接相关的专项规则/状态文档**，确认当前目标、已完成事项、禁止事项、依赖关系和验收边界；不得仅凭聊天上下文或旧记忆直接执行。
+- **优先使用上游/框架原生入口和标准流程。** 能通过 Armbian、Linux Kbuild 或其他已采用框架的原生目标完成的工作，必须先使用原生方法；不得为了绕过原生流程而直接调用内部子 Makefile、手工拼接变量、模拟初始化步骤或另造构建路径。
+- 采用替代方法前，必须先从当前固定版本源码和实际日志证明原生入口确实不适用，并说明替代方法的必要性及影响范围；不得仅因原生方法暂时报错就绕行。
+- 对 Linux 内核构建，优先通过顶层 Kbuild 目标（例如适用时的 `prepare`、`modules_prepare`）完成初始化和 host helper 生成。不得将直接调用 `scripts/Makefile.build` 等内部实现作为默认方案。
+- 本轮已验证：针对当前精确内核源码，顶层 `make ... prepare` 能按 Kbuild 原生依赖关系生成 `scripts/basic/fixdep` 和 `scripts/mod/modpost`；后续同类工作应复用这一原生路径，不再重复尝试已证明不可靠的内部 Makefile 绕行方式。
+- 修改前先读取目标文件的当前内容和 blob SHA，核对目标段落后再做最小修改；完成后记录提交和验证证据。不得覆盖未审阅的文件内容。
+
 
 - Project C is an architecture, source-integration and controlled validation project, not permission for deployment.
 - Do not install software, write TF/eMMC, change bootloader environment, alter device configuration, kernel or drivers, or start a physical-device test without explicit authorization.
