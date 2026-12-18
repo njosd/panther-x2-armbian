@@ -324,7 +324,7 @@ P0 静态接口研究已足以确定 NC 打包边界，A1–A4 补丁研究/制�
 
 本修复计划的 P0 及后续发布门禁必须服从 NC 目标架构：
 
-1. **NC 是唯一正式入口。** 用户不需要先单独运行 NB 再运行 NC；NB 的成熟 Armbian-native 构建逻辑作为 NC 内部基础能力复用。
+1. **当前权威分工（2026-12-18）：** NB 是独立的 Linux 6.1.y 基础软件包原生构建与验证目标；NC 在 NB 已验证能力之上集成 RKNPU。NC 复用 NB 的构建能力，但 NB 不是 NC 内部阶段。
 2. **系统构建只走标准 Armbian 生命周期。** Panther X2 board config、kernel/DTS patches、rootfs、kernel packages、image、manifest 和 checksums 由固定版本 Armbian Build Framework 原生流程统一生成。禁止为最终产品另建独立 kernel/image 打包链。
 3. **RKNPU 驱动修复以固定 patch series 交付。** 外部模块在 NC 同次 Armbian kernel build 产出的精确 headers、最终 `.config`、`Module.symvers` 和 kernel release 上编译、modpost 并打成 Debian 包；不得依赖另一条独立 kernel rebuild 作为正式 ABI 来源。
 4. **独立 RKNPU CI 的定位降为验证工具。** 当前 `test-rknpu-nb-6.1.194.yml` 可用于源码补丁应用、编译和静态检查，但其独立 kernel rebuild 不是 NC 最终构建路径，也不能单独关闭 NC 集成验收。
