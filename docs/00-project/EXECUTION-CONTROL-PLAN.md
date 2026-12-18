@@ -54,7 +54,8 @@
 - Headers 来源 NB run：`49060568694`
 - Headers artifact：`panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs`
 - Headers DEB SHA256：`d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861`
-- L2 workflow：`.github/workflows/test-rknpu-pr3-l2-6.1.194.yml`
+- L2 workflow：`.github/workflows/test-rknpu-pr3-l2-6.1.194.yml`（`workflow_dispatch` only）
+- 当前 Headers artifact ID：`16656840085`，未过期，GitHub 显示到期时间 `2027-01-12T04:31:22Z`。
 - L2 说明：`docs/00-project/PR3-L2-6.1.194-VALIDATION.md`
 
 已有证据：
@@ -62,7 +63,7 @@
 - Headers provenance / package identity 的既有核验：**VERIFIED（针对记录的 NB artifact）**。
 - L2 Workflow source/output-tree 修正：**已提交并静态回读**。
 - 旧 L2 尝试：在 modules_prepare 阶段失败，外部模块编译未开始；不能算驱动编译失败。
-- 修正后的 L2 workflow 新运行：**PENDING / NOT RUN**。
+- 修正后的 L2 workflow 新运行：**PENDING / NOT RUN**。当前会话的 GitHub connector 没有 workflow-dispatch 写入能力，因此需从 GitHub Actions 页面手动触发；不得把静态回读写成 CI 已运行。
 - 当前 PR #3 L2 PASS：**NOT VERIFIED**。
 
 注意：`8be8d4ad3885b0480a5aae4619392fff89230698` 是平台生产 Extension 当前 pin；`c8209d42f7d35ffda13980ac871acce70d01db3c` 是 PR #3 L2 候选 HEAD。两者角色不同，不得混用。
