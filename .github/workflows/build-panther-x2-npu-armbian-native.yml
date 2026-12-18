@@ -146,7 +146,7 @@ jobs:
           test -d output/debs
           mapfile -t images < <(find output/images -maxdepth 1 -type f -name '*.img.xz' -print)
           mapfile -t npu_debs < <(find output/debs -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
-          mapfile -t kernel_debs < <(find output/debs -maxdepth 1 -type f -name 'linux-*.deb' -print)
+          mapfile -t kernel_debs < <(find output/debs -maxdepth 1 -type f -name 'linux-*.deb' ! -name 'linux-u-boot-*.deb' -print)
           test "${#images[@]}" -eq 1
           test "${#npu_debs[@]}" -eq 1
           test "${#kernel_debs[@]}" -eq 4
