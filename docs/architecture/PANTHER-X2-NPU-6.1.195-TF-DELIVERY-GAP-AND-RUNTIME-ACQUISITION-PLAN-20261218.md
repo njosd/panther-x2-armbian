@@ -22,7 +22,7 @@ Therefore the workflow must not yet be dispatched as the final requested deliver
 - Repository: `njosd/panther-x2-armbian`
 - PR: [#20](https://github.com/njosd/panther-x2-armbian/pull/20), Draft/Open
 - Branch: `fix/npu-workflow-gates-20261218`
-- Reviewed HEAD: `1ce5a7a38ed21549d324d63aa563b6786c002e21`
+- Reviewed implementation baseline: PR branch head is tracked in the PR; this document is updated incrementally and must not be treated as a frozen commit snapshot.
 - Native image workflow: `.github/workflows/build-panther-x2-npu-armbian-native.yml`
 - Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 - Kernel source resolver target: Linux `6.1.195`, exact source commit expected from the resolver and verified in the successful kernel-only run as `13199b9faf2472900137cfd7384a8ad4c26c1293`
@@ -79,7 +79,7 @@ The rootfs hook timing is now verified against the pinned Armbian framework sour
 
 This establishes a suitable native rootfs staging point. The implementation is now present in `post_post_debootstrap_tweaks__panther_x2_npu` in `scripts/panther-x2-npu/armbian/panther-x2-npu.sh`: it resolves the exact reversioned NPU .deb through Armbian's `artifact_map_debs_reversioned` and `DEB_STORAGE` (the hashed source can be removed during artifact reversion), validates package name/architecture/version against the same-build kernel image package, stages the byte-identical .deb under `${SDCARD}/root/panther-x2-npu/`, and writes SHA256SUMS plus manual-install instructions. The driver is not installed and DT overlays are not enabled automatically.
 
-A focused fixture test now exists at `tests/panther-x2-npu/test-rootfs-package-staging.sh`; the static validation workflow invokes it and includes the test path in its PR path filter. This test has not yet executed in Actions: the GitHub integration available in this session can commit files but cannot dispatch workflows, and no check run is currently associated with the latest commit. Therefore the hook is implemented but not yet CI-validated. The full-image workflow's read-only verifier still needs a matching check that the staged .deb exists in the image and has the same SHA256 as the separately uploaded package.
+A focused fixture test now exists at `tests/panther-x2-npu/test-rootfs-package-staging.sh`; the static validation workflow invokes it and includes the test path in its PR path filter. This test has not yet executed in Actions: the GitHub integration available in this session can commit files but cannot dispatch workflows, and no check run is currently associated with the latest commit. Therefore the hook is implemented but not yet CI-validated. The full-image workflow's read-only verifier now locates the single `/root/panther-x2-npu/` directory across mounted image partitions, requires exactly one staged `.deb`, validates package metadata and filename, verifies the staged `SHA256SUMS`, byte-compares it with the separately uploaded same-build `.deb`, and prints the matching SHA256. This verifier is committed but has not run because the full-image workflow has not been dispatched.
 
 ## Delivery gap 2 — Runtime acquisition is known, but not implemented
 
@@ -142,7 +142,7 @@ For this work:
 |---|---|---|---|
 | G0 | Freeze 6.1.195 source tuple | Kernel, RKNPU and Armbian commits immutable | Partially passed; kernel-only evidence exists |
 | G1 | Native NPU package integration | Same-build module, ABI, DTBO and package checks | Kernel-only module/package evidence passed; full extension path not yet proven |
-| G2 | Rootfs package staging | Exact NPU .deb included in image via native hook | Implemented; fixture/CI validation pending |
+| G2 | Rootfs package staging | Exact NPU .deb included in image via native hook and verified against separate artifact | Hook + read-only image verifier implemented; fixture/CI and image verification pending |
 | G3 | Runtime acquisition helper | License prompt, pinned download, Git blob verification, SHA256 manifest, safe install/uninstall | Not implemented |
 | G4 | Smoke-test assets | C API harness + pinned RK3566 INT8 model + reproducible result manifest | Not implemented |
 | G5 | Full native TF image build | One image and matching package set; all post-build checks pass | Not run |
@@ -169,3 +169,10 @@ For this work:
 - eMMC and SN64G remain untouched.
 - No device driver, DT overlay, kernel, bootloader, system configuration or network service was changed.
 - PR #20 remains Draft/Open and unmerged.
+
+
+## Read-only image package-identity verifier added — 2026-12-18
+
+The native full-image workflow now verifies the staged NPU package before unmounting its read-only image partitions. It requires exactly one staging directory and one `.deb`, checks the staged filename and Debian package name/version/architecture against the separately built package and image kernel version, runs the staged `SHA256SUMS`, uses `cmp` for byte identity, and independently compares the two SHA256 values. The verifier also requires the staging README to be present. The short static workflow now contains source-level assertions for these checks.
+
+This is implementation only, not a test result. No Actions run is associated with the latest commits; the fixture and YAML/shell validation remain unexecuted in this session. The full-image workflow remains manual-only and has not been dispatched. Runtime acquisition and inference assets are still outstanding.
