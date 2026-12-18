@@ -129,7 +129,10 @@ jobs:
           # shellcheck disable=SC1091
           source l2-inputs/KBUILD-CONTEXT.env
           test "$KBUILD_ARCH" = "arm64"
+          test "$KBUILD_CROSS_COMPILE" = "aarch64-linux-gnu-"
           test "$KBUILD_LOCALVERSION" = "-legacy-rockchip64"
+          test "$KBUILD_LOCALVERSION_AUTO" = "n"
+          test "$KBUILD_COMPILER_EXECUTABLE" = "aarch64-linux-gnu-gcc"
           test "$KBUILD_COMPILER_VERSION" = "14.2.0"
           {
             echo "KBUILD_ARCH=$KBUILD_ARCH"
