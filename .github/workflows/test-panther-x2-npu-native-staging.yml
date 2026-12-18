@@ -75,6 +75,7 @@ jobs:
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq './compile.sh kernel' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
+          grep -Fq 'KEEP_HASHED_DEB_ARTIFACTS=yes' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           ! grep -Fq './compile.sh build' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           grep -Fq 'output/packages-hashed/global' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
           ! grep -Fq 'find output/debs' .github/workflows/validate-panther-x2-npu-6.1.195-kernel-module-only.yml
