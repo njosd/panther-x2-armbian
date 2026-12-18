@@ -149,7 +149,21 @@ jobs:
           mapfile -t kernel_debs < <(find output/debs -maxdepth 1 -type f -name 'linux-*.deb' -print)
           test "${#images[@]}" -ge 1
           test "${#npu_debs[@]}" -eq 1
-          test "${#kernel_debs[@]}" -ge 3
+          test "${#kernel_debs[@]}" -ge 4
+          for package_glob in \
+            "linux-image-legacy-rockchip64_*.deb" \
+            "linux-headers-legacy-rockchip64_*.deb" \
+            "linux-dtb-legacy-rockchip64_*.deb" \
+            "linux-libc-dev-legacy-rockchip64_*.deb"; do
+            matches=(output/debs/$package_glob)
+            [[ -f "${matches[0]}" && "${#matches[@]}" -eq 1 ]] || {
+              echo "::error::Expected exactly one package matching $package_glob"
+              exit 1
+            }
+          done
+          for deb in "${kernel_debs[@]}"; do
+            test "$(dpkg-deb -f "$deb" Architecture)" = "arm64"
+          done
           for image in "${images[@]}"; do xz -t "$image"; done
           for deb in "${npu_debs[@]}" "${kernel_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
           image_deb="$(find output/debs -maxdepth 1 -type f -name 'linux-image-legacy-rockchip64*.deb' -print -quit)"
@@ -166,7 +180,7 @@ jobs:
           grep -Fq './boot/overlay-user/00-rk3566-rknpu-base.dtbo' <<<"$package_listing"
           grep -Fq './boot/overlay-user/10-rk3566-rknpu-iommu.dtbo' <<<"$package_listing"
           grep -Fq './boot/overlay-user/20-rk3566-rknpu-opp.dtbo' <<<"$package_listing"
-          grep -Fq './lib/modules/' <<<"$package_listing"
+          grep -Fxq './lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko' <<<"$package_listing"
           grep -Fq './usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' <<<"$package_listing"
           {
             echo
