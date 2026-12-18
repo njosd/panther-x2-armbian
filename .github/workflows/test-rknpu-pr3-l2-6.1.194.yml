@@ -89,6 +89,21 @@ jobs:
           echo "KDIR=$KDIR" >> "$GITHUB_ENV"
           sha256sum "$KDIR/.config" "$KDIR/Module.symvers" | tee headers-inputs.sha256
 
+      - name: Check out the exact kernel source for Kbuild
+        run: |
+          set -euxo pipefail
+          git init linux-kernel-source
+          git -C linux-kernel-source remote add origin "$KERNEL_REPO"
+          git -C linux-kernel-source fetch --depth=1 origin "$KERNEL_COMMIT"
+          git -C linux-kernel-source checkout --detach FETCH_HEAD
+          KSRC="$GITHUB_WORKSPACE/linux-kernel-source"
+          test "$(git -C "$KSRC" rev-parse HEAD)" = "$KERNEL_COMMIT"
+          test -s "$KSRC/arch/arm64/tools/gen-cpucaps.awk"
+          test "$(make -s -C "$KSRC" O="$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "$KERNEL_RELEASE"
+          echo "KSRC=$KSRC" >> "$GITHUB_ENV"
+          echo "KERNEL_SOURCE_COMMIT=$KERNEL_COMMIT" >> "$GITHUB_ENV"
+          git -C "$KSRC" status --short
+
       - name: Check out the exact PR #3 driver candidate
         run: |
           set -euxo pipefail
@@ -112,12 +127,15 @@ jobs:
           # Verify both the generated UTS release and Kbuild's computed release.
           test "$(sed -n 's/^#define UTS_RELEASE "\(.*\)"/\1/p' "$KDIR/include/generated/utsrelease.h")" = "$KERNEL_RELEASE"
           test "$(make -s -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 kernelrelease)" = "$KERNEL_RELEASE"
-          # The Armbian headers package contains the matching Kbuild sources,
-          # but does not ship prebuilt fixdep/modpost host binaries.
-          # Ask this exact Kbuild tree to prepare its host tools; do not rebuild
-          # the kernel Image or any in-tree kernel modules.
-          make -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
-          make -C "$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC"             M="$GITHUB_WORKSPACE/rknpu-module" modules
+          # Use the exact pinned source checkout as the Kbuild source tree,
+          # and the matching Debian headers tree as the prepared output tree.
+          # This supplies source-only inputs omitted from linux-headers (for
+          # example arch/arm64/tools/gen-cpucaps.awk) without copying files
+          # into or modifying the packaged headers tree by hand.
+          # modules_prepare builds required host tools/generated headers only;
+          # it does not rebuild the kernel Image or in-tree kernel modules.
+          make -C "$KSRC" O="$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC" modules_prepare
+          make -C "$KSRC" O="$KDIR" ARCH=arm64 LOCALVERSION=-legacy-rockchip64 CROSS_COMPILE="$CROSS_COMPILE" HOSTCC="$HOSTCC"             M="$GITHUB_WORKSPACE/rknpu-module" modules
           test -s rknpu-module/rknpu.ko
           if grep -E 'WARNING: modpost:|ERROR: modpost:' "$GITHUB_WORKSPACE/rknpu-pr3-l2-build.log"; then
             echo "modpost emitted a warning or error."
@@ -138,6 +156,7 @@ jobs:
             echo "driver_commit=$DRIVER_COMMIT"
             echo "kernel_repository=$KERNEL_REPO"
             echo "kernel_commit=$KERNEL_COMMIT"
+            echo "kernel_source_checkout=$KSRC"
             echo "kernel_release=$KERNEL_RELEASE"
             echo "headers_workflow_run=$HEADERS_RUN_ID"
             echo "headers_artifact=$HEADERS_ARTIFACT"
