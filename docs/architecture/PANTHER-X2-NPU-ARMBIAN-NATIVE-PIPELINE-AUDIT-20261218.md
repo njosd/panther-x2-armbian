@@ -141,3 +141,28 @@ The expected sequence is therefore:
 The full build workflow produces a matched delivery set: a native Armbian `.img.xz` image plus a separate matching NPU Debian extra package and native kernel Debian packages. The NPU package is intentionally not auto-installed into the image; after installing the package, the user may opt into the overlays through Armbian's `user_overlays=` setting. This preserves a safe default boot configuration and avoids silently enabling unverified NPU OPP/voltage settings.
 
 The current branch/PR head is available from the linked pull request; do not treat an earlier commit hash in this report as the live head.
+
+
+## Workflow and package gate repair checkpoint — 2026-12-18
+
+A dedicated repair branch, `fix/npu-workflow-gates-20261218`, was created from the merged NPU baseline. The following changes are committed on that branch only:
+
+- Build and preflight workflows now read the resolver's `GITHUB_OUTPUT` values through the completed step outputs. They no longer expect a child process's exported variables to appear in the same shell.
+- The preflight and static workflows no longer use self-matching grep scans to prove that they did not execute a build.
+- The static workflow's pull-request isolation check now compares the event's exact base/head SHAs. Manual dispatch compares the current commit with its parent and rejects an empty change set.
+- The static workflow now includes its own path in `pull_request.paths`.
+- The NPU Armbian extension now gates module packaging on the final build-tree `.config`, `include/config/auto.conf`, `include/generated/autoconf.h`, and non-empty `Module.symvers`. Required IOMMU, PM/OPP, Devfreq, DMA-BUF and DRM helper symbols are checked in all generated configuration representations.
+- NPU package provenance now records hashes for `.config`, `auto.conf`, `autoconf.h`, `Module.symvers`, and the built `rknpu.ko`.
+- The NPU Debian package now depends on `kmod`; its maintainer scripts call `depmod` directly and fail rather than silently reporting success if the command is unavailable.
+- The module builder now checks that `rknpu.ko` is an AArch64 ELF object.
+- The build workflow now checks for exactly one image, headers, DTB and libc-dev package of the expected package families, checks kernel package architecture, and verifies the exact module path `/lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko`.
+
+### Still open before a full build
+
+- Automated static workflow execution has not yet passed on the repair branch.
+- Manual preflight has not yet been run after these changes.
+- The full image/package acceptance still needs stricter package version/type checks, rootfs read-only inspection of default DTBO/DTB/armbianEnv state, and verification of the U-Boot raw-sector payload against the selected U-Boot Debian package.
+- Debian install/upgrade/remove/reinstall lifecycle tests remain outstanding.
+- No long build or hardware validation is authorized by this checkpoint.
+
+The repair branch changes only NPU workflows, NPU scripts and this NPU audit document. It does not modify the NB workflow, NB scripts, `config/armbian/`, or NB-owned tests. No workflow was manually dispatched as part of this checkpoint.
