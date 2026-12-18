@@ -442,3 +442,15 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 - **状态：SOURCE AUDIT PASS / ACTUAL CLEAN NOT RUN / NB-NC VALUE NOT VERIFIED。** 未运行清理命令、未编译内核、未操作实机。
 - 研究报告：PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md §11。
 - 下一项：审查 kernel_main_patching 的完整实现与 patch 顺序。
+
+
+## 21. Armbian Hook 3：kernel_main_patching（2026-12-18）
+
+- 固定 Framework 调用顺序：kernel_drivers_create_patches → kernel_extra_create_patches → kernel_main_patching_python → PATCH_ONLY/CREATE_PATCHES 分支。
+- Python patcher 显式接收 GIT_WORK_DIR、BASE_GIT_REVISION=本次 kernel_prepare_git 得到的 kernel_git_revision、BRANCH_FOR_PATCHES、KERNELPATCHDIR、USERPATCHES_PATH；APPLY_PATCHES=yes。
+- patch preparation 先 reset tracked 内容到 BASE_GIT_REVISION，再重建 kernel-${LINUXFAMILY}-${KERNEL_MAJOR_MINOR} 分支并 reset；随后删除 repo.untracked_files（不含 ignored），最后才应用补丁。前置 make-kernel git clean 若命中，另会清理 ignored 文件。
+- NB 的 KERNELPATCHDIR=panther-x2-generic-6.1；prepare-armbian-build.sh 在 Armbian userpatches/kernel/panther-x2-generic-6.1 生成 vendor pcie_mhi 补丁，DTS A 选项另生成 DTS patch。config/kernel 下保存独立 kernel config。项目根目录 patches/kernel 下的补丁不由 NB 脚本自动复制，当前不属于该 patch stack。
+- Python patch 顺序：driver EXTRA_PATCH_FILES_FIRST → common series → 普通文件名排序；core 优先级低于 userpatches，同名普通 patch 由 userpatches 覆盖 core。NB 调用未传 BOARD，因此 board_<name> 子目录不参与。
+- **状态：SOURCE AUDIT PASS / ACTUAL PATCH APPLY NOT RUN / PATCH HASH NOT VERIFIED。** 未执行补丁应用、内核编译或实机操作。
+- 研究报告：PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md §12。
+- 下一步：完成 patch-input closure 清单，逐项核对配置、补丁、NPU extension/overlay 及 artifact hash 纳入关系；清单审阅后再决定是否执行仅 patching 验证。
