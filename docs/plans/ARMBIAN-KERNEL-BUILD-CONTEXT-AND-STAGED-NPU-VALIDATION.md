@@ -1034,3 +1034,121 @@ If the dedicated handler is implemented as a new file, the Framework patch must 
 To reduce the patch surface, another option is to define the two handler functions in an already-included CLI source file and change only that file plus `commands.sh`. Prefer the dedicated file plus generated index if the generator can reproduce it deterministically and the resulting diff remains small. This must be confirmed by running the pinned generator in a disposable checkout before implementation.
 
 The command's pre-run must remain lightweight and must not initialize a kernel artifact. The run handler executes after ordinary config files are sourced, so it can call the native board/family configuration preparation with the final parsed Panther parameters. This preserves Armbian's normal CLI parameter precedence while avoiding the artifact CLI's `initialize_artifact()` and `obtain_complete_artifact()` path.
+
+
+## 20. Native stage invocation dependency inventory (pinned Framework 3f3849b)
+
+This section records the concrete state that the normal `compile_kernel()` wrapper creates around the reusable native subfunctions. It is a source-level inventory for the Panther adapter; it is not yet a tested minimal-variable list.
+
+### 20.1 S1 Source: native bare-repository and worktree context
+
+The normal wrapper establishes the following before `kernel_prepare_git()`:
+
+| State | Normal initialization / producer | Stage adapter requirement |
+|---|---|---|
+| `kernel_work_dir` | `${SRC}/cache/sources/${LINUXSOURCEDIR}` | Set explicitly and ensure the path is isolated for this stage |
+| `kernel_git_bare_tree` | `kernel_prepare_bare_repo_decide_shallow_or_full()` | Choose/restore an exact bare repository or use a separately validated source transport |
+| `git_bundles_dir` | `${SRC}/cache/git-bundles/kernel` | Set if native bundle cleanup/transport helpers are called |
+| `bare_tree_done_marker_file` | `.git/armbian-bare-tree-done` | Required by the native bare-repository decision helper |
+| `git_kernel_ball_fn`, `git_kernel_oras_ref` | decision helper | Required by the ORAS gitball preparation path |
+| `checked_out_revision`, `checked_out_revision_ts` | initialized before `kernel_prepare_git()`, populated by `fetch_from_repo` | Capture exact commit and timestamp from the native fetch |
+| `kernel_git_revision` | copied from `checked_out_revision` | Required by later patch generator invocation |
+| `kernel_base_revision_ts`, `kernel_base_revision_date` | derived immediately after checkout | Preserve for reproducibility metadata and later Kbuild |
+| `KERNELSOURCE`, `KERNELBRANCH`, `KERNEL_GIT_SHA1`, `KERNEL_MAJOR_MINOR`, `LINUXSOURCEDIR` | resolved board/family configuration | Pin and verify source URL/ref/expected commit and worktree path |
+
+Important details:
+- `kernel_prepare_bare_repo_decide_shallow_or_full()` is not a pure resolver. It reads filesystem backing-device/free-space state, examines existing cache state, may choose full vs shallow, and can prompt interactively on a TTY before the ORAS gitball path runs. A reproducible CI stage must set `KERNEL_GIT=shallow` or `KERNEL_GIT=full` explicitly (or bypass this policy through a separately verified bare-repo provisioning adapter); it must not depend on runner cache contents or interactive choice.
+- The normal compile wrapper declares several variables locally. A standalone stage handler must deliberately initialize them in the scope expected by the native functions; simply exporting similarly named environment variables is not equivalent to Bash local/global variable state.
+- `kernel_prepare_git()` delegates to `fetch_from_repo` with fixed workdir, expected SHA, bare repo and initial branch. S1 must verify the resulting Git HEAD against the pinned expected commit and record the native checkout timestamp.
+- Do not assume the worktree path alone is its identity. Record source remote, requested ref, expected/resolved commit, bare-repo mode, and worktree state.
+
+### 20.2 S2 Patch: state carried across source checkout
+
+After S1, the normal wrapper derives `kernel_git_revision` and `kernel_base_revision_ts/date`, then performs the following exact order:
+
+1. `call_extension_method kernel_copy_extra_sources`
+2. `kernel_maybe_clean()`
+3. `kernel_main_patching()`
+
+The patch function consumes:
+- `kernel_work_dir`;
+- `kernel_git_revision` (passed to `kernel_drivers_create_patches`);
+- `KERNELPATCHDIR`, `USERPATCHES_PATH`, `SRC`;
+- patch-generation/hook state including `kernel_drivers_patch_file` and `kernel_drivers_patch_hash` (declared/filled around the driver patch hook);
+- patching runtime inputs such as `PYTHON3_VARS`, `PYTHON3_INFO`, `PATH`, `HOME`, `COLUMNS`, `COLORFGBG`, `GITHUB_ACTIONS`, and asset-log context.
+
+The patcher resets to the base revision and removes untracked files. Therefore:
+- extra-source hooks that run before patching may have their files removed unless those files are represented by the patch set or copied again at the correct later hook;
+- the adapter must preserve native ordering and capture the final patched tree, not merely the patch directory hashes;
+- S2 must receive the exact S1 checkout timestamp and revision metadata, not reconstruct them from a mutable branch name;
+- `kernel_maybe_clean()` can run `git clean -xfdq` when `CLEAN_LEVEL` includes `make-kernel`; the stage contract must explicitly control and record this setting. Never run it against a restored S2/S3 artifact.
+
+### 20.3 S3 Config: required source-tree and make context
+
+The normal wrapper executes `kernel_determine_toolchain()`, re-reads the kernel version from the patched tree, then calls `kernel_config()`.
+
+The relevant context includes:
+
+**Resolved configuration**
+- `ARCH`, `ARCHITECTURE`, `BRANCH`, `LINUXFAMILY`;
+- `LINUXCONFIG`, `KERNEL_MAJOR_MINOR`, `KERNEL_MAJOR`, `KERNEL_HAS_WORKING_HEADERS`;
+- `KERNEL_COMPILER`, `KERNEL_EXTRA_CFLAGS`, `KERNEL_CONFIGURE`, `KERNEL_MENUCONFIG`;
+- `KERNEL_KEEP_CONFIG`, `DEST`, `USERPATCHES_PATH`;
+- `KERNELSOURCE`, `KERNELBRANCH`, `KERNEL_GIT_SHA1`, `KERNELPATCHDIR`, `LINUXSOURCEDIR`.
+
+**Source and reproducibility state**
+- `kernel_work_dir` and exact S2 source tree;
+- `kernel_git_revision`, `kernel_base_revision_ts`, `kernel_base_revision_date`;
+- the post-patching `grab_version(kernel_work_dir)` result;
+- final compiler executable/version from `kernel_determine_toolchain()`.
+
+**Kconfig and make runtime**
+- `kernel_config()` requires the worktree and resolves the defconfig from userpatches or Framework config.
+- `call_extensions_kernel_config` invokes both `armbian_kernel_config` and `custom_kernel_config`, with the documented possibility that hooks are called in more than one lifecycle context and may see no `.config`. Panther hooks must retain their `[[ -f .config ]]` guards and stable modification announcements.
+- `run_kernel_make_internal()` requires the controlled make environment, including `CCACHE_TEMPDIR`, `PYTHON3_INFO[USERBASE]`, `PYTHON3_INFO[MODULES_PATH]`, `PYTHON3_VARS` where used, and relevant host tools. It constructs the actual make parameter array, calls `kernel_make_config` then `custom_kernel_make_params`, and executes make with `env -i`.
+- `olddefconfig` may build host-side Kconfig tools on first use. The host compiler and required host tools are therefore S3 inputs; target cross-compiler identity alone is insufficient.
+- For a non-interactive staged config run, explicitly require `KERNEL_CONFIGURE=no`; otherwise the native config path can enter a dialog/menuconfig path.
+- Do not call `kernel_config_export()` as part of S3 unless writing back to Framework/userpatches config is explicitly intended. The normal export is an interactive/configuration workflow, not required to produce the final authoritative `.config`.
+
+### 20.4 Configuration initialization boundary and hook side effects
+
+`prep_conf_main_minimal_ni()` initializes global configuration, board/family state and Extension lifecycle. It also runs:
+- `config_early_init` (including `umask 002` and tracking setup);
+- board configuration sourcing;
+- `config_pre_main`;
+- `do_main_configuration` and extension prepare hooks;
+- `do_extra_configuration`;
+- `config_post_main`, including `late_family_config` when kernel configuration is not skipped, derived kernel paths/series/header support, and extension finish hooks.
+
+This is the correct native configuration basis, but not a side-effect-free parser. The adapter must audit Panther and enabled global extension hooks for each stage invocation and must not run packaging-only hooks in the resolver. The NPU `pre_package_kernel_headers` hook remains outside S1-S3.
+
+The config preparation path can also read host/distro metadata and invoke host checks unless the appropriate skip controls are set. `CONFIG_DEFS_ONLY=yes` only suppresses particular host checks; it does not neutralize extension/config shell code.
+
+### 20.5 Stage-specific dependency contract
+
+| Stage | Minimum conceptual context | Must not execute |
+|---|---|---|
+| Resolve | pinned Framework + CLI params + board/family/extension config lifecycle + resolved kernel selectors | source fetch, patching, Kbuild, packaging |
+| S1 | Resolve context + source fetch inputs + bare-repo transport decision + worktree path + fetch revision outputs | extra-source hook, patch, config, Kbuild |
+| S2 | S1 artifact + exact checkout revision/timestamp + patch dirs/hooks/Python patch runtime + clean policy | source ref re-resolution/fetch over restored S1; full kernel build |
+| S3 | S2 artifact + config selectors/hooks + target compiler + host Kconfig toolchain + exact make environment | source fetch, clean, patch, full Image/modules_install/headers_install/package |
+| L2 | verified S3 source/config/headers context + matching Module.symvers + driver pin | implicit `compile_kernel()` |
+| L3 | verified base DTB + overlay set + compiler/DT tooling | full kernel build |
+| L4 | verified L2/L3 payloads + explicit package metadata/root staging | implicit full kernel artifact lifecycle |
+
+### 20.6 Implementation risks now explicitly identified
+
+1. **Bash scope:** several normal-wrapper variables are local declarations. The adapter must use an explicit wrapper function with controlled local variables and invoke native functions inside that scope, or refactor the Framework wrapper to expose a supported context initializer. Environment-variable injection alone is insufficient.
+2. **Bare-repo policy:** the native full/shallow chooser is cache- and filesystem-dependent and may prompt. CI must make this deterministic.
+3. **Patch ordering:** `kernel_copy_extra_sources` is before patch reset/clean; untracked files can disappear. The Panther extension must declare which inputs are staged as patches and which must be copied after reset.
+4. **Clean policy:** `CLEAN_LEVEL` can destructively remove untracked and ignored files. It must be explicitly set and recorded per stage.
+5. **Kconfig host dependencies:** S3 needs a prepared host runtime and may build host tools. A container image/toolchain digest belongs in the stage context.
+6. **Interactive path:** S3 must force non-interactive config behavior and reject unexpected menuconfig.
+7. **Native hook identity:** Extension hooks are executable code and can mutate the tree/config. Record extension commit/content hashes and hook modification announcements; do not rely only on board config hash.
+8. **Artifact isolation:** each stage restores into a fresh work directory. Never run fetch/reset/clean/config initialization on a verified downstream checkpoint.
+
+### 20.7 Current confidence
+
+- **Source-verified:** the normal wrapper's variable declarations/order, native subfunction dependencies above, the bare-repo decision's cache/storage/interactive behavior, the patcher's reset-and-clean behavior, and Kconfig's make/runtime dependency.
+- **Not yet verified by execution:** a Panther stage wrapper that initializes only this inventory; whether every globally enabled extension hook can safely run in the stage lifecycle; exact minimal host package/runtime set; deterministic stage artifact export/restore; whether a fresh runner can reproduce the S3 host-tool state without a full kernel build.
+- **Next validation (still non-deployment):** implement no code yet. First produce a per-function call graph for the Panther-enabled Extension hooks and a shell-scope prototype in a disposable Framework checkout, then test Resolve-only with side-effect monitoring before attempting S1.
