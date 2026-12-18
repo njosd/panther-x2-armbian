@@ -7,6 +7,7 @@
 ## 当前 Armbian / NPU 构建规范
 
 - [Armbian Kernel Build Context 与 L2/L3/L4 分阶段 NPU 验收规范](plans/ARMBIAN-KERNEL-BUILD-CONTEXT-AND-STAGED-NPU-VALIDATION.md)：基于固定 Armbian Framework commit 的源码审计，明确原生构建生命周期、headers/Module.symvers 来源、统一 Build Context 合同及分阶段验收边界（v0.1，静态研究规范，尚未实现）。
+- [Extension Manager 运行时追踪实验补丁](../research/armbian-extension-manager-trace-command.patch)：仅用于固定 Framework commit 的 disposable checkout；增加配置生命周期追踪 CLI，不属于生产 Framework 或 Workflow。补丁尚未通过应用检查和运行验证。
 
 ## 当前实机基线
 
