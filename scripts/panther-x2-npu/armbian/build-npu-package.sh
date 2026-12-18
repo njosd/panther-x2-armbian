@@ -208,17 +208,18 @@ Module vermagic: ${npu_actual_vermagic}
 EOF
 
   cat > "${npu_doc_dir}/NPU-OVERLAY-NOTES.txt" <<EOF
-This package contains the default three-layer Panther X2 NPU device-tree set:
+This package contains an optional three-layer Panther X2 NPU device-tree set:
 1. Base Resource (NPU MMIO/IRQ, clocks, reset, power-domain, supply, QoS)
 2. IOMMU (enabled RK3568 IOMMU v2 node and NPU iommus attachment)
 3. OPP/Devfreq (standard OPP v2 table)
 
-The three DTBOs are installed in Armbian /boot/overlay-user/ and validated in Base Resource -> IOMMU -> OPP order.
+The three DTBOs are installed in Armbian /boot/overlay-user/ and validated in Base Resource -> IOMMU -> OPP order. They are not enabled by default.
 A complete merged DTB, built from the exact kernel base DTB plus all three layers,
 is included as /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb.
 The merged DTB already contains all three layers; use it as a single FDT.
-Do not apply the three DTBOs on top of it. The DTBOs are retained for audit
-and separate base-plus-overlay workflows.
+Do not apply the three DTBOs on top of it. To opt in after reviewing the board-specific DTB, add
+user_overlays=00-rk3566-rknpu-base 10-rk3566-rknpu-iommu 20-rk3566-rknpu-opp
+to /boot/armbianEnv.txt. The package never edits this file.
 Package installation does NOT apply overlays, replace the active DTB, or modify boot config.
 
 OPP frequencies: 200/297/400/600/700/800/900 MHz enabled; 1000 MHz disabled.
