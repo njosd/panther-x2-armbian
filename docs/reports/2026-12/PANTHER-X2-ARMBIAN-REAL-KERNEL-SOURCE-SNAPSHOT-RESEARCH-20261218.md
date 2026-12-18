@@ -381,3 +381,56 @@ NB workflow 当前在 INCLUDE_NPU_SUPPORT=true 时，先执行 Guard incomplete 
 - 实际 kernel artifact version 字符串、cache hit/miss 行为、patch hash、N 段值及 package 构建均 NOT VERIFIED。
 
 **本轮没有执行 Armbian 构建、patch apply、NPU module 编译或实机操作。** 下一步应先整理正式构建前验收清单，尤其列出 NPU guard 的解除条件和 base DTB hash 未来约束；未经用户审阅不启动真实 patch-only 或 kernel build。
+
+## 14. S2 实际补丁应用前验收门（STATIC_REVIEWED；未授权执行）
+
+本节把第 13 节 patch-input closure 结果转成执行前检查门。它只定义未来 S2 patch lifecycle 的验收条件，不授权运行 Actions，也不解除生产 NPU guard。
+
+### 14.1 目标与严格范围
+
+- 目标：从已验证 S1 源码快照恢复，验证固定 Armbian 原生 `kernel_copy_extra_sources`、`kernel_maybe_clean`、`kernel_main_patching` 顺序及补丁后源码快照。
+- 允许范围（需另行明确授权）：源码恢复、原生补丁准备/应用、patch summary、补丁后 worktree/manifest 导出。
+- 禁止范围：内核配置、toolchain setup、Kbuild、Image/DTB/modules 编译、Headers/DEB 打包、NPU 模块编译、NPU package、设备操作。
+- 直接复用真实 S1 Artifact ID `17200858421`，ZIP SHA256 `1f4cba837498c209c2170afef2ca38809f1e042758417d2486cea974bc8c07d1`；不得重跑 S1 或以重新 clone 替代恢复。
+
+### 14.2 输入身份与闭包门
+
+| 检查项 | 必须满足 |
+|---|---|
+| Framework | commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`，精确匹配且工作树干净 |
+| Kernel | `unifreq/linux-6.1.y`，commit `617de09a01778f2dd32faab2a3dc2630bded7eeb`，Makefile version `6.1.194` |
+| Patch 目录 | `KERNELPATCHDIR=panther-x2-generic-6.1`；仅加载 manifest 声明的 common/core + userpatches 输入 |
+| Panther 基础 patch | `0001-disable-vendor-pcie-mhi.patch` hash 固定；只移除目标 vendor pcie_mhi Makefile 注册；不得误带入仓库根目录 `patches/kernel/0001-pcie-mhi-make-qca-nss-integration-explicit.patch` |
+| DTS | 固定 `kernel_default` 或 `a_version`；若为 A，核对 commit `c3c74d9402655c1e32aeed2276b937aa27cb067d` 与 blob `5d0ce802558c20ee5d142197a4cb24313bd8277d` |
+| Config | 记录 `panther-x2-generic-6.1.config` SHA256；S2 仅登记输入，不运行 `kernel_config` / Kconfig |
+| NPU 输入 | 登记 RKNPU pin `8be8d4ad3885b0480a5aae4619392fff89230698`、overlay 顺序 `base-resource,iommu,opp-devfreq` 和 blob identity；不得擅自把 overlay 当 kernel patch |
+
+任一身份缺失、patch 清单出现未声明文件、或输入 Hash 不匹配，立即 STOP，不尝试自动修补或切换 patch 顺序。
+
+### 14.3 Armbian 生命周期验收
+
+1. 在干净 Runner 恢复 S1 Artifact，验证归档 digest、Kernel commit、Git object/metadata 与父 manifest 一致。
+2. 记录 `CLEAN_LEVEL` 最终运行时值及来源；未取得证据前不得推定 `make-kernel` 命中或未命中。若命中，记录 worktree untracked/ignored 文件清理结果。
+3. 确认当前 Panther extension 集合中的 `kernel_copy_extra_sources` 仍为 no-op，不把它当持久源码注入点。
+4. 执行固定 Framework 的真实 `kernel_main_patching`；记录 patch collector 输出、patch roots、排序、覆盖/禁用规则和各 patch hash。
+5. 验证 Python patcher 的 `BASE_GIT_REVISION` 精确为 `617de09a01778f2dd32faab2a3dc2630bded7eeb`；记录 reset/clean 后实际应用的 patch 列表、顺序、结果及错误。
+6. 成功后导出补丁后源码快照，记录父 S1 Artifact ID、Framework/Kernel commit、patch input manifest、最终 tree hash、Git status、已应用 patch 清单和 Artifact SHA256。
+7. 在独立 Runner 恢复补丁后快照，核对 payload digest、tree hash、patch manifest 和 Git 状态；不执行 S3/S4。
+
+### 14.4 成功标准
+
+只有输入身份与父 Artifact 校验通过、真实 Armbian patch lifecycle 顺序及 base revision 有日志证明、实际 patch 清单与闭包完全一致且全部应用成功、补丁后快照跨 Runner 可复核，并且没有执行配置/编译/打包/设备操作，S2 才能标记 VERIFIED。失败则标记 S2 FAILED 并保留日志/产物；不得污染 S1 或自动尝试其他 patch 顺序。
+
+### 14.5 两个独立授权门
+
+- S2 patch-only 验证只证明源码补丁应用和快照传输，不代表 NPU package pipeline 完整，也不解除生产 NPU guard。
+- 生产 NPU opt-in 解除必须另行完成 NC 单一入口下 S1–S4、L1–L4、NPU Debian package、Artifact identity/cache、separate/bundle 交付验证并通过独立验收。当前 NB workflow 的 `INCLUDE_NPU_SUPPORT=true` fail-closed guard 保持不变。
+- 当前 NB workflow 实际运行 `./compile.sh build`，会进入完整 Armbian build，不是 S2-only 入口。不得 dispatch 它来冒充 patch-only。S2 真实验证应等待 NC 正式入口具备受控阶段选择/截断；不得擅自新增长期独立 Workflow。
+- N 段目前覆盖 `BOOT_FDT_FILE` 名称而非外部 DTB 字节。当前 DTS 由 Kernel commit 或 DTS patch hash 锚定；若未来允许外部 base DTB、运行时替换或未纳入源码/patch hash 的 Hook 修改，必须把最终 base DTB SHA256 纳入构建前 artifact identity。构建后 provenance hash 不能替代 cache key。
+
+### 14.6 状态
+
+- 输入闭包与 Framework 生命周期：STATIC_REVIEWED。
+- S2 真实 patch apply：NOT_RUN；补丁后快照跨 Runner 恢复：NOT_RUN。
+- NB NPU production guard：保持 fail-closed。
+- 本节不授权 Actions、patch apply、内核编译或包构建；执行需用户明确授权。
