@@ -73,3 +73,24 @@ This is a good starting point, but still needs a full audit against the pinned f
 - Partially verified: current Panther NPU extension already uses Armbian's native `create_kernel_deb` API.
 - Not yet verified: extension hook timing/hash wiring and actual artifact-map registration in this pinned framework; DTBO selection/activation compatibility; full native NPU image build.
 - Not run: any build or hardware test.
+
+
+## Additional verified details — artifact registration and DT overlay support
+
+A focused follow-up read of the current Panther NPU extension confirms:
+
+- `artifact_kernel_version_parts__panther_x2_npu` adds an NPU input digest to Armbian's kernel artifact version parts. It hashes the extension, NPU package build script and Debian control template, along with framework/source/overlay/toolchain identities.
+- `artifact_kernel_extra_packages__panther_x2_npu` registers the NPU .deb in `artifact_map_packages`.
+- `pre_package_kernel_headers__panther_x2_npu` builds the module/package against the same kernel build tree, requiring the same-build `.config` and `Module.symvers`.
+- This matches the pinned framework's documented extension points: the extra package is included in the artifact map and the NPU input digest participates in artifact versioning. The integration is therefore more complete than the initial partial review indicated.
+
+The pinned `config/bootscripts/boot-rk35xx.cmd` also confirms native Rockchip overlay handling:
+
+- `overlays=` loads kernel-provided overlays from `/boot/dtb/rockchip/overlay/`, using `overlay_prefix` plus the requested overlay name (or a direct filename).
+- `user_overlays=` loads user overlays from `/boot/overlay-user/<name>.dtbo`.
+- Overlays are applied in list order. If application fails, the boot script restores the original base DTB.
+- The framework's `armbian-add-overlay` utility compiles source DTS/DTSo and registers it through `user_overlays` in `/boot/armbianEnv.txt`.
+
+Implication: the current package's private `/usr/lib/panther-x2-npu/overlays` directory is suitable for audit/storage, but by itself it is not a selectable Armbian boot overlay location. A compliant package may install the three DTBOs under `/boot/overlay-user/` (or the kernel overlay directory with the proper naming convention), while leaving `armbianEnv.txt` unchanged by default. An explicit test-image option or documented user action can then append the three overlay names to `user_overlays=` in Base Resource → IOMMU → OPP order. The merged DTB remains a separate alternative FDT and must not be combined with the same three overlays.
+
+This is a static source-level compatibility finding; boot-time application on Panther X2 has not been tested.
