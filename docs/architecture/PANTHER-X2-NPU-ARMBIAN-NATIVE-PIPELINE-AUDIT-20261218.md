@@ -381,3 +381,22 @@ This correction has been committed but **has not yet passed a new Actions static
 - [ ] Any hardware validation and any activation of NPU overlays/OPP require separate explicit authorization.
 
 **Authorization status:** Gate A's preflight items are complete, but the post-fix static run is pending. Gates B–F are runtime build acceptance tasks not yet executed. No full build is authorized by this checklist; it is an acceptance specification, not permission to dispatch.
+
+### Build-workflow output-scope correction and static regression — 2026-12-18
+
+The first static run after adding the build-workflow output-scope regression guard failed in the guard itself (run `50286965955`, job `155107216776`): the embedded Python assertion had malformed string quoting. The workflow's NB isolation check passed; the shell/integration step stopped at the Python guard, so extension staging and YAML parsing were skipped.
+
+The guard was corrected to check the output-variable names and output expressions as separate substrings, avoiding shell/Python escaping ambiguity. No build workflow semantics were changed in this second correction.
+
+The next static run passed:
+- Actions run #34: `50287082183`.
+- Job `static-validation`: SUCCESS (job ID `155107606755`).
+- NB isolation: PASS.
+- Shell syntax and Armbian integration contract checks: PASS.
+- Build workflow step-output scope regression assertion: PASS.
+- Independent NPU extension staging fixture: PASS.
+- Workflow YAML parsing: PASS.
+
+The full-build workflow's resolver output checks now run in a separate step after the producer step. The static regression test explicitly rejects references to `steps.prepare.outputs.*` inside the producer step and requires the subsequent step to consume both outputs and compare the resolver checkout's HEAD.
+
+**Current gate status:** the corrected build workflow has passed the static validation gate. The successful Preflight Run #2 remains the only executed manual preflight. No full Armbian build, kernel/module compilation, Debian package build, image build, package lifecycle test, or hardware operation has been run. The full build still requires separate explicit authorization.
