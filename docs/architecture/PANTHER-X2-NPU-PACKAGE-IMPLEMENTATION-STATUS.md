@@ -1,5 +1,21 @@
 # Panther X2 NPU package integration — implementation status
 
+## RKNPU PR #3 merge and source-pin update — 2026-12-18
+
+- RKNPU driver PR #3 is merged into `njosd/rknpu-module` at `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`.
+- Panther integration source pin has now been updated to this merge commit in:
+  - `scripts/panther-x2-nb/armbian/panther-x2-npu.sh`
+  - `scripts/panther-x2-nb/prepare-npu-extension.sh`
+  - `tests/panther-x2-nb/test-npu-extension-preparation.sh`
+- The three DTS overlay blob identities are unchanged by the merge:
+  - Base Resource: `5c5183de4ae88cb1e85d28485c31ad977d4fe9e2`
+  - IOMMU: `19d553813b6c10b4020373ef26d5d19b180f4dcf`
+  - OPP/Devfreq: `94d53ff6e229d92257d06f64233d1b58a4567b5f`
+- NB #74 / run `50247836697` is a successful 6.1.195 base image build, but its recorded inputs show `INCLUDE_NPU_SUPPORT=false`; it is not an NPU-enabled image and must not be presented as one.
+- The existing dedicated TF image workflow is still hard-coded to NB #44 / 6.1.194 and RKNPU 0.9.8-era artifacts. It is not suitable for the requested 6.1.195 + PR #3 image.
+- The production NPU guard in the NB build workflow remains closed. No 6.1.195 module/DTBO build using PR #3, no NPU-enabled TF image assembly, and no hardware runtime test has yet been completed.
+- The PR #3 source pin update is a source-integration correction only; it does not claim the full Armbian extension hook or the resulting image has passed end-to-end validation.
+
 ## Latest implementation checkpoint — 2026-12-17
 
 This section is authoritative. The earlier sections below are a historical snapshot; any single-overlay or pre-staging-test statements that conflict with this checkpoint are superseded.
