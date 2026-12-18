@@ -12,7 +12,6 @@ concurrency:
 
 env:
   FRAMEWORK_COMMIT: "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
-  KERNEL_SOURCE_COMMIT: "617de09a01778f2dd32faab2a3dc2630bded7eeb"
 
 jobs:
   s1-export:
