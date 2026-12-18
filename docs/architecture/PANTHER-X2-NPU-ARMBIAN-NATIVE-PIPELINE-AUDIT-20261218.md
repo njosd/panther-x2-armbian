@@ -166,3 +166,19 @@ A dedicated repair branch, `fix/npu-workflow-gates-20261218`, was created from t
 - No long build or hardware validation is authorized by this checkpoint.
 
 The repair branch changes only NPU workflows, NPU scripts and this NPU audit document. It does not modify the NB workflow, NB scripts, `config/armbian/`, or NB-owned tests. No workflow was manually dispatched as part of this checkpoint.
+
+
+### Static validation result
+
+The repair PR's automatic static validation completed successfully:
+
+- PR: #20, draft; head `a142bdc5690b7cd4f1c1558002344ff8660640f7`.
+- Actions run: `50281100095`.
+- Job: `155087360565`, conclusion `success`.
+- NB isolation check: PASS.
+- Shell syntax and Armbian integration contract checks: PASS.
+- Independent NPU extension staging fixture: PASS.
+- Workflow YAML parsing: PASS.
+- No full Armbian build, preflight dispatch, package build, or hardware operation was performed.
+
+The PR's changed-file list contains only the three NPU workflows, two NPU Armbian scripts, the NPU Debian control template, and this NPU audit document. No NB-owned path or `config/armbian/` file is included.
