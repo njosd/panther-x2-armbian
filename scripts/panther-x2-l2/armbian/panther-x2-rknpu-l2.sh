@@ -59,7 +59,13 @@ function pre_package_kernel_headers__panther_x2_rknpu_l2() {
   # build. It supplies ARCH, LOCALVERSION, CROSS_COMPILE/LLVM, PATH and the
   # framework's host environment; do not reconstruct these flags here.
   set -o pipefail
-  run_kernel_make_long_running "M=$driver_dir" modules 2>&1 | tee "$evidence_dir/module-build.log"
+  # Armbian calls this hook while packaging headers, with the current working
+  # directory potentially inside headers_target_dir/tools. Kbuild must run from
+  # the actual compiled kernel source tree, not from the headers staging tree.
+  (
+    cd "$kernel_work_dir"
+    run_kernel_make_long_running "M=$driver_dir" modules
+  ) 2>&1 | tee "$evidence_dir/module-build.log"
   if grep -E "WARNING: modpost:|ERROR: modpost:" "$evidence_dir/module-build.log"; then
     exit_with_error "RKNPU external module emitted modpost warnings or errors"
   fi
