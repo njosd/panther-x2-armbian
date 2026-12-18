@@ -122,9 +122,9 @@ jobs:
             local profile="$1"
             local args
             if [[ "$profile" == "A" ]]; then
-              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes'
+              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes USE_TMPFS=no'
             else
-              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes NETWORKING_STACK=none'
+              args='./compile.sh panther-extension-trace BOARD=panther-x2 BRANCH=legacy RELEASE=noble BUILD_DESKTOP=no BUILD_MINIMAL=no KERNEL_CONFIGURE=no UBOOT_CONFIGURE=no CONFIG_DEFS_ONLY=yes NETWORKING_STACK=none USE_TMPFS=no'
             fi
 
             set +e
