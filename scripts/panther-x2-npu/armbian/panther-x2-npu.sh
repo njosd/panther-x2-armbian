@@ -157,13 +157,13 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   [[ -v artifact_map_debs_reversioned["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no reversioned artifact path for the Panther X2 NPU package"
   [[ -v artifact_map_packages["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no package name for the Panther X2 NPU artifact"
 
-  local relative_deb_path="${artifact_map_debs_reversioned[${PANTHER_NPU_PACKAGE_ID}]}";
+  local relative_deb_path="${artifact_map_debs_reversioned[${PANTHER_NPU_PACKAGE_ID}]}"
   local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
   local source_deb="${DEB_STORAGE}/${relative_deb_path}"
   local stage_dir="${SDCARD}/root/panther-x2-npu"
-  local package_name package_version package_arch image_package image_version
+  local package_name package_version package_arch image_version
 
-  [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian hashed storage: ${source_deb}"
+  [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian reversioned storage: ${source_deb}"
   command -v dpkg-deb >/dev/null 2>&1 || exit_with_error "dpkg-deb is required to validate the staged NPU package"
 
   package_name="$(dpkg-deb -f "${source_deb}" Package)"
@@ -172,10 +172,9 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
   [[ "${package_name}" == "${expected_package}" ]] || exit_with_error "NPU package name mismatch: expected ${expected_package}, got ${package_name}"
   [[ "${package_arch}" == "arm64" ]] || exit_with_error "NPU package architecture must be arm64, got ${package_arch}"
 
-  image_package="linux-image-${BRANCH}-${LINUXFAMILY}"
   [[ -v artifact_map_packages[linux-image] ]] || exit_with_error "Armbian linux-image artifact package mapping is unavailable"
-  image_package="${artifact_map_packages[linux-image]}"
-  image_version="$(dpkg-deb -f "${PACKAGES_HASHED_STORAGE}/${artifact_map_debs[linux-image]}" Version)"
+  [[ -v artifact_map_debs_reversioned[linux-image] ]] || exit_with_error "Armbian reversioned linux-image artifact path is unavailable"
+  image_version="$(dpkg-deb -f "${DEB_STORAGE}/${artifact_map_debs_reversioned[linux-image]}" Version)"
   [[ "${package_version}" == "${image_version}" ]] || exit_with_error "NPU package version ${package_version} does not match same-build kernel image package ${image_version}"
 
   install -d -m 0700 "${stage_dir}"
