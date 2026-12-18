@@ -2,6 +2,8 @@
 
 测试/调查报告按 YYYY-MM/ 归档。长期有效的技术结论应回写对应主题文档；报告保留当时的环境、证据和结论。
 
+> 当前构建执行顺序以 [NB / NC 执行控制计划](../00-project/EXECUTION-CONTROL-PLAN.md) 为准。以下历史报告仅提供技术证据，不另行定义当前执行优先级。
+
 ## 2026-12
 
 - [Panther X2 NB Patch-input closure 与 Kernel Artifact Hash 核对（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：静态核对 kernel source/config/patch 与 NPU 自定义 N 段的输入覆盖，指出未来外部 DTB 必须纳入 SHA256；当前 NPU true 路径仍被 workflow guard 阻止，实际 hash/cache/package 未验证。
@@ -14,7 +16,7 @@
 
 - [Panther X2 Armbian 真实内核源码快照 S1/S2 验收（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：Actions Run #50240498282 的真实 NB #44 / Linux 6.1.194 源码快照 S1 与独立 Runner S2 均 PASS；79,130 个目标 blob 完整，S1/S2 Artifact digest 一致。关闭真实源码跨 Job 快照门禁；下一步审查 kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching，不启动内核编译。
 
-- [RKNPU P0 构建基线静态审计（2026-12-15）](2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：固定 RKNPU/NB kernel 源码身份、Panther config、现有兼容层及两条成功 CI；发现 patch 0003 与 workflow 内嵌修改双轨、构建流程和工具链尚未统一，P0 暂时阻塞。
+- [RKNPU P0 构建基线静态审计（2026-12-15）](2026-12/PANTHER-X2-RKNPU-P0-BUILD-BASELINE-AUDIT-20261215.md)：历史 P0 构建基线审计，保留当时的源码身份、兼容层和 CI 证据；当前实施顺序以 NB / NC 执行控制计划为准。
 
 - [Panther X2 RK3566 RKNPU 故障修复实施计划（2026-12-15）](2026-12/PANTHER-X2-RK3566-RKNPU-REPAIR-IMPLEMENTATION-PLAN-20261215.md)：历史驱动修复研究与 A1–A4 技术证据；当前实施阶段顺序服从 NB / NC 执行控制计划，独立 CI 仅作辅助验证。当前代码修复尚未开始，实机模块保持不动。
 
