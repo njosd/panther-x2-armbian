@@ -151,6 +151,22 @@ jobs:
           test "${#kernel_debs[@]}" -ge 3
           for image in "${images[@]}"; do xz -t "$image"; done
           for deb in "${npu_debs[@]}" "${kernel_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
+          image_deb="$(find output/debs -maxdepth 1 -type f -name 'linux-image-legacy-rockchip64*.deb' -print -quit)"
+          test -s "$image_deb"
+          npu_package="${npu_debs[0]}"
+          test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
+          test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
+          npu_version="$(dpkg-deb -f "$npu_package" Version)"
+          image_version="$(dpkg-deb -f "$image_deb" Version)"
+          test "$npu_version" = "$image_version"
+          npu_depends="$(dpkg-deb -f "$npu_package" Depends)"
+          grep -Fq "linux-image-legacy-rockchip64 (= $image_version)" <<<"$npu_depends"
+          package_listing="$(dpkg-deb -c "$npu_package")"
+          grep -Fq './boot/overlay-user/00-rk3566-rknpu-base.dtbo' <<<"$package_listing"
+          grep -Fq './boot/overlay-user/10-rk3566-rknpu-iommu.dtbo' <<<"$package_listing"
+          grep -Fq './boot/overlay-user/20-rk3566-rknpu-opp.dtbo' <<<"$package_listing"
+          grep -Fq './lib/modules/' <<<"$package_listing"
+          grep -Fq './usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' <<<"$package_listing"
           {
             echo
             echo "Build result: SUCCESS"
