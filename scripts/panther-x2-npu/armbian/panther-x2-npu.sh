@@ -181,7 +181,7 @@ function post_post_debootstrap_tweaks__panther_x2_npu() {
 
   image_package="linux-image-${BRANCH}-${LINUXFAMILY}"
   package_depends="$(dpkg-deb -f "$source_deb" Depends)"
-  expected_image_version="$(printf '%s\\n' "$package_depends" | grep -oE "${image_package} \\(= [^)]+\\)" | sed -E 's/^[^(]+\\(= ([^)]+)\\)$/\\1/')"
+  expected_image_version="$(printf '%s\\n' "$package_depends" | sed -n "s/.*${image_package} (= \\([^)]*\\)).*/\\1/p")"
   [[ -n "$expected_image_version" ]] || exit_with_error "NPU package does not declare an exact dependency on ${image_package}"
   [[ "${package_version}" == "${expected_image_version}" ]] || exit_with_error "NPU package version ${package_version} does not match its exact kernel image dependency ${expected_image_version}"
 
