@@ -454,3 +454,17 @@ Linux 6.1 中 `iommu_detach_device()` 返回 `void`，没有返回值可检查�
 - **状态：SOURCE AUDIT PASS / ACTUAL PATCH APPLY NOT RUN / PATCH HASH NOT VERIFIED。** 未执行补丁应用、内核编译或实机操作。
 - 研究报告：PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md §12。
 - 下一步：完成 patch-input closure 清单，逐项核对配置、补丁、NPU extension/overlay 及 artifact hash 纳入关系；清单审阅后再决定是否执行仅 patching 验证。
+
+
+## 22. Patch-input closure 与 Kernel Artifact Hash 核对（2026-12-18）
+
+- NB kernel source commit 由内建 S 段覆盖；用户 Kernel config 由 C 段覆盖；Armbian config hook 修改由 H 段覆盖。
+- Panther vendor pcie_mhi patch 与可选 DTS A patch 由 KERNELPATCHDIR 对应 core + userpatches 目录的 P 段覆盖。当前 NB 生成位置为 userpatches/kernel/panther-x2-generic-6.1。
+- Framework kernel build Bash 源码由 B 段覆盖；artifact config dump 记录 LINUXFAMILY、LINUXCONFIG、BRANCH、KERNEL_MAJOR_MINOR、KERNELSOURCE、KERNELBRANCH、KERNELPATCHDIR、ARCH、EXTRAWIFI 等。
+- NPU 自定义 N 段显式 hash extension 脚本、build-npu-package.sh、control、RKNPU source commit、三个 overlay path/blob、overlay order、ARCH/ARCHITECTURE/BOOT_FDT_FILE、compiler 和 make/cpp/dtc/fdtoverlay/fdtget 工具身份。它弥补 artifact_kernel_version_parts hook 不在通用 hash_hooks 列表中的缺口。
+- NPU package build 使用同一次 kernel_work_dir，并记录 .config、Module.symvers、base DTB、merged DTB、DTBO 和 module 的校验信息。产物 hash 属于构建后 provenance，不应误称全部进入构建前 cache key。
+- 注意：N 段目前只把 BOOT_FDT_FILE 文件名纳入 digest，不直接 hash 最终 base DTB 字节。当前默认 DTS 由 kernel source commit 锚定，DTS A 由 P 段锚定；未来若引入外部 DTB 或 patch stack 外的 DTB 修改，必须把最终 base DTB SHA256 纳入 N 段。
+- 当前 NB workflow 的 INCLUDE_NPU_SUPPORT=true 会在 Armbian build 前由 guard exit 2；NPU extension/hash/package 路径尚未真实执行。
+- **状态：普通 NB kernel input closure SOURCE AUDIT PASS；NPU hash implementation SOURCE AUDIT PASS / ACTUAL RUN NOT VERIFIED；artifact version/cache behavior NOT VERIFIED。** 未编译、未 patch apply、未操作实机。
+- 研究报告：PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md §13。
+- 下一步：制作正式构建前总验收清单，列出 guard 解除条件、DTB hash 约束、patch-only 验收证据及明确的用户批准点。
