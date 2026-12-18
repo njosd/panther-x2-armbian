@@ -143,3 +143,70 @@ function pre_package_kernel_headers__panther_x2_npu() {
   source "$build_script"
   panther_x2_npu_build_and_package
 }
+
+
+# Stage the exact same-build NPU package into the target rootfs. The package is
+# deliberately not installed and no NPU overlay is enabled: first boot remains
+# on the known-safe base DTB. The user can inspect/install the local package
+# after boot, then explicitly opt in to the reviewed NPU DT configuration.
+function post_post_debootstrap_tweaks__panther_x2_npu() {
+  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+
+  [[ -n "${SDCARD:-}" && -d "${SDCARD}" ]] || exit_with_error "Panther X2 NPU staging hook cannot locate the target rootfs"
+  [[ -n "${PACKAGES_HASHED_STORAGE:-}" && -d "${PACKAGES_HASHED_STORAGE}" ]] || exit_with_error "Armbian hashed package storage is unavailable during NPU rootfs staging"
+  [[ -v artifact_map_debs["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no hashed artifact path for the Panther X2 NPU package"
+  [[ -v artifact_map_packages["${PANTHER_NPU_PACKAGE_ID}"] ]] || exit_with_error "Armbian has no package name for the Panther X2 NPU artifact"
+
+  local relative_deb_path="${artifact_map_debs[${PANTHER_NPU_PACKAGE_ID}]}"
+  local expected_package="${artifact_map_packages[${PANTHER_NPU_PACKAGE_ID}]}"
+  local source_deb="${PACKAGES_HASHED_STORAGE}/${relative_deb_path}"
+  local stage_dir="${SDCARD}/root/panther-x2-npu"
+  local package_name package_version package_arch image_package image_version
+
+  [[ -s "${source_deb}" ]] || exit_with_error "Same-build NPU Debian package is missing from Armbian hashed storage: ${source_deb}"
+  command -v dpkg-deb >/dev/null 2>&1 || exit_with_error "dpkg-deb is required to validate the staged NPU package"
+
+  package_name="$(dpkg-deb -f "${source_deb}" Package)"
+  package_version="$(dpkg-deb -f "${source_deb}" Version)"
+  package_arch="$(dpkg-deb -f "${source_deb}" Architecture)"
+  [[ "${package_name}" == "${expected_package}" ]] || exit_with_error "NPU package name mismatch: expected ${expected_package}, got ${package_name}"
+  [[ "${package_arch}" == "arm64" ]] || exit_with_error "NPU package architecture must be arm64, got ${package_arch}"
+
+  image_package="linux-image-${BRANCH}-${LINUXFAMILY}"
+  [[ -v artifact_map_packages[linux-image] ]] || exit_with_error "Armbian linux-image artifact package mapping is unavailable"
+  image_package="${artifact_map_packages[linux-image]}"
+  image_version="$(dpkg-deb -f "${PACKAGES_HASHED_STORAGE}/${artifact_map_debs[linux-image]}" Version)"
+  [[ "${package_version}" == "${image_version}" ]] || exit_with_error "NPU package version ${package_version} does not match same-build kernel image package ${image_version}"
+
+  install -d -m 0700 "${stage_dir}"
+  install -m 0644 "${source_deb}" "${stage_dir}/${package_name}_${package_version}_${package_arch}.deb"
+  (
+    cd "${stage_dir}"
+    sha256sum "${package_name}_${package_version}_${package_arch}.deb" > SHA256SUMS
+  )
+  cat > "${stage_dir}/README.txt" <<EOF
+Panther X2 NPU package staged from the same Armbian 6.1.195 kernel artifact build.
+
+Package: ${package_name}
+Version: ${package_version}
+Architecture: ${package_arch}
+
+This package is staged for inspection and manual installation. It is NOT
+installed automatically. The base image keeps the default Panther X2 DTB and
+does not enable NPU overlays. Review the package provenance and NPU overlay
+notes before installing the package or changing the boot configuration.
+
+Verify:
+  cd /root/panther-x2-npu
+  sha256sum -c SHA256SUMS
+
+Install only after review:
+  sudo apt install ./${package_name}_${package_version}_${package_arch}.deb
+
+Runtime acquisition and first-inference instructions are separate; do not
+assume the proprietary RKNN Runtime is included in this package.
+EOF
+  chmod 0644 "${stage_dir}/README.txt"
+
+  display_alert "Panther X2 NPU package staged in image" "${package_name} ${package_version} (not installed)" "info"
+}
