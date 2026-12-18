@@ -706,3 +706,75 @@ This is a read-only source/documentation audit. No SDK binary was downloaded, in
 - Runtime v2.5.0 is now a stronger technical candidate than the previously tested v2.3.2, because it is official, lists RK3566 support, and has independent driver-0.9.8 success evidence on RK3568. It remains **not validated on Panther X2**.
 - Technical compatibility and redistribution permission are separate gates. The technical gate still requires an authorized, isolated SU08G test with exact Runtime/model hashes, SDK/driver version query, API initialization, input setup, `rknn_run()`, output retrieval, and post-run/reset status. The legal gate requires explicit confirmation of rights for the intended distribution method.
 - No new build, hardware action, SDK binary acquisition, install, deployment or PR merge was performed.
+
+
+### Runtime 2.5.0 source pinning and controlled SU08G test design — 2026-12-18
+
+This checkpoint adds immutable source identities and narrows the first inference test. It remains a research/test-design change only: no Runtime binary or model was downloaded, no device was accessed, and no SD/eMMC was written.
+
+**Immutable upstream identities**
+
+| Component | Release | Full source commit | Intended use |
+|---|---|---|---|
+| `airockchip/rknn-toolkit2` | v2.5.0 | `2c723177a94fac65cbc036d722907ddbc91980cf` | ARM64 Runtime binary/header source; host-side conversion toolchain version |
+| `airockchip/rknn_model_zoo` | v2.5.0 | `837db8e992815ff8647eadb709f07067f4bc3a71` | Model and C/C++ example source |
+
+The release pages expose abbreviated commit IDs; GitHub commit lookup resolved both to the full immutable SHAs above. Runtime path in the Toolkit2 source is:
+`rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so`.
+Do not treat the binary's current size or a GitHub web page's displayed file metadata as a content hash. The exact Runtime SHA256 must be measured from the actual user-obtained binary before any test and recorded in the test manifest.
+
+**First model candidate**
+
+- Select MobileNetV2 INT8 from Model Zoo v2.5.0 as the initial functional smoke-test model, not YOLO.
+- The official Model Zoo lists MobileNet FP16/INT8 support for RK3566 and documents a Linux AArch64 C/C++ demo build path for RK3566.
+- The published benchmark table reports 180.7 FPS for RK3566/RK3568 for the listed INT8 MobileNetV2-12 model and input shape `[1, 3, 224, 224]`. This is an upstream reference result only; it is not a Panther X2 prediction or acceptance threshold.
+- Model Zoo v2.5.0 states that its models/demos are verified against RKNPU SDK >=2.5.0. Keep both Toolkit2 and Model Zoo pinned to their v2.5.0 commits.
+- For the first board test, use a single pre-converted RKNN model built for target `rk3566`, INT8, with the exact model file SHA256 recorded. Do not perform model conversion on Panther X2.
+- Prefer a minimal native C API harness linked directly to `librknnrt.so` and the SDK headers. Avoid making OpenCV, RGA, Python Lite2, or `rknn_server` prerequisites for the first inference proof. The official demo is useful as a reference, but its extra dependencies should not be allowed to obscure the Runtime/driver test.
+
+**Controlled test baseline and sequence**
+
+Target tuple for the first authorized attempt:
+- Board: Panther X2 / RK3566, booted from the isolated SU08G test medium.
+- Kernel: Linux `6.1.195-legacy-rockchip64`, using the exact kernel build evidence already recorded for run #4.
+- Kernel module: RKNPU driver `0.9.8`, exact module package/build provenance to be recorded from the test image.
+- Userspace: official RKNN Runtime v2.5.0 from the pinned Toolkit2 commit above.
+- Model: MobileNetV2 INT8, RK3566-targeted, exact SHA256 captured before execution.
+
+Before execution, capture read-only baseline evidence: `uname -a`, kernel release, `/proc/version`, module metadata and loaded state, relevant RKNPU device nodes, device-tree compatible/status for the NPU and its IOMMU/OPP dependencies, relevant clock/regulator state where exposed, and a timestamped `dmesg` snapshot. Do not change DT, clocks, OPP, regulator, IOMMU, kernel config, or module parameters during this first comparison.
+
+Test stages (stop at the first failure and preserve logs):
+1. Record Runtime library SHA256, ELF class/architecture, dynamic dependencies, and the SDK-reported Runtime version using the documented API/version query.
+2. Record the exact model SHA256, file size, target platform and tensor metadata.
+3. Call `rknn_init()`; record return code and all Runtime/driver messages.
+4. Query input/output tensor attributes; validate the expected input shape and data type.
+5. Call input setup; record return code.
+6. Call one `rknn_run()`; record elapsed time, return code, and synchronized kernel log.
+7. Only after a successful run, retrieve outputs and validate output tensor count, dimensions, type, and finite values.
+8. Run a small repeated-inference sequence (for example 10 serial runs) only after the first output is valid; record per-run result and latency. Do not start throughput or thermal stress tests in this acceptance gate.
+9. Release the context cleanly and capture final `dmesg`, NPU status/IRQ state where exposed, and any reset/error counters.
+
+**Comparison discipline**
+
+- Do not repeat the old Runtime 2.3.2 test unchanged; its historical failure is already recorded.
+- The first controlled attempt changes the Runtime candidate and pins the model/harness while keeping the kernel/module/DT baseline fixed. It is intended to answer whether the v2.5.0 userspace can complete inference on the current kernel/driver baseline.
+- If it fails, do not immediately change several variables. Preserve the complete evidence first; then design one-variable follow-up experiments (for example, runtime build/hash, DT/OPP, IOMMU, clock/power, or driver pairing) as separate proposals.
+- A successful MobileNet inference establishes only basic RKNN execution on this exact software/hardware tuple. It does not establish Immich integration, face-recognition model compatibility, sustained throughput, thermal stability, or production readiness.
+
+**License and acquisition boundary**
+
+- The Model Zoo repository states Apache-2.0 for its own repository content; this does not change the separate Rockchip SDK license governing Toolkit2/Runtime.
+- No public redistribution of the unmodified `librknnrt.so`, Toolkit-Lite2 wheels, or `rknn_server` is approved by this audit. Keep proprietary Runtime binaries out of this repository, Debian packages, and public Actions artifacts pending explicit written permission.
+- Any later user-side acquisition must follow the official source and license acceptance process. Record source URL, pinned commit/tag, acquisition date, file size, ELF identity and SHA256 locally; do not upload the binary to this public repository or CI.
+- The technical test gate and the redistribution/legal gate remain independent.
+
+**Current result**
+- Verified: full upstream commits for Toolkit2 v2.5.0 and Model Zoo v2.5.0; RK3566 MobileNet INT8 support and AArch64 Linux demo path; published reference input shape and benchmark.
+- Not verified: actual Runtime binary hash, exact RKNN model hash, Runtime 2.5.0 execution on Panther X2, successful inference, or any performance/stability result.
+- Not performed: SDK/model download, installation, SD write, eMMC access, device operation, full OS image build, package publication, or PR merge.
+
+Sources:
+- https://github.com/airockchip/rknn-toolkit2/commit/2c723177a94fac65cbc036d722907ddbc91980cf
+- https://github.com/airockchip/rknn_model_zoo/commit/837db8e992815ff8647eadb709f07067f4bc3a71
+- https://github.com/airockchip/rknn_model_zoo/blob/v2.5.0/README.md
+- https://github.com/airockchip/rknn_model_zoo/blob/v2.5.0/docs/Compilation_Environment_Setup_Guide.md
