@@ -19,7 +19,7 @@ display_alert() {
 }
 
 bash -n "$EXTENSION"
-mkdir -p "$TMP/storage" "$TMP/rootfs" "$TMP/bin" "$TMP/userpatches/panther-x2-npu"
+mkdir -p "$TMP/source/output/npu-manifest" "$TMP/rootfs" "$TMP/bin" "$TMP/userpatches/panther-x2-npu"
 printf '%s\n' '#!/bin/sh' 'echo runtime-helper-fixture' > "$TMP/userpatches/panther-x2-npu/acquire-rknn-runtime.sh"
 printf '%s\n' '/* C smoke test fixture */' > "$TMP/userpatches/panther-x2-npu/rknn-api-smoke-test.c"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$TMP/userpatches/panther-x2-npu/build-rknn-smoke-test.sh"
@@ -38,7 +38,7 @@ set -Eeuo pipefail
 file="$2"
 field="$3"
 case "$file" in
-  */npu.deb)
+  */panther-x2-npu-same-build.deb)
     case "$field" in
       Package) echo panther-x2-npu-legacy-rockchip64 ;;
       Version) echo 26.12.0-test195 ;;
@@ -78,7 +78,7 @@ declare -gA artifact_map_packages=(
 )
 PANTHER_INCLUDE_NPU_SUPPORT=yes
 # PANTHER_NPU_PACKAGE_ID is readonly and is defined by the sourced extension.
-DEB_STORAGE="$TMP/storage"
+SRC="$TMP/source"
 USERPATCHES_PATH="$TMP/userpatches"
 SDCARD="$TMP/rootfs"
 BRANCH=legacy
@@ -92,7 +92,7 @@ stage="$SDCARD/root/panther-x2-npu"
 grep -Fq 'runtime-helper-fixture' "$stage/acquire-rknn-runtime.sh" || fail "Runtime helper content changed"
 [[ -s "$stage/rknn-api-smoke-test.c" && -x "$stage/build-rknn-smoke-test.sh" && -x "$stage/run-rknn-smoke-test.sh" ]] || fail "C API smoke-test assets missing"
 [[ -x "$stage/prepare-mobilenetv2-int8.sh" && -s "$stage/convert-mobilenetv2-int8.py" ]] || fail "MobileNetV2 model preparation assets missing"
-cmp "$TMP/storage/npu.deb" "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test195_arm64.deb" || fail "staged package bytes changed"
+cmp "$TMP/source/output/npu-manifest/panther-x2-npu-same-build.deb" "$stage/panther-x2-npu-legacy-rockchip64_26.12.0-test195_arm64.deb" || fail "staged package bytes changed"
 (
   cd "$stage"
   sha256sum -c SHA256SUMS
