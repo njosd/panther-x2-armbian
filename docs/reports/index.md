@@ -4,6 +4,8 @@
 
 ## 2026-12
 
+- [Panther X2 Armbian Hook 2：kernel_maybe_clean 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下仅在 CLEAN_LEVEL 包含 make-kernel 时对 kernel worktree 执行 git clean -xfdq；NB workflow 未显式传入该变量，NB/NC 实际值与触发状态未验证。未执行清理；下一项审查 kernel_main_patching。
+
 - [Panther X2 Armbian Hook 1：kernel_copy_extra_sources 静态审查（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：固定 Framework 下 Panther 当前 extension 集合没有该 Hook 实现，故当前为 no-op；其后 kernel_maybe_clean / kernel_main_patching 会清理早期复制内容。SOURCE AUDIT PASS，实际 Hook 未执行；下一项审查 kernel_maybe_clean。
 
 - [Panther X2 Armbian 真实内核源码快照 S1/S2 验收（2026-12-18）](2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：Actions Run #50240498282 的真实 NB #44 / Linux 6.1.194 源码快照 S1 与独立 Runner S2 均 PASS；79,130 个目标 blob 完整，S1/S2 Artifact digest 一致。关闭真实源码跨 Job 快照门禁；下一步审查 kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching，不启动内核编译。
