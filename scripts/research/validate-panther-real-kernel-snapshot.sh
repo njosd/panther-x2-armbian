@@ -214,6 +214,10 @@ SNAPSHOT_TARGET_BLOB_COUNT=$target_blob_count
 SNAPSHOT_ARCHIVE_SHA256=$archive_sha256
 EOF
 
+  # The Artifact carries only the deterministic .git tar and manifest, not a
+  # second uncompressed copy of the source object database.
+  rm -rf "$case_dir"
+
   echo "REAL_SOURCE_S1_PASS source=$SOURCE_URL commit=$SOURCE_COMMIT version=$kernel_version shallow=$shallow partial_filter=blob:none history_commits=$history_commit_count target_blobs=$target_blob_count archive_sha256=$archive_sha256"
   exit 0
 fi
