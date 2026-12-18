@@ -524,3 +524,87 @@ NB workflow 当前在 INCLUDE_NPU_SUPPORT=true 时，先执行 Guard incomplete 
 - NC S2 完整 CLI、离线 fail-closed、patch commit、Artifact 导出/跨 Runner 恢复：NOT_RUN。
 - NC 单一入口与阶段路由：DESIGN_REVIEWED（本节方案），尚未实现。
 - 未修改 Workflow/脚本，未触发 Actions，未执行构建或设备操作。
+
+
+## 16. S2 Git 身份解析与网络回退闭包（固定 Framework 静态审查）
+
+本节针对第 15 节遗留的离线问题，沿固定 Framework 的 CLI、Git identity resolver、bare-tree 恢复和 worktree checkout 路径继续追踪。结论：**S2 可以利用已有 S1 本地完整 Git 快照做到 Kernel Git 对象不联网回退，但不能仅凭 `KERNELBRANCH=commit:<sha>` 就宣称整个 CLI 离线。** 至少还要关闭 Makefile HTTP 查询，并强制 OFFLINE_WORK。
+
+### 16.1 CLI 在源码恢复前先解析 Git identity
+
+`cli_patch_kernel_run()` 的顺序是：
+
+1. `common_config_for_automated_patching` 初始化配置；
+2. 构造 `GIT_INFO_KERNEL=(KERNELSOURCE,KERNELBRANCH)`；
+3. 调用 `obtain_kernel_git_info_and_makefile`；
+4. 计算 push target；
+5. `prepare_host`；
+6. 调用 `compile_kernel`。
+
+所以 identity resolver 在 bare-tree 恢复前执行，不能只依赖 `fetch_from_repo` 的离线设置。
+
+固定 `lib/functions/general/git-ref2info.sh` 的行为：
+
+- `KERNELBRANCH=commit:<40位 SHA>` 时，resolver 可直接将 ref 当作 SHA，不执行 `git ls-remote`。
+- 若使用 branch/tag，默认会访问 remote；`OFFLINE_WORK=yes` 时仅 branch 可以从 `config/sources/git_sources.json` 精确匹配 source+branch 取得 pin，否则 fail-closed；tag 在该 offline guard 下不提供等价 pin fallback。
+- `obtain_kernel_git_info_and_makefile` 默认还会请求 Makefile body，GitHub source 对应 `raw.githubusercontent.com/<repo>/<sha>/Makefile`，即使 ref 已是 commit 仍可能执行 HTTP curl。
+- 设置 `KERNEL_SKIP_MAKEFILE_VERSION=yes` 才会跳过 Makefile body 获取，只保留 SHA identity；此时必须由 NC manifest 固定 Kernel version/major-minor（本项目当前目标为 6.1.194 / major-minor 6.1），不能再把 Framework 在线解析的 Makefile version 当作本次证据。
+
+### 16.2 Worktree checkout 的本地对象路径
+
+固定 `kernel_prepare_git()` 将：
+
+- `GIT_FIXED_WORKDIR=LINUXSOURCEDIR`
+- `GIT_EXPECTED_SHA1=KERNEL_GIT_SHA1`
+- `GIT_BARE_REPO_FOR_WORKTREE=kernel_git_bare_tree`
+
+传给 `fetch_from_repo()`。
+
+固定 `lib/functions/general/git.sh` 证实：
+
+- `OFFLINE_WORK=yes` 时跳过 remote hash 查询，不执行 `ls-remote`。
+- 若精确目标 commit 已在本地对象库，直接选择该 commit，跳过 `git fetch`。
+- 若目标 commit 不在本地对象库，则会进入 remote fetch 路径；在严格 S2 方案中必须在调用前执行 `git cat-file -e <expected>^{commit}`，失败即 STOP，不允许让 Framework 回退网络。
+- checkout 后会执行 `git clean -q -d -f`（非 `-x`，不会清理 ignored 文件）；随后 S2 的 `kernel_maybe_clean` 和 Python patcher 的 reset/clean 仍按 Framework 原生顺序执行。
+
+### 16.3 Bare-tree ORAS 恢复边界
+
+固定 `git_oras_tree_prepare_from_gitball()` 只有在 tree 目录或 `.git/armbian-bare-tree-done` marker 缺失时才会删除旧 tree 并调用 ORAS 下载。
+
+- S2 Runner 必须在调用 CLI 前将 S1 Artifact 恢复到 `${SRC}/cache/git-bare/kernel`，且 marker 必须存在。
+- marker 存在仅证明曾完成解包，不证明当前 tree 内容与 S1 Artifact 一致；必须先验证 S1 ZIP digest，并对恢复后的 Git metadata / 目标 commit / 对象闭包执行校验。
+- 若目录或 marker 不存在，Framework 会尝试 ORAS 网络下载；严格 S2 入口必须在 CLI 前检查两者，缺失即 STOP，不能依赖 Framework 自动补齐。
+- 恢复的 bare tree 必须包括可用的 `.git/worktrees` 注册元数据；S1 快照应是没有残留 worktree registry 的干净 bare tree，或 S2 必须在独立的空 worktree 根目录创建 worktree，避免旧 registry 与新 Runner 路径冲突。
+
+### 16.4 S2 离线 fail-closed 必须具备的前置条件
+
+NC S2 入口在执行 CLI 前必须全部通过：
+
+1. 精确固定 `KERNELSOURCE` 与 `KERNELBRANCH=commit:617de09a01778f2dd32faab2a3dc2630bded7eeb`；不接受 branch/tag/ref 自动解析。
+2. 设置 `OFFLINE_WORK=yes`，防止 `fetch_from_repo` 查询 remote 或 fetch。
+3. 设置 `KERNEL_SKIP_MAKEFILE_VERSION=yes`，防止 identity resolver 通过 curl 获取 Makefile；manifest 固定 `KERNEL_VERSION=6.1.194`、`KERNEL_MAJOR_MINOR=6.1`，并以 S1 已验证 commit/Makefile 证据为来源。
+4. 恢复 S1 Artifact 后验证 `.git/armbian-bare-tree-done`、精确 commit 对象、全部目标 commit blobs，以及预期完整历史；任何对象缺失立即 STOP。
+5. 在调用前确认 bare tree 和 worktree 均位于本次干净 Runner 的专属路径；不得继承上一次 Runner 工作目录。
+6. 验证 CLI 运行时 `OFFLINE_WORK=yes`、`KERNEL_SKIP_MAKEFILE_VERSION=yes` 和 commit pin 确实进入 Framework 环境；日志/trace 中出现 `git ls-remote`、`git fetch`、Makefile curl 或 ORAS 下载即判定本次离线验收失败。
+7. 若 Framework 仍因 `prepare_host`、Python/pip 准备或其他基础依赖而需要网络，这属于 Runner/host bootstrap 网络，不可混同为 Kernel source fallback；NC Runner 应预装/缓存这些工具，或在后续独立验证中明确记录允许的 bootstrap 网络范围。不得声称全机网络隔离已由本节证明。
+
+### 16.5 Patch commit 与父 Artifact 隔离
+
+- `PATCHES_TO_GIT=yes` 的本地 patch commits 发生在 Kernel worktree 对应的本地 Git 仓库；正常 worktree 模式下对象库由 bare tree 共享，因此 patch commits 可能写入本次 Runner 的 S1-derived bare tree 对象库和 patch branch 引用。
+- 这不会改变父 S1 Artifact 文件，但会改变 S2 Runner 内存储的 bare-tree Git metadata。S2 导出必须从该运行态提取最终 Git refs/objects；不得把被修改的 bare tree 误称为原始 S1 内容。
+- 绝不能把运行后的 bare tree 作为新的 S1 Artifact 覆盖上传；只能输出独立 S2 Artifact，并在 manifest 中引用父 S1 digest。
+- `PUSH_TO_REPO` 与 `PUSH_TO_GITHUB` 必须在 Framework 配置完成后再次断言为空；CLI 的 `determine_git_push_details()` 只有在其中任一非空时才会执行最终 push，但 fail-closed 入口不应仅依赖“看起来没设置”。
+
+### 16.6 修订后的 S2 判定
+
+| 项目 | 当前结论 |
+|---|---|
+| commit ref 本身的 SHA identity 解析 | STATIC_REVIEWED：无需 Git remote |
+| 默认 Makefile version 查询 | STATIC_REVIEWED：会 HTTP curl；需 `KERNEL_SKIP_MAKEFILE_VERSION=yes` |
+| `fetch_from_repo` 本地 commit checkout | STATIC_REVIEWED：`OFFLINE_WORK=yes` 且对象存在时不 fetch |
+| 缺失 commit 对象时自动网络回退 | STATIC_REVIEWED：存在；NC 必须预检并 fail-closed |
+| ORAS bare-tree 缺失时下载 | STATIC_REVIEWED：存在；NC 必须预检并 fail-closed |
+| 完整 CLI 离线运行（包括 host bootstrap） | NOT_RUN |
+| S2 patch commits 与独立 Artifact 导出/跨 Runner 恢复 | NOT_RUN |
+
+**重要修订：** 第 15 节“完整 CLI 离线 fail-closed”不得仅凭 S1 快照已离线恢复而视为已解决。S2 必须使用 commit ref + `OFFLINE_WORK=yes` + `KERNEL_SKIP_MAKEFILE_VERSION=yes`，并在调用前预检 bare tree marker 与 commit object；完整 CLI 实测仍是后续验证项。生产 NPU guard 保持 fail-closed。
