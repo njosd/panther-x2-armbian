@@ -787,3 +787,129 @@ For the Panther NPU validation objective, prefer **Profile B for L2** because th
 Do not yet change Armbian to `O=` mode. That would diverge from the pinned Framework's native in-tree assumptions and require a separate audit of headers packaging, extension hooks, DTB staging and all path-sensitive operations.
 
 No workflow, Framework, extension or driver code was changed in this audit.
+
+
+## 18. GitHub Actions artifact transport, immutability and retry semantics
+
+This section reviews the repository's existing L2 workflow and the current GitHub Actions artifact contract. It does not change any workflow.
+
+### 18.1 Existing Panther L2 cross-run transport is already proven at the workflow-definition level
+
+The current `.github/workflows/test-rknpu-pr3-l2-6.1.194.yml` downloads two artifacts from a separate completed workflow run:
+
+- the NB 6.1.194 kernel Debian packages;
+- the matching build-audit report containing `BUILD-MANIFEST.txt`.
+
+It explicitly supplies `repository`, `run-id`, and `github-token` to `actions/download-artifact`. It then verifies source repository/commit against the manifest and checks the expected headers Debian package SHA256 before extraction. It further validates package identity, architecture, `.config`, `Module.symvers`, generated headers and kernel release.
+
+This is a concrete precedent for cross-workflow artifact consumption. It also reveals current limitations:
+- source artifacts are selected by workflow run ID + artifact name, not exact artifact ID;
+- the expected package SHA is hard-coded in workflow env;
+- the build manifest is hashed after download, but the expected manifest digest is not independently pinned in this workflow;
+- the L2 workflow currently uses action tags `@v4`, not the repository's previously audited full-SHA action pins;
+- the final L2 evidence upload uses `if-no-files-found: warn`, which can allow a nominally successful job to publish an incomplete evidence bundle.
+
+For a staged production workflow, preserve the successful provenance checks but tighten artifact identity and fail-closed evidence publication.
+
+### 18.2 Artifact immutability and naming
+
+GitHub's current `upload-artifact` v4+ contract treats each uploaded artifact as an immutable archive. A second upload to the same artifact name in the same workflow run fails by default. With `overwrite: true`, the old artifact is deleted and a new artifact is created with a new ID; it is not an in-place update.
+
+Design implications:
+
+- Each stage invocation must publish its own uniquely named artifact exactly once.
+- Never use a shared mutable name such as `latest-kernel-context`.
+- Artifact names should include stage, context ID, producer run attempt or unique producer identity, and a short content digest where practical.
+- Downstream stages should consume a recorded artifact ID (preferred) or a tightly pinned run ID + exact name, then independently verify the artifact payload manifest and hashes.
+- Do not use `overwrite: true` for stage outputs. A corrected rerun publishes a new artifact ID and a new producer manifest; downstream references must be updated explicitly.
+- An artifact name is a human-readable label, not a content identity.
+
+The upload action exposes `artifact-id`, `artifact-url`, and `artifact-digest`. Capture these outputs in the stage result/producer record. For jobs in the same workflow, pass artifact ID through job outputs; for cross-run consumption, persist it in a small stage registry/manifest committed or uploaded with the stage record.
+
+### 18.3 Cross-job and cross-run download
+
+Within one workflow run, use `needs` to enforce stage dependencies and download the prior job's artifact by its unique name or artifact ID.
+
+For a different workflow run or repository, the download action requires:
+- the source repository;
+- the source run ID;
+- a token with permission to read that run's artifacts;
+- an artifact name or artifact ID selector.
+
+The existing L2 workflow demonstrates the run-ID/name form. For the staged pipeline, prefer artifact ID when supported by the pinned download action version, while retaining source repository and producer run metadata for auditability. Never infer the latest successful run: it can point at a different kernel commit, driver candidate or context.
+
+### 18.4 Integrity is layered; ZIP digest alone is not enough
+
+The upload action's artifact digest identifies the uploaded ZIP/archive. It is useful for transport integrity, but it does not replace a payload manifest.
+
+Each stage artifact should contain:
+- `stage-manifest.json` with schema version, stage name, context ID, producer repository/ref/commit, workflow run ID/attempt, Framework pin, all input artifact IDs and their payload digests, and the output file inventory;
+- SHA256 for every payload file (or a deterministic archive digest for a single packed payload);
+- explicit source/config/compiler/kernel identities relevant to that stage;
+- a completion marker written only after all validation succeeds.
+
+Consumer validation order:
+1. Resolve the exact producer artifact ID and verify it belongs to the expected repository/run.
+2. Download and verify the artifact transport digest where available.
+3. Verify the stage manifest schema and expected stage/context IDs.
+4. Verify every payload file hash and reject missing, extra, or path-traversal entries.
+5. Verify producer commit/ref/run attempt and all parent artifact IDs/digests against the consumer's declared dependency record.
+6. Only then expose the payload to the next stage.
+
+A manifest inside the artifact cannot authenticate itself. Its expected digest or immutable artifact ID must be anchored in the downstream invocation or a separately trusted stage registry. The artifact ID and GitHub's transport digest provide the transport reference; the internal file hashes provide payload-level integrity and inventory.
+
+### 18.5 Retention and long-lived stage reuse
+
+Artifact retention is configurable per upload but bounded by repository/organization/enterprise retention policy. GitHub's documented maximum is 90 days unless the repository policy is lower. Expired artifacts cannot be treated as cache misses that silently trigger a full rebuild.
+
+Define explicit behavior:
+- If an input artifact exists and validates, reuse it.
+- If the exact artifact ID is expired or deleted, mark the stage input unavailable and require an explicit rebuild/republication of that stage.
+- Do not substitute a newer artifact with the same human-readable name.
+- Keep small manifests, logs and validation reports longer than large source/header payloads where repository policy permits.
+- Large S2 source and S3 headers payloads may need shorter Actions retention plus a durable release/package store if reuse must exceed the Actions retention window. That storage choice remains open and must be cost/permission assessed before implementation.
+
+The current L2 workflow sets 30-day retention for its evidence bundle. Existing archived workflows also commonly use 14- or 30-day retention. These are repository precedents, not a final retention policy for staged S1-S3 artifacts.
+
+### 18.6 Retry and resume semantics
+
+GitHub Actions rerun behavior is not itself the project's stage cache contract. A rerun may reuse artifacts from the original workflow run, but the pipeline must explicitly identify the successful producer attempt and validate its outputs. A failed job's partial upload (for example an `if: always()` diagnostic bundle) must never be accepted as a successful stage artifact merely because the artifact exists.
+
+Recommended stage state model:
+
+- `NOT_STARTED`: no producer attempt recorded.
+- `RUNNING`: producer has not published a success manifest.
+- `FAILED`: diagnostic evidence may exist, but no consumable stage artifact is published.
+- `SUCCEEDED`: immutable payload artifact plus verified success manifest and artifact ID are recorded.
+- `EXPIRED/UNAVAILABLE`: previously successful artifact cannot be retrieved; explicit stage rebuild required.
+- `INVALIDATED`: one or more declared inputs changed; this stage and its descendants must be rebuilt.
+
+Publish diagnostics separately from the consumable payload. A success artifact should be uploaded only after all stage checks pass; use `if-no-files-found: error` for required payloads. If diagnostic artifacts are uploaded under `if: always()`, name them distinctly and mark them non-consumable in their manifest.
+
+A retry of stage S2 should consume the same validated S1 artifact ID and publish a new S2 artifact ID. It must not rerun S1 unless S1 is missing, expired, invalidated or explicitly requested. The same applies to S3, L2, L3 and L4. Re-running a stage with changed inputs creates a new context/producer identity, not an overwrite of the previous result.
+
+### 18.7 Proposed artifact naming and stage registry
+
+Human-readable names (illustrative only):
+
+- `panther-s1-source-<context-short>-<producer-run>`
+- `panther-s2-patched-source-<context-short>-<producer-run>`
+- `panther-s3-kbuild-context-<context-short>-<producer-run>`
+- `panther-l2-module-<context-short>-<driver-short>-<producer-run>`
+- `panther-l3-dtbo-<context-short>-<overlay-set-short>-<producer-run>`
+- `panther-l4-deb-<context-short>-<package-recipe-short>-<producer-run>`
+
+The authoritative registry entry should record artifact ID, artifact digest, source repository, run ID, run attempt, artifact name, retention/expiry metadata, stage/context IDs, parent artifact IDs and payload manifest SHA256. Names aid navigation; registry identities control reuse.
+
+### 18.8 Current decision and remaining verification
+
+- Use Actions artifacts for short/medium-lived immutable handoff between jobs and workflow runs.
+- Capture artifact ID and artifact digest at upload; do not rely on artifact name alone.
+- Require an independently anchored stage manifest and per-file payload hashes.
+- Separate success payloads from always-uploaded diagnostics.
+- A failed/expired artifact is not permission to select a newer artifact or silently rebuild ancestors.
+- Keep retry/resume decisions in the Panther stage adapter/registry, not implicit in GitHub's rerun button.
+- Before implementation, verify the exact pinned versions of upload/download actions support artifact-ID download and cross-run permissions; pin those action commits by full SHA.
+- Measure S2/S3 artifact sizes and transfer times before selecting retention and any durable external artifact store.
+
+No workflow, driver, Framework or extension code was changed in this audit.
