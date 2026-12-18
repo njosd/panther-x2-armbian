@@ -148,14 +148,17 @@ function panther_x2_npu_package_callback() {
   local npu_dtb_dir="${package_directory}/usr/lib/panther-x2-npu/dtb"
   local npu_doc_dir="${package_directory}/usr/share/doc/${npu_package_name}"
   local npu_control_output="${package_DEBIAN_dir}/control"
-  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit
+  local npu_config_sha256 npu_auto_conf_sha256 npu_autoconf_h_sha256 npu_symvers_sha256 npu_module_sha256 npu_framework_commit
 
   [[ -s "$npu_module_source" && -s "$npu_base_overlay_source" && -s "$npu_iommu_overlay_source" && -s "$npu_opp_overlay_source" && -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU module, three-layer DTBO set, or merged DTB disappeared before Debian packaging"
-  [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
+  [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/include/config/auto.conf" && -s "${kernel_work_dir}/include/generated/autoconf.h" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel configuration/ABI inputs are missing during package callback"
   [[ "${PANTHER_KERNEL_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Panther kernel source commit is unavailable for NPU provenance"
 
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
+  npu_auto_conf_sha256="$(sha256sum "${kernel_work_dir}/include/config/auto.conf" | cut -d' ' -f1)"
+  npu_autoconf_h_sha256="$(sha256sum "${kernel_work_dir}/include/generated/autoconf.h" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
+  npu_module_sha256="$(sha256sum "$npu_module_source" | cut -d' ' -f1)"
   npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
 
   install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir" "$npu_dtb_dir" "$npu_doc_dir"
@@ -187,7 +190,10 @@ Kernel compiler: ${KERNEL_COMPILER}
 Kernel compiler version: ${npu_toolchain_version}
 Host build tools: ${npu_host_tools_version}
 Kernel .config SHA256: ${npu_config_sha256}
+Kernel include/config/auto.conf SHA256: ${npu_auto_conf_sha256}
+Kernel include/generated/autoconf.h SHA256: ${npu_autoconf_h_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
+RKNPU module SHA256: ${npu_module_sha256}
 RKNPU source repository: ${npu_repo}
 RKNPU source commit: ${npu_commit}
 RKNPU Base Resource overlay DTS path: ${npu_base_overlay_path}
@@ -251,9 +257,7 @@ EOF
   cat > "${package_DEBIAN_dir}/postinst" <<EOF
 #!/bin/sh
 set -e
-if command -v depmod >/dev/null 2>&1; then
-  depmod -a "${kernel_version_family}"
-fi
+depmod -a "${kernel_version_family}"
 exit 0
 EOF
   chmod 0755 "${package_DEBIAN_dir}/postinst"
@@ -261,9 +265,7 @@ EOF
   cat > "${package_DEBIAN_dir}/postrm" <<EOF
 #!/bin/sh
 set -e
-if command -v depmod >/dev/null 2>&1; then
-  depmod -a "${kernel_version_family}"
-fi
+depmod -a "${kernel_version_family}"
 exit 0
 EOF
   chmod 0755 "${package_DEBIAN_dir}/postrm"
