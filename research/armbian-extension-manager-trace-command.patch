@@ -24,15 +24,8 @@ index 0000000..0000000 100644
 +}
 +
 +function cli_panther_extension_trace_run() {
-+	local trace_out="${PANTHER_TRACE_OUTPUT:-${DEST}/panther-extension-trace}"
++	local trace_out
 +	local variable_name
-+
-+	case "${trace_out}" in
-+		"${DEST}"/*) ;;
-+		*) exit_with_error "PANTHER_TRACE_OUTPUT must be below DEST in the disposable checkout" ;;
-+	esac
-+
-+	mkdir -p "${trace_out}"
 +
 +	# Match the non-interactive board configuration path used by the native
 +	# config-dump preparation, but do not calculate image artifacts afterwards.
@@ -49,6 +42,15 @@ index 0000000..0000000 100644
 +	function docker_cli_launch() { echo "TRACE GUARD: Docker relaunch invoked" >&2; exit 97; }
 +
 +	prep_conf_main_minimal_ni
++
++	# DEST is finalized by native configuration preparation; resolve the
++	# trace destination only now.
++	trace_out="${PANTHER_TRACE_OUTPUT:-${DEST}/panther-extension-trace}"
++	case "${trace_out}" in
++		"${DEST}"/*) ;;
++		*) exit_with_error "PANTHER_TRACE_OUTPUT must be below DEST in the disposable checkout" ;;
++	esac
++	mkdir -p "${trace_out}"
 +
 +	[[ "${initialize_extension_manager_counter:-0}" -ge 1 ]] || {
 +		exit_with_error "Extension Manager was not initialized; refusing to emit an incomplete trace"
