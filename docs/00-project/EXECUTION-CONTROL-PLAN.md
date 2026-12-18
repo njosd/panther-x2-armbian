@@ -171,7 +171,7 @@ NC 正式入口必须先按所选阶段驱动 S1–S4 原生构建流水线，�
 
 NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED），不再安排 NB 审计、补验或重建。
 
-当前唯一任务：按真实 Framework 静态证据，将 NC 单一正式入口的阶段路由与 S2 原生 patch-only 执行设计落实为实现方案。S2 首选固定 Framework CLI `./compile.sh kernel-patches-to-git`：其原生设置 `PATCH_ONLY=yes` 并在 `kernel_main_patching` 后停止，不进入 toolchain/config/build/package；但它同时设置 `PATCHES_TO_GIT=yes`，会在临时 Runner 本地提交 patch commits，且必须断言 `PUSH_TO_REPO` / `PUSH_TO_GITHUB` 为空。S1 已验证快照直接复用，不重跑。完整 CLI 离线 fail-closed、S2 Artifact 导出/跨 Runner 恢复仍为 NOT_RUN。未来只保留一个 NC workflow，以 `target_stage` 统一路由 S1–S4/L1–L4，并通过父 Artifact/Stage Manifest 复用；当前不实现或触发 Actions，生产 NPU guard 保持 fail-closed。
+当前唯一任务：依据研究报告第 16 节，落实 NC S2 的离线 fail-closed 前置契约。固定 Framework 的 CLI identity resolver 在 `KERNELBRANCH=commit:<sha>` 时可不查 Git remote，但默认仍会 HTTP 获取 Makefile；因此必须使用 `KERNEL_SKIP_MAKEFILE_VERSION=yes` 并在 manifest 固定 6.1.194/6.1。worktree checkout 必须设置 `OFFLINE_WORK=yes`，并在 CLI 前验证 S1 bare-tree marker、精确 commit 和对象闭包，缺失即 STOP，防止 Framework fetch/ORAS 网络回退。`kernel-patches-to-git` 仍是 S2 原生 patch-only 候选；完整 CLI（含 host bootstrap）离线行为、patch commits 导出及跨 Runner 恢复仍 NOT_RUN。S1 不重跑；NC 单一入口统一路由 S1–S4/L1–L4；不触发 Actions，生产 NPU guard 保持 fail-closed。
 
 本轮文档统一涉及的权威文件包括：本执行计划、NC 输出模型、CI 验证标准、项目 C 架构、NPU 包状态、PR #3 辅助验证说明、仓库协同说明、项目 README/索引及历史实现快照。后续新文档必须引用本计划，不再复制一套优先级。
 
