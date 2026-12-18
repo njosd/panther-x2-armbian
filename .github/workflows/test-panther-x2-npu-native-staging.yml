@@ -61,6 +61,10 @@ jobs:
           grep -Fq 'DEB_STORAGE' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_map_debs_reversioned' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
           grep -Fq 'artifact_map_debs' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
+          grep -Fq 'staged_npu_debs=()' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'cmp "$npu_package" "$staged_npu_deb"' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'sha256sum -c SHA256SUMS' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'Verified staged NPU package SHA256' .github/workflows/build-panther-x2-npu-armbian-native.yml
           bash tests/panther-x2-npu/test-rootfs-package-staging.sh
           ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
