@@ -91,8 +91,8 @@ GitHub API 报告该源码仓库大小约 354,434 KB；采用 `blob:none` 是为
 | 项目 | 当前状态 |
 |---|---|
 | 合成 Git Full/Shallow S1/S2 | 已验证，Run #50239003257 |
-| 真实 Panther 6.1.194 源码 S1 | Workflow 已建立，待运行 |
-| 真实源码跨 Runner S2 | Workflow 已建立，待运行 |
+| 真实 Panther 6.1.194 源码 S1 | VERIFIED — Run #50240498282 |
+| 真实源码跨 Runner S2 | VERIFIED — Run #50240498282 |
 | `kernel_copy_extra_sources` 实际 Hook | 未验证 |
 | `kernel_maybe_clean` 实际清理语义 | 未在真实源码流程中验证 |
 | `kernel_main_patching` / Panther patch stack | 未验证 |
@@ -219,11 +219,11 @@ Extension manager 的 `call_extension_method()` 仅在已经注册的同名 hook
 - git clean -xfdq 删除该 worktree 内未跟踪文件/目录及 ignored 文件/目录（-x 包含 ignored，-d 包含目录，-f 强制，-q 静默）；它本身不重置 tracked 文件的已修改内容。
 - 它不会以 SRC 根目录为清理目标，因此不会直接清理同级 SRC/output、SRC/cache/git-bundles 或其他 worktree 外部路径。若缓存/产物位于 kernel worktree 内且属于 untracked/ignored，则会被删除。
 
-### 11.2 NB / NC 工作流取值核对
+### 11.2 NB 构建工作流取值核对（NC 尚未实现，故无实际取值）
 
 - 当前 NB 原生构建工作流 .github/workflows/build-panther-x2-nb.yml 固定 Armbian Framework commit，并在 ./compile.sh build 显式传入 BOARD/BRANCH/RELEASE 等参数；工作流顶层 env、该 compile 命令参数及准备步骤中未显式设置 CLEAN_LEVEL。
 - 因而不能从 NB workflow YAML 直接得出运行时 CLEAN_LEVEL 的具体值。还需确认 Framework 配置聚合/CLI 默认值在该次 runner 上如何形成最终变量，或读取该次实际构建日志中 kernel_maybe_clean 的分支输出。
-- 本轮没有取得可与当前固定 Framework + 当前 NB workflow 精确对应的 NB kernel build 日志，也没有确认 NC 是否运行同一完整 Armbian kernel compile 路径及其变量注入。因此 NB/NC 实际 CLEAN_LEVEL 值：NOT VERIFIED；不推断为 empty、none 或 make-kernel。
+- 本轮没有取得可与当前固定 Framework + 当前 NB workflow 精确对应的 NB kernel build 日志，也没有确认 NC 是否运行同一完整 Armbian kernel compile 路径及其变量注入。因此 NB 实际 CLEAN_LEVEL 值：NOT VERIFIED；NC 构建入口尚未实现，NC 实际取值为 N/A（尚无可执行入口），不推断为 empty、none 或 make-kernel。
 
 ### 11.3 与 Hook 1、patching 的叠加影响
 
@@ -239,8 +239,9 @@ Extension manager 的 `call_extension_method()` 仅在已经注册的同名 hook
 | 清理 cwd 与 git clean 影响范围 | SOURCE AUDIT PASS |
 | 与后续 patch preparation 的叠加关系 | SOURCE AUDIT PASS |
 | NB workflow 是否显式传入 CLEAN_LEVEL | SOURCE AUDIT PASS：未发现显式传入 |
-| NB/NC runner 最终 CLEAN_LEVEL 值 | NOT VERIFIED |
-| 真实 NB/NC 中该 Hook 的分支实际执行情况 | NOT RUN / NOT VERIFIED |
+| NB runner 最终 CLEAN_LEVEL 值 | NOT VERIFIED |
+| NC runner 最终 CLEAN_LEVEL 值 | N/A — NC 构建入口尚未实现 |
+| 真实 NB 中该 Hook 的分支实际执行情况 | NOT RUN / NOT VERIFIED |
 | 执行 git clean、源码清理或内核编译 | NOT RUN |
 
 **结论：** kernel_maybe_clean 是一个有条件的 kernel-worktree 清理步骤，不是对整个 Armbian workspace 的全局清理。其真实 NB/NC 触发状态尚未证实。当前保持不执行任何清理；在获得实际 runner 日志或完整变量来源证据前，不把 CLEAN_LEVEL 记为任何具体值。
