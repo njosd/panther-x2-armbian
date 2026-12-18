@@ -1,0 +1,95 @@
+diff --git a/lib/functions/cli/commands.sh b/lib/functions/cli/commands.sh
+index 0000000..0000000 100644
+--- a/lib/functions/cli/commands.sh
++++ b/lib/functions/cli/commands.sh
+@@ -58,5 +58,7 @@ function armbian_register_commands() {
+ 
+ 		["build"]="standard_build" # implemented in cli_standard_build_pre_run and cli_standard_build_run
++		# Research-only command; apply this patch only to a disposable Framework checkout.
++		["panther-extension-trace"]="panther_extension_trace"
+ 		["distccd"]="distccd"      # implemented in cli_distccd_pre_run and cli_distccd_run
+ 		["flash"]="flash"          # implemented in cli_flash_pre_run and cli_flash_run
+ 
+@@ -168,4 +170,82 @@ function armbian_register_commands() {
+ 
+ 	# Keep a running array of config files needed for relaunch.
+ 	declare -g -a ARMBIAN_CLI_RELAUNCH_CONFIGS=()
+ }
++
++# Research-only Extension Manager trace command.
++# This command deliberately has no Docker/sudo relaunch and requests no host
++# dependency installation. Run it inside an already prepared disposable
++# Armbian container, never against a production checkout.
++function cli_panther_extension_trace_pre_run() {
++	declare -g ARMBIAN_COMMAND_REQUIRE_BASIC_DEPS="no"
++}
++
++function cli_panther_extension_trace_run() {
++	local trace_out
++	local variable_name
++
++	# Match the non-interactive board configuration path used by the native
++	# config-dump preparation, but do not calculate image artifacts afterwards.
++	declare -g skip_host_config="yes"
++	declare -g use_board="yes"
++	declare -g skip_kernel="no"
++
++	# Fail closed if a future Framework change unexpectedly enters a build path.
++	function compile_kernel() { echo "TRACE GUARD: compile_kernel invoked" >&2; exit 97; }
++	function kernel_prepare_git() { echo "TRACE GUARD: kernel_prepare_git invoked" >&2; exit 97; }
++	function kernel_main_patching() { echo "TRACE GUARD: kernel_main_patching invoked" >&2; exit 97; }
++	function kernel_package() { echo "TRACE GUARD: kernel_package invoked" >&2; exit 97; }
++	function full_build_packages_rootfs_and_image() { echo "TRACE GUARD: full image build invoked" >&2; exit 97; }
++	function docker_cli_launch() { echo "TRACE GUARD: Docker relaunch invoked" >&2; exit 97; }
++
++	prep_conf_main_minimal_ni
++
++	# DEST is finalized by native configuration preparation; resolve the
++	# trace destination only now.
++	trace_out="${PANTHER_TRACE_OUTPUT:-${DEST}/panther-extension-trace}"
++	case "${trace_out}" in
++		"${DEST}"/*) ;;
++		*) exit_with_error "PANTHER_TRACE_OUTPUT must be below DEST in the disposable checkout" ;;
++	esac
++	mkdir -p "${trace_out}"
++
++	[[ "${initialize_extension_manager_counter:-0}" -ge 1 ]] || {
++		exit_with_error "Extension Manager was not initialized; refusing to emit an incomplete trace"
++	}
++
++	{
++		printf 'framework_src=%q\n' "${SRC}"
++		printf 'framework_commit=%q\n' "$(git -C "${SRC}" rev-parse HEAD 2>/dev/null || echo unknown)"
++		printf 'extension_manager_tmp_dir=%q\n' "${EXTENSION_MANAGER_TMP_DIR}"
++		printf 'initialize_extension_manager_counter=%q\n' "${initialize_extension_manager_counter}"
++		for variable_name in \
++			BOARD BOARD_TYPE BOARDFAMILY LINUXFAMILY BRANCH RELEASE BUILD_DESKTOP BUILD_MINIMAL \
++			CONFIG_DEFS_ONLY USERPATCHES_PATH EXT ENABLE_EXTENSIONS NETWORKING_STACK \
++			PANTHER_KERNEL_COMMIT PANTHER_UBOOT_VARIANT PANTHER_INCLUDE_NPU_SUPPORT \
++			KERNEL_TARGET KERNELSOURCE KERNELBRANCH KERNEL_GIT_SHA1 KERNELPATCHDIR \
++			LINUXCONFIG KERNEL_MAJOR_MINOR KERNEL_MAJOR ARCH ARCHITECTURE \
++			KERNEL_COMPILER KERNEL_EXTRA_CFLAGS EXTRAWIFI; do
++			if declare -p "${variable_name}" >/dev/null 2>&1; then
++				declare -p "${variable_name}"
++			else
++				printf '%s=<unset>\n' "${variable_name}"
++			fi
++		done
++	} > "${trace_out}/resolved-config.txt"
++
++	{
++		declare -p extension_function_info
++		declare -p defined_hook_point_functions
++		declare -p hook_point_function_trace_sources
++		declare -p hook_point_function_trace_lines
++	} > "${trace_out}/extension-manager-maps.bash"
++
++	if [[ -d "${EXTENSION_MANAGER_TMP_DIR}" ]]; then
++		mkdir -p "${trace_out}/extension-manager-files"
++		cp -a "${EXTENSION_MANAGER_TMP_DIR}/." "${trace_out}/extension-manager-files/"
++	else
++		exit_with_error "Extension Manager trace directory disappeared before export"
++	fi
++
++	display_alert "Panther Extension Manager trace exported" "${trace_out}" "info"
++}
