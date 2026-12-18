@@ -80,3 +80,19 @@ Migration inventory: 0002 hrtimer/remove, 0003 DMA-BUF namespace, 0004 shared-IR
 **Merge order is mandatory:** PR #1 → retarget/review PR #2 against `main` → merge PR #2 → verify final `main` source and CI → only then reconcile the Panther package source pin. Do not merge either PR merely because the prior feature-branch build passed. Do not perform device/runtime tests or package deployment as part of this repository closeout.
 
 The two PRs are tracked here: [rknpu-module PR #1](https://github.com/njosd/rknpu-module/pull/1) and [rknpu-module PR #2](https://github.com/njosd/rknpu-module/pull/2).
+
+
+## 8. Kernel security release floor — CVE-2026-145930 (2026-12-18)
+
+The newly disclosed Dirty Wrap kTLS privilege-escalation vulnerability (CVE-2026-145930) is fixed upstream in these stable releases:
+
+- Linux 6.1.y: **6.1.195 or later**.
+- Linux 6.18.y: **6.18.68 or later**.
+
+Release decision:
+- If Panther X2's final delivered kernel remains on 6.1, upgrading the current 6.1.194 baseline to at least 6.1.195 is mandatory before release.
+- If final delivery uses 6.18, use at least 6.18.68 instead; do not treat 6.1.195 as a substitute for the matching 6.18 fix.
+- Current 6.1.194 compile/build evidence remains valid for that exact historical baseline, but must not be relabelled as evidence for 6.1.195.
+- This is a release security floor, not authorization to change the current working branch or Panther device now.
+
+Before release, pin the exact stable source, rebase Panther patches, rebuild kernel/DTBs and RKNPU against the exact matching headers/config/Module.symvers, then validate the selected boot and NPU gates. Any physical-device validation requires separate explicit authorization. Do not use disabling kTLS as the final product solution.
