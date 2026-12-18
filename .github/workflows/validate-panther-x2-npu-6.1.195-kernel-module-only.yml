@@ -113,20 +113,34 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::Evidence verification failed at line ${LINENO} (exit ${rc})."; exit "$rc"' ERR
           manifest="output/npu-manifest/KERNEL-MODULE-MANIFEST.txt"
+          evidence="output/npu-manifest/kernel-module-evidence"
+          mkdir -p "$evidence"
+
           test -s "$manifest"
-          test -d output/debs
-          test ! -d output/images
-          mapfile -t npu_debs < <(find output/debs -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
+          # Pinned Armbian emits packages to packages-hashed/global, confirmed by run 50294293070.
+          package_dir="output/packages-hashed/global"
+          test -d "$package_dir"
+          mapfile -t npu_debs < <(find "$package_dir" -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
+          printf 'NPU Debian packages found: %s\n' "${#npu_debs[@]}"
+          printf '%s\n' "${npu_debs[@]}"
           test "${#npu_debs[@]}" -eq 1
           test "$(dpkg-deb -f "${npu_debs[0]}" Package)" = "panther-x2-npu-legacy-rockchip64"
           test "$(dpkg-deb -f "${npu_debs[0]}" Architecture)" = "arm64"
 
-          evidence="output/npu-manifest/kernel-module-evidence"
-          mkdir -p "$evidence"
+          # Reject real OS image payloads, not an empty directory created by the framework.
+          if [[ -d output/images ]] && find output/images -type f \\
+            \( -iname '*.img' -o -iname '*.img.xz' -o -iname '*.img.gz' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' \) \\
+            -print -quit | grep -q .; then
+            echo "::error::Unexpected OS image payload found under output/images."
+            exit 1
+          fi
+
           mapfile -t configs < <(find cache/sources -mindepth 2 -maxdepth 3 -type f -name .config -print)
           test "${#configs[@]}" -eq 1
           kernel_work_dir="$(dirname "${configs[0]}")"
+          printf 'Kernel work tree: %s\n' "$kernel_work_dir"
           test -s "$kernel_work_dir/include/config/auto.conf"
           test -s "$kernel_work_dir/include/generated/autoconf.h"
           test -s "$kernel_work_dir/Module.symvers"
@@ -136,7 +150,9 @@ jobs:
           cp "$kernel_work_dir/Module.symvers" "$evidence/Module.symvers"
 
           dpkg-deb -x "${npu_debs[0]}" "$evidence/package-root"
-          module="$evidence/package-root/lib/modules/6.1.195-legacy-rockchip64/updates/rknpu.ko"
+          mapfile -t modules < <(find "$evidence/package-root/lib/modules" -type f -name rknpu.ko -print)
+          test "${#modules[@]}" -eq 1
+          module="${modules[0]}"
           test -s "$module"
           readelf -h "$module" | grep -Eq 'Machine:[[:space:]]+AArch64'
           vermagic="$(modinfo -F vermagic "$module")"
@@ -147,7 +163,7 @@ jobs:
           grep -Fxq "Kernel source commit: $EXPECTED_KERNEL_COMMIT" "$provenance"
           grep -Fxq "RKNPU source commit: $EXPECTED_NPU_COMMIT" "$provenance"
           grep -Fxq "Kernel release: 6.1.195-legacy-rockchip64" "$provenance"
-          grep -Eq 'MODPOST' output/npu-manifest/kernel-only-build.log
+          grep -Fq 'MODPOST /armbian/cache/sources/panther-x2-rknpu-module/Module.symvers' output/npu-manifest/kernel-only-build.log
 
           {
             echo "Kernel source commit: $EXPECTED_KERNEL_COMMIT"
@@ -166,13 +182,15 @@ jobs:
           cat "$manifest"
 
       - name: Upload kernel and RKNPU module validation evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-linux-6.1.195-kernel-rknpu-module-evidence
           path: |
             armbian-build/output/npu-manifest/KERNEL-MODULE-MANIFEST.txt
             armbian-build/output/npu-manifest/kernel-only-build.log
-            armbian-build/output/npu-manifest/kernel-module-evidence/
-          if-no-files-found: error
+            armbian-build/output/npu-manifest/
+            armbian-build/output/packages-hashed/global/panther-x2-npu-*.deb
+          if-no-files-found: warn
           compression-level: 6
           retention-days: 30
