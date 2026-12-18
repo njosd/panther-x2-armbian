@@ -50,10 +50,10 @@ RKNPU 源码固定到 `njosd/rknpu-module` commit `8be8d4ad3885b0480a5aae4619392
 
 本文是 2026-12-17 的实现状态快照；如与 2026-12-18 权威执行控制计划或更新后的 NC 输出模型冲突，以后两者为准。
 
-## 当前结论
+## 2026-12-17 实现快照结论（历史记录；不定义当前入口）
 
-- NC 仍是最终唯一正式用户入口的目标；正式 NC workflow 尚未完成。
-- 现有 NB workflow 已具备 NPU opt-in 输入、staging 准备步骤和 fail-closed guard。
+- 当时的设计曾将 NC 描述为唯一正式入口；该入口/职责表述已由 2026-12-18 执行控制计划取代。当前 NB 是独立基础软件包验证目标，NC 在其已验证能力上集成 NPU。
+- 现有 NB workflow 中的 NPU opt-in 输入、staging 准备步骤和 fail-closed guard 属于过渡实现；不能视为 NC 正式入口或 NC 完整构建。
 - 单文件 Armbian extension 已提交，使用 userpatches/extensions/panther-x2-npu.sh 浮动文件模式；不是原规格第 8.1 节曾建议的目录式 extension。
 - extension 已实现三个 hook：artifact_kernel_version_parts、artifact_kernel_extra_packages、pre_package_kernel_headers。
 - NPU artifact 独立版本字段 N 在缓存查找前加入；输入摘要包含固定 Armbian commit、RKNPU commit、overlay blob、extension、构建脚本、Debian control、架构、编译器身份和 make/cpp/dtc 版本。
