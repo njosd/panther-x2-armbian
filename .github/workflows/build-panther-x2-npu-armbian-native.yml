@@ -147,27 +147,56 @@ jobs:
           mapfile -t images < <(find output/images -maxdepth 1 -type f -name '*.img.xz' -print)
           mapfile -t npu_debs < <(find output/debs -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
           mapfile -t kernel_debs < <(find output/debs -maxdepth 1 -type f -name 'linux-*.deb' -print)
-          test "${#images[@]}" -ge 1
+          test "${#images[@]}" -eq 1
           test "${#npu_debs[@]}" -eq 1
-          test "${#kernel_debs[@]}" -ge 4
-          for package_glob in \
-            "linux-image-legacy-rockchip64_*.deb" \
-            "linux-headers-legacy-rockchip64_*.deb" \
-            "linux-dtb-legacy-rockchip64_*.deb" \
-            "linux-libc-dev-legacy-rockchip64_*.deb"; do
-            matches=(output/debs/$package_glob)
-            [[ -f "${matches[0]}" && "${#matches[@]}" -eq 1 ]] || {
-              echo "::error::Expected exactly one package matching $package_glob"
+          test "${#kernel_debs[@]}" -eq 4
+          expected_kernel_packages=(
+            linux-image-legacy-rockchip64
+            linux-headers-legacy-rockchip64
+            linux-dtb-legacy-rockchip64
+            linux-libc-dev-legacy-rockchip64
+          )
+          for expected_package in "${expected_kernel_packages[@]}"; do
+            matches=()
+            for deb in "${kernel_debs[@]}"; do
+              [[ "$(dpkg-deb -f "$deb" Package)" == "$expected_package" ]] && matches+=("$deb")
+            done
+            [[ "${#matches[@]}" -eq 1 ]] || {
+              echo "::error::Expected exactly one Debian package named $expected_package"
               exit 1
             }
-          done
-          for deb in "${kernel_debs[@]}"; do
-            test "$(dpkg-deb -f "$deb" Architecture)" = "arm64"
+            test "$(dpkg-deb -f "${matches[0]}" Architecture)" = "arm64"
           done
           for image in "${images[@]}"; do xz -t "$image"; done
           for deb in "${npu_debs[@]}" "${kernel_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
-          image_deb="$(find output/debs -maxdepth 1 -type f -name 'linux-image-legacy-rockchip64*.deb' -print -quit)"
+          image_deb=""
+          for deb in "${kernel_debs[@]}"; do
+            [[ "$(dpkg-deb -f "$deb" Package)" == "linux-image-legacy-rockchip64" ]] && image_deb="$deb"
+          done
           test -s "$image_deb"
+          kernel_version="$(dpkg-deb -f "$image_deb" Version)"
+          for deb in "${kernel_debs[@]}"; do
+            [[ "$(dpkg-deb -f "$deb" Version)" == "$kernel_version" ]] || {
+              echo "::error::Kernel package version mismatch: $deb"
+              exit 1
+            }
+          done
+          uboot_debs=()
+          for deb in output/debs/linux-u-boot-legacy-panther-x2_*.deb; do
+            [[ -f "$deb" ]] && uboot_debs+=("$deb")
+          done
+          [[ "${#uboot_debs[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one linux-u-boot-legacy-panther-x2 package"
+            exit 1
+          }
+          test "$(dpkg-deb -f "${uboot_debs[0]}" Architecture)" = "arm64"
+          uboot_payload="$(mktemp -d)"
+          dpkg-deb -x "${uboot_debs[0]}" "$uboot_payload"
+          uboot_dir="$uboot_payload/usr/lib/linux-u-boot-legacy-panther-x2"
+          test -s "$uboot_dir/idbloader.img"
+          test -s "$uboot_dir/u-boot.itb"
+          (cd "$uboot_dir" && sha256sum -c UBOOT-ASSETS-SHA256SUMS)
+          rm -rf "$uboot_payload"
           npu_package="${npu_debs[0]}"
           test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
           test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
