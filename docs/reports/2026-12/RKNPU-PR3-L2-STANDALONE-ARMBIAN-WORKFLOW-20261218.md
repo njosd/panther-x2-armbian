@@ -13,7 +13,7 @@ The earlier implementation proposal that ran Armbian's `./compile.sh kernel` and
 
 Verified from GitHub Actions metadata and the NB #44 audit artifact:
 
-- NB workflow run: `49060568694` (success)
+- NB workflow run: `49060568694` (success; head SHA `be87f88492eb06b6b86da23c0fd22c542b9144b8`)
 - Kernel artifact ID: `16656840085`
 - Kernel artifact name: `panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs`
 - Kernel artifact ZIP SHA-256: `40dd31364b0efd5ca2ce6c5e6c672c09d1056957be4b4ae44d7cade90b4d0461`
@@ -21,6 +21,7 @@ Verified from GitHub Actions metadata and the NB #44 audit artifact:
 - Audit artifact ID: `16656685525`
 - Audit artifact name: `panther-x2-nb-6.1.194-kernel_default-jp_tvbox-audit-report`
 - Audit artifact ZIP SHA-256: `908eb2b95fca6a1d5004be1b70fa27af8fb138dedbdca6f5cde1bf9d2bc5bfdb`
+- Extracted `BUILD-MANIFEST.txt` SHA-256: `2b67abf7fbbfe3e460a9f61b1317a9b1981a3d3e4a77cf36f4419fd948130f87`
 - Kernel source: `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
 - Kernel release: `6.1.194-legacy-rockchip64`
 - Armbian framework: `3f3849bf50bfadff94d0d488eb968bdaf970dc72`
@@ -74,7 +75,9 @@ L3 DTBO compilation/composition is not part of this L2 gate. Historical L3 evide
 ## Validation status
 
 - NB #44 parent artifact and audit manifest: **verified**.
-- Existing helper extended and fixture regression test added: **implemented; regression execution pending**.
-- Workflow source and shell syntax: **review pending final pass**.
+- Existing helper extended; fixture regression test: **PASS locally**.
+- Exporter and test shell syntax: **PASS (`bash -n`)**.
+- Workflow YAML parse and all embedded Bash run blocks: **PASS locally**.
+- Workflow has not been dispatched; runtime L2 result remains pending.
 - Current PR #3 HEAD L2 runtime result: **pending**.
 - No kernel rebuild, kernel package rebuild, or L2 module build has been triggered from this PR.
