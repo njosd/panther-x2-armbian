@@ -2,6 +2,7 @@
 # Exercise Armbian's real DEB reversioning helpers against recovered package fixtures.
 # No Kernel build, package build, RootFS, APT, or hardware is involved.
 set -Eeuo pipefail
+set -x
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRAMEWORK="$ROOT/.test-framework/lib/functions/artifacts/artifacts-obtain.sh"
