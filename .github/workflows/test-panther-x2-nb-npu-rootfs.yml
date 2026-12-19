@@ -99,6 +99,8 @@ jobs:
           grep -Fq 'install ok installed' "$build_workflow"
           grep -Fq 'NPU DEB was installed by the PR #21 Armbian native RootFS hook.' "$build_workflow"
           grep -Fq './compile.sh build' "$build_workflow"
+          grep -Fq 'EXPECTED_KERNEL_COMMIT: "13199b9faf2472900137cfd7384a8ad4c26c1293"' "$build_workflow"
+          grep -Fq 'Verify resolved 6.1.195 source identity before compilation' "$build_workflow"
           ! grep -Fq 'not auto-installed into rootfs' "$build_workflow"
           ruby -e 'require "yaml"; YAML.load_file(ARGV.fetch(0)); puts "Native build workflow YAML parse passed"' "$build_workflow"
           ruby -ryaml -e '
