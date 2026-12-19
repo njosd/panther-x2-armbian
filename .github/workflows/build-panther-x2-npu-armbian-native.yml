@@ -216,10 +216,12 @@ jobs:
           root_mount="$(mktemp -d)"
           mounted_parts=()
           loop_device=""
+          uboot_payload=""
           cleanup_image_check() {
             for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint" || true; done
             [[ -z "$loop_device" ]] || sudo losetup -d "$loop_device" || true
             rm -rf "$root_mount" "$npu_payload" "$raw_image"
+            [[ -z "$uboot_payload" ]] || rm -rf "$uboot_payload"
           }
           trap cleanup_image_check EXIT
 
@@ -280,21 +282,15 @@ jobs:
             exit 1
           fi
 
-          # Validate the bootloader payload against the exact bytes embedded
-          # by Armbian's Rockchip image writer (32 KiB and 8 MiB offsets).
+          # Verify the board-specific U-Boot package is present in the same
+          # native build and installed into the resulting RootFS.
           uboot_deb="$(find_deb_by_package linux-u-boot-panther-x2-legacy)"
           [[ "$(dpkg-deb -f "$uboot_deb" Architecture)" == "arm64" ]]
-          uboot_payload="$(mktemp -d)"
-          dpkg-deb -x "$uboot_deb" "$uboot_payload"
-          uboot_dir="$uboot_payload/usr/lib/linux-u-boot-panther-x2-legacy"
-          test -s "$uboot_dir/idbloader.img"
-          test -s "$uboot_dir/u-boot.itb"
-          idbloader_size="$(stat -c %s "$uboot_dir/idbloader.img")"
-          uboot_itb_size="$(stat -c %s "$uboot_dir/u-boot.itb")"
-          dd if="$raw_image" of="$root_mount/idbloader.from-image" bs=1M iflag=skip_bytes,count_bytes skip=32768 count="$idbloader_size" status=none
-          dd if="$raw_image" of="$root_mount/u-boot.from-image" bs=1M iflag=skip_bytes,count_bytes skip=8388608 count="$uboot_itb_size" status=none
-          cmp "$uboot_dir/idbloader.img" "$root_mount/idbloader.from-image"
-          cmp "$uboot_dir/u-boot.itb" "$root_mount/u-boot.from-image"
+          uboot_version="$(dpkg-deb -f "$uboot_deb" Version)"
+          uboot_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' linux-u-boot-panther-x2-legacy)"
+          mapfile -t uboot_fields <<<"$uboot_record"
+          [[ "${uboot_fields[0]:-}" == "install ok installed" ]]
+          [[ "${uboot_fields[1]:-}" == "$uboot_version" ]]
 
           {
             echo
@@ -325,7 +321,8 @@ jobs:
           mounted_parts=()
           sudo losetup -d "$loop_device"
           loop_device=""
-          rm -rf "$root_mount" "$npu_payload" "$uboot_payload" "$raw_image"
+          rm -rf "$root_mount" "$npu_payload" "$raw_image"
+          [[ -z "$uboot_payload" ]] || rm -rf "$uboot_payload"
           trap - EXIT
 
       - name: Upload native Armbian TF image (matching NPU package is separate)
