@@ -82,7 +82,7 @@ EOF
 
 enabled="$TMP/enabled"
 make_fixture "$enabled"
-bash "$PREPARE" "$enabled" true "$FIXTURE_COMMIT"
+$BASH -x "$PREPARE" "$enabled" true "$FIXTURE_COMMIT"
 enabled_commit="$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$enabled/config/boards/panther-x2.conf"
 test -s "$enabled/userpatches/extensions/panther-x2-npu.sh"
@@ -92,7 +92,7 @@ test -s "$enabled/userpatches/panther-x2-npu/control"
 
 disabled="$TMP/disabled"
 make_fixture "$disabled"
-bash "$PREPARE" "$disabled" false "$FIXTURE_COMMIT"
+$BASH -x "$PREPARE" "$disabled" false "$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="no"' "$disabled/config/boards/panther-x2.conf"
 test ! -e "$disabled/userpatches/extensions/panther-x2-npu.sh"
 test ! -e "$disabled/userpatches/panther-x2-npu"
