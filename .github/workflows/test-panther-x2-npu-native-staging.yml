@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
+      - "scripts/panther-x2-nb/prepare-armbian-build.sh"
       - "scripts/panther-x2-npu/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
