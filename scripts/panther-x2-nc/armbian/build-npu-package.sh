@@ -431,10 +431,14 @@ Panther X2 Base Resource DTS SHA256: ${npu_base_overlay_sha256}
 Panther X2 IOMMU DTS SHA256: ${npu_iommu_overlay_sha256}
 Panther X2 OPP/Devfreq DTS SHA256: ${npu_opp_overlay_sha256}
 RKNPU overlay order: ${npu_overlay_order}
-Base DTB: ${BOOT_FDT_FILE}
-Base DTB SHA256: ${npu_base_dtb_sha256}
-Merged alternative DTB path: /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb
+Base DTB before NC Stage A: ${BOOT_FDT_FILE}
+Base DTB SHA256 before overlay integration: ${npu_base_dtb_sha256}
+Default DTB in linux-image/linux-dtb packages: ${BOOT_FDT_FILE}
+Default DTB SHA256 after pre_package_kernel_image: ${npu_default_dtb_sha256}
+DTB stage manifest SHA256: $(sha256sum "${USERPATCHES_PATH}/panther-x2-npu/dtb-stage-manifest.txt" | cut -d' ' -f1)
+Merged alternative DTB path in this NPU DEB: /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb
 Merged alternative DTB SHA256: ${npu_validation_dtb_sha256}
+DTB integration hooks: Stage A pre_package_kernel_image; Stage B pre_package_kernel_headers
 Base Resource DTBO SHA256: $(sha256sum "$npu_base_overlay_source" | cut -d' ' -f1)
 IOMMU DTBO SHA256: $(sha256sum "$npu_iommu_overlay_source" | cut -d' ' -f1)
 OPP/Devfreq DTBO SHA256: $(sha256sum "$npu_opp_overlay_source" | cut -d' ' -f1)
@@ -457,7 +461,8 @@ is included as /usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb.
 The merged DTB already contains all three layers; use it as a single FDT.
 Do not apply the three DTBOs on top of it. The DTBOs are retained for audit
 and separate base-plus-overlay workflows.
-Package installation does NOT apply overlays, replace the active DTB, or modify boot config.
+The NPU DEB postinst does NOT apply overlays, replace the active DTB, or modify boot config.
+The linux-dtb DEB from this same NC build contains the Stage A merged default DTB.
 
 OPP frequencies: 200/297/400/600/700/800/900 MHz enabled; 1000 MHz disabled.
 Voltage values are RK356x BSP reference candidates, not Panther X2 validated
