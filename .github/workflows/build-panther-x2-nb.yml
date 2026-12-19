@@ -318,7 +318,2432 @@ jobs:
           grep -Fq "Kernel source commit: $PANTHER_KERNEL_COMMIT" "$provenance"
           grep -Fq "RKNPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a" "$provenance"
           grep -Fq "Module vermagic: $module_vermagic" "$provenance"
-          grep -Eq '^Kernel \.config SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          grep -Eq '^Kernel \.config SHA256: [0-9a-f]{64}
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk -v name="$(basename "$image.xz")" '{print $1, name}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Kernel Module\.symvers SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Base DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Merged alternative DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Kernel Module\.symvers SHA256: [0-9a-f]{64}
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk -v name="$(basename "$image.xz")" '{print $1, name}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Kernel Module\.symvers SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Base DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Merged alternative DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Base DTB SHA256: [0-9a-f]{64}
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk -v name="$(basename "$image.xz")" '{print $1, name}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Kernel Module\.symvers SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Base DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Merged alternative DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Merged alternative DTB SHA256: [0-9a-f]{64}
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk -v name="$(basename "$image.xz")" '{print $1, name}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Kernel Module\.symvers SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Base DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          grep -Eq '^Merged alternative DTB SHA256: [0-9a-f]{64}          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
+
+      - name: Upload flashable compressed image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}
+          path: |
+            armbian-build/output/images/*.img.xz
+            armbian-build/output/images/*.img.xz.sha
+            armbian-build/output/images/*.img.txt
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload optional Debian package set
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-debs
+          path: armbian-build/output/debs/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload lightweight build audit report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
+          path: |
+            armbian-build/output/nb-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/images/*.sha
+            armbian-build/output/images/*.txt
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nb-failure-logs
+          path: |
+            armbian-build/output/logs/
+            armbian-build/output/debug/
+          if-no-files-found: ignore
+          retention-days: 14
+ "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
           [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
 
           for expected in \
