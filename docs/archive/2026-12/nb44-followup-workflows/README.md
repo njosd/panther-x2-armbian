@@ -25,7 +25,7 @@ These workflow definitions were follow-up experiments around the completed NB #4
 Complete GitHub Actions run-number / Run ID / branch / conclusion / commit inventory for the archived follow-up families is in `NB-44-FOLLOWUP-RUN-INVENTORY.md`.
 
 The inventory includes:
-- NB base build workflow runs #44–83 (83 total run records for that workflow);
+- NB base build workflow runs #1–83 (83 total records; #44 is the accepted baseline and #45–83 are follow-up attempts);
 - NB NPU RootFS workflow runs #1–57 (57);
 - NB 6.1.194 RKNPU module/L2 workflow runs #1–188 (188);
 - PR #3 L2 workflow runs #1–2;
