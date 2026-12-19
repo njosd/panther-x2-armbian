@@ -129,7 +129,19 @@ function panther_x2_npu_build_and_package() {
   else
     npu_toolchain_version="$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
-  npu_host_tools_version="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
+  npu_host_tools_version="git:$(git --version | head -n 1) [$(command -v git)];make:$(make --version | head -n 1) [$(command -v make)];cpp:$(cpp --version | head -n 1) [$(command -v cpp)];dtc:$(dtc --version 2>&1 | head -n 1) [$(command -v dtc)];fdtoverlay:$(fdtoverlay --version 2>&1 | head -n 1) [$(command -v fdtoverlay)];fdtget:$(fdtget --version 2>&1 | head -n 1) [$(command -v fdtget)];modinfo:$(modinfo --version 2>&1 | head -n 1) [$(command -v modinfo)];ld:$(ld --version | head -n 1) [$(command -v ld)];ar:$(ar --version | head -n 1) [$(command -v ar)]"
+  if [[ "${KERNEL_COMPILER}" != "clang" ]]; then
+    npu_host_tools_version+=";cross-gcc:$("${KERNEL_COMPILER}gcc" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}gcc")]"
+    npu_host_tools_version+=";cross-ld:$("${KERNEL_COMPILER}ld" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}ld")]"
+    npu_host_tools_version+=";cross-ar:$("${KERNEL_COMPILER}ar" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}ar")]"
+  else
+    npu_host_tools_version+=";clang:$(clang --version | head -n 1) [$(command -v clang)]"
+    for npu_llvm_tool in ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip; do
+      if command -v "$npu_llvm_tool" >/dev/null 2>&1; then
+        npu_host_tools_version+=";${npu_llvm_tool}:$("$npu_llvm_tool" --version 2>&1 | head -n 1) [$(command -v "$npu_llvm_tool")]"
+      fi
+    done
+  fi
   display_alert "Panther X2 RKNPU toolchain" "$npu_toolchain_version" "info"
 
   create_kernel_deb "${PANTHER_NPU_PACKAGE_NAME}" "${SRC}/cache/sources" panther_x2_npu_package_callback "${PANTHER_NPU_PACKAGE_ID}"
@@ -148,12 +160,14 @@ function panther_x2_npu_package_callback() {
   local npu_dtb_dir="${package_directory}/usr/lib/panther-x2-npu/dtb"
   local npu_doc_dir="${package_directory}/usr/share/doc/${npu_package_name}"
   local npu_control_output="${package_DEBIAN_dir}/control"
-  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit
+  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit npu_input_identity_sha256
 
   [[ -s "$npu_module_source" && -s "$npu_base_overlay_source" && -s "$npu_iommu_overlay_source" && -s "$npu_opp_overlay_source" && -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU module, three-layer DTBO set, or merged DTB disappeared before Debian packaging"
   [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
   [[ "${PANTHER_KERNEL_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Panther kernel source commit is unavailable for NPU provenance"
+  [[ "${PANTHER_NPU_INPUT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Full NPU input SHA-256 identity is unavailable during package callback"
 
+  npu_input_identity_sha256="${PANTHER_NPU_INPUT_SHA256}"
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
   npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
@@ -179,13 +193,19 @@ Apply only after reviewing the target boot configuration.
 EOF
 
   cat > "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt" <<EOF
+NPU complete input identity SHA256: ${npu_input_identity_sha256}
+NPU package version digest suffix: ${npu_input_identity_sha256:0:16}
 Armbian framework commit: ${npu_framework_commit}
 Kernel source commit: ${PANTHER_KERNEL_COMMIT}
+Kernel source identity (KERNEL_GIT_SHA1): ${KERNEL_GIT_SHA1:-unknown}
+Kernel patch identity (KERNELPATCHDIR): ${KERNELPATCHDIR:-unknown}
+Kernel config identity (LINUXCONFIG): ${LINUXCONFIG:-unknown}
+Kernel family: ${LINUXFAMILY}
 Kernel release: ${npu_expected_release}
 Kernel architecture: ${ARCHITECTURE}
 Kernel compiler: ${KERNEL_COMPILER}
 Kernel compiler version: ${npu_toolchain_version}
-Host build tools: ${npu_host_tools_version}
+Host build tools (paths and versions): ${npu_host_tools_version}
 Kernel .config SHA256: ${npu_config_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
 RKNPU source repository: ${npu_repo}
