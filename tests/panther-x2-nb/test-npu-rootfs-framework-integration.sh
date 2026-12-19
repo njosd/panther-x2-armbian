@@ -78,6 +78,7 @@ set +e
 bash -Eeuo pipefail -c '
   source "$1"
   source "$2"
+  source "$5"
   display_alert() { :; }
   debug_dict() { :; }
   exit_with_error() { echo "$*" >&2; return 1; }
@@ -92,7 +93,7 @@ bash -Eeuo pipefail -c '
   post_install_kernel_debs__panther_x2_npu
   echo "Framework installer unexpectedly continued after APT failure" >&2
   exit 99
-' _ "$TMP/install-deb.sh" "$TMP/install-artifact-deb.sh" "$TMP/rootfs-failure" "$TMP/debs"
+' _ "$TMP/install-deb.sh" "$TMP/install-artifact-deb.sh" "$TMP/rootfs-failure" "$TMP/debs" "$EXTENSION"
 failure_status=$?
 set -e
 [[ "$failure_status" -eq 37 ]] || {
