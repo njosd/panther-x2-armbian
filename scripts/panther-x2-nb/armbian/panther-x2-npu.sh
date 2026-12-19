@@ -115,7 +115,10 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       # patch set and config; the generated DTB SHA256 is recorded at build time.
       printf '%s\n' "kernel_source_commit=${kernel_source_commit}"
       printf '%s\n' "kernel_patch_identity=${kernel_patch_identity}"
+      printf '%s\n' "kernel_patch_files_sha256=${kernel_patch_files_sha256}"
       printf '%s\n' "kernel_config_identity=${kernel_config_identity}"
+      printf '%s\n' "kernel_config_file_sha256=${kernel_config_file_sha256}"
+      printf '%s\n' "kernel_config_modification_identity=${kernel_config_modification_identity}"
       printf '%s\n' "kernel_family=${LINUXFAMILY}"
       printf '%s\n' "base_dtb=${BOOT_FDT_FILE}"
       printf '%s\n' "maintainer=${MAINTAINER}"
