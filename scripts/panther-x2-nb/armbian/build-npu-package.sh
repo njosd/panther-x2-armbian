@@ -4,12 +4,45 @@
 function panther_x2_npu_load_persisted_identity() {
   local identity_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
   local manifest_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
-  if [[ ! "${PANTHER_NPU_INPUT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
-    [[ -s "$identity_file" ]] || exit_with_error "Full NPU input SHA-256 identity file is missing during package callback"
-    PANTHER_NPU_INPUT_SHA256="$(cat "$identity_file")"
+  local persisted_digest manifest_digest
+
+  [[ -s "$identity_file" ]] || {
+    exit_with_error "Full NPU input SHA-256 identity file is missing during package callback"
+    return 1
+  }
+  [[ -s "$manifest_file" ]] || {
+    exit_with_error "NPU input identity manifest is missing during package callback"
+    return 1
+  }
+  persisted_digest="$(cat "$identity_file")" || {
+    exit_with_error "Unable to read persisted NPU input identity"
+    return 1
+  }
+  [[ "$persisted_digest" =~ ^[0-9a-f]{64}$ ]] || {
+    exit_with_error "Persisted NPU input SHA-256 identity is invalid during package callback"
+    return 1
+  }
+  manifest_digest="$(sha256sum < "$manifest_file" | awk '{print $1}')" || {
+    exit_with_error "Unable to hash persisted NPU input identity manifest"
+    return 1
+  }
+  [[ "$manifest_digest" =~ ^[0-9a-f]{64}$ && "$manifest_digest" == "$persisted_digest" ]] || {
+    exit_with_error "Persisted NPU input identity digest does not match its manifest"
+    return 1
+  }
+
+  if [[ -n "${PANTHER_NPU_INPUT_SHA256:-}" ]]; then
+    [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || {
+      exit_with_error "In-memory NPU input SHA-256 identity is invalid during package callback"
+      return 1
+    }
+    [[ "${PANTHER_NPU_INPUT_SHA256}" == "$persisted_digest" ]] || {
+      exit_with_error "In-memory NPU input identity does not match the persisted manifest"
+      return 1
+    }
+  else
+    PANTHER_NPU_INPUT_SHA256="$persisted_digest"
   fi
-  [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Full NPU input SHA-256 identity is invalid during package callback"
-  [[ -s "$manifest_file" ]] || exit_with_error "NPU input identity manifest is missing during package callback"
 }
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"

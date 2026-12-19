@@ -32,6 +32,58 @@ function panther_x2_npu_file_sha256() {
   sha256sum < "$path" | awk '{print $1}'
 }
 
+# Persist the manifest and its digest through same-directory atomic renames.
+# A process interruption between the two renames leaves a detectable mismatch;
+# package callbacks always verify the pair before using the identity.
+function panther_x2_npu_persist_input_identity() {
+  local source_manifest="$1"
+  local input_digest="$2"
+  local identity_dir="$3"
+  local manifest_tmp digest_tmp actual_digest
+  [[ -s "$source_manifest" ]] || { exit_with_error "Cannot persist an empty Panther X2 NPU identity manifest"; return 1; }
+  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || { exit_with_error "Cannot persist an invalid Panther X2 NPU identity digest"; return 1; }
+  actual_digest="$(sha256sum < "$source_manifest" | awk '{print $1}')" || {
+    exit_with_error "Unable to hash Panther X2 NPU identity manifest before persistence"
+    return 1
+  }
+  [[ "$actual_digest" == "$input_digest" ]] || {
+    exit_with_error "Panther X2 NPU identity digest does not match the candidate manifest"
+    return 1
+  }
+  mkdir -p "$identity_dir" || { exit_with_error "Unable to create Panther X2 NPU identity directory"; return 1; }
+  manifest_tmp="$(mktemp "${identity_dir}/.input-identity-manifest.XXXXXX")" || {
+    exit_with_error "Unable to create temporary Panther X2 NPU manifest"
+    return 1
+  }
+  digest_tmp="$(mktemp "${identity_dir}/.input-identity.sha256.XXXXXX")" || {
+    rm -f "$manifest_tmp"
+    exit_with_error "Unable to create temporary Panther X2 NPU digest"
+    return 1
+  }
+  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\\n' "$input_digest" > "$digest_tmp"; then
+    rm -f "$manifest_tmp" "$digest_tmp"
+    exit_with_error "Unable to stage Panther X2 NPU identity pair"
+    return 1
+  fi
+  chmod 0644 "$manifest_tmp" "$digest_tmp" || {
+    rm -f "$manifest_tmp" "$digest_tmp"
+    exit_with_error "Unable to set Panther X2 NPU identity file permissions"
+    return 1
+  }
+  # Each rename is atomic. If the process stops between them, the reader's
+  # manifest/digest cross-check rejects the mixed generation.
+  if ! mv -f "$manifest_tmp" "${identity_dir}/input-identity-manifest.txt"; then
+    rm -f "$manifest_tmp" "$digest_tmp"
+    exit_with_error "Unable to atomically replace Panther X2 NPU identity manifest"
+    return 1
+  fi
+  if ! mv -f "$digest_tmp" "${identity_dir}/input-identity.sha256"; then
+    rm -f "$digest_tmp"
+    exit_with_error "Unable to atomically replace Panther X2 NPU identity digest"
+    return 1
+  fi
+}
+
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
@@ -127,9 +179,13 @@ function artifact_kernel_version_parts__panther_x2_npu() {
     done
   fi
   [[ "$kernel_dts_choice" == "kernel_default" || "$kernel_dts_choice" == "a_version" ]] || exit_with_error "Unknown Panther X2 DTS choice in NPU Artifact identity: $kernel_dts_choice"
-  input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
-  mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
-  cat > "$input_identity_manifest" <<EOF
+  local input_identity_dir input_identity_manifest_tmp input_digest
+  input_identity_dir="${USERPATCHES_PATH}/panther-x2-npu"
+  input_identity_manifest="${input_identity_dir}/input-identity-manifest.txt"
+  mkdir -p "$input_identity_dir"
+  input_identity_manifest_tmp="$(mktemp "${input_identity_dir}/.input-identity-manifest.XXXXXX")" ||
+    { exit_with_error "Unable to create temporary Panther X2 NPU identity manifest"; return 1; }
+  cat > "$input_identity_manifest_tmp" <<EOF
 Armbian framework commit: ${framework_commit}
 NPU extension content SHA256: ${extension_sha256}
 NPU package builder content SHA256: ${build_script_sha256}
@@ -162,12 +218,18 @@ Kernel compiler identity: ${compiler_identity}
 Host build tools identity: ${host_tools_identity}
 EOF
 
-  local input_digest
-  input_digest="$(sha256sum < "$input_identity_manifest" | awk '{print $1}')"
-
-  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
+  input_digest="$(sha256sum < "$input_identity_manifest_tmp" | awk '{print $1}')"
+  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || {
+    rm -f "$input_identity_manifest_tmp"
+    exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
+    return 1
+  }
+  panther_x2_npu_persist_input_identity "$input_identity_manifest_tmp" "$input_digest" "$input_identity_dir" || {
+    rm -f "$input_identity_manifest_tmp"
+    return 1
+  }
+  rm -f "$input_identity_manifest_tmp"
   declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
-  printf '%s\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
   artifact_version_parts["N"]="${input_digest:0:32}"
   artifact_version_part_order+=("0085-N")
   display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:32} (SHA256 ${input_digest})" "info"
