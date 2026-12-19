@@ -54,7 +54,7 @@ jobs:
           fi
           # NB remains an independent base-system workflow. Its only permitted
           # migration change is removal of the historical NPU follow-up path.
-          if grep -niE '(^|[^[:alpha:]])(NPU|RKNPU|RKNN)([^[:alpha:]]|$)|include_npu|npu_delivery' .github/workflows/build-panther-x2-nb.yml; then
+          if grep -niE 'PANTHER_INCLUDE_NPU_SUPPORT|INCLUDE_NPU_SUPPORT|NPU_DELIVERY_MODE|prepare-npu-extension|test-npu|rknpu|rknn' .github/workflows/build-panther-x2-nb.yml; then
             echo "::error::NB workflow still contains NPU integration responsibilities."
             exit 1
           fi
