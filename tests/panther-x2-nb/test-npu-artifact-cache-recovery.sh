@@ -25,6 +25,7 @@ for fn in artifact_is_available_in_revisioned_local_cache is_artifact_available_
   source "$TMP/$fn.sh"
 done
 source "$EXTENSION"
+PANTHER_INCLUDE_NPU_SUPPORT=yes
 display_alert() { :; }
 exit_with_error() { printf 'EXPECTED-FAIL: %s\n' "$*" >&2; return 1; }
 run_host_command_logged() { "$@"; }
