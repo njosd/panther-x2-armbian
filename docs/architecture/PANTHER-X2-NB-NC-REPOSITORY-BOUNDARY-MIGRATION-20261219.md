@@ -370,7 +370,7 @@ Kernel source resolver 虽然原始代码高度相似，但 NB 与 NC 使用独�
 
 NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符显式替换为 `no`；NC preparation 则根据自身固定 workflow input 显式设置 `yes`。共享模板不硬编码某一流程的运行选择。
 
-最新 NC native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 均通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；覆盖 common helper 抽取、NC resolver 独立 exclusion policy、NC repository boundary、Armbian Stage A/B、RootFS package handoff 和静态/YAML 检查。NB base-system boundary regression Run `50486198977` 通过，覆盖 NB shell syntax、NB NPU-free workflow、NB resolver/APT tests 和 shared helper path。
+最新 NC native staging static validation Run `50486455871` 和 RootFS regression Run `50486455879` 均通过，head `604914a3f3afeb9904c1214ac3b0878f173327b4`；覆盖 common helper 抽取、NC resolver 独立 exclusion policy、NC repository boundary、Armbian Stage A/B、RootFS package handoff 和静态/YAML 检查。NB base-system boundary regression Run `50486455878` 通过，覆盖 NB shell syntax、NB NPU-free workflow、NB resolver/APT tests 和 shared helper path。
 
 
 ## 16. 当前交付状态与 PR 入口（2026-12-19）
@@ -387,9 +387,9 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 
 | 流程 | Run ID | 结论 | Head |
 |---|---:|---|---|
-| NC native staging static validation | `50486258343` | SUCCESS | `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b` |
-| NC RootFS regression | `50486258280` | SUCCESS | `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b` |
-| NB base-system boundary regression | `50486198977` | SUCCESS | `ac864af717c98ac28c843f9753f885ca85ca0131` |
+| NC native staging static validation | `50486455871` | SUCCESS | `604914a3f3afeb9904c1214ac3b0878f173327b4` |
+| NC RootFS regression | `50486455879` | SUCCESS | `604914a3f3afeb9904c1214ac3b0878f173327b4` |
+| NB base-system boundary regression | `50486455878` | SUCCESS | `604914a3f3afeb9904c1214ac3b0878f173327b4` |
 
 以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 run inventory 已覆盖 7 组相关 workflow family（含 NB build #45–83、NB NPU RootFS #1–57、RKNPU NB 6.1.194 #1–188 等），不再将其作为活动执行路径。
 
