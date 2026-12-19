@@ -399,7 +399,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 - 未实证当前生产 pin 的 RKNPU module ELF、modpost、vermagic 和 ABI。
 - 未实证 Stage A 生成的默认 DTB 最终进入 linux-image/linux-dtb DEB 与 TF 镜像。
 - 未生成 6.1.195 完整 TF flashable image Artifact。
-- RKNN Runtime v2.5.0 许可审查和 ARM64 Git blob identity 已完成；用户同意后本地获取/安装工具已实现但未执行；本地 SHA256 固定值、C API smoke test、driver/Runtime 兼容性和设备推理仍待验证。Runtime 不进入当前 NPU DEB。
+- RKNN Runtime v2.5.0 许可审查和 ARM64 Git blob identity 已完成；用户同意后本地获取/安装工具已实现但未执行；本地 SHA256 固定值和 driver/Runtime 兼容性仍待验证；model-backed C API 初始化/query/destroy smoke-test 工具已实现但未执行，设备推理仍待验证。Runtime 不进入当前 NPU DEB。
 - 未刷写 SU08G、SN64G 或 eMMC，未修改 Panther X2 实机。
 
 NC full build workflow 只允许在 `workflow_dispatch` 下，并对 PR #21 源分支和本次已审查的 refactor 分支做精确 branch allowlist；没有新增 push/PR 自动构建触发器。
