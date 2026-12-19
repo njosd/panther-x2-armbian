@@ -44,7 +44,7 @@
 - NC 正式 Armbian 入口和 NC 专属 scripts/tests 已完成；完整 6.1.195 构建尚未执行。
 - NPU DEB package builder、Artifact registration、RootFS installer hook 和 provenance 已实现并通过静态/RootFS CI；真实同次 Kernel build 产物及最终镜像仍待验证。
 - 当前 NC 交付模式固定为 separate；bundle 不在当前交付范围。
-- Runtime v2.5.0 官方 LICENSE 已审查：用户必须先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制，因此不进入 NPU DEB/公共 Artifact/公共 TF image。NPU 仓库已记录 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的本地下载/校验/安装/卸载/状态工具（未执行）；下载后的本地 SHA256、C API smoke test 和 driver/Runtime 兼容性仍待验证。
+- Runtime v2.5.0 官方 LICENSE 已审查：用户必须先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制，因此不进入 NPU DEB/公共 Artifact/公共 TF image。NPU 仓库已记录 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的本地下载/校验/安装/卸载/状态工具（未执行）；下载后的本地 SHA256 和 driver/Runtime 兼容性仍待验证；model-backed C API 初始化/query/destroy smoke-test 工具已实现但尚未执行，执行时需要用户授权的 RKNN 模型。
 - NB workflow 已移除 NPU 职责，NC build 保留精确 workflow_dispatch + branch/version allowlist。
 - 未在 Panther X2 实机加载模块、应用 Overlay、修改启动配置或运行推理。
 
