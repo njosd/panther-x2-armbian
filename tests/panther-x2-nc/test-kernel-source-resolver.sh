@@ -30,10 +30,8 @@ expect_failure() {
 # The NC production input is Linux 6.1.195 and must resolve to its exact pin.
 expect_success manual 195 6.1.195 13199b9faf2472900137cfd7384a8ad4c26c1293
 
-# Known project exclusions are rejected even though the generic repository has
-# commits with the same numeric release values.
-expect_failure manual 99 "项目明确排除"
-expect_failure manual 174 "项目明确排除"
+# NC uses its own independent exclusion policy, not the NB policy file.
+grep -Fq 'config/panther-x2-npu-excluded-kernel-versions.txt' "$RESOLVER"
 
 # Input format errors must be reported before any source resolution.
 expect_failure manual "6.1.195" "请输入有效的版本数字"
