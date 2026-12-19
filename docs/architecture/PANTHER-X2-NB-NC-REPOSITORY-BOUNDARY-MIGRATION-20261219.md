@@ -23,7 +23,7 @@
 - NC workflow：`.github/workflows/build-panther-x2-npu-armbian-native.yml`
 - 两个 workflow 均存在，必须分别保留。
 - NC workflow 已切换至 `scripts/panther-x2-nc/` 和 `tests/panther-x2-nc/`，并由边界回归测试禁止跨入 NB 命名空间。
-- NB workflow 的 NPU inputs、NPU extension staging、NPU fail-closed guard 和 NPU 相关验收步骤已移除；NB 仍保留独立的基础系统 workflow、resolver、依赖安装、eth0 extension、构建和 Artifact 上传。NB preparation 在 Armbian 工作区把共享板级配置模板的 NPU 占位符明确设为 `no`。
+- NB workflow 的 NPU inputs、NPU extension staging、NPU fail-closed guard 和 NPU 相关验收步骤已移除；NB 仍保留独立的基础系统 workflow、resolver、依赖安装、eth0 extension、构建和 Artifact 上传。NB preparation 不再读取、替换或管理任何 NPU 变量；共享 board config 自身默认 NPU disabled，只有 NC preparation 才会按显式输入启用 NPU extension。
 
 ### Scripts
 
@@ -43,9 +43,9 @@
 
 ### Tests
 
-- `tests/panther-x2-nb/` 当前只保留 NB resolver 与 APT 镜像回退测试；NPU extension、cache、package callback、RootFS 实验测试已移入历史归档。
+- `tests/panther-x2-nb/` 当前只保留 NB resolver 测试；NB/NC 原本完全相同的 APT mirror fallback 测试已抽取为 `tests/common/test-apt-mirror-fallback.sh`，由两套 workflow 共用；NPU extension、cache、package callback、RootFS 实验测试已移入历史归档。
 - NC workflow 直接调用其中部分测试，造成测试归属混淆。
-- 应将测试按被测组件/流程归属拆分为 NB 专属、NC 专属或 common；不能仅按当前父目录名称决定归属。
+- 测试按被测组件/流程归属拆分为 NB 专属、NC 专属或 common；不能仅按当前父目录名称决定归属。common 测试只覆盖 NB/NC 行为完全一致的组件，不承载任一流程的 Kernel pin 或 exclusion policy。
 - 测试迁移必须同步修正 fixture、脚本路径、workflow 调用和 push path filters。
 
 ### NPU repository
@@ -213,7 +213,7 @@ NPU 驱动技术实现和通用 NPU 工具留在 `rknpu-module`；系统仓库 N
 | `scripts/panther-x2-nb/armbian/build-npu-package.sh` | `scripts/panther-x2-nc/armbian/build-npu-package.sh` | 已复制当前 PR #21 版本，保留持久化输入身份和 Framework commit 解析修复 |
 | `scripts/panther-x2-nb/npu-package/control` | `scripts/panther-x2-nc/npu-package/control` | 已复制 |
 
-测试迁移：将 NC Workflow 依赖的 resolver、APT、NPU extension、artifact cache/recovery、RootFS framework/install hook 等测试放入 `tests/panther-x2-nc/`；NB 基础 resolver/APT 测试留在 `tests/panther-x2-nb/`。APT 测试分别验证各自流程，但共同调用 `scripts/common/install-build-dependencies.sh`。
+测试迁移：NC resolver、NPU extension、artifact cache/recovery、RootFS framework/install hook 等测试位于 `tests/panther-x2-nc/`；NB 专属 resolver 测试位于 `tests/panther-x2-nb/`；行为完全相同的 APT mirror fallback 测试统一位于 `tests/common/`，由 NB/NC 两套测试 workflow 调用。
 
 ### Workflow 路径切换
 
@@ -368,7 +368,7 @@ NC 已从系统仓库固定 DTS SHA256 输入，不再从 NPU 仓库下载板级
 
 Kernel source resolver 虽然原始代码高度相似，但 NB 与 NC 使用独立的排除版本策略文件（分别为 `config/panther-x2-nb-excluded-kernel-versions.txt` 与 `config/panther-x2-npu-excluded-kernel-versions.txt`），因此保留两个独立 resolver，禁止通过一个隐含 NB policy 的 common resolver 造成流程耦合。
 
-NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符显式替换为 `no`；NC preparation 则根据自身固定 workflow input 显式设置 `yes`。共享模板不硬编码某一流程的运行选择。
+NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board config 默认 `PANTHER_INCLUDE_NPU_SUPPORT="no"`，NC preparation 才根据自身显式 workflow input 将其切换为 `yes`。
 
 最新 NC native staging static validation Run `50487951375` 和 RootFS regression Run `50487951370` 均通过，head `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7`；覆盖 common helper 抽取、NC resolver 独立 exclusion policy、NC repository boundary、Armbian Stage A/B、RootFS package handoff 和静态/YAML 检查。NB base-system boundary regression Run `50487951389` 通过，覆盖 NB shell syntax、NB NPU-free workflow、NB resolver/APT tests 和 shared helper path。
 
@@ -377,9 +377,9 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `604914a3f3afeb9904c1214ac3b0878f173327b4`。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `1cd200719035e162398033fc87815dc565f4896c`。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
-- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `4942e34908f734d5eec6d0523463434dc55bfc11`。
+- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `43bf1ac318996ec0088e8666a5dc2f3b78be0769`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
 - 两个 PR 均为 Draft / Open；均未合并。
 
@@ -391,7 +391,7 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 | NC RootFS regression | `50487951370` | SUCCESS | `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7` |
 | NB base-system boundary regression | `50487951389` | SUCCESS | `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7` |
 
-以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 run inventory 已覆盖 7 组相关 workflow family（含 NB build #45–83、NB NPU RootFS #1–57、RKNPU NB 6.1.194 #1–188 等），不再将其作为活动执行路径。
+以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 NB build workflow #45–83 的完整 Run ID、commit、结论、失败阶段和 Artifact 元数据已记录于 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`；这些运行不再作为活动执行路径或 NC 输入。
 
 ### 尚未完成 / 不得误报
 
@@ -399,7 +399,7 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 - 未实证当前生产 pin 的 RKNPU module ELF、modpost、vermagic 和 ABI。
 - 未实证 Stage A 生成的默认 DTB 最终进入 linux-image/linux-dtb DEB 与 TF 镜像。
 - 未生成 6.1.195 完整 TF flashable image Artifact。
-- RKNN Runtime 许可、ARM64 二进制身份、下载/安装和 C API smoke test 仍未完成；Runtime 不进入当前 NPU DEB。
+- RKNN Runtime v2.5.0 许可审查和 ARM64 Git blob identity 已完成；用户同意后本地获取/安装工具已实现但未执行；本地 SHA256 固定值、C API smoke test、driver/Runtime 兼容性和设备推理仍待验证。Runtime 不进入当前 NPU DEB。
 - 未刷写 SU08G、SN64G 或 eMMC，未修改 Panther X2 实机。
 
 NC full build workflow 只允许在 `workflow_dispatch` 下，并对 PR #21 源分支和本次已审查的 refactor 分支做精确 branch allowlist；没有新增 push/PR 自动构建触发器。
