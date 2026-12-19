@@ -11,6 +11,7 @@ on:
       - "scripts/panther-x2-nb/prepare-npu-extension.sh"
       - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
       - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +32,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Check out pinned Armbian Framework source
+        uses: actions/checkout@v4
+        with:
+          repository: armbian/build
+          ref: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          path: .test-framework
+
       - name: Validate shell syntax
         shell: bash
         run: |
@@ -39,11 +47,16 @@ jobs:
           bash -n scripts/panther-x2-nb/armbian/build-npu-package.sh
           bash -n scripts/panther-x2-nb/prepare-npu-extension.sh
           bash -n tests/panther-x2-nb/test-npu-rootfs-install-hook.sh
+          bash -n tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
           bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      - name: Exercise pinned Armbian native installer call chain
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
 
       - name: Verify this workflow cannot start a build or touch hardware
         shell: bash
