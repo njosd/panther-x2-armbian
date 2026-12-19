@@ -64,10 +64,10 @@ if [[ "$npu_value" == "yes" ]]; then
   install -m 0644 "$SYSTEM_DTS_DIR/$BASE_DTS" "$npu_dts_dir/$BASE_DTS"
   install -m 0644 "$SYSTEM_DTS_DIR/$IOMMU_DTS" "$npu_dts_dir/$IOMMU_DTS"
   install -m 0644 "$SYSTEM_DTS_DIR/$OPP_DTS" "$npu_dts_dir/$OPP_DTS"
-  printf '%s\\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
-  printf '%s\\n' "$SYSTEM_REPO_COMMIT" > "$npu_input_dir/system-repo-commit.txt"
+  printf '%s\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
+  printf '%s\n' "$SYSTEM_REPO_COMMIT" > "$npu_input_dir/system-repo-commit.txt"
   {
-    printf 'system_repo_commit=%s\\n' "$SYSTEM_REPO_COMMIT"
+    printf 'system_repo_commit=%s\n' "$SYSTEM_REPO_COMMIT"
     (cd "$npu_dts_dir" && sha256sum "$BASE_DTS" "$IOMMU_DTS" "$OPP_DTS")
   } > "$npu_input_dir/board-dts-manifest.txt"
   chmod 0644 "$npu_input_dir/armbian-framework-commit.txt" "$npu_input_dir/system-repo-commit.txt" "$npu_input_dir/board-dts-manifest.txt"
