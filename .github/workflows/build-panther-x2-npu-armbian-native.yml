@@ -214,7 +214,7 @@ jobs:
           path: |
             armbian-build/cache
             armbian-build/output/packages-hashed
-          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
 
       - name: Download prior NC native Artifact recovery state
         if: inputs.reuse_run_id != ''
@@ -241,8 +241,10 @@ jobs:
           printf '%s\n' \
             "kernel_version=$PANTHER_KERNEL_VERSION" \
             "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "kernel_config_sha256=${{ steps.prepare.outputs.kernel_config_sha256 }}" \
             "armbian_commit=$ARMBIAN_COMMIT" \
             "dts_choice=$DTS_CHOICE" \
+            "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
             "uboot_variant=$UBOOT_VARIANT" \
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
             "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
@@ -443,8 +445,10 @@ jobs:
           printf '%s\n' \
             "kernel_version=$PANTHER_KERNEL_VERSION" \
             "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "kernel_config_sha256=${{ steps.prepare.outputs.kernel_config_sha256 }}" \
             "armbian_commit=$ARMBIAN_COMMIT" \
             "dts_choice=$DTS_CHOICE" \
+            "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
             "uboot_variant=$UBOOT_VARIANT" \
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
             "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
