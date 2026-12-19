@@ -54,7 +54,6 @@ on:
       - "tests/common/test-apt-mirror-fallback.sh"
       - "scripts/panther-x2-nb/resolve-kernel-source.sh"
       - "tests/panther-x2-nb/test-kernel-source-resolver.sh"
-      - "tests/common/test-apt-mirror-fallback.sh"
 
 permissions:
   contents: read
