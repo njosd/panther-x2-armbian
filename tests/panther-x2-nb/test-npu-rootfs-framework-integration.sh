@@ -64,6 +64,7 @@ chroot_sdcard_apt_get() {
     ["panther-x2-npu"]="panther-x2-npu-test.deb"
   )
   declare -Ag image_artifacts_debs_installed=()
+  BOARD=panther-x2 RELEASE=bookworm BUILD_DESKTOP=no LINUXFAMILY=rockchip64
   PANTHER_INCLUDE_NPU_SUPPORT=yes
   post_install_kernel_debs__panther_x2_npu
   [[ "${image_artifacts_debs_installed[panther-x2-npu]:-}" == yes ]]
