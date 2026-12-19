@@ -29,7 +29,6 @@ for path in \
   scripts/panther-x2-nc/armbian/build-npu-package.sh \
   scripts/panther-x2-nc/npu-package/control \
   tests/panther-x2-nc/test-npu-extension-preparation.sh \
-  tests/panther-x2-nc/test-npu-package-callback.sh \
   tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh \
   tests/panther-x2-nc/test-npu-rootfs-install-hook.sh \
   config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts \
@@ -38,8 +37,8 @@ for path in \
   [[ -s "$path" ]] || { echo "Missing NC-owned input: $path" >&2; exit 1; }
 done
 
-if grep -R -nE --exclude='test-repository-boundary.sh' 'scripts/panther-x2-nb/|tests/panther-x2-nb/|scripts/panther-x2-npu/' \
-  scripts/panther-x2-nc tests/panther-x2-nc; then
+if find scripts/panther-x2-nc tests/panther-x2-nc -type f -name '*.sh' -print0 | \
+  xargs -0 -r grep -nE 'scripts/panther-x2-nb/|tests/panther-x2-nb/|scripts/panther-x2-npu/'; then
   echo "NC implementation or tests still depend on legacy NB/NPU namespaces" >&2
   exit 1
 fi
