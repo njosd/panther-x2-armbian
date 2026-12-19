@@ -6,7 +6,8 @@ on:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
-      - "scripts/panther-x2-nb/prepare-armbian-build.sh"
+      - "scripts/panther-x2-nb/**"
+      - "tests/panther-x2-nb/**"
       - "scripts/panther-x2-npu/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
@@ -58,20 +59,11 @@ jobs:
           grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nb/prepare-armbian-build.sh
           grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nb/prepare-armbian-build.sh
 
-      - name: Validate extension staging without building Armbian
+      - name: Validate NC NPU extension staging and identity without Armbian build
         shell: bash
         run: |
           set -Eeuo pipefail
-          temp="$RUNNER_TEMP/armbian-staging-fixture"
-          mkdir -p "$temp/config/boards"
-          git -C "$temp" init -q
-          cp config/armbian/panther-x2.conf "$temp/config/boards/panther-x2.conf"
-          bash scripts/panther-x2-npu/prepare-npu-extension.sh "$temp" true
-          grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$temp/config/boards/panther-x2.conf"
-          test -s "$temp/userpatches/extensions/panther-x2-npu.sh"
-          test -s "$temp/userpatches/panther-x2-npu/build-npu-package.sh"
-          test -s "$temp/userpatches/panther-x2-npu/control"
-          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' "$temp/userpatches/extensions/panther-x2-npu.sh"
+          bash tests/panther-x2-nb/test-npu-extension-preparation.sh
 
       - name: Parse workflow YAML
         shell: bash
