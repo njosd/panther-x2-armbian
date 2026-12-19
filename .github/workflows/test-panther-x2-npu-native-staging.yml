@@ -8,6 +8,7 @@ on:
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-nc/**"
       - "tests/panther-x2-nc/**"
+      - "config/armbian/dts/panther-x2/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
   push:
