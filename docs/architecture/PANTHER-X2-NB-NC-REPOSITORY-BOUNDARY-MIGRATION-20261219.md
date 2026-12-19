@@ -381,7 +381,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
 - NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `43bf1ac318996ec0088e8666a5dc2f3b78be0769`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
-- 两个 PR 均为 Draft / Open；均未合并。
+- 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 installer static check Run `50487930904` 通过；同一 workflow 的通用 OrangePi 3B module build 因 Linux 7.3.8 `MODULE_IMPORT_NS(DMA_BUF)` 兼容错误失败，这不是 Panther X2 / 6.1.195 验证。
 
 ### 当前回归证据
 
