@@ -1,0 +1,59 @@
+name: Panther X2 NB — NPU RootFS install regression tests
+
+on:
+  push:
+    branches:
+      - fix/npu-rootfs-install-provenance
+    paths:
+      - ".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
+      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
+      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-nb-npu-rootfs-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  npu-rootfs-regression:
+    name: Shell syntax, extension staging and RootFS hook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out PR source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Validate shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+          bash -n scripts/panther-x2-nb/armbian/build-npu-package.sh
+          bash -n scripts/panther-x2-nb/prepare-npu-extension.sh
+          bash -n tests/panther-x2-nb/test-npu-rootfs-install-hook.sh
+          bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      - name: Run NPU extension staging and RootFS install regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      - name: Verify this workflow cannot start a build or touch hardware
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ! grep -nE 'compile\.sh[[:space:]]+build|make[[:space:]].*(Image|modules)|modprobe[[:space:]]+rknpu|(^|[[:space:]])dd[[:space:]].*\.img|losetup' .github/workflows/test-panther-x2-nb-npu-rootfs.yml
+          echo "Test-only workflow guard passed."
+
+      - name: Parse workflow YAML
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/test-panther-x2-nb-npu-rootfs.yml"); puts "Workflow YAML parse passed"'
