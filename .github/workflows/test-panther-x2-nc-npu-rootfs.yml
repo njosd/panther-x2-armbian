@@ -20,6 +20,9 @@ on:
       - "scripts/panther-x2-nc/prepare-armbian-build.sh"
       - "scripts/panther-x2-nc/resolve-kernel-source.sh"
       - "scripts/panther-x2-nc/install-build-dependencies.sh"
+      - "config/armbian/dts/panther-x2/**"
+      - "tests/panther-x2-nc/test-kernel-source-resolver.sh"
+      - "tests/panther-x2-nc/test-apt-mirror-fallback.sh"
   push:
     branches:
       - fix/npu-rootfs-install-provenance
@@ -88,6 +91,12 @@ jobs:
           bash -n tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh
           bash -n tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh
           bash -n tests/panther-x2-nc/test-npu-extension-preparation.sh
+
+      - name: Verify NC kernel source resolver and APT mirror fallback
+        shell: bash
+        run: |
+          bash tests/panther-x2-nc/test-kernel-source-resolver.sh
+          bash tests/panther-x2-nc/test-apt-mirror-fallback.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
         shell: bash
