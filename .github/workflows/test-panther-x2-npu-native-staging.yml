@@ -127,6 +127,95 @@ jobs:
           grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nc/prepare-armbian-build.sh
           build_workflow=".github/workflows/build-panther-x2-npu-armbian-native.yml"
           grep -Fq 'actions/download-artifact@v4' "$build_workflow"
+          validation_line="$(grep -nF -- '- name: Validate prior NC recovery Run ID' "$build_workflow" | cut -d: -f1)"
+          download_line="$(grep -nF -- '- name: Download prior NC native Artifact recovery state' "$build_workflow" | cut -d: -f1)"
+          [[ -n "$validation_line" && -n "$download_line" && "$validation_line" -lt "$download_line" ]]
+          validation_block="$(sed -n '/- name: Validate prior NC recovery Run ID/,/- name: Download prior NC native Artifact recovery state/p' "$build_workflow")"
+          grep -Fq 'REUSE_RUN_ID" =~ ^[1-9][0-9]*
+          grep -Fq 'kernel_config_sha256=' scripts/panther-x2-nc/prepare-armbian-build.sh
+          grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
+          grep -Fq 'steps.prepare.outputs.dts_source_blob' "$build_workflow"
+          grep -Fq 'restore-native-artifact-cache.sh' "$build_workflow"
+          grep -Fq 'restore-keys: |' "$build_workflow"
+          grep -Fq 'github.run_id' "$build_workflow"
+          grep -Fq 'kernel_config_sha256' "$build_workflow"
+          grep -Fq 'dts_source_blob' "$build_workflow"
+          grep -Fq "input_bundle_sha256" "$build_workflow"
+
+      - name: Enforce NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
+      - name: Verify native Artifact cache recovery contract
+        shell: bash
+        run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+
+      - name: Prepare synthetic Armbian recovery Artifact fixture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p armbian-build/output/packages-hashed/kernel nc-recovery/identity
+          printf 'synthetic native Kernel Artifact package\\n' > armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb
+          cat > nc-recovery/identity/BUILD-IDENTITY.txt <<'IDENTITY'
+          kernel_version=6.1.195
+          kernel_source_commit=13199b9faf2472900137cfd7384a8ad4c26c1293
+          kernel_config_sha256=fixture-config-hash
+          armbian_commit=3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          dts_choice=kernel_default
+          dts_source_blob=fixture-dts-blob
+          uboot_variant=jp_tvbox
+          npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a
+          input_bundle_sha256=fixture-input-hash
+          IDENTITY
+          (
+            cd armbian-build
+            find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum
+          ) > nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS
+          cp nc-recovery/identity/BUILD-IDENTITY.txt "$RUNNER_TEMP/expected-recovery-identity.txt"
+
+      - name: Upload synthetic NC recovery Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          path: |
+            armbian-build/output/packages-hashed/
+            nc-recovery/identity/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Download synthetic recovery Artifact by Run ID
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/panther-x2-nc-recovery-fixture
+
+      - name: Verify real Artifact ZIP layout and restore package cache
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nc/restore-native-artifact-cache.sh \
+            "$RUNNER_TEMP/panther-x2-nc-recovery-fixture" \
+            "$RUNNER_TEMP/expected-recovery-identity.txt" \
+            "$RUNNER_TEMP/restored-packages-hashed"
+          cmp armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb \
+            "$RUNNER_TEMP/restored-packages-hashed/kernel/linux-image-fixture.deb"
+
+
+      - name: Validate NC NPU extension staging and identity without Armbian build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash tests/panther-x2-nc/test-npu-extension-preparation.sh
+
+      - name: Parse workflow YAML
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); YAML.load_file(".github/workflows/test-panther-x2-nc-recovery.yml"); puts "workflow YAML parse passed"'
+ <<<"$validation_block"
           grep -Fq 'actions: read' "$build_workflow"
           grep -Fq 'kernel_config_sha256=' scripts/panther-x2-nc/prepare-armbian-build.sh
           grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
