@@ -377,7 +377,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `187e99809388a944f3c5dc574d2589e25eade5fc`。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `9963b57cc31a5f7fd3910324217c827d5f0ee8a8`，其后的提交仅更新文档和 Run ledger。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
 - NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `2eba12e3122b19f4ba659aad03f08d3b7cfe7c17`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
