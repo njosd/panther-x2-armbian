@@ -85,6 +85,7 @@ bash -Eeuo pipefail -c '
   chroot_sdcard_apt_get() { return 37; }
   export SDCARD="$3" DEB_STORAGE="$4"
   mkdir -p "$SDCARD/root"
+  BOARD=panther-x2 RELEASE=bookworm BUILD_DESKTOP=no LINUXFAMILY=rockchip64
   declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="panther-x2-npu-test.deb")
   declare -Ag image_artifacts_debs_installed=()
   PANTHER_INCLUDE_NPU_SUPPORT=yes
