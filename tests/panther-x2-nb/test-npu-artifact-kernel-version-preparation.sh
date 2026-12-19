@@ -5,11 +5,12 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRAMEWORK="$ROOT/.test-framework/lib/functions/artifacts/artifact-kernel.sh"
+KERNEL_CONFIG_FRAMEWORK="$ROOT/.test-framework/lib/functions/compilation/kernel-config.sh"
 EXTENSION="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-[[ -s "$FRAMEWORK" && -s "$EXTENSION" ]] || {
+[[ -s "$FRAMEWORK" && -s "$KERNEL_CONFIG_FRAMEWORK" && -s "$EXTENSION" ]] || {
   echo "Pinned Framework source or Panther NPU extension is missing" >&2
   exit 1
 }
@@ -17,7 +18,7 @@ trap 'rm -rf "$TMP"' EXIT
 run_case() {
   local case_name="$1" control_marker="$2" userpatches="$TMP/$1"
   mkdir -p "$userpatches/extensions" "$userpatches/panther-x2-npu" \
-    "$userpatches/kernel/panther-x2-test" "$userpatches/config" \
+    "$userpatches/kernel/panther-x2-test" "$userpatches/config/kernel" \
     "$TMP/tools-$case_name" "$ROOT/.test-framework/patch/kernel/panther-x2-test"
   cp "$EXTENSION" "$userpatches/extensions/panther-x2-npu.sh"
   printf 'builder input fixture\n' > "$userpatches/panther-x2-npu/build-npu-package.sh"
@@ -37,9 +38,11 @@ TOOL
     set -Eeuo pipefail
     ROOT="$1"
     FRAMEWORK="$2"
-    EXTENSION="$3"
+    KERNEL_CONFIG_FRAMEWORK="$3"
+    EXTENSION="$4"
     export PATH="$CASE_TOOLS:$PATH"
     source "$FRAMEWORK"
+    source "$KERNEL_CONFIG_FRAMEWORK"
     source "$EXTENSION"
 
     SRC="$ROOT/.test-framework"
@@ -78,7 +81,6 @@ TOOL
     export SRC USERPATCHES_PATH
 
     mkdir -p "$SRC/patch/kernel/$KERNELPATCHDIR" "$USERPATCHES_PATH/kernel/$KERNELPATCHDIR"
-    : > "$USERPATCHES_PATH/config/$LINUXCONFIG.config"
     : > "$SRC/patch/kernel/$KERNELPATCHDIR/placeholder"
 
     debug_var() { :; }
@@ -93,9 +95,6 @@ TOOL
     }
     calculate_hash_for_all_files_in_dirs() {
       hash_files="$(find "$@" -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum | sha256sum | awk "{print \$1}")"
-    }
-    prepare_kernel_config_core_or_userpatches() {
-      kernel_config_source_filename="$USERPATCHES_PATH/config/$LINUXCONFIG.config"
     }
     calculate_hash_for_files() { hash_files="$(sha256sum "$1" | awk "{print \$1}")"; }
     call_extensions_kernel_config() { :; }
@@ -123,7 +122,7 @@ TOOL
     [[ -s "$USERPATCHES_PATH/panther-x2-npu/input-identity-manifest.txt" ]]
     [[ -s "$USERPATCHES_PATH/panther-x2-npu/input-identity.sha256" ]]
     printf "%s|%s|%s\\n" "$artifact_version" "${artifact_version_parts[N]}" "${artifact_map_packages[panther-x2-npu]}"
-  ' _ "$ROOT" "$FRAMEWORK" "$EXTENSION"
+  ' _ "$ROOT" "$FRAMEWORK" "$KERNEL_CONFIG_FRAMEWORK" "$EXTENSION"
 }
 
 first="$(run_case first control-generation-A)"
