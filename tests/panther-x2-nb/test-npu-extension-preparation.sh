@@ -66,25 +66,32 @@ grep -Fq 'does not reference the OPP table' "$NPU_BUILDER"
 
 make_fixture() {
   local target="$1"
-  mkdir -p "$target/.git" "$target/config/boards"
+  mkdir -p "$target/config/boards"
   cat > "$target/config/boards/panther-x2.conf" <<'EOF'
 PANTHER_INCLUDE_NPU_SUPPORT="__PANTHER_INCLUDE_NPU_SUPPORT__"
 enable_extension "panther-x2-npu"
 EOF
+  git -C "$target" init -q
+  git -C "$target" config user.name "Panther X2 tests"
+  git -C "$target" config user.email "panther-tests@example.invalid"
+  git -C "$target" add config/boards/panther-x2.conf
+  git -C "$target" commit -qm "fixture"
+  FIXTURE_COMMIT="$(git -C "$target" rev-parse HEAD)"
 }
 
 enabled="$TMP/enabled"
 make_fixture "$enabled"
-bash "$PREPARE" "$enabled" true "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+bash "$PREPARE" "$enabled" true "$FIXTURE_COMMIT"
+enabled_commit="$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$enabled/config/boards/panther-x2.conf"
 test -s "$enabled/userpatches/extensions/panther-x2-npu.sh"
 test -s "$enabled/userpatches/panther-x2-npu/build-npu-package.sh"
 test -s "$enabled/userpatches/panther-x2-npu/control"
-[[ "$(cat "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt")" == "3f3849bf50bfadff94d0d488eb968bdaf970dc72" ]]
+[[ "$(cat "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt")" == "$enabled_commit" ]]
 
 disabled="$TMP/disabled"
 make_fixture "$disabled"
-bash "$PREPARE" "$disabled" false "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
+bash "$PREPARE" "$disabled" false "$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="no"' "$disabled/config/boards/panther-x2.conf"
 test ! -e "$disabled/userpatches/extensions/panther-x2-npu.sh"
 test ! -e "$disabled/userpatches/panther-x2-npu"
@@ -96,7 +103,7 @@ test ! -e "$disabled/userpatches/panther-x2-npu"
   SRC="$TMP/src-without-git"
   mkdir -p "$SRC"
   [[ ! -e "$SRC/.git" ]]
-  [[ "$(panther_x2_npu_read_framework_commit)" == "3f3849bf50bfadff94d0d488eb968bdaf970dc72" ]]
+  [[ "$(panther_x2_npu_read_framework_commit)" == "$enabled_commit" ]]
   printf '%s\\n' 'not-a-commit' > "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt"
   if panther_x2_npu_read_framework_commit >/dev/null 2>&1; then
     echo "Invalid pinned framework identity unexpectedly accepted" >&2
