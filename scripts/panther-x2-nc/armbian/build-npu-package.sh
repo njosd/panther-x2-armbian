@@ -57,7 +57,10 @@ function panther_x2_npu_install_default_dtb() {
   default_dtb_path="${install_dtbs_path}/${boot_fdt_file}"
   [[ -s "$default_dtb_path" ]] || { exit_with_error "Armbian default DTB is missing before NPU integration: $default_dtb_path"; return 1; }
   mkdir -p "$(dirname "$default_dtb_path")" || { exit_with_error "Unable to prepare default DTB directory"; return 1; }
-  temporary_dtb_path="$(dirname "$default_dtb_path")/.$(basename "$default_dtb_path").npu-tmp.$"
+  temporary_dtb_path="$(mktemp "$(dirname "$default_dtb_path")/.$(basename "$default_dtb_path").npu-tmp.XXXXXX")" || {
+    exit_with_error "Unable to create temporary default DTB in the target directory"
+    return 1
+  }
   merged_sha256="$(sha256sum < "$merged_dtb" | awk '{print $1}')" || { exit_with_error "Unable to hash merged Panther X2 DTB"; return 1; }
 
   run_host_command_logged install -m 0644 "$merged_dtb" "$temporary_dtb_path" || {
