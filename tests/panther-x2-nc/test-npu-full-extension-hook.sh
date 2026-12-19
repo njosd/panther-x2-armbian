@@ -23,10 +23,15 @@ trap cleanup EXIT
 
 export SRC="$FRAMEWORK_ROOT"
 export USERPATCHES_PATH="$work_dir/userpatches"
-mkdir -p "$SRC/cache/sources" "$USERPATCHES_PATH/extensions" "$USERPATCHES_PATH/panther-x2-npu"
+mkdir -p "$SRC/cache/sources" "$USERPATCHES_PATH/extensions" "$USERPATCHES_PATH/panther-x2-npu/dts"
 install -m 0644 "$PROJECT_ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh" "$USERPATCHES_PATH/extensions/panther-x2-npu.sh"
 install -m 0644 "$PROJECT_ROOT/scripts/panther-x2-nc/armbian/build-npu-package.sh" "$USERPATCHES_PATH/panther-x2-npu/build-npu-package.sh"
 install -m 0644 "$PROJECT_ROOT/scripts/panther-x2-nc/npu-package/control" "$USERPATCHES_PATH/panther-x2-npu/control"
+install -m 0644 "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+install -m 0644 "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+install -m 0644 "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+git -C "$PROJECT_ROOT" rev-parse HEAD > "$USERPATCHES_PATH/panther-x2-npu/system-repo-commit.txt"
+git -C "$FRAMEWORK_ROOT" rev-parse HEAD > "$USERPATCHES_PATH/panther-x2-npu/armbian-framework-commit.txt"
 
 export ARCH=arm64
 export ARCHITECTURE=arm64
