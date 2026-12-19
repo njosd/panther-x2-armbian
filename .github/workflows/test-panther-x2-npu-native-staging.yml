@@ -83,6 +83,8 @@ jobs:
           grep -Fq 'panther_x2_npu_prepare_board_dtb' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
           grep -Fq 'function panther_x2_npu_prepare_board_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
           grep -Fq 'function panther_x2_npu_install_default_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          ! grep -Fq 'librknnrt.so' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          ! grep -Fq 'rknn_api.h' scripts/panther-x2-nc/armbian/build-npu-package.sh
           grep -Fq 'DTS_DIR=${npu_dts_dir}' scripts/panther-x2-nc/armbian/build-npu-package.sh
           grep -Fq 'dtb-stage-manifest.txt' scripts/panther-x2-nc/armbian/build-npu-package.sh
           headers_stage="$(sed -n '/^function panther_x2_npu_build_and_package()/,/^}/p' scripts/panther-x2-nc/armbian/build-npu-package.sh)"
