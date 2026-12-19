@@ -63,6 +63,10 @@ jobs:
           grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nc/prepare-armbian-build.sh
           grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nc/prepare-armbian-build.sh
 
+      - name: Enforce NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
       - name: Validate NC NPU extension staging and identity without Armbian build
         shell: bash
         run: |
