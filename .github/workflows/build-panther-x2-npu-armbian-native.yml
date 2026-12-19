@@ -100,6 +100,10 @@ jobs:
             exit 2
           }
 
+      - name: Verify NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
       - name: Run NPU extension staging regression tests
         shell: bash
         run: bash tests/panther-x2-nc/test-npu-extension-preparation.sh
