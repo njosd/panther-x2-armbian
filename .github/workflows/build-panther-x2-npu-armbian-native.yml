@@ -120,8 +120,8 @@ jobs:
             echo "::error::PR #21 NPU validation requires an explicit workflow_dispatch."
             exit 2
           }
-          [[ "$GITHUB_REF" == "refs/heads/fix/npu-rootfs-install-provenance" ]] || {
-            echo "::error::NPU full-build validation is restricted to the PR #21 branch."
+          [[ "$GITHUB_REF" == "refs/heads/fix/npu-rootfs-install-provenance" || "$GITHUB_REF" == "refs/heads/refactor/npu-system-boundary-20261219" ]] || {
+            echo "::error::NPU full-build validation is restricted to the PR #21 source branch or the reviewed NC boundary-refactor branch."
             exit 2
           }
           [[ "$KERNEL_VERSION_MODE" == "manual" && "$KERNEL_VERSION_NUMBER" == "195" ]] || {
