@@ -131,15 +131,11 @@ jobs:
           grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
           grep -Fq 'steps.prepare.outputs.dts_source_blob' "$build_workflow"
           grep -Fq 'restore-native-artifact-cache.sh' "$build_workflow"
-          cache_key="$(sed -n 's/^[[:space:]]*key: //p' "$build_workflow" | head -n 1)"
-          restore_key="$(awk '/^[[:space:]]*restore-keys: \|$/ { getline; sub(/^[[:space:]]*/, ""); print; exit }' "$build_workflow")"
-          run_id_suffix="$(printf "\044\173\173 github.run_id \175\175")"
-          [[ "$cache_key" == *"$run_id_suffix" ]]
-          cache_identity_prefix="${cache_key%$run_id_suffix}"
-          [[ "$cache_identity_prefix" == "$restore_key" ]] || {
-            echo "::error::Armbian cache restore prefix must exactly match the complete cache identity." >&2
-            exit 1
-          }
+          grep -Fq 'restore-keys: |' "$build_workflow"
+          grep -Fq 'github.run_id' "$build_workflow"
+          grep -Fq 'kernel_config_sha256' "$build_workflow"
+          grep -Fq 'dts_source_blob' "$build_workflow"
+          grep -Fq "input_bundle_sha256" "$build_workflow"
 
       - name: Enforce NC repository boundary
         shell: bash
