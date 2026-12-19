@@ -57,8 +57,13 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "$kernel_source_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Kernel source commit is unavailable for NPU artifact identity"
   [[ "$kernel_patch_identity" != "unknown" && "$kernel_config_identity" != "unknown" ]] || exit_with_error "Kernel patch/config identity is incomplete for NPU artifact identity"
 
-  kernel_config_file="${USERPATCHES_PATH}/config/kernel/${LINUXCONFIG}.config"
-  [[ -s "$kernel_config_file" ]] || exit_with_error "Selected Panther X2 kernel config file is missing: $kernel_config_file"
+  [[ "${KERNEL_CONFIGURE:-no}" != "yes" ]] || exit_with_error "NPU Artifact caching is disabled when KERNEL_CONFIGURE=yes because the effective kernel config is interactive"
+  [[ "${CREATE_PATCHES:-no}" != "yes" ]] || exit_with_error "NPU Artifact caching is disabled while CREATE_PATCHES=yes because the kernel patch set is being generated"
+
+  # artifact_kernel_prepare_version() resolves this exact input before calling
+  # extension hooks. Use its selected path rather than reconstructing a path.
+  kernel_config_file="${kernel_config_source_filename:-}"
+  [[ -s "$kernel_config_file" ]] || exit_with_error "Armbian's selected Kernel config source is unavailable for NPU artifact identity"
   kernel_config_file_sha256="$(sha256sum "$kernel_config_file" | awk '{print $1}')"
   kernel_patch_files_sha256="$(
     for patch_dir in ${KERNELPATCHDIR}; do
@@ -73,7 +78,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
     done | sha256sum | awk '{print $1}'
   )"
   kernel_config_modification_identity="$(
-    printf '%s\n' "${kernel_config_modifying_hashes[@]:-}" | LC_ALL=C sort | sha256sum | awk '{print $1}'
+    printf '%s\n' "${kernel_config_modifying_hashes_reduced[@]:-}" | sha256sum | awk '{print $1}'
   )"
   [[ "$kernel_patch_files_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the complete Kernel patch file set"
   [[ "$kernel_config_file_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the selected Kernel config file"
@@ -140,7 +145,7 @@ Kernel patch files SHA256: ${kernel_patch_files_sha256}
 Kernel config identity: ${kernel_config_identity}
 Kernel config file: ${kernel_config_file}
 Kernel config file SHA256: ${kernel_config_file_sha256}
-Kernel config modification inputs SHA256: ${kernel_config_modification_identity}
+Kernel config effective modification inputs SHA256: ${kernel_config_modification_identity}
 Kernel family: ${LINUXFAMILY}
 Base DTB source selection: ${BOOT_FDT_FILE}
 EOF
