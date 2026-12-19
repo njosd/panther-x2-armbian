@@ -160,10 +160,14 @@ prepare_hashed_tar "$version"
 obtain_complete_artifact
 [[ "$artifact_exists_in_local_reversioned_cache" == no ]]
 [[ "$artifact_exists_in_local_cache" == yes ]]
+echo "ORCHESTRATION: reversioned outputs generated; checking package metadata and payloads"
 verify_reversioned_set "$version"
+echo "ORCHESTRATION: package metadata and payloads verified"
 for package in linux-image-current-rockchip64 linux-headers-current-rockchip64 panther-x2-npu-current-rockchip64; do
   [[ ! -e "$PACKAGES_HASHED_STORAGE/global/${package}_${version}_arm64.deb" ]]
 done
+echo "ORCHESTRATION: hashed DEBs removed"
 [[ ! -e "$artifact_final_file" ]]
+echo "ORCHESTRATION: hashed tar removed"
 
 echo "Pinned Armbian obtain_complete_artifact orchestration tests passed."
