@@ -67,6 +67,9 @@ Version: $version
 Architecture: arm64
 Description: Panther X2 isolated reversion fixture
 EOF
+  if [[ "$package" == "${artifact_map_packages[panther-x2-npu]}" ]]; then
+    printf 'Depends: %s (= %s)\\n' "${artifact_map_packages[linux-image]}" "$artifact_version" >> "$build/control/control"
+  fi
   printf '%s\n' "$payload" > "$build/data/usr/share/panther-test/payload.txt"
   (cd "$build/control" && tar cf "$build/control.tar" .)
   (cd "$build/data" && tar cf "$build/data.tar" .)
@@ -98,6 +101,7 @@ declare -Ag artifact_map_packages=(
   [linux-headers]="linux-headers-current-rockchip64"
   [panther-x2-npu]="panther-x2-npu-current-rockchip64"
 )
+artifact_debs_reversion_functions+=(panther_x2_npu_reversion_dependencies)
 declare -Ag artifact_map_debs=()
 declare -Ag artifact_map_debs_reversioned=()
 for id in "${!artifact_map_packages[@]}"; do
@@ -130,6 +134,10 @@ for id in linux-image linux-headers panther-x2-npu; do
   grep -Fxq "Package: ${artifact_map_packages[$id]}" <<<"$control"
   grep -Fxq "Version: $artifact_final_version_reversioned" <<<"$control"
   grep -Fxq "Armbian-Original-Hash: $artifact_version" <<<"$control"
+  if [[ "$id" == "panther-x2-npu" ]]; then
+    grep -Fxq "Depends: ${artifact_map_packages[linux-image]} (= $artifact_final_version_reversioned)" <<<"$control"
+    ! grep -Fq "Depends: ${artifact_map_packages[linux-image]} (= $artifact_version)" <<<"$control"
+  fi
   data_payload="$(ar p "$output" data.tar | tar -xOf - ./usr/share/panther-test/payload.txt)"
   case "$id" in
     linux-image) [[ "$data_payload" == "kernel-image-payload" ]] ;;
