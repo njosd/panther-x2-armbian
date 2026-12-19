@@ -205,8 +205,8 @@ jobs:
             test "$(cat armbian-build/userpatches/panther-x2-npu/armbian-framework-commit.txt)" = "$ARMBIAN_COMMIT"
           fi
 
-      # Exact-key cross-run cache for Armbian source/toolchain intermediates.
-      # No restore-keys: a different kernel/framework/config identity must never be reused.
+      # Each run gets a writable cache key. Restore is permitted only from the
+      # exact same complete build identity; no generic or cross-identity fallback.
       - name: Restore or seed identity-pinned Armbian build cache
         id: armbian-cache
         uses: actions/cache@v4
@@ -214,7 +214,9 @@ jobs:
           path: |
             armbian-build/cache
             armbian-build/output/packages-hashed
-          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}-${{ github.run_id }}
+          restore-keys: |
+            panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}-
 
       - name: Download prior NC native Artifact recovery state
         if: inputs.reuse_run_id != ''
