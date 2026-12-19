@@ -24,6 +24,27 @@ function panther_x2_npu_input_file() {
   printf '%s\n' "$path"
 }
 
+# The framework checkout's commit is pinned by the outer workflow and staged
+# as an immutable input. Armbian may copy source trees into containers without
+# preserving .git, so never derive this identity from $SRC at extension runtime.
+function panther_x2_npu_read_framework_commit() {
+  local identity_file="${USERPATCHES_PATH}/panther-x2-npu/armbian-framework-commit.txt"
+  local commit
+  [[ -s "$identity_file" ]] || {
+    exit_with_error "Pinned Armbian framework identity file is missing: $identity_file"
+    return 1
+  }
+  IFS= read -r commit < "$identity_file" || {
+    exit_with_error "Unable to read pinned Armbian framework identity"
+    return 1
+  }
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || {
+    exit_with_error "Pinned Armbian framework identity is invalid"
+    return 1
+  }
+  printf '%s\\n' "$commit"
+}
+
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
@@ -37,7 +58,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
   [[ "${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
   [[ "${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
-  framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
+  framework_commit="$(panther_x2_npu_read_framework_commit)" || return 1
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
