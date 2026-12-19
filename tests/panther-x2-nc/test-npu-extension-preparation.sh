@@ -57,6 +57,7 @@ grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
   [[ "$digest_a" == "$digest_b" ]]
 )
 grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+grep -Fq '"DTS_DIR=${npu_dts_dir}"' "$NPU_BUILDER"
 grep -Fq 'PANTHER_NPU_BASE_OVERLAY_SHA256="e8da211c6db335aff3294da96120ae17fb70e69755399e3df2cd7c40e8ef1418"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_SHA256="ba66453d0eb5c5ded6b2f452bf718a3b07cd80787312041d3796b45c722643ee"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_OPP_OVERLAY_SHA256="253c5b9b33622e82a903b08ed25a5df45bae9b2f6d9fb12879d842c494f05f5d"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
