@@ -66,4 +66,4 @@ fi
 grep -Fq "No configured Ubuntu Noble APT mirror" "$TMP/all-failed.out"
 ! grep -q '^install ' "$APT_TEST_LOG"
 
-echo "Panther X2 NB APT mirror fallback tests passed."
+echo "Panther X2 shared APT mirror fallback tests passed."
