@@ -23,6 +23,7 @@ run_case() {
   cp "$EXTENSION" "$userpatches/extensions/panther-x2-npu.sh"
   printf 'builder input fixture\n' > "$userpatches/panther-x2-npu/build-npu-package.sh"
   printf 'Package: panther-x2-npu-current-rockchip64\nFixture: %s\n' "$control_marker" > "$userpatches/panther-x2-npu/control"
+  git -C "$ROOT/.test-framework" rev-parse HEAD > "$userpatches/panther-x2-npu/armbian-framework-commit.txt"
   printf 'CONFIG_TEST=y\n' > "${userpatches}/config/kernel/panther-x2-test.config"
 
   # The version hook only needs tool identity/version output, not actual tools.
