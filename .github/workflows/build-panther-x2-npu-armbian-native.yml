@@ -134,7 +134,7 @@ jobs:
             UBOOT_CONFIGURE=no \
             COMPRESS_OUTPUTIMAGE=sha,img,xz
 
-      - name: Verify native Armbian outputs and the PR #21 RootFS installation
+      - name: "Verify native Armbian outputs and the PR #21 RootFS installation"
         working-directory: armbian-build
         shell: bash
         run: |
