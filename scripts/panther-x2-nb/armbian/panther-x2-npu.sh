@@ -58,7 +58,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
 
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
-    compiler_identity="clang:$(clang --version | head -n 1)"
+    compiler_identity="clang:$(clang --version | head -n 1)@$(command -v clang)"
     if command -v ld.lld >/dev/null 2>&1; then
       compiler_identity+=";ld.lld:$(ld.lld --version 2>&1 | head -n 1)"
     fi
@@ -70,7 +70,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
     command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
     command -v "${KERNEL_COMPILER}ld" >/dev/null 2>&1 || exit_with_error "Selected Armbian cross-linker is unavailable: ${KERNEL_COMPILER}ld"
     command -v "${KERNEL_COMPILER}ar" >/dev/null 2>&1 || exit_with_error "Selected Armbian archiver is unavailable: ${KERNEL_COMPILER}ar"
-    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1);ld:$("${KERNEL_COMPILER}ld" --version | head -n 1);ar:$("${KERNEL_COMPILER}ar" --version | head -n 1)"
+    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}gcc");ld:$("${KERNEL_COMPILER}ld" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}ld");ar:$("${KERNEL_COMPILER}ar" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}ar")"
   fi
 
   local input_digest
@@ -105,6 +105,8 @@ function artifact_kernel_version_parts__panther_x2_npu() {
 
   [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
   declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
+  mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
+  printf '%s\\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
   artifact_version_parts["N"]="${input_digest:0:16}"
   artifact_version_part_order+=("0085-N")
   display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:16} (SHA256 ${input_digest})" "info"
