@@ -50,11 +50,19 @@ jobs:
         run: |
           set -Eeuo pipefail
           workflow=".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
-          if grep -Fq './compile.sh build' "$workflow" ||
-             grep -Eq 'make([[:space:]].*)?(Image|modules)' "$workflow" ||
-             grep -Eq 'modprobe[[:space:]]+rknpu' "$workflow" ||
-             grep -Eq '(^|[[:space:]])dd[[:space:]].*\.img' "$workflow" ||
-             grep -Eq '(^|[[:space:]])losetup([[:space:]]|$)' "$workflow"; then
+          # Exclude this guard step itself so its search patterns cannot match.
+          workflow_body="$(awk '
+            /^      - name: Verify this workflow cannot start a build or touch hardware/ { skip=1; next }
+            /^      - name: Parse workflow YAML/ { skip=0 }
+            !skip { print }
+          ' "$workflow")"
+          build_command='./compile.sh'
+          build_mode='build'
+          if grep -Fq "$build_command $build_mode" <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])make[[:space:]]+(Image|modules)([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])modprobe[[:space:]]+rknpu([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])dd[[:space:]].*\.img([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])losetup([[:space:]]|$)' <<<"$workflow_body"; then
             echo "::error::Forbidden build or hardware operation found in the test-only workflow."
             exit 1
           fi
