@@ -142,6 +142,7 @@ jobs:
           grep -Fq 'kernel_config_sha256' "$build_workflow"
           grep -Fq 'dts_source_blob' "$build_workflow"
           grep -Fq "input_bundle_sha256" "$build_workflow"
+          grep -Fq "hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt')" "$build_workflow"
 
       - name: Enforce NC repository boundary
         shell: bash
