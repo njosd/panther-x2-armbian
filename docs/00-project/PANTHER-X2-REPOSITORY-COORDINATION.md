@@ -119,3 +119,14 @@ Before release, pin the exact stable source, rebase Panther patches, rebuild ker
 ## 9. Active Panther X2 kernel line decision — 2026-12-18
 
 The active system-platform and NPU integration route is restricted to **Linux 6.1.y**. Prior Panther X2 testing did not establish working network connectivity on Linux 6.18, so 6.18 is not an active candidate for builds, driver migration, package validation, or delivery. The successful 6.1.194 evidence remains the current historical compile baseline; final delivery must move to 6.1.195 or a later 6.1.y stable release to meet the security floor. This decision does not authorize a kernel upgrade or any physical-device operation. Do not repeat 6.18 network troubleshooting unless the user explicitly reopens that work.
+
+
+## 7. 2026-12-19 仓库边界补充
+
+- 系统仓库是 NB / NC 总协调与最终系统交付仓库。NB #44 已 CLOSED；其后续 6.1.194 / NPU 拼接式失败尝试已归档，不是 NC 的父流程或输入。
+- NC 独立使用 .github/workflows/build-panther-x2-npu-armbian-native.yml、scripts/panther-x2-nc/ 和 tests/panther-x2-nc/；不调用 NB 脚本/测试目录，也不继承 NB Artifact。
+- 系统仓库负责 Panther X2 板级 DTS、Armbian 集成、Kernel config、RootFS、Debian package registration、最终镜像和系统级 provenance。
+- NPU 仓库负责 RKNPU 驱动源码、Kbuild、Linux API 适配、模块验证和通用 overlay build/merge/validation 工具。
+- 当前三个 Panther X2 专属 overlay 暂时仍位于 NPU 仓库 dts/，NC 也仍按固定 driver commit 校验这些文件；它们最终迁入系统仓库的板级 DTS 命名空间。迁移必须同步更新 NPU Makefile 的外部 DTS 输入接口、NC extension、package builder、input identity 和回归测试，不得先删除旧输入。
+- NPU 仓库的当前职责/许可/Runtime 状态见 [RKNPU repository boundary](https://github.com/njosd/rknpu-module/blob/refactor/panther-npu-boundary-20261219/docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md)。
+- 系统仓库目录迁移、NB #44 归档、NC 回归证据和 DTS 迁移计划见 [NB/NC repository boundary migration ledger](../architecture/PANTHER-X2-NB-NC-REPOSITORY-BOUNDARY-MIGRATION-20261219.md)。
