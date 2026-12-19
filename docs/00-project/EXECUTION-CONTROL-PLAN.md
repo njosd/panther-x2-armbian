@@ -385,8 +385,8 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 
 - 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension 已 staging 系统仓库 DTS，NC package builder 已通过外部 `DTS_DIR` 编译/验证。NPU 仓库旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
 - 在 NC builder 完成输入迁移前，不得直接删除 NPU 仓库现有 DTS 文件。
-- 当前 NPU DEB 包含三个 DTBO 和经结构验证的 merged DTB，但包安装明确不替换活动 DTB/启动配置。默认启动 DTB 的 IOMMU 集成仍未完成。
-- 必须在 Armbian 原生 `pre_package_kernel_image` 生命周期复用同次构建的 merged DTB，更新实际打包的默认 DTB，并验证最终 linux-dtb DEB 和 TF 镜像使用该 DTB。此项完成前，不得宣称默认启动 NPU IOMMU 已启用。
+- NC 已实现 Stage A `pre_package_kernel_image` hook：在 linux-image/linux-dtb 打包前复用本次构建 base DTB，编译/合并/验证三个系统仓库 overlay，并原子替换 `BOOT_FDT_FILE`；Stage B `pre_package_kernel_headers` 复用 manifest/DTBO/merged DTB，只构建模块和 NPU DEB。静态与 RootFS 回归已通过，但完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像内容仍待实证。NPU DEB postinst 本身不修改 /boot 或启动配置。
+- Stage A/B hook 已按 Armbian 原生生命周期实现；仍必须通过完整 NC build 验证最终 linux-dtb DEB 和 TF 镜像实际使用该 merged DTB。完整构建证据通过前，不得宣称实机默认启动 NPU IOMMU 已验证。
 
 ### RKNN Runtime
 
