@@ -4,12 +4,9 @@
 
 readonly PANTHER_NPU_SOURCE_REPO="https://github.com/njosd/rknpu-module.git"
 readonly PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
-readonly PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"
-readonly PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"
-readonly PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"
-readonly PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"
-readonly PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"
-readonly PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"
+readonly PANTHER_NPU_BASE_OVERLAY_SHA256="e8da211c6db335aff3294da96120ae17fb70e69755399e3df2cd7c40e8ef1418"
+readonly PANTHER_NPU_IOMMU_OVERLAY_SHA256="ba66453d0eb5c5ded6b2f452bf718a3b07cd80787312041d3796b45c722643ee"
+readonly PANTHER_NPU_OPP_OVERLAY_SHA256="253c5b9b33622e82a903b08ed25a5df45bae9b2f6d9fb12879d842c494f05f5d"
 readonly PANTHER_NPU_OVERLAY_ORDER="base-resource,iommu,opp-devfreq"
 readonly PANTHER_NPU_PACKAGE_ID="panther-x2-npu"
 
@@ -110,16 +107,31 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   local kernel_source_commit kernel_patch_identity kernel_config_identity
   local kernel_patch_files_sha256 kernel_config_file kernel_config_file_sha256 kernel_config_modification_identity
   local kernel_dts_choice extension_sha256 build_script_sha256 control_sha256 input_identity_manifest
+  local system_repo_commit base_dts_file iommu_dts_file opp_dts_file
+  local base_dts_sha256 iommu_dts_sha256 opp_dts_sha256
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
 
   [[ -s "$extension_file" ]] || exit_with_error "Panther X2 NPU extension copy is missing"
   [[ "${PANTHER_NPU_SOURCE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU source commit"
-  [[ "${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
-  [[ "${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
-  [[ "${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
+  [[ "${PANTHER_NPU_BASE_OVERLAY_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Invalid Panther X2 Base Resource DTS SHA256"
+  [[ "${PANTHER_NPU_IOMMU_OVERLAY_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Invalid Panther X2 IOMMU DTS SHA256"
+  [[ "${PANTHER_NPU_OPP_OVERLAY_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Invalid Panther X2 OPP DTS SHA256"
   framework_commit="$(panther_x2_npu_read_framework_commit)" || return 1
+  local system_repo_commit_file="${USERPATCHES_PATH}/panther-x2-npu/system-repo-commit.txt"
+  [[ -s "$system_repo_commit_file" ]] || exit_with_error "Pinned system repository commit identity is missing"
+  IFS= read -r system_repo_commit < "$system_repo_commit_file"
+  [[ "$system_repo_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Pinned system repository commit identity is invalid"
+  base_dts_file="$(panther_x2_npu_input_file dts/rk3566-rknpu-overlay.dts)"
+  iommu_dts_file="$(panther_x2_npu_input_file dts/rk3566-rknpu-iommu-overlay.dts)"
+  opp_dts_file="$(panther_x2_npu_input_file dts/rk3566-rknpu-opp-overlay.dts)"
+  base_dts_sha256="$(panther_x2_npu_file_sha256 "$base_dts_file")"
+  iommu_dts_sha256="$(panther_x2_npu_file_sha256 "$iommu_dts_file")"
+  opp_dts_sha256="$(panther_x2_npu_file_sha256 "$opp_dts_file")"
+  [[ "$base_dts_sha256" == "$PANTHER_NPU_BASE_OVERLAY_SHA256" ]] || exit_with_error "Staged Panther X2 Base Resource DTS SHA256 mismatch"
+  [[ "$iommu_dts_sha256" == "$PANTHER_NPU_IOMMU_OVERLAY_SHA256" ]] || exit_with_error "Staged Panther X2 IOMMU DTS SHA256 mismatch"
+  [[ "$opp_dts_sha256" == "$PANTHER_NPU_OPP_OVERLAY_SHA256" ]] || exit_with_error "Staged Panther X2 OPP DTS SHA256 mismatch"
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
@@ -202,12 +214,10 @@ NPU package builder content SHA256: ${build_script_sha256}
 NPU Debian control content SHA256: ${control_sha256}
 RKNPU source repository: ${PANTHER_NPU_SOURCE_REPO}
 RKNPU source commit: ${PANTHER_NPU_SOURCE_COMMIT}
-RKNPU Base Resource overlay path: ${PANTHER_NPU_BASE_OVERLAY_PATH}
-RKNPU Base Resource overlay blob SHA1: ${PANTHER_NPU_BASE_OVERLAY_BLOB}
-RKNPU IOMMU overlay path: ${PANTHER_NPU_IOMMU_OVERLAY_PATH}
-RKNPU IOMMU overlay blob SHA1: ${PANTHER_NPU_IOMMU_OVERLAY_BLOB}
-RKNPU OPP/Devfreq overlay path: ${PANTHER_NPU_OPP_OVERLAY_PATH}
-RKNPU OPP/Devfreq overlay blob SHA1: ${PANTHER_NPU_OPP_OVERLAY_BLOB}
+System repository commit: ${system_repo_commit}
+Panther X2 Base Resource DTS SHA256: ${base_dts_sha256}
+Panther X2 IOMMU DTS SHA256: ${iommu_dts_sha256}
+Panther X2 OPP/Devfreq DTS SHA256: ${opp_dts_sha256}
 RKNPU overlay order: ${PANTHER_NPU_OVERLAY_ORDER}
 Architecture: ${ARCH}
 Kernel architecture: ${ARCHITECTURE}
