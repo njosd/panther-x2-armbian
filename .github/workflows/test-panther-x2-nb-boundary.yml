@@ -8,6 +8,7 @@ on:
       - "scripts/panther-x2-nb/**"
       - "scripts/common/**"
       - "tests/panther-x2-nb/**"
+      - "tests/common/**"
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "config/armbian/panther-x2.conf"
   push:
@@ -19,6 +20,7 @@ on:
       - "scripts/panther-x2-nb/**"
       - "scripts/common/**"
       - "tests/panther-x2-nb/**"
+      - "tests/common/**"
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "config/armbian/panther-x2.conf"
   workflow_dispatch:
@@ -54,7 +56,7 @@ jobs:
 
       - name: Run shared APT dependency installer regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
+        run: bash tests/common/test-apt-mirror-fallback.sh
 
       - name: Parse NB workflow YAML
         shell: bash
