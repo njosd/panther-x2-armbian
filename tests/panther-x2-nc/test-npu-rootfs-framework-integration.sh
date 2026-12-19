@@ -6,11 +6,13 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 APT_INSTALL="$ROOT/.test-framework/lib/functions/rootfs/apt-install.sh"
 EXTENSION_MANAGER="$ROOT/.test-framework/lib/functions/general/extensions.sh"
+KERNEL_DEBS="$ROOT/.test-framework/lib/functions/compilation/kernel-debs.sh"
 EXTENSION="$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 [[ -s "$APT_INSTALL" ]] || { echo "Pinned Armbian Framework apt-install.sh is missing" >&2; exit 1; }
+[[ -s "$KERNEL_DEBS" ]] || { echo "Pinned Armbian Framework kernel-debs.sh is missing" >&2; exit 1; }
 
 extract_function() {
   local function_name="$1" source_file="$2" output_file="$3"
@@ -38,6 +40,42 @@ source "$TMP/install-deb.sh"
 source "$TMP/install-artifact-deb.sh"
 source "$TMP/call-extension-method.sh"
 source "$EXTENSION"
+
+extract_function kernel_package_callback_linux_image "$KERNEL_DEBS" "$TMP/kernel-image-callback.sh"
+extract_function kernel_package_callback_linux_headers "$KERNEL_DEBS" "$TMP/kernel-headers-callback.sh"
+extract_function prepare_kernel_packaging_debs "$KERNEL_DEBS" "$TMP/prepare-kernel-packaging-debs.sh"
+
+image_hook_line="$(grep -n 'call_extension_method "pre_package_kernel_image"' "$TMP/kernel-image-callback.sh" | cut -d: -f1)"
+dtb_copy_line="$(grep -n 'INSTALL_DTBS_PATH.*package_directory' "$TMP/kernel-image-callback.sh" | cut -d: -f1)"
+[[ -n "$image_hook_line" && -n "$dtb_copy_line" && "$image_hook_line" -lt "$dtb_copy_line" ]] || {
+  echo "pre_package_kernel_image must run before linux-image copies DTBs" >&2
+  exit 1
+}
+
+image_package_line="$(grep -n 'create_kernel_deb "linux-image-' "$TMP/prepare-kernel-packaging-debs.sh" | head -n1 | cut -d: -f1)"
+dtb_package_line="$(grep -n 'create_kernel_deb "linux-dtb-' "$TMP/prepare-kernel-packaging-debs.sh" | head -n1 | cut -d: -f1)"
+headers_package_line="$(grep -n 'create_kernel_deb "linux-headers-' "$TMP/prepare-kernel-packaging-debs.sh" | head -n1 | cut -d: -f1)"
+[[ -n "$image_package_line" && -n "$dtb_package_line" && -n "$headers_package_line" ]] || {
+  echo "Pinned Framework Kernel package order is incomplete" >&2
+  exit 1
+}
+[[ "$image_package_line" -lt "$dtb_package_line" && "$dtb_package_line" -lt "$headers_package_line" ]] || {
+  echo "Expected linux-image -> linux-dtb -> linux-headers package order" >&2
+  exit 1
+}
+
+grep -Fq 'call_extension_method "pre_package_kernel_headers"' "$TMP/kernel-headers-callback.sh" || {
+  echo "pre_package_kernel_headers hook is missing from pinned Framework" >&2
+  exit 1
+}
+grep -Fq 'function pre_package_kernel_image__panther_x2_npu()' "$EXTENSION" || {
+  echo "NC Stage A pre_package_kernel_image hook is not registered" >&2
+  exit 1
+}
+grep -Fq 'function pre_package_kernel_headers__panther_x2_npu()' "$EXTENSION" || {
+  echo "NC Stage B pre_package_kernel_headers hook is not registered" >&2
+  exit 1
+}
 
 display_alert() { :; }
 debug_dict() { :; }
