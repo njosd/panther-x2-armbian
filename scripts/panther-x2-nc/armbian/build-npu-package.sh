@@ -48,13 +48,13 @@ function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
   local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
   local npu_commit="${PANTHER_NPU_SOURCE_COMMIT:?NPU source commit is not configured}"
-  local npu_base_overlay_path="${PANTHER_NPU_BASE_OVERLAY_PATH:?NPU Base Resource overlay path is not configured}"
-  local npu_base_overlay_blob="${PANTHER_NPU_BASE_OVERLAY_BLOB:?NPU Base Resource overlay blob is not configured}"
-  local npu_iommu_overlay_path="${PANTHER_NPU_IOMMU_OVERLAY_PATH:?NPU IOMMU overlay path is not configured}"
-  local npu_iommu_overlay_blob="${PANTHER_NPU_IOMMU_OVERLAY_BLOB:?NPU IOMMU overlay blob is not configured}"
-  local npu_opp_overlay_path="${PANTHER_NPU_OPP_OVERLAY_PATH:?NPU OPP overlay path is not configured}"
-  local npu_opp_overlay_blob="${PANTHER_NPU_OPP_OVERLAY_BLOB:?NPU OPP overlay blob is not configured}"
+  local npu_dts_dir="${USERPATCHES_PATH}/panther-x2-npu/dts"
+  local npu_base_overlay_sha256="${PANTHER_NPU_BASE_OVERLAY_SHA256:?Base Resource DTS SHA256 is not configured}"
+  local npu_iommu_overlay_sha256="${PANTHER_NPU_IOMMU_OVERLAY_SHA256:?IOMMU DTS SHA256 is not configured}"
+  local npu_opp_overlay_sha256="${PANTHER_NPU_OPP_OVERLAY_SHA256:?OPP DTS SHA256 is not configured}"
   local npu_overlay_order="${PANTHER_NPU_OVERLAY_ORDER:?NPU overlay order is not configured}"
+  local npu_system_repo_commit_file="${USERPATCHES_PATH}/panther-x2-npu/system-repo-commit.txt"
+  local npu_system_repo_commit
   local npu_control_template="${USERPATCHES_PATH}/panther-x2-npu/control"
   local npu_previous_pwd="$PWD"
   local npu_make_args=()
@@ -62,6 +62,13 @@ function panther_x2_npu_build_and_package() {
 
   [[ -d "${SRC}/cache/sources" ]] || exit_with_error "Armbian source cache directory is missing"
   [[ -s "$npu_control_template" ]] || exit_with_error "Panther X2 NPU Debian control template is missing"
+  [[ -s "$npu_system_repo_commit_file" ]] || exit_with_error "Pinned system repository commit identity is missing"
+  IFS= read -r npu_system_repo_commit < "$npu_system_repo_commit_file"
+  [[ "$npu_system_repo_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Pinned system repository commit identity is invalid"
+  [[ -s "$npu_dts_dir/rk3566-rknpu-overlay.dts" && -s "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dts" && -s "$npu_dts_dir/rk3566-rknpu-opp-overlay.dts" ]] || exit_with_error "System-owned Panther X2 DTS inputs are missing"
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-overlay.dts" | awk '{print $1}')" == "$npu_base_overlay_sha256" ]] || exit_with_error "System-owned Base Resource DTS SHA256 mismatch"
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dts" | awk '{print $1}')" == "$npu_iommu_overlay_sha256" ]] || exit_with_error "System-owned IOMMU DTS SHA256 mismatch"
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-opp-overlay.dts" | awk '{print $1}')" == "$npu_opp_overlay_sha256" ]] || exit_with_error "System-owned OPP DTS SHA256 mismatch"
   command -v git >/dev/null 2>&1 || exit_with_error "git is required to obtain the pinned RKNPU source"
   command -v make >/dev/null 2>&1 || exit_with_error "make is required to build the RKNPU module"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is required to preprocess the NPU DT overlay"
@@ -80,11 +87,9 @@ function panther_x2_npu_build_and_package() {
   git -C "$npu_source_dir" fetch --depth=1 origin "$npu_commit"
   git -C "$npu_source_dir" checkout --detach FETCH_HEAD
   [[ "$(git -C "$npu_source_dir" rev-parse HEAD)" == "$npu_commit" ]] || exit_with_error "RKNPU source checkout does not match the pinned commit"
-  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:${npu_base_overlay_path}")" == "$npu_base_overlay_blob" ]] || exit_with_error "RKNPU Base Resource overlay DTS blob identity mismatch"
-  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:${npu_iommu_overlay_path}")" == "$npu_iommu_overlay_blob" ]] || exit_with_error "RKNPU IOMMU overlay DTS blob identity mismatch"
-  [[ "$(git -C "$npu_source_dir" rev-parse "${npu_commit}:${npu_opp_overlay_path}")" == "$npu_opp_overlay_blob" ]] || exit_with_error "RKNPU OPP overlay DTS blob identity mismatch"
 
-  npu_make_args+=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}")
+
+  npu_make_args+=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}" "DTS_DIR=${npu_dts_dir}")
   if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
     npu_make_env+=("CC=clang" "LLVM=1")
     npu_make_args+=("CROSS_COMPILE=")
@@ -94,31 +99,31 @@ function panther_x2_npu_build_and_package() {
 
   display_alert "Cleaning previous Panther X2 RKNPU build outputs" "$npu_source_dir" "info"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" clean
-  rm -f "$npu_source_dir/dts/rk3566-panther-x2-npu.dtb"
+  rm -f "$npu_dts_dir/rk3566-panther-x2-npu.dtb"
 
   display_alert "Building Panther X2 RKNPU module" "same kernel tree: ${kernel_work_dir}" "info"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
 
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || exit_with_error "RKNPU module build did not produce rknpu.ko"
-  [[ -s "${npu_source_dir}/dts/rk3566-rknpu-overlay.dtbo" ]] || exit_with_error "RKNPU Base Resource overlay build did not produce its DTBO"
-  [[ -s "${npu_source_dir}/dts/rk3566-rknpu-iommu-overlay.dtbo" ]] || exit_with_error "RKNPU IOMMU overlay build did not produce its DTBO"
-  [[ -s "${npu_source_dir}/dts/rk3566-rknpu-opp-overlay.dtbo" ]] || exit_with_error "RKNPU OPP overlay build did not produce its DTBO"
+  [[ -s "${npu_dts_dir}/rk3566-rknpu-overlay.dtbo" ]] || exit_with_error "RKNPU Base Resource overlay build did not produce its DTBO"
+  [[ -s "${npu_dts_dir}/rk3566-rknpu-iommu-overlay.dtbo" ]] || exit_with_error "RKNPU IOMMU overlay build did not produce its DTBO"
+  [[ -s "${npu_dts_dir}/rk3566-rknpu-opp-overlay.dtbo" ]] || exit_with_error "RKNPU OPP overlay build did not produce its DTBO"
 
   # Validate the complete ordered overlay set against this exact base DTB.
   # The merged file is temporary validation output; the package carries the
   # three ordered DTBOs and never changes the base DTB or boot configuration.
   local npu_base_dtb="${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]}/${BOOT_FDT_FILE}"
-  local npu_merged_dtb_source="${npu_source_dir}/dts/rk3566-panther-x2-npu.dtb"
+  local npu_merged_dtb_source="${npu_dts_dir}/rk3566-panther-x2-npu.dtb"
   local npu_vdd_path npu_power_path npu_iommu_phandle npu_attached_iommu_phandle
   local npu_opp_table_path npu_opp_phandle npu_attached_opp_phandle
   local npu_actual_opp_hz npu_actual_opp_uv npu_expected_opp_uv
   [[ -n "${BOOT_FDT_FILE:-}" && -s "$npu_base_dtb" ]] || exit_with_error "Selected Panther X2 base DTB is unavailable for overlay validation: $npu_base_dtb"
   rm -f "$npu_merged_dtb_source"
   fdtoverlay -i "$npu_base_dtb" -o "$npu_merged_dtb_source" \
-    "${npu_source_dir}/dts/rk3566-rknpu-overlay.dtbo" \
-    "${npu_source_dir}/dts/rk3566-rknpu-iommu-overlay.dtbo" \
-    "${npu_source_dir}/dts/rk3566-rknpu-opp-overlay.dtbo"
+    "${npu_dts_dir}/rk3566-rknpu-overlay.dtbo" \
+    "${npu_dts_dir}/rk3566-rknpu-iommu-overlay.dtbo" \
+    "${npu_dts_dir}/rk3566-rknpu-opp-overlay.dtbo"
   [[ -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU three-layer overlay validation did not produce a merged DTB"
 
   [[ "$(fdtget -t s "$npu_merged_dtb_source" /npu@fde40000 status)" == "okay" ]] || exit_with_error "Merged NPU node is not enabled"
@@ -194,10 +199,10 @@ function panther_x2_npu_build_and_package() {
 function panther_x2_npu_package_callback() {
   local npu_package_name="${package_name}"
   local npu_module_source="${SRC}/cache/sources/panther-x2-rknpu-module/rknpu.ko"
-  local npu_base_overlay_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-rknpu-overlay.dtbo"
-  local npu_iommu_overlay_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-rknpu-iommu-overlay.dtbo"
-  local npu_opp_overlay_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-rknpu-opp-overlay.dtbo"
-  local npu_merged_dtb_source="${SRC}/cache/sources/panther-x2-rknpu-module/dts/rk3566-panther-x2-npu.dtb"
+  local npu_base_overlay_source="${USERPATCHES_PATH}/panther-x2-npu/dts/rk3566-rknpu-overlay.dtbo"
+  local npu_iommu_overlay_source="${USERPATCHES_PATH}/panther-x2-npu/dts/rk3566-rknpu-iommu-overlay.dtbo"
+  local npu_opp_overlay_source="${USERPATCHES_PATH}/panther-x2-npu/dts/rk3566-rknpu-opp-overlay.dtbo"
+  local npu_merged_dtb_source="${USERPATCHES_PATH}/panther-x2-npu/dts/rk3566-panther-x2-npu.dtb"
   local npu_module_dir="${package_directory}/lib/modules/${kernel_version_family}/updates"
   local npu_overlay_dir="${package_directory}/usr/lib/panther-x2-npu/overlays"
   local npu_dtb_dir="${package_directory}/usr/lib/panther-x2-npu/dtb"
@@ -253,12 +258,10 @@ Kernel .config SHA256: ${npu_config_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
 RKNPU source repository: ${npu_repo}
 RKNPU source commit: ${npu_commit}
-RKNPU Base Resource overlay DTS path: ${npu_base_overlay_path}
-RKNPU Base Resource overlay DTS blob SHA1: ${npu_base_overlay_blob}
-RKNPU IOMMU overlay DTS path: ${npu_iommu_overlay_path}
-RKNPU IOMMU overlay DTS blob SHA1: ${npu_iommu_overlay_blob}
-RKNPU OPP/Devfreq overlay DTS path: ${npu_opp_overlay_path}
-RKNPU OPP/Devfreq overlay DTS blob SHA1: ${npu_opp_overlay_blob}
+System repository commit: ${npu_system_repo_commit}
+Panther X2 Base Resource DTS SHA256: ${npu_base_overlay_sha256}
+Panther X2 IOMMU DTS SHA256: ${npu_iommu_overlay_sha256}
+Panther X2 OPP/Devfreq DTS SHA256: ${npu_opp_overlay_sha256}
 RKNPU overlay order: ${npu_overlay_order}
 Base DTB: ${BOOT_FDT_FILE}
 Base DTB SHA256: ${npu_base_dtb_sha256}
