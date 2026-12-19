@@ -377,7 +377,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `51b63e16c709a12be423b13d6ed54ae16dab381b`，其后的提交仅更新文档和 Run ledger。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `db74d957e03934672e39d31944a3d2815d06ef0f`，其后的提交仅更新文档和 Run ledger。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
 - NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `245c173b5c7ae0ec43ead80781f34b65a4f1b426`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
@@ -387,9 +387,9 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 | 流程 | Run ID | 结论 | Head |
 |---|---:|---|---|
-| NC native staging static validation | `50489703969` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
-| NC RootFS regression | `50489709355` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
-| NB base-system boundary regression | `50489709293` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
+| NC native staging static validation | `50489893126` | SUCCESS | `db74d957e03934672e39d31944a3d2815d06ef0f` |
+| NC RootFS regression | `50489897906` | SUCCESS | `db74d957e03934672e39d31944a3d2815d06ef0f` |
+| NB base-system boundary regression | `50489897904` | SUCCESS | `db74d957e03934672e39d31944a3d2815d06ef0f` |
 
 以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 NB build workflow #45–83 的完整 Run ID、commit、结论、失败阶段和 Artifact 元数据已记录于 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`；这些运行不再作为活动执行路径或 NC 输入。
 
