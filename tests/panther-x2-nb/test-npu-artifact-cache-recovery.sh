@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRAMEWORK="$ROOT/.test-framework/lib/functions/artifacts/artifacts-obtain.sh"
 EXTENSION="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 TMP="$(mktemp -d)"
@@ -48,36 +48,36 @@ declare -Ag artifact_map_debs=(
  [panther-x2-npu]="global/panther-x2-npu-current-rockchip64_6.1.195-test_arm64.deb"
 )
 declare -Ag artifact_map_debs_reversioned=(
- [linux-image]="\${artifact_map_debs[linux-image]}"
- [linux-headers]="\${artifact_map_debs[linux-headers]}"
- [panther-x2-npu]="\${artifact_map_debs[panther-x2-npu]}"
+ [linux-image]="${artifact_map_debs[linux-image]}"
+ [linux-headers]="${artifact_map_debs[linux-headers]}"
+ [panther-x2-npu]="${artifact_map_debs[panther-x2-npu]}"
 )
 declare -Ag image_artifacts_debs_reversioned=(
- [linux-image]="\${artifact_map_debs_reversioned[linux-image]}"
- [linux-headers]="\${artifact_map_debs_reversioned[linux-headers]}"
- [panther-x2-npu]="\${artifact_map_debs_reversioned[panther-x2-npu]}"
+ [linux-image]="${artifact_map_debs_reversioned[linux-image]}"
+ [linux-headers]="${artifact_map_debs_reversioned[linux-headers]}"
+ [panther-x2-npu]="${artifact_map_debs_reversioned[panther-x2-npu]}"
 )
-for rel in "\${artifact_map_debs[@]}"; do mkdir -p "$artifact_base_dir/$(dirname "$rel")"; done
-for rel in "\${artifact_map_debs_reversioned[@]}"; do printf deb > "$DEB_STORAGE/$rel"; done
+for rel in "${artifact_map_debs[@]}"; do mkdir -p "$artifact_base_dir/$(dirname "$rel")"; done
+for rel in "${artifact_map_debs_reversioned[@]}"; do printf deb > "$DEB_STORAGE/$rel"; done
 artifact_is_available_in_revisioned_local_cache
 [[ "$artifact_exists_in_local_reversioned_cache" == yes ]]
-rm "$DEB_STORAGE/\${artifact_map_debs_reversioned[panther-x2-npu]}"
+rm "$DEB_STORAGE/${artifact_map_debs_reversioned[panther-x2-npu]}"
 artifact_is_available_in_revisioned_local_cache
 [[ "$artifact_exists_in_local_reversioned_cache" == no ]]
-printf npu-deb > "$DEB_STORAGE/\${artifact_map_debs_reversioned[panther-x2-npu]}"
+printf npu-deb > "$DEB_STORAGE/${artifact_map_debs_reversioned[panther-x2-npu]}"
 
 # Full local hashed cache restores every package, including NPU.
-for rel in "\${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
-printf image > "$artifact_base_dir/\${artifact_map_debs[linux-image]}"
-printf headers > "$artifact_base_dir/\${artifact_map_debs[linux-headers]}"
-printf npu > "$artifact_base_dir/\${artifact_map_debs[panther-x2-npu]}"
-tar -C "$artifact_base_dir" -cf "$artifact_final_file" "\${artifact_map_debs[@]}"
-for rel in "\${artifact_map_debs[@]}"; do rm "$artifact_base_dir/$rel"; done
+for rel in "${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
+printf image > "$artifact_base_dir/${artifact_map_debs[linux-image]}"
+printf headers > "$artifact_base_dir/${artifact_map_debs[linux-headers]}"
+printf npu > "$artifact_base_dir/${artifact_map_debs[panther-x2-npu]}"
+tar -C "$artifact_base_dir" -cf "$artifact_final_file" "${artifact_map_debs[@]}"
+for rel in "${artifact_map_debs[@]}"; do rm "$artifact_base_dir/$rel"; done
 unpack_artifact_from_local_cache
-for rel in "\${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; done
+for rel in "${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; done
 declare -Ag image_artifacts_debs_installed=()
 install_artifact_deb_chroot() {
- local rel="\${image_artifacts_debs_reversioned[$1]}"
+ local rel="${image_artifacts_debs_reversioned[$1]}"
  [[ -s "$DEB_STORAGE/$rel" ]] || return 41
  printf '%s\n' "$1" >> "$TMP/installed.log"
 }
@@ -85,11 +85,11 @@ post_install_kernel_debs__panther_x2_npu
 grep -Fxq panther-x2-npu "$TMP/installed.log"
 
 # Incomplete local tar must be rejected by the project's pre-install guard.
-for rel in "\${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
-printf image > "$artifact_base_dir/\${artifact_map_debs[linux-image]}"
-printf headers > "$artifact_base_dir/\${artifact_map_debs[linux-headers]}"
-tar -C "$artifact_base_dir" -cf "$artifact_final_file" "\${artifact_map_debs[linux-image]}" "\${artifact_map_debs[linux-headers]}"
-rm "$artifact_base_dir/\${artifact_map_debs[linux-image]}" "$artifact_base_dir/\${artifact_map_debs[linux-headers]}"
+for rel in "${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
+printf image > "$artifact_base_dir/${artifact_map_debs[linux-image]}"
+printf headers > "$artifact_base_dir/${artifact_map_debs[linux-headers]}"
+tar -C "$artifact_base_dir" -cf "$artifact_final_file" "${artifact_map_debs[linux-image]}" "${artifact_map_debs[linux-headers]}"
+rm "$artifact_base_dir/${artifact_map_debs[linux-image]}" "$artifact_base_dir/${artifact_map_debs[linux-headers]}"
 unpack_artifact_from_local_cache
 if post_install_kernel_debs__panther_x2_npu; then echo "partial local cache unexpectedly installed NPU" >&2; exit 1; fi
 
@@ -107,22 +107,22 @@ is_artifact_available_in_local_cache() {
  [[ -f "$artifact_final_file" ]] && artifact_exists_in_local_cache=yes
 }
 mkdir -p "$TMP/remote-payload"
-printf image > "$TMP/remote-payload/\${artifact_map_debs[linux-image]}"
-printf headers > "$TMP/remote-payload/\${artifact_map_debs[linux-headers]}"
-printf npu > "$TMP/remote-payload/\${artifact_map_debs[panther-x2-npu]}"
+printf image > "$TMP/remote-payload/${artifact_map_debs[linux-image]}"
+printf headers > "$TMP/remote-payload/${artifact_map_debs[linux-headers]}"
+printf npu > "$TMP/remote-payload/${artifact_map_debs[panther-x2-npu]}"
 obtain_artifact_from_remote_cache
 unpack_artifact_from_local_cache
-for rel in "\${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; done
+for rel in "${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; done
 : > "$TMP/installed.log"
 post_install_kernel_debs__panther_x2_npu
 grep -Fxq panther-x2-npu "$TMP/installed.log"
 
 rm -rf "$TMP/remote-payload"; mkdir -p "$TMP/remote-payload"
-printf image > "$TMP/remote-payload/\${artifact_map_debs[linux-image]}"
-printf headers > "$TMP/remote-payload/\${artifact_map_debs[linux-headers]}"
+printf image > "$TMP/remote-payload/${artifact_map_debs[linux-image]}"
+printf headers > "$TMP/remote-payload/${artifact_map_debs[linux-headers]}"
 rm -f "$artifact_final_file"
 obtain_artifact_from_remote_cache
-for rel in "\${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
+for rel in "${artifact_map_debs[@]}"; do rm -f "$artifact_base_dir/$rel"; done
 unpack_artifact_from_local_cache
 : > "$TMP/installed.log"
 if post_install_kernel_debs__panther_x2_npu; then echo "partial remote cache unexpectedly installed NPU" >&2; exit 1; fi

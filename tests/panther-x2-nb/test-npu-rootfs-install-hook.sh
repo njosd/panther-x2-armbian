@@ -30,11 +30,14 @@ test ! -e "$TMP/opt-out-called"
 )
 test ! -e "$TMP/missing-called"
 
-# With the exact Artifact ID registered, call Armbian's native install helper.
+# With the exact Artifact ID and a real staged DEB, call Armbian's native install helper.
 (
   source "$EXTENSION"
   declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="panther-x2-npu-legacy-rockchip64.deb")
   PANTHER_INCLUDE_NPU_SUPPORT="yes"
+  DEB_STORAGE="$TMP/debs-present"
+  mkdir -p "$DEB_STORAGE"
+  printf 'npu-deb' > "$DEB_STORAGE/panther-x2-npu-legacy-rockchip64.deb"
   install_artifact_deb_chroot() { printf '%s\n' "$1" > "$TMP/installed-id"; }
   post_install_kernel_debs__panther_x2_npu
 )
