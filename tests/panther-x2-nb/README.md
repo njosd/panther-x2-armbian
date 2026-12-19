@@ -1,7 +1,9 @@
-# NB historical regression tests
+# NB base-system regression tests
 
-Status: HISTORICAL / MIXED LEGACY TEST COLLECTION (2026-12-19).
+Status: HISTORICAL BASELINE TESTS (2026-12-19).
 
-This directory contains tests accumulated around NB #44 and later experiments. It is not the NC test namespace. The NC workflow now uses tests/panther-x2-nc/ exclusively.
+Only NB base-system tests remain in this directory, including the NB kernel source resolver and APT mirror fallback checks.
 
-Do not add NC tests here. Preserve existing tests for historical traceability until their NB-only, NC-only, common, or obsolete status has been audited individually.
+NPU extension, package callback, cache, RootFS and full-extension tests from NB #44 follow-up experiments were archived under docs/archive/2026-12/nb44-followup-implementation/tests/panther-x2-nb/. They are not active NB base tests and are not NC regression inputs.
+
+Do not add NC tests here. NC tests live only in tests/panther-x2-nc/.
