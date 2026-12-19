@@ -385,7 +385,7 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - NB 独立基础构建入口保留为 `.github/workflows/build-panther-x2-nb.yml`；NB 专属回归入口为 `.github/workflows/test-panther-x2-nb-boundary.yml`。
 - 两流程明确共享的稳定 helper 只位于 `scripts/common/`；Kernel resolver 因 NB/NC exclusion policy 不同而保持分离。
 - NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
-- 最新 NC native staging static validation Run `50487951375` 和 RootFS regression Run `50487951370` 已通过，head `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper 引用、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归。NB base-system boundary regression Run `50487951389` 通过。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
+- 最新 NC native staging static validation Run `50489893126`、RootFS regression Run `50489897906`、NB base-system boundary regression Run `50489897904` 均通过，head `db74d957e03934672e39d31944a3d2815d06ef0f`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper/test 引用、系统 DTS SHA256 staging、显式 DTS_DIR 传递、Armbian hook 顺序、Stage A clean-before-DTBO、Stage B no-clean、cache identity 和 RootFS 回归。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
 - NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
 
 ### Panther X2 DTS 所有权与默认 DTB
