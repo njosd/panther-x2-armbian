@@ -44,11 +44,16 @@ jobs:
           changed="$(git diff --name-only "${NC_MIGRATION_BASE}...HEAD")"
           printf '%s\n' "$changed"
           unexpected_config_changes="$(grep -E '^config/armbian/' <<<"$changed" | grep -Ev '^config/armbian/dts/panther-x2/' || true)"
-          if grep -Fxq '.github/workflows/build-panther-x2-nb.yml' <<<"$changed" ||
-             [[ -n "$unexpected_config_changes" ]] ||
+          if [[ -n "$unexpected_config_changes" ]] ||
              grep -Fxq 'config/panther-x2-nb-excluded-kernel-versions.txt' <<<"$changed"; then
-            echo "::error::NC migration may add only the Panther X2 board DTS namespace; it must not change the NB workflow or shared board configuration."
+            echo "::error::NC migration must not change shared board configuration or NB kernel policy."
             printf '%s\n' "$unexpected_config_changes"
+            exit 1
+          fi
+          # NB remains an independent base-system workflow. Its only permitted
+          # migration change is removal of the historical NPU follow-up path.
+          if grep -niE 'NPU|RKNPU|RKNN|include_npu|npu_delivery' .github/workflows/build-panther-x2-nb.yml; then
+            echo "::error::NB workflow still contains NPU integration responsibilities."
             exit 1
           fi
 
