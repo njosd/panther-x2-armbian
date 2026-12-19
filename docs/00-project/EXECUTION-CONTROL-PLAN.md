@@ -338,7 +338,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 5. 验证 NPU DEB 进入最终 RootFS，dpkg status、module.dep、包版本和 provenance 一致。
 6. 输出完整 TF 可烧录 `.img` / `.img.xz`、SHA256、DEB set 和 build manifest；仅 CI 生成 Artifact，不刷写 TF/eMMC。
 
-RKNN Runtime v2.5.0 官方 LICENSE 已审查：必须由用户先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制。本次 full build 不得将 Runtime 二进制塞入 NPU DEB 或公共 Artifact。NPU 仓库已记录官方 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的直接下载/安装/状态/卸载工具（尚未执行）；固定 SHA256 pin、设备端安装和 C API smoke test仍待完成。
+RKNN Runtime v2.5.0 官方 LICENSE 已审查：必须由用户先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制。本次 full build 不得将 Runtime 二进制塞入 NPU DEB 或公共 Artifact。NPU 仓库已记录官方 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的本地下载/安装/状态/卸载工具（尚未执行）；model-backed C API 初始化/query/destroy smoke-test 工具也已实现但未执行。下载后的本地 SHA256 固定值、设备端 driver/Runtime 兼容性和模型推理验证仍待完成。
 
 S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再是阻塞本次 NC 6.1.195 完整构建的唯一任务。不得为此重跑 NB #44 或使用其 Headers/Module.symvers。
 
@@ -398,4 +398,4 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 ### RKNN Runtime
 
 - RKNPU kernel driver 与 RKNN Runtime 必须分开管理。
-- NPU 仓库已实现 Runtime v2.5.0 用户同意后本地下载/校验/安装/卸载/状态工具，但尚未执行；不打包或公开分发 Runtime 二进制。C API smoke test、driver/Runtime 兼容性和设备推理验证仍待完成。
+- NPU 仓库已实现 Runtime v2.5.0 用户同意后本地下载/校验/安装/卸载/状态工具，但尚未执行；不打包或公开分发 Runtime 二进制。model-backed C API 初始化/query/destroy smoke-test 工具已实现但尚未执行；driver/Runtime 兼容性和设备推理验证仍待完成。
