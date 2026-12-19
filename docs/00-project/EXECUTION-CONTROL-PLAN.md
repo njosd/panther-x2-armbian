@@ -328,7 +328,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
 3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage B 不重复编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
-5. 最新 Native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 均通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；NB base-system boundary regression Run `50486198977` 通过。
+5. 最新 最新 Native staging static validation Run `50486455871`、RootFS regression Run `50486455879`、NB base-system boundary regression Run `50486455878` 均 SUCCESS，head `604914a3f3afeb9904c1214ac3b0878f173327b4`。
 
 仍需完成：
 1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
@@ -385,7 +385,7 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - NB 独立基础构建入口保留为 `.github/workflows/build-panther-x2-nb.yml`；NB 专属回归入口为 `.github/workflows/test-panther-x2-nb-boundary.yml`。
 - 两流程明确共享的稳定 helper 只位于 `scripts/common/`；Kernel resolver 因 NB/NC exclusion policy 不同而保持分离。
 - NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
-- 最新 NC native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 已通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper 引用、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归。NB base-system boundary regression Run `50486198977` 通过。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
+- 最新 NC native staging static validation Run `50486455871` 和 RootFS regression Run `50486455879` 已通过，head `604914a3f3afeb9904c1214ac3b0878f173327b4`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper 引用、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归。NB base-system boundary regression Run `50486455878` 通过。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
 - NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
 
 ### Panther X2 DTS 所有权与默认 DTB
