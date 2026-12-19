@@ -266,6 +266,7 @@ EOF
 {
   echo "kernel_version=$kernel_version"
   echo "kernel_source_commit=$kernel_source_commit"
+  echo "kernel_config_sha256=$kernel_config_sha256"
   echo "dts_source_blob=$selected_dts_blob"
 } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 
