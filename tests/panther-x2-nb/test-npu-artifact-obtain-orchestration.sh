@@ -37,6 +37,7 @@ source "$TMP/rev-cache.sh"
 source "$TMP/hash-cache.sh"
 source "$TMP/unpack.sh"
 source "$REVERSION"
+artifact_is_available_in_local_cache() { is_artifact_available_in_local_cache; }
 
 SRC="$TMP"
 PACKAGES_HASHED_STORAGE="$TMP/packages-hashed"
