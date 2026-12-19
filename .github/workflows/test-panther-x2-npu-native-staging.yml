@@ -20,6 +20,7 @@ on:
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-nc/**"
       - "tests/panther-x2-nc/**"
+      - "config/armbian/dts/panther-x2/**"
   workflow_dispatch:
 
 permissions:
