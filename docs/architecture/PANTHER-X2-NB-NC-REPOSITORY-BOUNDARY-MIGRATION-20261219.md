@@ -336,3 +336,20 @@ NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 
 - NC builder 目前仍只将 merged DTB 作为 NPU DEB 中的备选文件；尚未通过 Armbian `pre_package_kernel_image` hook 更新 linux-dtb DEB 的默认 DTB。
 - 未运行 NC 完整 6.1.195 Kernel / NPU build，未生成最终 TF 镜像，未进行实机验证。
 - NC 完整构建授权门禁仍保持 fail-closed，当前 refactor 分支尚未被加入生产构建 allowlist。
+
+
+## 14. Armbian 默认 DTB 注入点的原生生命周期核验（静态确认，2026-12-19）
+
+已直接检查固定 Armbian Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 `lib/functions/compilation/kernel-debs.sh`（blob `8db7c137fa80754d038c81cc09998ab9b6ec2e52`）：
+
+- `prepare_kernel_packaging_debs()` 先调用 `create_kernel_deb linux-image`，再调用 `create_kernel_deb linux-dtb`，最后才调用 `create_kernel_deb linux-headers`。
+- `kernel_package_callback_linux_image()` 中的 `call_extension_method "pre_package_kernel_image"` 位于 linux-image 包复制 `INSTALL_DTBS_PATH` 到 `/usr/lib/linux-image-...` 之前。
+- 因此该 hook 执行时，`tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 已有 Kbuild 安装的 DTB；修改这里的 `BOOT_FDT_FILE` 会同时影响后续 linux-image 的 DTB 副本和紧接着生成的 linux-dtb DEB。
+- `pre_package_kernel_headers` hook 位于 linux-headers package callback 内，执行顺序晚于 linux-image 和 linux-dtb 包；它不能承担默认 DTB 替换职责。
+
+据此，下一批实现必须拆成两个 Armbian 原生阶段：
+
+1. **Stage A — `pre_package_kernel_image`：** 只准备/编译板级 DTBO、按 Base Resource → IOMMU → OPP 顺序合并并验证，原子替换 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]/${BOOT_FDT_FILE}`，记录 base/merged/default DTB SHA256 和阶段 manifest。
+2. **Stage B — `pre_package_kernel_headers`：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 的 DTBO、merged DTB 和 manifest，禁止再次 clean staged DTS、重新编译 DTBO 或二次叠加。
+
+该 hook 顺序是固定 Framework 源码的静态确认；尚未修改 extension hook，也尚未执行完整 Armbian build。实现后需增加 hook 顺序静态测试、默认 DTB 原子替换单元测试和最终 linux-dtb DEB 内容验收。
