@@ -328,7 +328,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
 3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage A 在 DTBO 构建前清理一次模块/overlay 旧产物；Stage B 不调用任何 clean target，直接使用已验证的同次 Kernel tree 编译模块，避免删除 Stage A DTBO；静态回归断言 Stage B 不清理、不重编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
-5. 最新回归：NC native staging static validation Run `50489703969`、NC RootFS regression Run `50489709355`、NB base-system boundary regression Run `50489709293` 均 SUCCESS，head `51b63e16c709a12be423b13d6ed54ae16dab381b`。覆盖系统仓库 DTS 目录传入 NPU Makefile 的显式断言、Stage A 一次性清理、Stage B 不调用 clean、默认 DTB helper、RootFS/cache/provenance 和 NB NPU-free 边界。
+5. 最新回归：NC native staging static validation Run `50489893126`、NC RootFS regression Run `50489897906`、NB base-system boundary regression Run `50489897904` 均 SUCCESS，head `db74d957e03934672e39d31944a3d2815d06ef0f`。覆盖系统仓库 DTS 目录传入 NPU Makefile 的显式断言、Stage A clean-before-DTBO 顺序、Stage B 不调用 clean、默认 DTB helper、RootFS/cache/provenance 和 NB NPU-free 边界。
 
 仍需完成：
 1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
