@@ -105,7 +105,7 @@ test ! -e "$disabled/userpatches/panther-x2-npu"
   mkdir -p "$SRC"
   [[ ! -e "$SRC/.git" ]]
   [[ "$(panther_x2_npu_read_framework_commit)" == "$enabled_commit" ]]
-  printf '%s\\n' 'not-a-commit' > "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt"
+  printf '%s\n' 'not-a-commit' > "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt"
   if panther_x2_npu_read_framework_commit >/dev/null 2>&1; then
     echo "Invalid pinned framework identity unexpectedly accepted" >&2
     exit 1
