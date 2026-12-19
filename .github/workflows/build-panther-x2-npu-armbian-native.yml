@@ -47,8 +47,14 @@ on:
         default: "separate"
         options:
           - "separate"
+      reuse_run_id:
+        description: "可选：从此前 NC Run 恢复已保存的 Armbian 原生 Artifact（仅恢复身份完全匹配的包缓存）"
+        type: string
+        required: false
+        default: ""
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: panther-x2-nc-${{ github.ref }}
@@ -205,6 +211,55 @@ jobs:
             armbian-build/cache
             armbian-build/output/packages-hashed
           key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
+
+      - name: Download prior NC native Artifact recovery state
+        if: inputs.reuse_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-nc-reusable-build-state-${{ inputs.reuse_run_id }}
+          run-id: ${{ inputs.reuse_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/panther-x2-nc-recovery
+
+      - name: Verify and restore prior Armbian native package cache
+        if: inputs.reuse_run_id != ''
+        working-directory: armbian-build
+        shell: bash
+        env:
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$REUSE_RUN_ID" =~ ^[0-9]+$ ]] || {
+            echo "::error::reuse_run_id must be a numeric GitHub Actions run ID."
+            exit 2
+          }
+          recovery="$RUNNER_TEMP/panther-x2-nc-recovery"
+          identity="$recovery/nc-recovery/identity/BUILD-IDENTITY.txt"
+          sums="$recovery/nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
+          packages="$recovery/armbian-build/output/packages-hashed"
+          expected="$RUNNER_TEMP/panther-x2-nc-expected-identity.txt"
+          printf '%s\\n' \
+            "kernel_version=$PANTHER_KERNEL_VERSION" \
+            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "armbian_commit=$ARMBIAN_COMMIT" \
+            "dts_choice=$DTS_CHOICE" \
+            "uboot_variant=$UBOOT_VARIANT" \
+            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
+            "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
+            > "$expected"
+          cmp -s "$expected" "$identity" || {
+            echo "::error::Recovery artifact build identity does not exactly match this NC run."
+            diff -u "$expected" "$identity" || true
+            exit 1
+          }
+          [[ -d "$packages" && -f "$sums" && -s "$sums" ]] || {
+            echo "::error::Recovery artifact does not contain a verifiable Armbian packages-hashed cache."
+            exit 1
+          }
+          (cd "$recovery/armbian-build" && sha256sum -c "$sums")
+          mkdir -p output/packages-hashed
+          cp -a "$packages/." output/packages-hashed/
+          echo "Restored identity-matched Armbian native package cache from run $REUSE_RUN_ID."
 
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
@@ -401,7 +456,14 @@ jobs:
             "dts_choice=$DTS_CHOICE" \
             "uboot_variant=$UBOOT_VARIANT" \
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
+            "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
             > "$stage/identity/BUILD-IDENTITY.txt"
+          if [[ -d output/packages-hashed ]]; then
+            find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum \
+              > "$stage/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
+          else
+            : > "$stage/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
+          fi
           shopt -s nullglob
           for deb in output/debs/*.deb; do
             package="$(dpkg-deb -f "$deb" Package 2>/dev/null || true)"
@@ -458,7 +520,8 @@ jobs:
             armbian-build/output/debs/
             armbian-build/output/images/
             armbian-build/output/nc-manifest/
-            armbian-build/userpatches/panther-x2-npu/
+            armbian-build/userpatches/panther-x2-npu/            nc-recovery/identity/
+
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 30
