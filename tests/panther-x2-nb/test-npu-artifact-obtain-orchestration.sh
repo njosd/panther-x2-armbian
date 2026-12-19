@@ -2,6 +2,7 @@
 # Exercise Armbian's real obtain_complete_artifact orchestration with isolated DEB fixtures.
 # No kernel build, OCI network access, APT, RootFS, or hardware is involved.
 set -Eeuo pipefail
+set -x
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRAMEWORK="$ROOT/.test-framework/lib/functions/artifacts/artifacts-obtain.sh"
