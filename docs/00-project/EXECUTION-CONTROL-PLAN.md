@@ -358,3 +358,37 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - **N/A**：不适用并说明理由。
 
 不得用“整体通过”掩盖任何未通过或未执行的阶段。
+
+
+## 7. 2026-12-19 仓库迁移与历史归档补充
+
+本节补充当前仓库目录和历史运行处置，不改变前述 NB / NC 职责与执行原则。
+
+### NB #44 后续尝试
+
+- NB #44（Run `49060568694`）是已结项的 Linux 6.1.194 基础系统成功基线。
+- #44 后续失败/取消的 NB build、6.1.194 RKNPU L2 和 TF 拼接式 NPU 镜像实验，不是 NC 的输入或父流程；相关 Workflow 已移入 `docs/archive/2026-12/nb44-followup-workflows/`，不再作为活动入口。
+- NB #44 成功证据继续保留；失败 Run 的 Run ID、提交 SHA、日志/Artifact 元数据按历史记录保留。不得把这些失败尝试迁入 NC，也不得为兼容它们而增加 NC 依赖。
+- NB #44 之后个别成功的历史 Run 只保留审计记录，不自动提升为新的 NB 基线或 NC ABI 证据。
+
+### 当前 NC 目录与验证状态
+
+- NC 系统集成脚本：`scripts/panther-x2-nc/`。
+- NC 回归测试：`tests/panther-x2-nc/`。
+- NC 正式 Armbian 构建入口：`.github/workflows/build-panther-x2-npu-armbian-native.yml`。
+- NC 辅助验证入口：`.github/workflows/preflight-panther-x2-npu-armbian.yml`、`.github/workflows/test-panther-x2-npu-native-staging.yml`、`.github/workflows/test-panther-x2-nc-npu-rootfs.yml`。
+- NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
+- 第一批 NC namespace 静态检查 Run `50480737195` 和 RootFS regression Run `50480789940` 已通过；这只证明目录边界、shell/YAML、extension staging、cache identity、package callback 和 RootFS 回归，不等于完整 NC Kernel build 或最终 TF image 已通过。
+- NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
+
+### Panther X2 DTS 所有权与默认 DTB
+
+- 三个 Panther X2 专属 NPU overlay 当前仍从固定 NPU repository commit 获取；其最终 source of truth 迁入系统仓库 `config/armbian/dts/panther-x2/` 的协调方案已记录在 `docs/architecture/PANTHER-X2-NB-NC-REPOSITORY-BOUNDARY-MIGRATION-20261219.md`。
+- 在 NC builder 完成输入迁移前，不得直接删除 NPU 仓库现有 DTS 文件。
+- 当前 NPU DEB 包含三个 DTBO 和经结构验证的 merged DTB，但包安装明确不替换活动 DTB/启动配置。默认启动 DTB 的 IOMMU 集成仍未完成。
+- 必须在 Armbian 原生 `pre_package_kernel_image` 生命周期复用同次构建的 merged DTB，更新实际打包的默认 DTB，并验证最终 linux-dtb DEB 和 TF 镜像使用该 DTB。此项完成前，不得宣称默认启动 NPU IOMMU 已启用。
+
+### RKNN Runtime
+
+- RKNPU kernel driver 与 RKNN Runtime 必须分开管理。
+- 当前 NPU 仓库尚无 Runtime 下载/许可/安装工具和 C API smoke test；官方许可与 ARM64 文件身份未核实前，不打包或公开分发 Runtime 二进制。
