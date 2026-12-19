@@ -493,3 +493,8 @@ PR #22 head `a97d24492f96c85831be2c85acf04fc1108da5ed` 的 NC 静态验证与恢
 - 两个 Run 均未调用 Armbian 完整镜像构建；没有实机操作。
 
 结论：NC 恢复脚本、原生 Artifact 缓存逻辑和 RootFS 安装交接的轻量回归已通过。**尚未验证** GitHub Actions 跨 Run 缓存实际命中、显式 `reuse_run_id` 从真实历史 Artifact 下载并恢复，以及 Armbian 日志显示实际 Kernel Artifact cache hit。下一步仍需有一个新 NC Run 产生首个带完整身份/清单的 recovery Artifact，之后才能对跨 Run 实际恢复作端到端验证。
+
+
+### 9.7 Cache-key contract static assertions (2026-12-19)
+
+在既有 NC static validation 中新增缓存身份断言：必须存在 per-Run key、identity-only `restore-keys`、Kernel config SHA256、DTS blob 和完整输入 bundle Hash。中间一次测试断言因 GitHub 表达式在 Runner 中展开方式不同而失败；已移除脆弱的字符串后缀比较，保留稳定的字段存在性检查。修复后 Run `50498803241` 全部 8 个步骤 SUCCESS，包含 cache-key contract、恢复回归和 YAML parse。此前 Run `50498570582`、`50498614708`、`50498731025` 是该断言迭代期间的失败实验，不作为最终验收依据。
