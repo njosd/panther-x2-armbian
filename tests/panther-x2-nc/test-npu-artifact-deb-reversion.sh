@@ -135,6 +135,8 @@ for id in linux-image linux-headers panther-x2-npu; do
   grep -Fxq "Version: $artifact_final_version_reversioned" <<<"$control"
   grep -Fxq "Armbian-Original-Hash: $artifact_version" <<<"$control"
   if [[ "$id" == "panther-x2-npu" ]]; then
+    echo "DEBUG re-versioned NPU control:" >&2
+    printf '%s\\n' "$control" >&2
     grep -Fxq "Depends: ${artifact_map_packages[linux-image]} (= $artifact_final_version_reversioned)" <<<"$control"
     ! grep -Fq "Depends: ${artifact_map_packages[linux-image]} (= $artifact_version)" <<<"$control"
   fi
