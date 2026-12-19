@@ -187,11 +187,11 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 2. `main_default_build_packages()` 将 Artifact package map 转入 `image_artifacts_packages`、`image_artifacts_debs_reversioned` 等镜像构建映射。
 3. 这一步只表示 DEB 可被 Artifact 保存、恢复和寻址，**不表示它自动安装进 RootFS**。
 4. 固定版本 `lib/functions/rootfs/distro-agnostic.sh` 的 Kernel 安装段明确安装 `linux-image`、`linux-dtb`，以及按配置选择的 `linux-headers`；不会遍历并安装所有 Kernel Artifact 附加包。
-5. `post_install_kernel_debs` Hook 在上述 Kernel 包安装后、BSP 包安装前执行。当前 Panther NPU extension 尚未实现该 Hook。
+5. `post_install_kernel_debs` Hook 在上述 Kernel 包安装后、BSP 包安装前执行。Panther NPU extension 已实现该 Hook，并在 opt-in 时 fail-closed 检查 Artifact DEB 映射后调用 Armbian 原生 `install_artifact_deb_chroot`。
 
-因此，当前代码的 NPU DEB 路径是“可由 Kernel Artifact 生成/登记”，但尚未闭合到“最终镜像安装”。NC 的最小原生修正方向是增加 opt-in 的 `post_install_kernel_debs__panther_x2_npu` Hook：当 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 时，先 fail-closed 检查 `image_artifacts_debs_reversioned[panther-x2-npu]` 存在，再调用 Armbian 原生 `install_artifact_deb_chroot panther-x2-npu`。这样复用原生本地 DEB 安装、APT 依赖解析和 installed-state tracking，不另造 RootFS 安装机制。
+因此，NC 的 NPU DEB 路径已实现“Kernel Artifact 生成/登记 → post_install_kernel_debs → Armbian 原生 RootFS 安装”。当前 CI RootFS 回归覆盖该 Hook 的 opt-in/opt-out、缺失包 fail-closed、原生 installer call chain 和安装状态；仍需完整 Armbian build 实证最终镜像内安装结果。
 
-该 Hook 目前只是经固定 Framework 源码确认的最小设计，**尚未写入代码或实际执行**。验证必须证明：
+该 Hook 已写入 NC extension，RootFS regression 已执行其测试桩验证。完整镜像仍需证明：
 - NPU opt-in 时 NPU DEB 必须存在且安装失败即终止；
 - NPU opt-out 时不登记、不安装 NPU DEB，基础镜像路径保持不变；
 - 安装包版本与 Kernel Artifact version / `linux-image` 精确依赖一致；
@@ -309,33 +309,38 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - S2 在 `OFFLINE_WORK=yes` 下的完整 CLI / patch-only 离线行为、patch commits 导出、补丁后快照及跨 Runner 恢复。
 - S3/S4 的 NC 实际原生构建和产物验收。
 - NPU 模块与目标 NC Kernel ABI 的正式验证。
-- NPU DEB 已有 Artifact package map 静态接入，但尚未通过 `post_install_kernel_debs` Hook 安装进最终 RootFS；完整镜像交付闭环未完成。
+- NPU DEB 已接入 Artifact package map 和 `post_install_kernel_debs` 原生 RootFS 安装 Hook；CI 回归已通过，但完整 Armbian 镜像内实际安装仍待全量构建验证。
 - NPU Artifact identity 的完整工具链/host-tools provenance、完整 SHA-256 digest 和 Base DTB cache-key 覆盖证明仍待补齐。
 - RKNN Runtime 的正式打包、依赖、许可和兼容性验收。
 - RootFS / 最终镜像 NC 完整构建及 TF 交付验证。
 
-### 当前唯一具体执行任务：S2 离线 fail-closed 前置契约
+### 当前执行任务：NC 6.1.195 完整原生构建与镜像验收
 
-固定研究输入：
-- Kernel version：`6.1.194`
-- Kernel source commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
+固定生产输入：
+- Kernel version：`6.1.195`
+- Kernel source commit：`13199b9faf2472900137cfd7384a8ad4c26c1293`
 - Armbian Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`
-- S1 Artifact ID：`17200858421`
-- `OFFLINE_WORK=yes`
-- `KERNEL_SKIP_MAKEFILE_VERSION=yes`
+- NPU driver source commit：`30c0facabe8a7bd44dfa821bdc9b034c53b8483a`
+- Panther X2 board DTS：`config/armbian/dts/panther-x2/`，SHA256 在 NC extension 中固定校验。
 
-必须完成：
-1. 验证 S1 bare-tree marker、精确 commit 和完整 Git object closure。
-2. 利用已验证的 S1 Makefile 证据，避免 Framework CLI identity resolver 默认 HTTP 获取 Kernel Makefile；在 manifest 固定版本身份。
-3. 在 `OFFLINE_WORK=yes` 下运行 Armbian 原生 CLI；不得通过改为 `OFFLINE_WORK=no` 绕过离线契约。
-4. 禁止 Armbian Git / ORAS 网络回退；对象缺失或身份不匹配必须立即失败。
-5. 保留 Armbian 原生 `kernel-patches-to-git` 补丁生命周期。
-6. 输出补丁 commits、补丁后源码快照、tree identity 和 Manifest。
-7. 不推送远端 Git，不修改 S1 父 Artifact。
+本阶段已完成：
+1. NB / NC workflow、scripts、tests 命名空间分离；NB NPU 输入和集成步骤已剥离。
+2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
+3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage B 不重复编译/合并 overlays。
+4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
+5. Native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 均通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`。
 
-此前通过将 `OFFLINE_WORK=no` 并替换网络函数进行的恢复/checkout 研究，不等同正式 S2 契约完成。完整 CLI（含 host bootstrap）的离线行为、patch commits 导出及跨 Runner 恢复仍为 NOT_RUN / PENDING。
+仍需完成：
+1. 对最新提交 `8124ed399409622b1016678a62b263bd617d21c6` 的静态回归复核（仅包含完整构建授权 allowlist 更新）。
+2. 经手动 workflow_dispatch 启动 NC 完整 Armbian 6.1.195 build；不允许自动触发。
+3. 验证 RKNPU module ELF/architecture/vermagic/modpost/ABI 与同次 Kernel build 精确匹配。
+4. 验证 Stage A merged DTB 确实进入 linux-image/linux-dtb DEB 的默认 DTB 路径。
+5. 验证 NPU DEB 进入最终 RootFS，dpkg status、module.dep、包版本和 provenance 一致。
+6. 输出完整 TF 可烧录 `.img` / `.img.xz`、SHA256、DEB set 和 build manifest；仅 CI 生成 Artifact，不刷写 TF/eMMC。
 
-本轮不得启动第二次完整构建；不得取消、重启或干扰仍运行的 195 Run；195 完成后只读盘点产物。不得操作 Panther 实机，不安装软件，不修改系统、内核、驱动或网络服务。生产 NPU guard 保持 fail-closed。
+RKNN Runtime 仍是独立许可门：本次 full build 不得将未经核实的 Runtime 二进制塞入 NPU DEB 或公共 Artifact。
+
+S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再是阻塞本次 NC 6.1.195 完整构建的唯一任务。不得为此重跑 NB #44 或使用其 Headers/Module.symvers。
 
 ## 7. 执行纪律
 
@@ -378,12 +383,12 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - NC 正式 Armbian 构建入口：`.github/workflows/build-panther-x2-npu-armbian-native.yml`。
 - NC 辅助验证入口：`.github/workflows/preflight-panther-x2-npu-armbian.yml`、`.github/workflows/test-panther-x2-npu-native-staging.yml`、`.github/workflows/test-panther-x2-nc-npu-rootfs.yml`。
 - NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
-- 最新 NC namespace/DTS 静态检查 Run `50481667104` 和 RootFS regression Run `50481667102` 已通过；覆盖目录边界、shell/YAML、6.1.195 resolver、APT fallback、系统 DTS SHA256 staging、cache identity 和 RootFS 回归，不等于完整 NC Kernel build 或最终 TF image 已通过。
+- 最新 NC native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 已通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`；覆盖目录边界、shell/YAML、6.1.195 resolver、APT fallback、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归，不等于完整 NC Kernel build 或最终 TF image 已通过。
 - NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
 
 ### Panther X2 DTS 所有权与默认 DTB
 
-- 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension 已 staging 系统仓库 DTS，NC package builder 已通过外部 `DTS_DIR` 编译/验证。NPU 仓库旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
+- 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension staging 系统仓库 DTS，NC package builder 通过外部 `DTS_DIR` 编译/验证。NPU 仓库旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
 - 在 NC builder 完成输入迁移前，不得直接删除 NPU 仓库现有 DTS 文件。
 - NC 已实现 Stage A `pre_package_kernel_image` hook：在 linux-image/linux-dtb 打包前复用本次构建 base DTB，编译/合并/验证三个系统仓库 overlay，并原子替换 `BOOT_FDT_FILE`；Stage B `pre_package_kernel_headers` 复用 manifest/DTBO/merged DTB，只构建模块和 NPU DEB。静态与 RootFS 回归已通过，但完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像内容仍待实证。NPU DEB postinst 本身不修改 /boot 或启动配置。
 - Stage A/B hook 已按 Armbian 原生生命周期实现；仍必须通过完整 NC build 验证最终 linux-dtb DEB 和 TF 镜像实际使用该 merged DTB。完整构建证据通过前，不得宣称实机默认启动 NPU IOMMU 已验证。
