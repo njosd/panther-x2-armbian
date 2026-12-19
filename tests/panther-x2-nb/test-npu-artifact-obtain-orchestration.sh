@@ -51,7 +51,7 @@ SHOW_DEBUG=no
 OCI_TARGET_BASE=""
 mkdir -p "$PACKAGES_HASHED_STORAGE" "$DEB_STORAGE"
 
-display_alert() { :; }
+display_alert() { printf "ALERT: %s | %s | %s\\n" "$1" "$2" "$3" >&2; }
 debug_var() { :; }
 debug_dict() { :; }
 github_actions_add_output() { :; }
@@ -76,7 +76,7 @@ artifact_prepare_version() {
 }
 artifact_is_available_in_remote_cache() { artifact_exists_in_remote_cache=no; }
 artifact_obtain_from_remote_cache() { echo "Remote cache must not be used in this local-only test" >&2; return 90; }
-artifact_build_from_sources() { echo "Unexpected source build in cache orchestration test" >&2; return 91; }
+artifact_build_from_sources() { printf "Unexpected source build: local_reversioned=%s local_hashed=%s remote=%s final=%s version=%s\\n" "${artifact_exists_in_local_reversioned_cache:-unset}" "${artifact_exists_in_local_cache:-unset}" "${artifact_exists_in_remote_cache:-unset}" "${artifact_final_file:-unset}" "${artifact_version:-unset}" >&2; return 91; }
 artifact_deploy_to_remote_cache() { return 92; }
 prepare_temp_dir_in_workdir_and_schedule_cleanup() {
   local prefix="$1"
