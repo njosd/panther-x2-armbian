@@ -23,6 +23,7 @@ on:
       - "config/armbian/dts/panther-x2/**"
       - "tests/panther-x2-nc/test-kernel-source-resolver.sh"
       - "tests/panther-x2-nc/test-apt-mirror-fallback.sh"
+      - "tests/panther-x2-nc/test-npu-default-dtb-install.sh"
   push:
     branches:
       - fix/npu-rootfs-install-provenance
@@ -94,6 +95,10 @@ jobs:
           bash -n tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh
           bash -n tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh
           bash -n tests/panther-x2-nc/test-npu-extension-preparation.sh
+
+      - name: Verify atomic replacement of the default DTB
+        shell: bash
+        run: bash tests/panther-x2-nc/test-npu-default-dtb-install.sh
 
       - name: Verify NC kernel source resolver and APT mirror fallback
         shell: bash
