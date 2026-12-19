@@ -6,6 +6,7 @@ on:
       - fix/npu-rootfs-install-provenance
     paths:
       - ".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
       - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
       - "scripts/panther-x2-nb/prepare-npu-extension.sh"
@@ -87,6 +88,28 @@ jobs:
       - name: Verify native Kernel Artifact version preparation and NPU registration
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
+
+      - name: Verify the real-build workflow checks PR #21 RootFS installation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          build_workflow=".github/workflows/build-panther-x2-npu-armbian-native.yml"
+          grep -Fq 'Verify native Armbian outputs and the PR #21 RootFS installation' "$build_workflow"
+          grep -Fq 'dpkg-query --admindir=' "$build_workflow"
+          grep -Fq 'install ok installed' "$build_workflow"
+          grep -Fq 'NPU DEB was installed by the PR #21 Armbian native RootFS hook.' "$build_workflow"
+          grep -Fq './compile.sh build' "$build_workflow"
+          ! grep -Fq 'not auto-installed into rootfs' "$build_workflow"
+          ruby -e 'require "yaml"; YAML.load_file(ARGV.fetch(0)); puts "Native build workflow YAML parse passed"' "$build_workflow"
+          ruby -ryaml -e '
+            path = ARGV.fetch(0)
+            workflow = YAML.load_file(path)
+            step = workflow.fetch("jobs").fetch("build").fetch("steps").find { |item| item["name"] == "Verify native Armbian outputs and the PR #21 RootFS installation" }
+            abort "RootFS verification step is missing" unless step && step["run"]
+            File.write("/tmp/panther-x2-rootfs-verification.sh", step.fetch("run"))
+          ' "$build_workflow"
+          bash -n /tmp/panther-x2-rootfs-verification.sh
+          echo "PR #21 full-build RootFS verification contract and shell syntax passed."
 
       - name: Verify this workflow cannot start a build or touch hardware
         shell: bash
