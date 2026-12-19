@@ -4,7 +4,7 @@ set -Eeuo pipefail
 readonly SOURCE_URL="https://github.com/unifreq/linux-6.1.y.git"
 readonly SOURCE_BRANCH="main"
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-readonly REJECTED_FILE="${SCRIPT_DIR}/../../config/panther-x2-nb-excluded-kernel-versions.txt"
+readonly REJECTED_FILE="${SCRIPT_DIR}/../../config/panther-x2-npu-excluded-kernel-versions.txt"
 
 usage() {
   echo "Usage: $0 <latest|manual> <final-number-or-empty> <work-dir> <output-file>" >&2
