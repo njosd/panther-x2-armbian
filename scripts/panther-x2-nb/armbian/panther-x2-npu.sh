@@ -28,6 +28,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
   local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
+  local kernel_source_commit kernel_patch_identity kernel_config_identity
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
@@ -44,7 +45,16 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   command -v dtc >/dev/null 2>&1 || exit_with_error "dtc is unavailable for NPU build identity"
   command -v fdtoverlay >/dev/null 2>&1 || exit_with_error "fdtoverlay is unavailable for NPU build identity"
   command -v fdtget >/dev/null 2>&1 || exit_with_error "fdtget is unavailable for NPU build identity"
-  host_tools_identity="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1);fdtoverlay:$(command -v fdtoverlay);fdtget:$(command -v fdtget)"
+  command -v git >/dev/null 2>&1 || exit_with_error "git is unavailable for NPU build identity"
+  command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is unavailable for NPU build identity"
+  command -v ld >/dev/null 2>&1 || exit_with_error "ld is unavailable for NPU build identity"
+  command -v ar >/dev/null 2>&1 || exit_with_error "ar is unavailable for NPU build identity"
+  host_tools_identity="git:$(git --version | head -n 1);make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version 2>&1 | head -n 1);fdtoverlay:$(fdtoverlay --version 2>&1 | head -n 1);fdtget:$(fdtget --version 2>&1 | head -n 1);modinfo:$(modinfo --version 2>&1 | head -n 1);ld:$(ld --version | head -n 1);ar:$(ar --version | head -n 1)"
+  kernel_source_commit="${KERNEL_GIT_SHA1:-${PANTHER_KERNEL_COMMIT:-unknown}}"
+  kernel_patch_identity="${KERNELPATCHDIR:-unknown}"
+  kernel_config_identity="${LINUXCONFIG:-unknown}"
+  [[ "$kernel_source_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Kernel source commit is unavailable for NPU artifact identity"
+  [[ "$kernel_patch_identity" != "unknown" && "$kernel_config_identity" != "unknown" ]] || exit_with_error "Kernel patch/config identity is incomplete for NPU artifact identity"
 
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
@@ -69,25 +79,46 @@ function artifact_kernel_version_parts__panther_x2_npu() {
       printf '%s\n' "overlay_order=${PANTHER_NPU_OVERLAY_ORDER}"
       printf '%s\n' "arch=${ARCH}"
       printf '%s\n' "kernel_arch=${ARCHITECTURE}"
+      # The DTB is produced later in the same native Kernel lifecycle. Its
+      # source identity is therefore bound here to the exact kernel commit,
+      # patch set and config; the generated DTB SHA256 is recorded at build time.
+      printf '%s\n' "kernel_source_commit=${kernel_source_commit}"
+      printf '%s\n' "kernel_patch_identity=${kernel_patch_identity}"
+      printf '%s\n' "kernel_config_identity=${kernel_config_identity}"
+      printf '%s\n' "kernel_family=${LINUXFAMILY}"
       printf '%s\n' "base_dtb=${BOOT_FDT_FILE}"
       printf '%s\n' "maintainer=${MAINTAINER}"
       printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
       printf '%s\n' "compiler=${compiler_identity}"
       printf '%s\n' "host_tools=${host_tools_identity}"
-      sha256sum "$extension_file" "$build_script" "$control_file" | cut -d' ' -f1
-    } | sha256sum | cut -c1-16
+      sha256sum "$extension_file" "$build_script" "$control_file"
+    } | sha256sum | awk '{print $1}'
   )"
 
-  [[ "$input_digest" =~ ^[0-9a-f]{16}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact input digest"
-  artifact_version_parts["N"]="$input_digest"
+  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
+  declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
+  artifact_version_parts["N"]="${input_digest:0:16}"
   artifact_version_part_order+=("0085-N")
-  display_alert "Panther X2 NPU artifact identity" "N${input_digest}" "info"
+  display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:16} (SHA256 ${input_digest})" "info"
 }
 
 function artifact_kernel_extra_packages__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   declare -g PANTHER_NPU_PACKAGE_NAME="$(panther_x2_npu_package_name)"
   artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
+}
+
+# Install the cached NPU DEB through Armbian's native chroot package helper.
+# Registering an extra Kernel Artifact package alone does not install it in RootFS.
+function post_install_kernel_debs__panther_x2_npu() {
+  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+
+  if [[ -z "${image_artifacts_debs_reversioned[panther-x2-npu]:-}" ]]; then
+    exit_with_error "NPU support is enabled but the panther-x2-npu Kernel Artifact DEB is missing"
+    return 1
+  fi
+
+  install_artifact_deb_chroot "panther-x2-npu"
 }
 
 function pre_package_kernel_headers__panther_x2_npu() {
