@@ -463,3 +463,8 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - 清单被篡改为路径穿越：拒绝。
 
 这是本地 Bash 回归实测，不是 GitHub Actions Run。新增轻量 Workflow 目前等待 PR 环境自动触发；在取得 Actions 结果前，不把远端 CI 标记为 PASS。完整 Armbian 构建仍未启动。
+
+
+### 9.3 Kernel configuration identity added (2026-12-19)
+
+进一步收紧缓存身份：NC 的 `prepare-armbian-build.sh` 现在将实际生成的 `.config` SHA256 输出为 `kernel_config_sha256`；恢复身份同时记录并比较该 Hash 和实际选中的 DTS source blob。Actions cache key 也绑定这两个值。因此相同源码版本但配置或 DTS 内容不同的构建，不会错误命中同一个跨 Run 缓存键。
