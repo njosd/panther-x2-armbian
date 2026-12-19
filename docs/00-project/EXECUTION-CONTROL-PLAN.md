@@ -202,7 +202,7 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 
 - `librknnrt.so` 是用户态 Runtime，不属于 `rknpu.ko` 驱动包；现有 NPU DEB 测试明确排除 `librknnrt.so` 和 `rknn_server`。
 - Runtime 应使用独立版本、独立 Artifact / package identity 和独立 provenance，不能让 Runtime 更新无故触发 Kernel/NPU driver 重编。
-- Runtime v2.5.0 的官方来源、tag/commit、ARM64 文件 Git blob SHA1/size 和 LICENSE 已完成静态核验；用户同意后本地获取/安装工具已实现但未执行。与当前 driver pin 的运行时兼容性仍 UNVERIFIED，下载后的本地 SHA256、C API smoke test 和设备推理验证仍待完成。
+- Runtime v2.5.0 的官方来源、tag/commit、ARM64 文件 Git blob SHA1/size 和 LICENSE 已完成静态核验；用户同意后本地获取/安装工具已实现但未执行。与当前 driver pin 的运行时兼容性仍 UNVERIFIED；model-backed C API 初始化/query/destroy smoke-test 工具已实现但未执行，下载后的本地 SHA256 和设备推理验证仍待完成。
 - 在来源和许可闭环前，不得把 SDK 二进制提交到公共仓库或公共 CI Artifact，也不得把设备首次启动在线下载作为唯一交付路径。
 - `rknn_server` 不作为 ARM64 本机正常推理的默认服务依赖；Immich 默认 ML service 也不会因安装 Runtime 自动使用 NPU，后端适配属于后续独立工作。
 
@@ -328,7 +328,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
 3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage A 在 DTBO 构建前清理一次模块/overlay 旧产物；Stage B 不调用任何 clean target，直接使用已验证的同次 Kernel tree 编译模块，避免删除 Stage A DTBO；静态回归断言 Stage B 不清理、不重编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
-5. 最新代码回归 NC native staging static validation Run `50488643794`、RootFS regression Run `50488643851`、NB base-system boundary regression Run `50488643796` 均 SUCCESS，head `b1f4ba97ab8f9503ba500660d62dd9c757f37656`。此后仅有文档更新。
+5. 最新回归：NC native staging static validation Run `50488927521` SUCCESS（head `9963b57cc31a5f7fd3910324217c827d5f0ee8a8`）；NC RootFS regression Run `50488908530` SUCCESS（head `a8ff790a45925f48acc2c54e62b6f2004a3331c7`）；NB base-system boundary regression Run `50488927505` SUCCESS（head `9963b57cc31a5f7fd3910324217c827d5f0ee8a8`）。覆盖 Stage A 一次性清理、Stage B 不调用 clean、默认 DTB helper、RootFS/cache/provenance 和 NB NPU-free 边界。
 
 仍需完成：
 1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
