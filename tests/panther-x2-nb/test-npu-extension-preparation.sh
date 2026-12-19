@@ -37,7 +37,21 @@ grep -Fq 'kernel_config_modifying_hashes_reduced' "$ROOT/scripts/panther-x2-nb/a
 grep -Fq 'input-identity.sha256' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'input-identity-manifest.txt' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'NPU cache identity inputs:' "$NPU_BUILDER"
+grep -Fq 'panther_x2_npu_file_sha256' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq 'DTS choice label:' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
+
+# The cache-key file digest must be invariant to checkout/Runner path.
+(
+  source "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+  mkdir -p "$TMP/path-a" "$TMP/path-b"
+  printf '%s\\n' 'identical NPU build input' > "$TMP/path-a/input"
+  cp "$TMP/path-a/input" "$TMP/path-b/input"
+  digest_a="$(panther_x2_npu_file_sha256 "$TMP/path-a/input")"
+  digest_b="$(panther_x2_npu_file_sha256 "$TMP/path-b/input")"
+  [[ "$digest_a" =~ ^[0-9a-f]{64}$ ]]
+  [[ "$digest_a" == "$digest_b" ]]
+)
 grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
