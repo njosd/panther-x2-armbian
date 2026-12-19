@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Build and package the RKNPU module and DT overlay against this exact Armbian kernel.
 
+function panther_x2_npu_load_persisted_identity() {
+  local identity_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
+  local manifest_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
+  if [[ ! "${PANTHER_NPU_INPUT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
+    [[ -s "$identity_file" ]] || exit_with_error "Full NPU input SHA-256 identity file is missing during package callback"
+    PANTHER_NPU_INPUT_SHA256="$(cat "$identity_file")"
+  fi
+  [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Full NPU input SHA-256 identity is invalid during package callback"
+  [[ -s "$manifest_file" ]] || exit_with_error "NPU input identity manifest is missing during package callback"
+}
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
   local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
@@ -165,16 +175,9 @@ function panther_x2_npu_package_callback() {
   [[ -s "$npu_module_source" && -s "$npu_base_overlay_source" && -s "$npu_iommu_overlay_source" && -s "$npu_opp_overlay_source" && -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU module, three-layer DTBO set, or merged DTB disappeared before Debian packaging"
   [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
   [[ "${PANTHER_KERNEL_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Panther kernel source commit is unavailable for NPU provenance"
-  if [[ ! "${PANTHER_NPU_INPUT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]]; then
-    local npu_identity_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
-    [[ -s "$npu_identity_file" ]] || exit_with_error "Full NPU input SHA-256 identity file is missing during package callback"
-    PANTHER_NPU_INPUT_SHA256="$(cat "$npu_identity_file")"
-  fi
-  [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Full NPU input SHA-256 identity is invalid during package callback"
-
+  panther_x2_npu_load_persisted_identity
   npu_input_identity_sha256="${PANTHER_NPU_INPUT_SHA256}"
   npu_input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
-  [[ -s "$npu_input_identity_manifest" ]] || exit_with_error "NPU input identity manifest is missing during package callback"
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
   npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
