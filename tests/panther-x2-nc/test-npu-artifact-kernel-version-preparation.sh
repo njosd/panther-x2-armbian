@@ -17,13 +17,17 @@ trap 'rm -rf "$TMP"' EXIT
 
 run_case() {
   local case_name="$1" control_marker="$2" userpatches="$TMP/$1"
-  mkdir -p "$userpatches/extensions" "$userpatches/panther-x2-npu" \
+  mkdir -p "$userpatches/extensions" "$userpatches/panther-x2-npu/dts" \
     "$userpatches/kernel/panther-x2-test" "$userpatches/config/kernel" \
     "$TMP/tools-$case_name" "$ROOT/.test-framework/patch/kernel/panther-x2-test"
   cp "$EXTENSION" "$userpatches/extensions/panther-x2-npu.sh"
   printf 'builder input fixture\n' > "$userpatches/panther-x2-npu/build-npu-package.sh"
   printf 'Package: panther-x2-npu-current-rockchip64\nFixture: %s\n' "$control_marker" > "$userpatches/panther-x2-npu/control"
   git -C "$ROOT/.test-framework" rev-parse HEAD > "$userpatches/panther-x2-npu/armbian-framework-commit.txt"
+  git -C "$ROOT" rev-parse HEAD > "$userpatches/panther-x2-npu/system-repo-commit.txt"
+  cp "$ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts" "$userpatches/panther-x2-npu/dts/"
+  cp "$ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts" "$userpatches/panther-x2-npu/dts/"
+  cp "$ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts" "$userpatches/panther-x2-npu/dts/"
   printf 'CONFIG_TEST=y\n' > "${userpatches}/config/kernel/panther-x2-test.config"
 
   # The version hook only needs tool identity/version output, not actual tools.
