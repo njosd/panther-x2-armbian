@@ -215,3 +215,28 @@ The in-progress run at the time of this audit was `50413919026`, job `1555469748
 - No workflow modification for this proposal.
 - No new build dispatch.
 - No hardware operation.
+
+
+## 10. Concrete native cache restore path — confirmed
+
+A further source check confirms that preserving the native `deb-tar` is not the only valid handoff.
+
+- `lib/functions/configuration/main-config.sh` sets `DEB_STORAGE=$DEST/debs` when `BETA` is not enabled; for this workflow that resolves to `output/debs`.
+- `artifact_is_available_in_revisioned_local_cache()` in `lib/functions/artifacts/artifacts-obtain.sh` iterates every package ID in `artifact_map_packages` and checks the corresponding `artifact_map_debs_reversioned` file under `${DEB_STORAGE}`.
+- If every mapped package is present, `obtain_complete_artifact()` marks the revisioned local cache as a hit and does not rebuild or unpack the kernel Artifact.
+
+Therefore the simplest first implementation is:
+
+1. Run the native `kernel` Artifact command in its own stage.
+2. Immediately upload the complete `output/debs/` package set, including all reversioned Linux packages and the NPU extra package, together with the exact artifact identity and SHA256 manifest.
+3. In the image stage, download that specific Actions Artifact, verify it, and restore the files to `armbian-build/output/debs/` without renaming them.
+4. Run the native `./compile.sh build`. Armbian should detect the complete reversioned package set and skip kernel/NPU package compilation. The stage must assert the cache-hit log markers and fail if the kernel build function is entered unexpectedly.
+
+This avoids depending on undocumented cache-file reconstruction: it uses Armbian's own documented reversioned-package lookup path. The exact package set must be complete; restoring only the NPU .deb is insufficient.
+
+The same pattern applies to RootFS:
+- preserve the exact `cache/rootfs/rootfs-<arch>-<release>-<type>_<version>.tar.zst` file and manifest;
+- restore it to the exact relative path before the native image build;
+- verify that the computed RootFS identity matches before accepting the cache hit.
+
+This is the preferred minimum viable design for K and R. Saving the `deb-tar` as an additional archival copy is optional, not required for the first cache-restore proof.
