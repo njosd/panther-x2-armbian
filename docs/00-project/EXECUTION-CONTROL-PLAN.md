@@ -338,7 +338,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 5. 验证 NPU DEB 进入最终 RootFS，dpkg status、module.dep、包版本和 provenance 一致。
 6. 输出完整 TF 可烧录 `.img` / `.img.xz`、SHA256、DEB set 和 build manifest；仅 CI 生成 Artifact，不刷写 TF/eMMC。
 
-RKNN Runtime 仍是独立许可门：本次 full build 不得将未经核实的 Runtime 二进制塞入 NPU DEB 或公共 Artifact。
+RKNN Runtime v2.5.0 官方 LICENSE 已审查：必须由用户先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制。本次 full build 不得将 Runtime 二进制塞入 NPU DEB 或公共 Artifact。NPU 仓库已记录官方 tag/commit、ARM64 文件路径、Git blob SHA1/size 和用户主动下载方案；Runtime SHA256、用户同意下载/安装工具和 C API smoke test仍待完成。
 
 S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再是阻塞本次 NC 6.1.195 完整构建的唯一任务。不得为此重跑 NB #44 或使用其 Headers/Module.symvers。
 
