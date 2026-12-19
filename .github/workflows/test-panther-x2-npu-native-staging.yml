@@ -8,9 +8,17 @@ on:
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-nc/**"
       - "tests/panther-x2-nc/**"
-      - "scripts/panther-x2-nc/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
+  push:
+    branches:
+      - refactor/npu-system-boundary-20261219
+    paths:
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - ".github/workflows/test-panther-x2-npu-native-staging.yml"
+      - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
+      - "scripts/panther-x2-nc/**"
+      - "tests/panther-x2-nc/**"
   workflow_dispatch:
 
 permissions:
