@@ -135,7 +135,8 @@ jobs:
           restore_key="$(awk '/^[[:space:]]*restore-keys: \|$/ { getline; sub(/^[[:space:]]*/, ""); print; exit }' "$build_workflow")"
           run_id_suffix='${{ github.run_id }}'
           [[ "$cache_key" == *"$run_id_suffix" ]]
-          [[ "${cache_key%"$run_id_suffix"}" == "$restore_key" ]] || {
+          cache_identity_prefix="${cache_key%$run_id_suffix}"
+          [[ "$cache_identity_prefix" == "$restore_key" ]] || {
             echo "::error::Armbian cache restore prefix must exactly match the complete cache identity." >&2
             exit 1
           }
