@@ -87,7 +87,8 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 | 本地 / 远程缓存 | `lib/functions/artifacts/artifacts-obtain.sh` | 检查本地、远程缓存；命中后恢复；未命中才调用原生 build function | 复用前必须确认输入身份完整且 Artifact 内容可校验 |
 | Kernel Artifact | `lib/functions/artifacts/artifact-kernel.sh` | `deb-tar` 形式保存由 package map 登记的 DEB 集合；版本身份覆盖源码 commit、驱动补丁、Kernel patches、配置、配置 Hook、关键构建变量、相关 Framework Bash 文件及指定 Extension Hook | 可直接复用匹配的 Kernel DEB 集合；不得把它误称为完整 Kbuild worktree / Build Context |
 | RootFS Artifact | `lib/functions/artifacts/artifact-rootfs.sh`、`lib/functions/rootfs/create-cache.sh` | `tar.zst` RootFS Artifact；由配置、包集合及相关输入计算 cache identity；可恢复到镜像构建工作区 | 优先使用原生 RootFS 缓存，不另建重复 RootFS 快照流程 |
-| U-Boot / 其他 Artifact | 对应原生 Artifact adapter | 由各自 adapter 定义版本、包映射和缓存边界 | 逐项审查后借用；不推定所有 Artifact 输入覆盖范围相同 |
+| U-Boot Artifact | `lib/functions/artifacts/artifact-uboot.sh` | `deb` Artifact；identity 覆盖 BOOTSOURCE/BOOTBRANCH 的解析 commit、补丁目录 Hash、相关 Extension Hook、ATF/Crust 配置及多项影响打包的变量、Framework U-Boot Bash 源码 Hash；package map 输出 `linux-u-boot-${BOARD}-${BRANCH}` | 可复用匹配的 U-Boot DEB；NC 必须固定 BOOTSOURCE/BOOTBRANCH，并核实外部 blob 是否通过 `UBOOT_HASH_EXTRA` 等输入纳入身份；不可只看 BOARD/BRANCH |
+| Firmware / 其他 Artifact | 对应原生 Artifact adapter | 各自定义版本身份、包映射和缓存边界 | 逐项审查后借用；不推定所有 Artifact 输入覆盖范围相同 |
 | Image Build | `lib/functions/main/rootfs-image.sh`、`lib/functions/image/rootfs-to-image.sh` | 原生安装包、chroot 定制、分区、initramfs、U-Boot 写入、镜像生成、fingerprint、压缩及输出 | 最终镜像必须保留完整原生流程；失败时恢复上游 Artifact 后重跑必要的原生 Image Build |
 
 注意事项：
@@ -110,8 +111,10 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 3. `kernel_prepare_build_and_package()` 创建临时安装目录，连续执行 `kernel_build()` 和 `kernel_package()`，之后清理临时安装目录。
 4. `kernel_build()` 执行构建目标及 install、modules_install、headers_install、启用时的 dtbs_install。
 5. `kernel_package()` 随后调用 `prepare_kernel_packaging_debs()` 生成 Image、DTB、Headers、libc-dev 等包。
-6. Headers 包回调从本次 Kernel worktree 收集 `.config`、`Module.symvers`、include、scripts 等材料；具体内容以该固定 Framework 的打包实现为准。
-7. `artifact_kernel_extra_packages` 可向 Kernel Artifact package map 登记额外 DEB；对应包必须在 Kernel packaging 生命周期内生成，并确保其输入参与 Artifact version identity。
+6. Headers 包回调从本次 Kernel worktree 收集 `.config`、`Module.symvers`、Makefile/Kconfig、include、scripts、部分 arch-specific Kbuild 文件及 tools 材料；并在包 postinst 中重新生成 scripts、scripts/mod 和 resolve_btfids 等构建辅助工具。
+7. Headers 包含 `Module.symvers`，但它不是完整 Kbuild worktree：打包过程会清理 tools、没有把整个内核对象树作为 headers 内容交付；某些生成状态通过 `.armbian-build.tar.gz` sidecar 保存并在 postinst 恢复。它不能被描述为完整 Kernel Build Context。
+8. 标准外部模块构建所需的主要头文件/Kbuild 材料已由 Headers DEB 提供，但这还不能证明 Panther RKNPU 驱动可仅凭该包成功构建。必须针对生产 pin 的真实 Makefile/Kbuild 依赖，检查是否需要额外生成文件、vmlinux/BTF、未打包对象、特殊工具链变量或额外符号表；再做一次受控模块构建验证。
+9. `artifact_kernel_extra_packages` 可向 Kernel Artifact package map 登记额外 DEB；对应包必须在 Kernel packaging 生命周期内生成，并确保其全部输入参与 Artifact version identity。
 
 因此：
 - 当前没有证据支持把 `kernel_build/install` 和 `kernel_package` 直接拆成两个跨 Runner Job，只传 Kernel worktree 就继续打包。
@@ -119,7 +122,25 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 - 若确实需要跨 Runner 构建 NPU 模块，先验证 Headers DEB 是否足够；若不够，再评估最小、完整、可验证的额外 Build Context。Build Context Artifact 目前是待研究选项，不是 Armbian 已有的通用 Artifact，也不是预设必须新增的组件。
 - 不得仅凭 Kernel 版本号、release 字符串或单个 `Module.symvers` 文件判断 ABI 兼容。
 
-### 3.3 NPU 包接入原生流程的原则
+### 3.3 Extension 初始化与恢复边界
+
+固定 Framework 静态审查文件：
+- `lib/functions/general/extensions.sh`
+- `lib/functions/configuration/main-config.sh`
+- `lib/functions/main/config-prepare.sh`
+- `lib/functions/cli/cli-artifact.sh`
+
+已确认：
+1. Extension 不是通过恢复某个 Runner 环境变量或复制动态生成函数来恢复的。每次 CLI/build 运行都会从 Framework、Board/Family 配置和 userpatches 输入重新建立配置上下文。
+2. `enable_extension()` 从 `USERPATCHES_PATH/extensions` 或 Framework `extensions` 定位并 source 扩展脚本；它记录新增函数及扩展来源，并禁止在 Extension Manager 初始化后再添加新 Extension。
+3. `initialize_extension_manager()` 根据已加载函数名中的 `__` hook 命名约定，重新排序、生成 hook wrapper 和 source-dump 函数；生成文件位于 `EXTENSION_MANAGER_TMP_DIR`，该目录含本次 build UUID，并在清理时删除。
+4. `call_extension_method()` 依赖已初始化的 Extension Manager；Hook 的执行顺序由实现函数命名/排序规则决定。Hook 聚合结果是由本次加载的 Extension 源码、配置和启用顺序重建出来的，不是一个可安全跨 Runner 搬运的独立状态文件。
+5. Kernel / U-Boot Artifact identity 会对指定的 Extension Hook 源码做 Hash；这并不意味着所有 Extension 输入、所有 Hook 产生的副作用和所有环境依赖都自动进入身份。NC 必须审查自身 Extension 使用的 Hook 是否被原生 identity 覆盖；缺失时应通过最小的原生扩展点补齐身份，不能假定 Framework 已自动处理。
+6. 因此跨 Runner 恢复时，应恢复精确的 Framework、Board/Family 配置和 userpatches/Extension 源码身份，然后重新运行原生 CLI 初始化和 Extension Manager；不得保存并恢复临时 wrapper 函数、UUID 临时目录或 Runner 内存状态来代替初始化。
+
+**执行边界结论：** Extension 初始化和配置聚合应在每个 Armbian 原生 CLI 生命周期内重新执行。NC 可以持久化输入源码及其 Hash/Manifest，但不能把聚合后的运行时函数表当作可独立复用的 Artifact。
+
+### 3.4 NPU 包接入原生流程的原则
 
 原生 `artifact_kernel_extra_packages` / `create_kernel_deb()` / package callback 是优先审查的接入点。设计时必须同时解决：
 - NPU 驱动、补丁、DTBO、包脚本、Runtime（若作为独立包）及其依赖输入身份；
@@ -130,7 +151,7 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 
 不能只把 NPU DEB 上传成一个孤立 Artifact，却没有接入镜像的 package mapping；也不能只在 Hook 中生成 DEB，却未让对应输入改变 Artifact version。
 
-### 3.4 RootFS 与最终 Image 的边界
+### 3.5 RootFS 与最终 Image 的边界
 
 - RootFS Artifact 可独立命中、下载和恢复。
 - 镜像构建在恢复 RootFS 后继续安装 Kernel/U-Boot 等包，执行发行版和板级定制、用户 Hook、APT 清理等操作。
