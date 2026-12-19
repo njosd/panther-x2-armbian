@@ -318,7 +318,12 @@ jobs:
           grep -Fq "Kernel source commit: $PANTHER_KERNEL_COMMIT" "$provenance"
           grep -Fq "RKNPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a" "$provenance"
           grep -Fq "Module vermagic: $module_vermagic" "$provenance"
-          grep -Eq '^Kernel \.config SHA256: [0-9a-f]{64}
+          for provenance_field in 'Kernel .config SHA256:' 'Kernel Module.symvers SHA256:' 'Base DTB SHA256:' 'Merged alternative DTB SHA256:'; do
+            provenance_value="$(sed -n "s/^${provenance_field}//p" "$provenance" | tr -d '[:space:]')"
+            [[ "$provenance_value" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid provenance hash for $provenance_field"; exit 1; }
+          done
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
           [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
 
           for expected in \
