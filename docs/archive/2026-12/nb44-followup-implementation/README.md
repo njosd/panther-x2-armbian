@@ -17,6 +17,10 @@ This directory preserves NPU-related scripts and tests accumulated in the NB #44
 - scripts/panther-x2-npu/: earlier duplicated/branched Armbian/NPU candidate implementation.
 - tests/panther-x2-nb/: NPU package, extension, cache, and RootFS experiments associated with the NB follow-up work.
 
+## Workflow history
+
+The complete NB #44 baseline and post-#44 workflow run disposition, including Run IDs, commit identities, failed/cancelled stages, and Artifact IDs/expiry checks, is recorded in [NB-44-FOLLOWUP-RUN-LEDGER-20261219.md](NB-44-FOLLOWUP-RUN-LEDGER-20261219.md).
+
 ## Current replacement
 
 The active NC system integration lives only in scripts/panther-x2-nc/ and tests/panther-x2-nc/. It uses independent 6.1.195 inputs, system-owned Panther X2 DTS files, its own provenance/cache identity, and the current Armbian-native Stage A / Stage B packaging hooks.
