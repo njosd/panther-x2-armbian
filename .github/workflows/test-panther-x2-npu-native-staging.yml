@@ -29,8 +29,8 @@ jobs:
           git fetch origin main
           changed="$(git diff --name-only origin/main...HEAD)"
           printf '%s\n' "$changed"
-          if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt|scripts/panther-x2-nb/|tests/panther-x2-nb/)' <<<"$changed"; then
-            echo "::error::NPU branch unexpectedly changes NB-owned files."
+          if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt)' <<<"$changed"; then
+            echo "::error::NC NPU migration must not change the NB production workflow or shared board configuration."
             exit 1
           fi
 
