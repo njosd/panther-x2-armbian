@@ -195,6 +195,15 @@ jobs:
             test "$(cat armbian-build/userpatches/panther-x2-npu/armbian-framework-commit.txt)" = "$ARMBIAN_COMMIT"
           fi
 
+      # Exact-key cross-run cache for Armbian source/toolchain intermediates.
+      # No restore-keys: a different kernel/framework/config identity must never be reused.
+      - name: Restore or seed identity-pinned Armbian build cache
+        id: armbian-cache
+        uses: actions/cache@v4
+        with:
+          path: armbian-build/cache
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'config/armbian/**', '.github/workflows/build-panther-x2-npu-armbian-native.yml') }}
+
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
         shell: bash
