@@ -35,7 +35,7 @@
 
 ### RKNN Runtime 单独交付
 
-`librknnrt.so` 是板端 RKNN 推理所需的用户空间 Runtime，不能视为 `rknpu.ko` 的组成部分。Runtime 应作为独立包纳入 NC 设计，和 driver deb 分开管理版本与兼容性。当前 2.5.0 仅是候选版本；RK3566 适配、与驱动 0.9.8 的兼容性、二进制获取来源及再分发许可尚未全部核实。因此目前不把 Runtime 二进制放入仓库或公共 CI Artifact，也不依赖设备首次启动时在线下载。
+`librknnrt.so` 是板端 RKNN 推理所需的用户空间 Runtime，不能视为 `rknpu.ko` 的组成部分。Runtime 与 driver DEB 分开管理版本和兼容性。v2.5.0 的官方来源、LICENSE、ARM64 文件 Git blob SHA1/size 已完成静态核验；NPU 仓库实现了用户主动接受许可后的本地下载/校验/安装/卸载/状态工具，但尚未执行。与 driver pin 的运行时兼容性仍未验证，下载后的本地 SHA256、C API smoke test 和设备推理验证仍待完成。因此不把 Runtime 二进制放入仓库、公共 CI Artifact、NPU DEB 或公共 TF image。
 
 `rknn_server` 不作为 ARM64 正常推理的默认服务依赖；PC 端 `rknn-toolkit2` 不安装到 Panther X2。Immich 默认 ML service 不会自动使用 RKNN Runtime，Immich 后端适配需单独评估。
 
@@ -44,7 +44,7 @@
 - NC 正式 Armbian 入口和 NC 专属 scripts/tests 已完成；完整 6.1.195 构建尚未执行。
 - NPU DEB package builder、Artifact registration、RootFS installer hook 和 provenance 已实现并通过静态/RootFS CI；真实同次 Kernel build 产物及最终镜像仍待验证。
 - 当前 NC 交付模式固定为 separate；bundle 不在当前交付范围。
-- Runtime v2.5.0 官方 LICENSE 已审查：用户必须先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制，因此不进入 NPU DEB/公共 Artifact/公共 TF image。NPU 仓库已记录 tag/commit、ARM64 文件路径、Git blob SHA1/size 和用户主动下载设计；Runtime 用户同意下载、SHA256 pin、安装/卸载工具和 C API smoke test 尚未完成。
+- Runtime v2.5.0 官方 LICENSE 已审查：用户必须先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制，因此不进入 NPU DEB/公共 Artifact/公共 TF image。NPU 仓库已记录 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的本地下载/校验/安装/卸载/状态工具（未执行）；下载后的本地 SHA256、C API smoke test 和 driver/Runtime 兼容性仍待验证。
 - NB workflow 已移除 NPU 职责，NC build 保留精确 workflow_dispatch + branch/version allowlist。
 - 未在 Panther X2 实机加载模块、应用 Overlay、修改启动配置或运行推理。
 
@@ -146,7 +146,7 @@ NB #44 / Linux 6.1.194 已 CLOSED。NC 不以 NB #44 的 Kernel、Headers、Modu
 
 - **NB：** NB #44 / 6.1.194 成功基线保留为历史证据；其后失败/取消尝试和 6.1.194 NPU 拼接式工作流已归档，不作为 NC 输入。
 - **NC Workflow：** `.github/workflows/build-panther-x2-npu-armbian-native.yml` 已存在；NC 自有实现位于 `scripts/panther-x2-nc/`，测试位于 `tests/panther-x2-nc/`。
-- **NC 回归：** Native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 均通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`，覆盖 6.1.195 resolver、board DTS SHA256 staging、输入身份、缓存恢复、RootFS handoff、Armbian hook 顺序、Stage A/Stage B 边界、Workflow YAML/shell 和安全门禁。
+- **NC 回归：** Native staging static validation Run `50487951375` 和 RootFS regression Run `50487951370` 均通过，head `1cd200719035e162398033fc87815dc565f4896c`，覆盖 6.1.195 resolver、board DTS SHA256 staging、输入身份、缓存恢复、RootFS handoff、Armbian hook 顺序、Stage A/Stage B 边界、Workflow YAML/shell 和安全门禁。NB base-system boundary regression Run `50487951389` 同一 head 通过。
 - **系统 DTS：** 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/`，NC extension 已按 SHA256 校验并 staging；NPU 仓库旧 DTS 文件暂时保留以维持来源追溯。
 - **默认 DTB：** Stage A `pre_package_kernel_image` hook 和 Stage B `pre_package_kernel_headers` 复用逻辑已实现；静态/RootFS CI 已通过 hook 顺序和原子替换 helper 测试。完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像是否包含 IOMMU-enabled 默认 DTB仍待实证。系统仓库 Draft PR #22 已建立（base 为 PR #21 head），NPU 仓库 Draft PR #4 已建立；均未合并。
 - **完整构建：** NC 完整 6.1.195 Armbian build、NPU DEB、最终 TF 镜像尚未执行/交付；完整构建授权门禁保持 fail-closed。
