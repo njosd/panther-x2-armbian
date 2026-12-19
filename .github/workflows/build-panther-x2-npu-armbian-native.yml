@@ -259,9 +259,22 @@ jobs:
           # Confirm that dpkg installation placed the exact package payload
           # into RootFS, rather than merely staging or uploading the DEB.
           cmp "$module" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
-          cmp "$npu_payload/boot/overlay-user/00-rk3566-rknpu-base.dtbo" "$rootfs/boot/overlay-user/00-rk3566-rknpu-base.dtbo"
-          cmp "$npu_payload/boot/overlay-user/10-rk3566-rknpu-iommu.dtbo" "$rootfs/boot/overlay-user/10-rk3566-rknpu-iommu.dtbo"
-          cmp "$npu_payload/boot/overlay-user/20-rk3566-rknpu-opp.dtbo" "$rootfs/boot/overlay-user/20-rk3566-rknpu-opp.dtbo"
+          find_image_boot_file() {
+            local relative="$1" candidate found=()
+            for mountpoint in "${mounted_parts[@]}"; do
+              for candidate in "$mountpoint/boot/$relative" "$mountpoint/$relative"; do
+                [[ -s "$candidate" ]] && found+=("$candidate")
+              done
+            done
+            [[ "${#found[@]}" -eq 1 ]] || {
+              echo "::error::Expected exactly one installed image file for $relative; found ${#found[@]}"
+              return 1
+            }
+            printf '%s\n' "${found[0]}"
+          }
+          cmp "$npu_payload/boot/overlay-user/00-rk3566-rknpu-base.dtbo" "$(find_image_boot_file overlay-user/00-rk3566-rknpu-base.dtbo)"
+          cmp "$npu_payload/boot/overlay-user/10-rk3566-rknpu-iommu.dtbo" "$(find_image_boot_file overlay-user/10-rk3566-rknpu-iommu.dtbo)"
+          cmp "$npu_payload/boot/overlay-user/20-rk3566-rknpu-opp.dtbo" "$(find_image_boot_file overlay-user/20-rk3566-rknpu-opp.dtbo)"
           cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
           test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
 
