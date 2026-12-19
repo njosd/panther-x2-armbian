@@ -76,6 +76,166 @@ function panther_x2_npu_install_default_dtb() {
   printf '%s\n' "$installed_sha256"
 }
 
+
+function panther_x2_npu_ensure_source_tree() {
+  local npu_source_dir="$1"
+  local npu_repo="$2"
+  local npu_commit="$3"
+  local current_commit=""
+
+  command -v git >/dev/null 2>&1 || { exit_with_error "git is required to obtain the pinned RKNPU source"; return 1; }
+  if [[ ! -d "${npu_source_dir}/.git" ]]; then
+    mkdir -p "$npu_source_dir"
+    git -C "$npu_source_dir" init
+    git -C "$npu_source_dir" remote add origin "$npu_repo"
+  else
+    git -C "$npu_source_dir" remote set-url origin "$npu_repo"
+  fi
+  current_commit="$(git -C "$npu_source_dir" rev-parse HEAD 2>/dev/null || true)"
+  if [[ "$current_commit" != "$npu_commit" ]]; then
+    git -C "$npu_source_dir" fetch --depth=1 origin "$npu_commit"
+    git -C "$npu_source_dir" checkout --detach FETCH_HEAD
+  fi
+  [[ "$(git -C "$npu_source_dir" rev-parse HEAD)" == "$npu_commit" ]] || {
+    exit_with_error "RKNPU source checkout does not match the pinned commit"
+    return 1
+  }
+}
+
+function panther_x2_npu_prepare_board_dtb() {
+  local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
+  local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
+  local npu_commit="${PANTHER_NPU_SOURCE_COMMIT:?NPU source commit is not configured}"
+  local npu_dts_dir="${USERPATCHES_PATH}/panther-x2-npu/dts"
+  local npu_base_overlay_sha256="${PANTHER_NPU_BASE_OVERLAY_SHA256:?Base Resource DTS SHA256 is not configured}"
+  local npu_iommu_overlay_sha256="${PANTHER_NPU_IOMMU_OVERLAY_SHA256:?IOMMU DTS SHA256 is not configured}"
+  local npu_opp_overlay_sha256="${PANTHER_NPU_OPP_OVERLAY_SHA256:?OPP DTS SHA256 is not configured}"
+  local npu_overlay_order="${PANTHER_NPU_OVERLAY_ORDER:?NPU overlay order is not configured}"
+  local npu_system_repo_commit_file="${USERPATCHES_PATH}/panther-x2-npu/system-repo-commit.txt"
+  local npu_stage_manifest="${USERPATCHES_PATH}/panther-x2-npu/dtb-stage-manifest.txt"
+  local npu_system_repo_commit npu_framework_commit npu_input_identity_sha256
+  local npu_make_args=("ARCH=${ARCHITECTURE}" "KDIR=${kernel_work_dir}" "DTS_DIR=${npu_dts_dir}")
+  local npu_make_env=()
+  local npu_base_dtb npu_merged_dtb_source npu_base_dtb_sha256 npu_validation_dtb_sha256 npu_default_dtb_sha256
+  local npu_vdd_path npu_power_path npu_iommu_phandle npu_attached_iommu_phandle
+  local npu_opp_table_path npu_opp_phandle npu_attached_opp_phandle
+  local npu_expected_opp_hz npu_actual_opp_hz npu_actual_opp_uv npu_expected_opp_uv
+  local npu_base_dtbo_sha256 npu_iommu_dtbo_sha256 npu_opp_dtbo_sha256
+  local manifest_tmp
+
+  [[ -d "${SRC}/cache/sources" ]] || { exit_with_error "Armbian source cache directory is missing"; return 1; }
+  [[ -n "${kernel_work_dir:-}" && -d "${kernel_work_dir}" ]] || { exit_with_error "Same-build kernel_work_dir is unavailable in pre_package_kernel_image"; return 1; }
+  [[ -s "${kernel_work_dir}/.config" ]] || { exit_with_error "Same-build kernel .config is missing"; return 1; }
+  [[ -n "${ARCHITECTURE:-}" && -n "${KERNEL_COMPILER:-}" ]] || { exit_with_error "Armbian kernel architecture/toolchain identity is incomplete"; return 1; }
+  [[ -s "$npu_system_repo_commit_file" ]] || { exit_with_error "Pinned system repository commit identity is missing"; return 1; }
+  IFS= read -r npu_system_repo_commit < "$npu_system_repo_commit_file"
+  [[ "$npu_system_repo_commit" =~ ^[0-9a-f]{40}$ ]] || { exit_with_error "Pinned system repository commit identity is invalid"; return 1; }
+  [[ -s "$npu_dts_dir/rk3566-rknpu-overlay.dts" && -s "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dts" && -s "$npu_dts_dir/rk3566-rknpu-opp-overlay.dts" ]] || { exit_with_error "System-owned Panther X2 DTS inputs are missing"; return 1; }
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-overlay.dts" | awk '{print $1}')" == "$npu_base_overlay_sha256" ]] || { exit_with_error "System-owned Base Resource DTS SHA256 mismatch"; return 1; }
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dts" | awk '{print $1}')" == "$npu_iommu_overlay_sha256" ]] || { exit_with_error "System-owned IOMMU DTS SHA256 mismatch"; return 1; }
+  [[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-opp-overlay.dts" | awk '{print $1}')" == "$npu_opp_overlay_sha256" ]] || { exit_with_error "System-owned OPP DTS SHA256 mismatch"; return 1; }
+
+  command -v make >/dev/null 2>&1 || { exit_with_error "make is required to build the RKNPU overlays"; return 1; }
+  command -v cpp >/dev/null 2>&1 || { exit_with_error "cpp is required to preprocess the NPU DT overlay"; return 1; }
+  command -v dtc >/dev/null 2>&1 || { exit_with_error "dtc is required to compile the NPU DT overlay"; return 1; }
+  command -v fdtoverlay >/dev/null 2>&1 || { exit_with_error "fdtoverlay is required to merge the NPU overlays"; return 1; }
+  command -v fdtget >/dev/null 2>&1 || { exit_with_error "fdtget is required to verify the merged NPU device tree"; return 1; }
+
+  panther_x2_npu_ensure_source_tree "$npu_source_dir" "$npu_repo" "$npu_commit" || return 1
+  if [[ "${KERNEL_COMPILER}" == "clang" ]]; then
+    npu_make_env+=("CC=clang" "LLVM=1")
+    npu_make_args+=("CROSS_COMPILE=")
+  else
+    npu_make_args+=("CROSS_COMPILE=${KERNEL_COMPILER}")
+  fi
+
+  display_alert "Preparing Panther X2 NPU overlays before kernel image packaging" "$npu_dts_dir" "info"
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" clean
+  rm -f "$npu_dts_dir/rk3566-panther-x2-npu.dtb"
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" dtbo
+  [[ -s "$npu_dts_dir/rk3566-rknpu-overlay.dtbo" ]] || { exit_with_error "RKNPU Base Resource overlay build did not produce its DTBO"; return 1; }
+  [[ -s "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dtbo" ]] || { exit_with_error "RKNPU IOMMU overlay build did not produce its DTBO"; return 1; }
+  [[ -s "$npu_dts_dir/rk3566-rknpu-opp-overlay.dtbo" ]] || { exit_with_error "RKNPU OPP overlay build did not produce its DTBO"; return 1; }
+
+  [[ -n "${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]:-}" && -d "${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]}" ]] || { exit_with_error "Armbian INSTALL_DTBS_PATH is unavailable"; return 1; }
+  [[ -n "${BOOT_FDT_FILE:-}" ]] || { exit_with_error "BOOT_FDT_FILE is unavailable"; return 1; }
+  npu_base_dtb="${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]}/${BOOT_FDT_FILE}"
+  npu_merged_dtb_source="${npu_dts_dir}/rk3566-panther-x2-npu.dtb"
+  [[ -s "$npu_base_dtb" ]] || { exit_with_error "Selected Panther X2 base DTB is unavailable for overlay validation: $npu_base_dtb"; return 1; }
+  rm -f "$npu_merged_dtb_source"
+  fdtoverlay -i "$npu_base_dtb" -o "$npu_merged_dtb_source" \
+    "$npu_dts_dir/rk3566-rknpu-overlay.dtbo" \
+    "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dtbo" \
+    "$npu_dts_dir/rk3566-rknpu-opp-overlay.dtbo"
+  [[ -s "$npu_merged_dtb_source" ]] || { exit_with_error "NPU three-layer overlay validation did not produce a merged DTB"; return 1; }
+
+  [[ "$(fdtget -t s "$npu_merged_dtb_source" /npu@fde40000 status)" == "okay" ]] || { exit_with_error "Merged NPU node is not enabled"; return 1; }
+  [[ "$(fdtget -t s "$npu_merged_dtb_source" /iommu@fde4b000 status)" == "okay" ]] || { exit_with_error "Merged NPU IOMMU node is not enabled"; return 1; }
+  [[ "$(fdtget -t s "$npu_merged_dtb_source" /iommu@fde4b000 compatible)" == "rockchip,rk3568-iommu" ]] || { exit_with_error "Merged NPU IOMMU compatible does not select the RK3568 IOMMU v2 driver"; return 1; }
+  npu_iommu_phandle="$(fdtget -t x "$npu_merged_dtb_source" /iommu@fde4b000 phandle)"
+  npu_attached_iommu_phandle="$(fdtget -t x "$npu_merged_dtb_source" /npu@fde40000 iommus)"
+  [[ "$npu_iommu_phandle" == "$npu_attached_iommu_phandle" ]] || { exit_with_error "Merged NPU IOMMU phandle does not match the NPU iommus property"; return 1; }
+  npu_opp_table_path="$(fdtget -t s "$npu_merged_dtb_source" /__symbols__ npu_opp_table)"
+  npu_opp_phandle="$(fdtget -t x "$npu_merged_dtb_source" "$npu_opp_table_path" phandle)"
+  npu_attached_opp_phandle="$(fdtget -t x "$npu_merged_dtb_source" /npu@fde40000 operating-points-v2)"
+  [[ "$npu_opp_phandle" == "$npu_attached_opp_phandle" ]] || { exit_with_error "Merged NPU operating-points-v2 does not reference the OPP table"; return 1; }
+
+  for npu_expected_opp_hz in 200000000 297000000 400000000 600000000 700000000 800000000 900000000; do
+    npu_actual_opp_hz="$(fdtget -t u "$npu_merged_dtb_source" "/npu-opp-table/opp-${npu_expected_opp_hz}" opp-hz | awk '{print $NF}')"
+    [[ "$npu_actual_opp_hz" == "$npu_expected_opp_hz" ]] || { exit_with_error "Merged NPU OPP frequency mismatch: expected ${npu_expected_opp_hz}, got ${npu_actual_opp_hz}"; return 1; }
+    case "$npu_expected_opp_hz" in
+      200000000|297000000|400000000|600000000) npu_expected_opp_uv="850000 850000 1000000" ;;
+      700000000) npu_expected_opp_uv="875000 875000 1000000" ;;
+      800000000) npu_expected_opp_uv="925000 925000 1000000" ;;
+      900000000) npu_expected_opp_uv="975000 975000 1000000" ;;
+    esac
+    npu_actual_opp_uv="$(fdtget -t u "$npu_merged_dtb_source" "/npu-opp-table/opp-${npu_expected_opp_hz}" opp-microvolt | xargs)"
+    [[ "$npu_actual_opp_uv" == "$npu_expected_opp_uv" ]] || { exit_with_error "Merged NPU OPP voltage mismatch at ${npu_expected_opp_hz}: expected ${npu_expected_opp_uv}, got ${npu_actual_opp_uv}"; return 1; }
+  done
+  [[ "$(fdtget -t s "$npu_merged_dtb_source" /npu-opp-table/opp-1000000000 status)" == "disabled" ]] || { exit_with_error "NPU 1000 MHz OPP must remain disabled"; return 1; }
+  [[ "$(fdtget -t u "$npu_merged_dtb_source" /npu@fde40000 assigned-clock-rates | awk '{print $NF}')" == "600000000" ]] || { exit_with_error "NPU initial assigned clock rate is not 600 MHz"; return 1; }
+
+  npu_vdd_path="$(fdtget -t s "$npu_base_dtb" /__symbols__ vdd_npu)"
+  npu_power_path="$(fdtget -t s "$npu_base_dtb" /__symbols__ power)"
+  fdtget "$npu_merged_dtb_source" "$npu_vdd_path" regulator-always-on >/dev/null || { exit_with_error "NPU supply regulator-always-on property is missing"; return 1; }
+  fdtget "$npu_merged_dtb_source" "$npu_power_path/power-domain@6" pm_qos >/dev/null || { exit_with_error "NPU power-domain pm_qos property is missing"; return 1; }
+
+  npu_base_dtb_sha256="$(sha256sum < "$npu_base_dtb" | awk '{print $1}')"
+  npu_validation_dtb_sha256="$(sha256sum < "$npu_merged_dtb_source" | awk '{print $1}')"
+  npu_default_dtb_sha256="$(panther_x2_npu_install_default_dtb "$npu_merged_dtb_source")" || return 1
+  [[ "$npu_default_dtb_sha256" == "$npu_validation_dtb_sha256" ]] || { exit_with_error "Default DTB SHA256 differs from validated merged DTB"; return 1; }
+
+  npu_framework_commit="$(panther_x2_npu_read_framework_commit)" || return 1
+  panther_x2_npu_load_persisted_identity || return 1
+  npu_input_identity_sha256="${PANTHER_NPU_INPUT_SHA256}"
+  npu_base_dtbo_sha256="$(sha256sum < "$npu_dts_dir/rk3566-rknpu-overlay.dtbo" | awk '{print $1}')"
+  npu_iommu_dtbo_sha256="$(sha256sum < "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dtbo" | awk '{print $1}')"
+  npu_opp_dtbo_sha256="$(sha256sum < "$npu_dts_dir/rk3566-rknpu-opp-overlay.dtbo" | awk '{print $1}')"
+
+  manifest_tmp="$(mktemp "${USERPATCHES_PATH}/panther-x2-npu/.dtb-stage-manifest.XXXXXX")" || { exit_with_error "Unable to create DTB stage manifest"; return 1; }
+  {
+    printf 'stage=pre_package_kernel_image\n'
+    printf 'npu_source_commit=%s\n' "$npu_commit"
+    printf 'system_repo_commit=%s\n' "$npu_system_repo_commit"
+    printf 'framework_commit=%s\n' "$npu_framework_commit"
+    printf 'input_identity_sha256=%s\n' "$npu_input_identity_sha256"
+    printf 'overlay_order=%s\n' "$npu_overlay_order"
+    printf 'boot_fdt_file=%s\n' "$BOOT_FDT_FILE"
+    printf 'base_dtb_sha256=%s\n' "$npu_base_dtb_sha256"
+    printf 'merged_dtb_sha256=%s\n' "$npu_validation_dtb_sha256"
+    printf 'default_dtb_sha256=%s\n' "$npu_default_dtb_sha256"
+    printf 'base_overlay_sha256=%s\n' "$npu_base_overlay_sha256"
+    printf 'iommu_overlay_sha256=%s\n' "$npu_iommu_overlay_sha256"
+    printf 'opp_overlay_sha256=%s\n' "$npu_opp_overlay_sha256"
+    printf 'base_dtbo_sha256=%s\n' "$npu_base_dtbo_sha256"
+    printf 'iommu_dtbo_sha256=%s\n' "$npu_iommu_dtbo_sha256"
+    printf 'opp_dtbo_sha256=%s\n' "$npu_opp_dtbo_sha256"
+  } > "$manifest_tmp" || { rm -f "$manifest_tmp"; exit_with_error "Unable to write DTB stage manifest"; return 1; }
+  chmod 0644 "$manifest_tmp" && mv -f "$manifest_tmp" "$npu_stage_manifest" || { rm -f "$manifest_tmp"; exit_with_error "Unable to persist DTB stage manifest"; return 1; }
+
+  display_alert "Panther X2 default DTB integrated" "${BOOT_FDT_FILE} SHA256 ${npu_default_dtb_sha256}; Base Resource -> IOMMU -> OPP" "info"
+}
+
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
   local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
