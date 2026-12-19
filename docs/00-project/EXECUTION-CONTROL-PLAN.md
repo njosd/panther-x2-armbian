@@ -1,198 +1,271 @@
 # Panther X2 NB / NC 构建与分段验证执行控制计划
 
 状态：ACTIVE  
-更新日期：2026-12-18  
-权威性：本文件是 NB / NC 工作分工、阶段顺序和本项目后续实施的唯一执行主线。其他计划、报告和 README 必须与本文件一致；冲突时以本文件为准。
+更新日期：2026-12-19  
+权威性：本文件是 NB / NC 工作分工、执行顺序和后续实施的唯一执行主线。其他计划、报告和 README 必须与本文件一致；冲突时以本文件为准。
 
 ## 1. 项目目标与职责边界
 
-### NB — Linux 6.1.y 基础软件包原生构建与验证
+### NB — Linux 6.1.y 基础软件包构建基线（CLOSED）
 
-NB 的唯一目标是完成 Panther X2 的 Linux 6.1.y 基础软件包 Armbian 原生构建与打包验证。
-
-范围：
-- 固定 Armbian Build Framework、Linux 6.1.y 源码及构建工具身份。
-- 应用 Panther X2 基础配置、DTS 和必要平台补丁。
-- 使用 Armbian 原生 Kernel 构建、Headers / Modules 构建及 Debian 软件包打包机制。
-- 验证 Kernel Image、Headers、DTB、内核模块及其 Debian 软件包。
-- 输出可复用的构建身份、ABI 材料、provenance、校验和及验证证据。
-
-NB 不负责 RKNPU 驱动集成，不承担 NC 最终交付职责。现有 `.github/workflows/build-panther-x2-nb.yml` 和 `scripts/panther-x2-nb/` 是 NB 当前实现及后续可复用的基础能力；不能因此把 NB 定义成 NC 的内部阶段或正式用户入口。
-
-### NC — 基础软件包 + NPU 驱动集成与交付
-
-NC 在 NB 已验证的基础软件包构建能力之上，完成 NPU 驱动集成和正式交付：
-- 复用 NB 已验证的 Armbian 构建环境、板级配置、源码解析、补丁管理和基础软件包构建能力。
-- 在同一套固定 Armbian 构建体系内集成 RKNPU 驱动、平台 DTS/DTBO 和必要补丁。
-- 使用与目标 Kernel 完全匹配的源码、最终配置、Module.symvers、Headers、工具链和 ABI 身份构建 RKNPU 模块。
-- 通过 Armbian 原生打包机制生成基础软件包和 NPU Debian 包；支持整体交付或分包交付。
-- 维护 Kernel、Headers、Module.symvers、RKNPU 模块、DTBO、NPU 包之间一致且可追溯的构建身份。
-- RKNN Runtime 是独立用户态组件，单独管理版本、来源、兼容性和许可，不与 RKNPU 内核驱动混为一谈。
-
-NC 不另起一套内核或系统打包体系，也不要求先由用户独立运行 NB 再运行 NC。NB 与 NC 是职责不同的构建目标：NB 建立基础软件包基线，NC 消费并扩展这套已验证能力。
-
-## 2. NC 内部 S1–S4 原生构建流水线
-
-**S1–S4 是 NC 正式构建主链路内部的底层阶段，必须由 NC 唯一正式入口编排；L1–L4 则是 NC 功能验收关卡。两组阶段属于不同维度，不可互相替代，也不得拆成两套独立 Workflow。**
-
-S1–S4 按固定 Armbian Framework 的真实 `compile_kernel()` 生命周期划分。当前依据已明确前三个阶段的边界；S4 的阶段名/精确停止点在此前讨论和当前仓库中没有找到明确的既定定义，因此以下将其记录为**按原生生命周期归纳的实施边界**，不得误称为此前已单独确认的命名：
-
-| 阶段 | NC 内部职责 | Armbian 原生生命周期 / 产物边界 | 当前证据状态 |
-|---|---|---|---|
-| **S1 — Source Prepare** | 固定 Framework、Kernel repo/commit；准备源码 Git 元数据和精确源码工作树；生成可跨 Job 恢复的源码快照 | `kernel_prepare_git`；输出精确源码身份、完整目标 commit 对象及可验证快照 | **VERIFIED**：真实 Panther 6.1.194 源码 S1，Run #50240498282 |
-| **S2 — Patch Prepare** | 从 S1 快照恢复；按 Armbian 原生顺序注入 extra sources、执行清理语义、应用 Panther/NC patch stack；导出补丁后源码快照 | `kernel_copy_extra_sources` → `kernel_maybe_clean` → `kernel_main_patching`；输出补丁后源码树及 patch/input manifest | **PENDING**：真实源码 Hook 和 patch apply 尚未运行 |
-| **S3 — Toolchain & Config** | 从 S2 补丁后快照恢复；确定工具链、架构/编译参数，执行 Armbian 内核配置；导出最终 `.config` 和配置身份 | `kernel_determine_toolchain`、`kernel_config`；输出工具链身份、最终配置及其 Hash | **PENDING**：尚无 NC S3 实际阶段产物验收 |
-| **S4 — Native Kernel Build & ABI Export** | 从 S3 已验证输入恢复，在同一 Armbian 构建树内执行原生内核/DTB/模块构建和基础内核包产出；导出与该次构建严格对应的 ABI/平台材料，供 NC-L2/L3/L4 消费 | 以固定 Framework 的 `compile_kernel()` 原生编译与打包生命周期为边界；输出 kernel release、Image、DTB、模块/Headers、最终 `.config`、`Module.symvers`、工具链及 provenance。具体 hook 停止点和打包回调顺序须在实现前按固定 Framework 源码逐项锁定 | **STATIC_REVIEWED / NOT_RUN**：固定 Framework 的连续 build/install/package 生命周期已静态核实；NC S4 实际实现、Hook 执行、ABI 导出及跨 Job Artifact 尚未验证 |
-
-### 固定 Armbian Framework 的 S4 生命周期核实（commit 3f3849bf50bfadff94d0d488eb968bdaf970dc72）
-
-本轮已只读核查该固定 Framework 的以下源码：
-- lib/functions/compilation/kernel.sh
-- lib/functions/compilation/kernel-make.sh
-- lib/functions/compilation/kernel-config.sh
-- lib/functions/compilation/kernel-debs.sh
-- lib/functions/artifacts/artifact-kernel.sh
-
-核实到的关键执行顺序：
-
-1. artifact_kernel_prepare_version() 先计算内核 artifact 身份、输入摘要和包映射；随后 artifact_kernel_build_from_sources() 调用 compile_kernel()。因此 NPU 外部输入必须在 artifact version 阶段进入版本组成，不能等到 package hook 才计算。
-2. compile_kernel() 顺序为：准备 bare Git/ORAS 源 → kernel_prepare_git → kernel_copy_extra_sources → kernel_maybe_clean → kernel_main_patching →（PATCH_ONLY / CREATE_PATCHES 可提前返回）→ kernel_determine_toolchain → kernel_config →（DTS_VALIDATE / kernel-config CLI 可提前返回）→ kernel_prepare_build_and_package。
-3. 正常构建时，kernel_prepare_build_and_package() 创建临时 kernel_dest_install_dir，调用 kernel_build()，随后紧接调用 kernel_package()，最后才 done_with_temp_dir() 清理临时安装目录。
-4. kernel_build() 在同一 kernel worktree 中执行构建目标（默认 all 加 Image 类型），再执行安装目标（install、modules_install、headers_install，以及启用时 dtbs_install）。这是内核/DTB/模块/Headers 安装材料产生的实际边界。
-5. kernel_package() 随后调用 prepare_kernel_packaging_debs()。基础 Image、DTB、Headers、libc-dev 包均在这里生成；Headers callback 从实际 kernel worktree 复制 .config，并将 Module.symvers、include、scripts 等文件纳入 headers 包。pre_package_kernel_headers 在 headers 暂存目录已建立后调用，可用于同次构建的附加包生成/处理。
-6. artifact_kernel_extra_packages 在 artifact package map 构建时登记额外包名；其文档要求对应包必须在 kernel packaging 期间通过 create_kernel_deb() 生成，并且其输入必须改变 artifact version。
-
-#### S4 的正确实现边界与限制
-
-- S4 是一个原生连续阶段：Kernel Build/Install + Kernel Debian Packaging + ABI/Provenance Export。它不能只把 make 成功当作完成；必须包含同一次构建的基础包生成和所需 ABI 材料校验。
-- 固定 Framework 没有在 kernel_build() 与 kernel_package() 之间提供现成的、可跨 Job 截断并自动保留 kernel_dest_install_dir 的阶段接口。临时安装目录会在打包后清理。因此 NC 不得把 build/install 和 package 拆成两个独立 Job，却只传 kernel worktree；若要跨 Job 分割，必须先设计并验证对临时安装树、打包输入及 provenance 的完整持久化契约。
-- 当前更稳妥的 NC 设计是：S4 在单个构建 Job 内连续完成原生 build/install/package；在受控的 Armbian hook / package callback 中导出附加 ABI manifest，并在阶段结束前验证/归档必要文件。跨 Job 复用以 S4 最终 Artifact 为边界，而不是复用 Runner 临时目录。
-- S4 最终至少应验证并导出：kernel release/version、Framework commit、Kernel commit、最终 .config、Module.symvers、Headers 包（或等价完整构建头文件材料）、Image、DTB、模块包、工具链身份、Armbian artifact version、各包 SHA-256 和 Stage Manifest。对外提供的 Module.symvers 必须来自本次 kernel worktree，且与 headers / release 一致。
-- Headers package callback 的 pre_package_kernel_headers 发生在 headers 暂存目录准备期间，适合构建/登记依赖同次内核构建树的 NPU 附加包；但它本身不替代 artifact 输入哈希，也不代表 NPU 包已经通过完整生命周期验收。
-- PATCH_ONLY、CREATE_PATCHES、DTS_VALIDATE、kernel-config 是 Framework 自身的提前返回模式，不应直接等同 NC 的 S1–S4 阶段 API。NC 阶段截断必须由自己的编排/产物契约实现，并保持与 Armbian 生命周期兼容。
-- 状态：STATIC_REVIEWED。 本轮仅完成固定 Framework 源码审查；没有运行 NC S4、没有构建内核/DEB，也没有验证 hook 实际执行或 Artifact 导出。
-
-### S1–S4 的阶段契约
-
-- 每阶段均有独立的输入身份、父阶段产物 ID、输出 Hash、Artifact ID、Producer Run/Attempt、日志和 Stage Manifest。
-- S2/S3/S4 必须从对应的前一阶段不可变快照恢复；不得依赖 Runner 残留工作目录。
-- 真实 S1/S2 已通过的源码快照不得因 NC 编排而重跑；后续只补做 S2 的 patch 后快照，以及 S3/S4 尚缺的实际阶段。
-- 阶段可独立执行/截断；只有输入 Hash、Framework/Kernel commit、工具链和产物校验均匹配时才允许复用。
-- 输入变化只使受影响阶段及其下游失效；失败阶段不得污染或覆盖已验证的上游快照。
-- 不得通过调用完整 `compile_kernel()` 后提前忽略结果来伪装 S1/S2/S3 的阶段执行；每个停止点必须对应真实生命周期边界和真实产物。
-- S4 的内核/DTB/基础包必须来自同一次 Armbian 原生构建；RKNPU 模块和 NPU Debian 包不得使用另一轮同版本内核、外部 headers 或不匹配的 `Module.symvers`。
-
-**关系说明：** S1–S4 负责把输入变成可复用、身份完整的原生构建产物；NC-L1–L4 负责验证 NPU 输入、模块 ABI、Panther 平台集成和 NPU 包交付。L1 可审查 S1/S2 的输入身份，L2 消费 S4 ABI 材料，L3 消费 S2/S4 的源码与 DTB 材料，L4 消费 S4 基础产物及 L2/L3 已验收的 NPU 产物。它们不是 S1→L1、S2→L2 的一一映射。
-
-## 2. L1–L4 分段验证模型
-
-L1–L4 是 NC 构建流程中的验证关卡，不是四套独立 Workflow，也不是每一层都重新执行完整构建。核心目的是阶段产物可复用、失败后从受影响阶段恢复，避免重复源码准备、内核编译和打包。
-
-- **L1 — 源码与静态审查：** 锁定并审查驱动源码、补丁、DTS/DTBO、构建脚本、输入清单及依赖关系。
-- **L2 — 目标内核驱动编译：** 使用目标 Kernel 精确匹配的构建树、配置、Module.symvers、Headers 和工具链，完成 RKNPU 外部模块编译及 modpost，并核对 ELF、架构、vermagic。
-- **L3 — Panther X2 平台集成：** 在同一构建身份下验证 Panther DTS/DTBO、有序叠加、资源关系、IOMMU、时钟、电源、OPP/Devfreq 和 Extension 接入。
-- **L4 — Armbian 原生软件包与交付：** 使用 Armbian 原生打包机制生成并检查 Kernel / Headers / Modules / NPU Debian 包，验证依赖、文件清单、安装脚本及适用的升级/卸载/回退行为，并完成 separate / bundle 交付组织。
-
-各阶段必须保存：
-- 精确输入身份及输入 Hash；
-- 可复用的阶段输出及输出 Hash；
-- Framework / Kernel / Driver commit、配置、工具链和 ABI 身份；
-- 日志、验证报告和产物索引；
-- 阶段状态及失败边界。
-
-### 阶段复用与失效规则
-
-1. 后一阶段消费前一阶段已验证的产物，不重新构建未变化的输入。
-2. 输入 Hash、构建身份和工具链均未变化且产物可复核时，允许复用已有阶段结果。
-3. 某输入变化时，只使依赖该输入的阶段及其下游失效；不得无差别清空全部成果。
-4. 每个阶段支持独立执行和受控截断；各阶段仍属于同一套 NC 构建实现，不拆成四套长期平行 Workflow。
-5. 缓存键必须覆盖所有影响产物正确性的输入；缓存命中必须能证明产物与本次输入身份一致。
-6. 任何阶段失败，只修复失败阶段及其受影响下游；不重复已通过且输入未变化的上游工作。
-
-## 3. 当前阶段与执行顺序
-
-### 阶段 NB — 基础软件包构建基线（CLOSED / VERIFIED）
-
-NB 已结项，不再列为当前待办阶段。NB #44 / Linux 6.1.194 已完成 Armbian 原生构建与打包，并完成 TF 启动、写入 eMMC、拔除 TF 后独立从 eMMC 启动及基础系统/有线网络实机验收。该结果构成 NC 后续工作的已验证基础系统基线。
+NB 已完成其限定目标：使用 Armbian 原生流程构建和打包 Panther X2 Linux 6.1.194 基础软件包，并完成 TF 启动、写入 eMMC、拔除 TF 后独立启动及基础系统/有线网络实机验收。
 
 结项依据：
 - Actions Run `49060568694`，Job `150911372149`；Etcher Artifact `16656182204`，Audit Artifact `16656685525`，DEB Artifact `16656840085`。
 - Framework `3f3849bf50bfadff94d0d488eb968bdaf970dc72`；Kernel `617de09a01778f2dd32faab2a3dc2630bded7eeb`；release `6.1.194-legacy-rockchip64`。
 - 镜像 SHA256：`37ad5ed4d24784a01678193fee3072b20e612a5e60f3a94fb1310810e7fa742a`。
-- 已在 eMMC 独立启动，确认 Panther X2/RK3566、约 4 GiB RAM、ext4 根分区、eth0 IPv4/默认路由及网关连通；详细记录见 `docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md`。
+- 实机记录：`docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md`。
 
-NB 的结项不代表 NC 的 RKNPU 集成、NPU Debian 包、RKNN Runtime 或设备端推理已完成；这些属于 NC 或后续独立验证范围。除非出现明确的新输入变更或可复核的新失败证据，不重开 NB、不重复构建或实机基础验收。
+NB #44 是已验证的历史能力与证据样本，不是 NC 的永久父 Artifact，不是 NC 的前置执行步骤。NC 不要求用户先运行 NB，也不继承 NB 的 Kernel 版本、源码快照、Artifact ID 或构建产物。除非出现明确的新输入变更或可复核的新失败证据，不重开 NB、不重复其构建和实机验收。
 
-### NC 内部构建流水线 S1–S4 与验收关卡 L1–L4 的执行关系
+### NC — 独立、长期演进的 Armbian 原生构建与 NPU 集成交付
 
-NC 正式入口必须先按所选阶段驱动 S1–S4 原生构建流水线，再由 L1–L4 对对应产物执行验收。S1/S2 已有真实源码 S1/S2 证据可复用；但 S2 的实际 patch apply、S3、S4 均未完成，因此当前不得把 NC-L1 简化为独立静态审查 Workflow，也不得跳过底层流水线设计。
+NC 从本次指定的 Kernel / Armbian Framework 源码输入开始，独立完成源码解析、Armbian 原生补丁生命周期、配置、Kernel 构建、NPU 集成、Debian packaging、RootFS / 最终镜像构建和 TF 可烧录交付。
 
-在 NC 实现中，L1 输入审查应锁定 S1/S2 所消费的源码、补丁、DTS/DTBO、Extension、包控制文件、工具链和 Hash；L2 必须消费 S4 导出的同次构建 ABI 材料；L3 使用同次源码/DTB 构建身份；L4 使用同次 Armbian 原生基础产物并生成 NPU Debian 包。阶段选择、截断、Artifact 复用和失效规则由一个 NC 入口统一控制。
+NC 的目标不是复制 NB Workflow，也不是把 NB 产物当作固定基础。NB 仅提供历史验证证据和可借鉴的实现经验。NC 自身必须能从指定源码身份建立完整、可追溯的构建结果。
 
-### 阶段 NC-L1 — NPU 集成输入审查
+NC 需要管理：
+- Kernel、Framework、板级配置、补丁、Extension、工具链和构建参数的精确身份。
+- RKNPU 驱动、平台 DTS/DTBO、IOMMU/资源配置、NPU Debian 包之间的一致性。
+- RKNN Runtime 作为独立用户态组件的版本、来源、架构、依赖、兼容性及许可；不得与 RKNPU 内核驱动混为一谈。
+- Kernel、Headers、Module.symvers、DTB、模块、NPU 包和最终镜像之间的 provenance、Hash 与依赖关系。
+- 安全的缓存、跨 Run / Runner 产物持久化、恢复、失效和最终交付。
 
-锁定 NC 使用的 RKNPU 源码 pin、补丁 series、三层 DTBO 输入及顺序、Extension、包控制文件、工具链和 hash 清单。区分平台生产 pin 与驱动 PR 候选 commit，不得混用。
+**最高设计原则：安全、正确、可重复构建和最终镜像可用性优先；在此前提成立后，尽可能保存、校验和复用产物。不得为了阶段独立、缓存命中率或减少编译时间，强行拆开 Armbian 原生流程。**
 
-### 阶段 NC-L2 — RKNPU 目标内核编译
+## 2. NC 原生构建与验证模型
 
-消费 NB 对应构建身份的可复用 Kernel / Headers / Module.symvers 等材料，编译 RKNPU 模块并执行 modpost、ELF 和 vermagic 检查。不得仅凭相同 Kernel 版本号认定 ABI 匹配。
+S1–S4 是 Kernel 构建相关的逻辑研究维度；L1–L4 是 NPU 输入、ABI、平台集成和软件包验收维度；R1–R4 是 RootFS、包集成、镜像生成和发布维度。三组维度不是 S1→S4→L1→L4→R1→R4 的固定串行 Job 清单，也不预设每个编号都对应独立 Workflow Job、Artifact 或可截断点。
 
-### 阶段 NC-L3 — Panther X2 平台集成
+阶段名称用于组织依赖、证据和状态。**真正的执行边界必须由固定版本 Armbian Framework 的原生能力、生命周期依赖和实测结果决定。** 若多个逻辑阶段只能在同一原生生命周期中安全完成，就必须保持在同一个 Job / 构建上下文中。
 
-消费 L1/L2 已验证输入，验证平台 DTS/DTBO 顺序和结构、资源关系及 Extension 集成。对输入未变化且证据可复核的既有结果可引用，不重复编译。
+### 2.1 Kernel 逻辑维度 S1–S4
 
-### 阶段 NC-L4 — Armbian 原生包与交付
+| 维度 | 研究职责 | 当前判断 |
+|---|---|---|
+| S1 — Source | 固定 Framework、Kernel repo/ref/commit；验证 Git 对象闭包、源码输入和来源身份 | 已有真实源码快照及跨 Runner 恢复研究证据；可复用已验证证据，不因此规定今后每次都必须单独运行 S1 Job |
+| S2 — Patch | 按 Armbian 原生顺序处理 extra sources、clean 语义和补丁生命周期；记录补丁后源码身份 | 离线 fail-closed 契约仍是当前唯一具体执行项；完整原生 patch-only 离线执行和导出尚未验证 |
+| S3 — Configure | 建立工具链、架构参数、最终 Kernel 配置及配置身份 | 逻辑研究维度；是否可独立恢复取决于 Framework 初始化、Extension 聚合及源码上下文 |
+| S4 — Native Build & Package | 在 Armbian 原生生命周期内完成 Kernel build/install、Kernel DEB packaging，并导出可证明匹配的 ABI / provenance 材料 | 固定 Framework 静态审查已确认 build/install/package 连续依赖；NC 实际构建和 ABI 导出尚未运行 |
 
-通过 Armbian 原生包机制生成匹配的 NPU Debian 包及基础包交付物；完成包内容、依赖、安装脚本和适用生命周期检查。支持：
-- 分包：基础软件包/系统产物与 NPU 包分别发布；
-- 整体：将已验证的独立产物封装为一个交付单元，内部仍保持可独立识别和维护。
+S1–S4 之间只有在以下条件全部满足时才允许形成跨 Job 复用边界：
+1. Framework 原生流程存在可重复建立的入口或稳定的生命周期边界；
+2. 阶段输入、输出和隐藏依赖均可明确枚举；
+3. 产物完整性、来源、Hash、工具链、ABI 和配置身份可验证；
+4. 恢复后能重建必要的 Armbian 全局变量、Extension Hook 和工作上下文；
+5. 不会跳过原生必要步骤，也不会把临时目录或 Runner 残留误当作正式产物。
 
-整体封装不得重新构建内核、模块或 Debian 包。
+任一条件不成立，就在同一次原生生命周期内完成相关工作，不跨 Job 拆分。
 
-### 阶段 H — 实机验收
+### 2.2 NPU 逻辑维度 L1–L4
 
-仅在 NB / NC 所需软件层验证完成后制定单独实机计划。刷写、安装、模块加载、Overlay 应用、启动配置变更和服务变更均需另行明确授权。CI 成功不构成设备操作授权。
+- **L1 — Inputs & Static Review：** 固定 RKNPU 源码 pin、补丁、DTS/DTBO、Extension、包控制文件、Runtime 来源及 Hash；区分生产 pin 与 PR 候选。
+- **L2 — Kernel Module：** 在目标 Kernel 的真实构建上下文中构建模块，执行 modpost、ELF、架构、vermagic 和 ABI 检查。是否可在独立 Job 使用 Headers DEB，必须先证明该 DEB 所含材料足够且与本次构建严格匹配；不得预设必须另建 Build Context Artifact。
+- **L3 — Platform Integration：** 验证 Panther DTS/DTBO 顺序、资源关系、IOMMU、时钟、电源、OPP/Devfreq 及 Extension 集成。
+- **L4 — Native Package：** 通过 Armbian 原生打包和 Artifact 映射机制生成、检查 NPU Debian 包及其依赖关系；Runtime 作为独立用户态组件管理。
 
-## 4. 当前实现与证据边界
+L1–L4 是验收维度，不是四个必须独立调度的 Job。若 L2 的模块编译自然依赖 S4 的同次 Kernel worktree / Module.symvers，则应优先在原生生命周期可用的 Hook 中完成；只有确认存在完整、稳定且可校验的恢复材料，才允许跨 Job。
 
-- NB 当前实现：`.github/workflows/build-panther-x2-nb.yml` 及 `scripts/panther-x2-nb/`。其定位为基础构建实现，不是 NC 正式入口。
-- 固定 Armbian Framework：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
-- 已有真实 Kernel 源码 S1/S2 跨 Runner 验证、Armbian Hook 生命周期静态审查、Patch 输入闭包和 Artifact Hash 研究：按原报告复用，不重跑相同输入的研究。
-- 已有 NB #44 / Linux 6.1.194 模块、三层 DTBO 和 base DTB 组合证据，以及 NPU package callback harness 证据；这些不等于 NC 正式 Armbian 全流程、最终 NPU deb 和交付闭环通过。
+### 2.3 RootFS / Image 逻辑维度 R1–R4
+
+- **R1 — RootFS Artifact：** 使用 Armbian 原生 RootFS Artifact 和缓存机制。
+- **R2 — Package Integration：** 将 Kernel、U-Boot、BSP、NPU 等已验证软件包纳入 Armbian 原生镜像包映射和安装流程。
+- **R3 — Native Image Build：** 保留原生 chroot 定制、分区、启动文件、最终 initramfs、U-Boot 写入和镜像生成。
+- **R4 — Release：** 对原生生成的镜像执行压缩、校验和、Manifest、版本与 TF 烧录交付组织。
+
+R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际边界仍需依赖关系审查。最终镜像必须由 Armbian 原生 Image Build 生成，禁止用自制脚本拼装 RootFS、boot 分区和镜像来替代原生流程。
+
+## 3. Armbian 原生复用能力清单（固定 Framework）
+
+固定审查版本：`armbian/build` commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`。以下为源码静态审查结论，不代表 NC 已完成实际构建验证。
+
+### 3.1 可直接借用的原生 Artifact / Cache 机制
+
+| 原生能力 | 源码位置 | 已确认能力 | 对 NC 的使用原则 |
+|---|---|---|---|
+| Artifact 身份与版本 | `lib/functions/artifacts/artifacts-obtain.sh`、各 Artifact adapter | 计算 Artifact 版本和版本原因，生成本地文件及 OCI 坐标 | 优先沿用，不另造平行缓存系统 |
+| 本地 / 远程缓存 | `lib/functions/artifacts/artifacts-obtain.sh` | 检查本地、远程缓存；命中后恢复；未命中才调用原生 build function | 复用前必须确认输入身份完整且 Artifact 内容可校验 |
+| Kernel Artifact | `lib/functions/artifacts/artifact-kernel.sh` | `deb-tar` 形式保存由 package map 登记的 DEB 集合；版本身份覆盖源码 commit、驱动补丁、Kernel patches、配置、配置 Hook、关键构建变量、相关 Framework Bash 文件及指定 Extension Hook | 可直接复用匹配的 Kernel DEB 集合；不得把它误称为完整 Kbuild worktree / Build Context |
+| RootFS Artifact | `lib/functions/artifacts/artifact-rootfs.sh`、`lib/functions/rootfs/create-cache.sh` | `tar.zst` RootFS Artifact；由配置、包集合及相关输入计算 cache identity；可恢复到镜像构建工作区 | 优先使用原生 RootFS 缓存，不另建重复 RootFS 快照流程 |
+| U-Boot / 其他 Artifact | 对应原生 Artifact adapter | 由各自 adapter 定义版本、包映射和缓存边界 | 逐项审查后借用；不推定所有 Artifact 输入覆盖范围相同 |
+| Image Build | `lib/functions/main/rootfs-image.sh`、`lib/functions/image/rootfs-to-image.sh` | 原生安装包、chroot 定制、分区、initramfs、U-Boot 写入、镜像生成、fingerprint、压缩及输出 | 最终镜像必须保留完整原生流程；失败时恢复上游 Artifact 后重跑必要的原生 Image Build |
+
+注意事项：
+- Kernel Artifact 的版本字符串并不自动证明所有外部 NPU 输入都已被覆盖。新增 NPU 输入必须进入适当的 Artifact 版本组成；若无法证明输入参与身份计算，不得复用旧缓存。
+- Armbian 的 Artifact 命中逻辑依赖计算出的 Artifact identity 和缓存文件。NC 还应对恢复后的关键文件、DEB 清单、SHA-256、Manifest 和 ABI 关系做自身验收；不能把“缓存命中”直接等同“产物正确”。
+- RootFS Artifact 版本包含按月变化的版本部分；其语义是 Armbian 原生 RootFS 缓存，不应误当作 NC 所有输入都已按内容寻址的通用不可变 Artifact。
+
+### 3.2 Kernel Build / Package 的原生连续边界
+
+固定 Framework 静态审查文件：
+- `lib/functions/compilation/kernel.sh`
+- `lib/functions/compilation/kernel-make.sh`
+- `lib/functions/compilation/kernel-config.sh`
+- `lib/functions/compilation/kernel-debs.sh`
+- `lib/functions/artifacts/artifact-kernel.sh`
+
+已确认：
+1. Kernel Artifact 先计算版本身份和 package map，再进入 `compile_kernel()`。
+2. 正常流程依次执行源码准备、extra sources、clean 语义、原生 patch、toolchain、Kernel config，再进入 build/package。
+3. `kernel_prepare_build_and_package()` 创建临时安装目录，连续执行 `kernel_build()` 和 `kernel_package()`，之后清理临时安装目录。
+4. `kernel_build()` 执行构建目标及 install、modules_install、headers_install、启用时的 dtbs_install。
+5. `kernel_package()` 随后调用 `prepare_kernel_packaging_debs()` 生成 Image、DTB、Headers、libc-dev 等包。
+6. Headers 包回调从本次 Kernel worktree 收集 `.config`、`Module.symvers`、include、scripts 等材料；具体内容以该固定 Framework 的打包实现为准。
+7. `artifact_kernel_extra_packages` 可向 Kernel Artifact package map 登记额外 DEB；对应包必须在 Kernel packaging 生命周期内生成，并确保其输入参与 Artifact version identity。
+
+因此：
+- 当前没有证据支持把 `kernel_build/install` 和 `kernel_package` 直接拆成两个跨 Runner Job，只传 Kernel worktree 就继续打包。
+- 优先在同一原生生命周期内完成 build/install/package，并在正确的原生 Hook / callback 中生成依赖该 worktree 的 NPU 附加包或导出材料。
+- 若确实需要跨 Runner 构建 NPU 模块，先验证 Headers DEB 是否足够；若不够，再评估最小、完整、可验证的额外 Build Context。Build Context Artifact 目前是待研究选项，不是 Armbian 已有的通用 Artifact，也不是预设必须新增的组件。
+- 不得仅凭 Kernel 版本号、release 字符串或单个 `Module.symvers` 文件判断 ABI 兼容。
+
+### 3.3 NPU 包接入原生流程的原则
+
+原生 `artifact_kernel_extra_packages` / `create_kernel_deb()` / package callback 是优先审查的接入点。设计时必须同时解决：
+- NPU 驱动、补丁、DTBO、包脚本、Runtime（若作为独立包）及其依赖输入身份；
+- NPU 包版本如何进入 Kernel Artifact 或独立 Artifact 的版本身份；
+- package map 如何把包正式交给 Armbian 镜像包安装流程；
+- 镜像内实际安装的包版本如何与 Artifact manifest 对应；
+- 分包交付和整体 bundle 如何保持内部包身份、依赖和 Hash 不变。
+
+不能只把 NPU DEB 上传成一个孤立 Artifact，却没有接入镜像的 package mapping；也不能只在 Hook 中生成 DEB，却未让对应输入改变 Artifact version。
+
+### 3.4 RootFS 与最终 Image 的边界
+
+- RootFS Artifact 可独立命中、下载和恢复。
+- 镜像构建在恢复 RootFS 后继续安装 Kernel/U-Boot 等包，执行发行版和板级定制、用户 Hook、APT 清理等操作。
+- Image 阶段还会处理分区、根文件系统与 boot 文件复制、最终 initramfs、U-Boot 写入、卸载、镜像文件生成、post-build Hook、fingerprint、压缩及输出。
+- 最终 Image 失败时，若 Kernel/U-Boot/RootFS/NPU Artifact 身份及完整性均通过，可复用这些上游产物并重跑原生 Image Build；不应因此重编未变化的 Kernel。
+- 不能把 RootFS tarball 直接改名或拼装为 TF 镜像。
+
+## 4. NC 缓存、产物与失败恢复契约
+
+### 4.1 产物分级
+
+每个持久化产物都必须记录：
+- Producer Workflow / Run / Job / Attempt；
+- Framework commit、Kernel repo/ref/commit、相关源代码与补丁身份；
+- 目标板、架构、配置、工具链和相关环境身份；
+- 父 Artifact / 输入清单及 Hash；
+- 输出文件清单、大小、SHA-256；
+- ABI / package / runtime 依赖关系（适用时）；
+- 验证报告、日志索引、Manifest schema/version；
+- 产物是否允许跨 Runner 恢复，以及恢复后必须执行的校验。
+
+产物分为：
+1. **Armbian 原生 Artifact：** 优先使用 Framework 自身的版本、缓存、打包和恢复机制。
+2. **原生生命周期内临时材料：** 只在同一次构建上下文内消费，不冒充可跨 Job Artifact。
+3. **经证明需要的 NC 附加 Artifact：** 仅在原生机制无法满足、且材料完整性和恢复行为可验证时新增。
+4. **最终交付 Artifact：** 原生镜像及其校验、Manifest、软件包索引和 TF 烧录包。
+
+### 4.2 允许复用的必要条件
+
+只有同时满足以下条件才允许复用：
+- 来源可信，Producer 与输入身份可追溯；
+- 所有影响正确性的输入均进入 identity / manifest；
+- 产物 Hash、文件清单和格式完整性校验通过；
+- Framework / Kernel / ABI / 架构 / 工具链 / 配置兼容；
+- 恢复后的上下文满足消费者的真实需求；
+- 没有缺失、过期、部分上传或无法解释的状态。
+
+任何身份不确定、Manifest 缺失、Hash 不匹配、ABI 不匹配、工具链未知或输入闭包不完整，均 fail-closed：拒绝复用，按 Armbian 原生流程重建受影响产物。
+
+### 4.3 失败恢复原则
+
+- 优先复用已验证且输入未变化的上游 Artifact。
+- 只在安全边界内缩小重跑范围；不承诺任何失败都只重跑一个小阶段。
+- 原生连续生命周期中的失败，按其真实生命周期重跑；不得为了局部恢复而跳过原生必要初始化、Hook、package mapping 或清理逻辑。
+- RootFS / Image 失败时，尽量恢复已验证的 Kernel、U-Boot、NPU 和 RootFS Artifact，再执行所需原生下游流程。
+- 失败阶段不得覆盖、污染或静默改写已验证的上游 Artifact。
+- Artifact 失效规则按依赖关系和身份变化计算，不得无差别清空所有缓存。
+
+## 5. 唯一 NC Workflow 与实施路线
+
+### 5.1 正式入口
+
+NC 唯一正式入口规划为 `.github/workflows/build-panther-x2-nc.yml`。当前尚无该正式入口已存在并完成验收的证据。
+
+该入口统一负责：
+- 解析本次请求的目标 Kernel / Framework / Board / NPU 输入；
+- 建立可审计的构建身份和依赖图；
+- 调用 Armbian 原生 Artifact / CLI / Image Build 机制；
+- 在原生边界允许时恢复已验证 Artifact；
+- 决定是否可以安全跳过已完成工作；
+- 记录 Manifest、Hash、验证结果和失败边界；
+- 生成最终 TF 可烧录镜像和交付索引。
+
+唯一入口不意味着所有操作必须放在同一个 Job；也不意味着每个逻辑维度必须拆成 Job。Job 划分只由原生生命周期边界、Runner 资源和可验证的 Artifact 契约决定。不得建立多个平行的正式 NC Workflow 互相串联。
+
+### 5.2 实施顺序
+
+1. **完成原生复用能力清单：** 继续逐项核实 Artifact identity、缓存校验、Kernel / RootFS / U-Boot 产物内容、Headers/Modules/DTB/Module.symvers 可用材料、Extension 生命周期和镜像包映射。
+2. **落实当前 S2 离线契约：** 在 `OFFLINE_WORK=yes` 下验证完整 Armbian CLI / patch-only 路径；固定 Makefile version 输入；验证 S1 bare-tree marker、精确 commit 和对象闭包；缺失时 STOP；验证原生 patch commits、补丁后快照和跨 Runner 恢复。
+3. **确认 NPU 集成点：** 证明 Headers DEB 是否足够；确认模块构建放在原生生命周期内还是可安全跨 Job；核实 NPU DEB 与 Runtime 包的 Artifact identity 和 image package mapping。
+4. **确认 RootFS / Image 路线：** 沿用原生 RootFS Artifact 和最终 Image Build；确定包集合变化如何使镜像下游失效。
+5. **形成唯一 Workflow 设计：** 只有前述依赖和边界清楚后，才确定 Job、Artifact、恢复点、缓存键和失效规则。
+6. **实施与验证：** 按用户授权逐项修改；先静态检查和小范围验证，再执行真实构建。最终镜像必须来自 Armbian 原生 Image Build。
+
+S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC 不继承 NB #44 的 Kernel 产物作为永久父 Artifact。195 仅作为历史方法研究样本；不得把其 Kernel、源码快照或 Artifact 设为 NC 输入。196 不安排专门打包。
+
+## 6. 当前状态与唯一执行任务
+
+### 已完成 / 可引用
+
+- NB #44 / Linux 6.1.194 基础软件包、TF/eMMC 启动和基础网络验收：CLOSED / VERIFIED。
+- 固定 Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
+- Armbian Kernel / RootFS Artifact、Kernel packaging、RootFS restore 和最终 Image Build 的相关源码：STATIC_REVIEWED。
+- 真实 Kernel 源码 S1 / 对象闭包和部分跨 Runner 恢复研究：按已有报告复用，不重跑相同输入。
 - NPU 生产源码 pin：`8be8d4ad3885b0480a5aae4619392fff89230698`。
-- PR #3 候选 HEAD `c8209d42f7d35ffda13980ac871acce70d01db3c` 属于驱动 PR 审查候选，不得自动替代生产 pin。
-- 现有独立 PR #3 L2 Workflow 及其运行记录仅为历史/辅助验证材料，不是 NC-L2 的最终生产实现，也不应成为当前唯一执行主线。
-- NPU 开启路径当前仍有 fail-closed 保护；不得宣称 NC NPU-enabled Armbian 构建或完整交付已通过。
-- RKNN Runtime、BL31/SCMI 固件和设备端推理能力分别管理；不得推断它们已随 NPU 驱动包交付或验证。
+- PR #3 候选 HEAD：`c8209d42f7d35ffda13980ac871acce70d01db3c`，仅为审查候选，不得自动替代生产 pin。
+- NB #44 / Linux 6.1.194 的模块、三层 DTBO/base DTB 组合和 NPU package callback harness 有历史证据，但不等于 NC 原生全流程或最终交付通过。
 
-## 5. 当前唯一执行任务
+### 未完成 / 不得宣称通过
 
-当前阶段：**NC 内部 S1–S4 / L1–L4 统一流水线架构收敛（不触发构建）。**
+- S2 在 `OFFLINE_WORK=yes` 下的完整 CLI / patch-only 离线行为、patch commits 导出、补丁后快照及跨 Runner 恢复。
+- S3/S4 的 NC 实际原生构建和产物验收。
+- NPU 模块与目标 NC Kernel ABI 的正式验证。
+- NPU Debian 包进入 Armbian 原生 Artifact 和镜像包映射的完整闭环。
+- RKNN Runtime 的正式打包、依赖、许可和兼容性验收。
+- RootFS / 最终镜像 NC 完整构建及 TF 交付验证。
 
-NB #44 / Linux 6.1.194 基础软件包原生构建、打包和 eMMC 实机基础验收已结项（CLOSED / VERIFIED），不再安排 NB 审计、补验或重建。
+### 当前唯一具体执行任务：S2 离线 fail-closed 前置契约
 
-当前唯一任务：依据研究报告第 16 节，落实 NC S2 的离线 fail-closed 前置契约。固定 Framework 的 CLI identity resolver 在 `KERNELBRANCH=commit:<sha>` 时可不查 Git remote，但默认仍会 HTTP 获取 Makefile；因此必须使用 `KERNEL_SKIP_MAKEFILE_VERSION=yes` 并在 manifest 固定 6.1.194/6.1。worktree checkout 必须设置 `OFFLINE_WORK=yes`，并在 CLI 前验证 S1 bare-tree marker、精确 commit 和对象闭包，缺失即 STOP，防止 Framework fetch/ORAS 网络回退。`kernel-patches-to-git` 仍是 S2 原生 patch-only 候选；完整 CLI（含 host bootstrap）离线行为、patch commits 导出及跨 Runner 恢复仍 NOT_RUN。S1 不重跑；NC 单一入口统一路由 S1–S4/L1–L4；不触发 Actions，生产 NPU guard 保持 fail-closed。
+固定研究输入：
+- Kernel version：`6.1.194`
+- Kernel source commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
+- Armbian Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`
+- S1 Artifact ID：`17200858421`
+- `OFFLINE_WORK=yes`
+- `KERNEL_SKIP_MAKEFILE_VERSION=yes`
 
-本轮文档统一涉及的权威文件包括：本执行计划、NC 输出模型、CI 验证标准、项目 C 架构、NPU 包状态、PR #3 辅助验证说明、仓库协同说明、项目 README/索引及历史实现快照。后续新文档必须引用本计划，不再复制一套优先级。
+必须完成：
+1. 验证 S1 bare-tree marker、精确 commit 和完整 Git object closure。
+2. 利用已验证的 S1 Makefile 证据，避免 Framework CLI identity resolver 默认 HTTP 获取 Kernel Makefile；在 manifest 固定版本身份。
+3. 在 `OFFLINE_WORK=yes` 下运行 Armbian 原生 CLI；不得通过改为 `OFFLINE_WORK=no` 绕过离线契约。
+4. 禁止 Armbian Git / ORAS 网络回退；对象缺失或身份不匹配必须立即失败。
+5. 保留 Armbian 原生 `kernel-patches-to-git` 补丁生命周期。
+6. 输出补丁 commits、补丁后源码快照、tree identity 和 Manifest。
+7. 不推送远端 Git，不修改 S1 父 Artifact。
 
-## 6. 执行纪律
+此前通过将 `OFFLINE_WORK=no` 并替换网络函数进行的恢复/checkout 研究，不等同正式 S2 契约完成。完整 CLI（含 host bootstrap）的离线行为、patch commits 导出及跨 Runner 恢复仍为 NOT_RUN / PENDING。
 
-- 每轮先读取本文件和当前阶段记录，只推进当前唯一任务。
-- 不擅自增加前置条件、改变路线、跳阶段或扩大范围。
+本轮不得启动第二次完整构建；不得取消、重启或干扰仍运行的 195 Run；195 完成后只读盘点产物。不得操作 Panther 实机，不安装软件，不修改系统、内核、驱动或网络服务。生产 NPU guard 保持 fail-closed。
+
+## 7. 执行纪律
+
+- 每轮先读取本文件和当前阶段记录，优先复用已有可复核证据。
+- 不重复输入未变化且已有可复核结果的测试。
+- 不擅自触发 Actions、运行编译、合并 PR 或执行实机操作；需要执行时先确认当前授权范围。
+- 仓库修改应限于本轮明确目标；修改后逐文件回读并核对 commit、blob SHA 和实际内容。
+- 不把静态审查写成实际验证，不把缓存命中写成产物正确，不把历史 Harness 结果写成正式全流程通过。
 - 新发现的问题先归类记录，不自动变成新主线。
-- 只读审查可在任务范围内执行；仓库修改前说明文件与目的，修改后逐文件回读。
-- 不擅自触发 Actions、运行编译、合并 PR 或执行实机操作。
-- 不重复输入未变化且已有可复核证据的测试。
-- 有实质结果及时同步仓库；状态、证据、Hash 和提交记录保持一致。
-- 任何计划调整先说明原因、影响和最小方案，等待用户决定。
-- 用户说“继续”表示继续当前阶段下一项任务，不代表授权跳阶段或扩大范围。
+- 阶段拆分、跨 Runner 恢复和额外 Artifact 都必须有原生生命周期与安全性证据；不得以缩短时间为理由降低正确性要求。
+- 每轮结束汇报：当前阶段、本轮完成、验证状态、仓库提交 SHA 与回读结果、阻塞、唯一下一步。
 
-每轮结束固定汇报：当前阶段、本轮完成、验证状态、仓库提交 SHA 与回读结果、阻塞、唯一下一步。
-
-## 7. 状态术语
+## 8. 状态术语
 
 - **VERIFIED**：有精确输入对应的可复核实际结果。
-- **STATIC_REVIEWED**：静态审查确认，不代表实际构建或运行。
+- **STATIC_REVIEWED**：源码或配置静态审查确认，不代表实际构建或运行。
 - **FAILED**：实际验证失败，标明失败阶段及原因。
 - **PENDING**：尚待执行或补充证据。
 - **NOT_RUN**：本轮或本阶段未执行。
