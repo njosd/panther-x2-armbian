@@ -498,3 +498,14 @@ PR #22 head `a97d24492f96c85831be2c85acf04fc1108da5ed` 的 NC 静态验证与恢
 ### 9.7 Cache-key contract static assertions (2026-12-19)
 
 在既有 NC static validation 中新增缓存身份断言：必须存在 per-Run key、identity-only `restore-keys`、Kernel config SHA256、DTS blob 和完整输入 bundle Hash。中间一次测试断言因 GitHub 表达式在 Runner 中展开方式不同而失败；已移除脆弱的字符串后缀比较，保留稳定的字段存在性检查。修复后 Run `50498803241` 全部 8 个步骤 SUCCESS，包含 cache-key contract、恢复回归和 YAML parse。此前 Run `50498570582`、`50498614708`、`50498731025` 是该断言迭代期间的失败实验，不作为最终验收依据。
+
+
+### 9.8 Real GitHub Artifact ZIP round-trip (2026-12-19)
+
+Run `50498890688` — NC native pipeline static validation: **SUCCESS**。新增合成 Kernel Artifact fixture，在真实 GitHub Actions 中依次执行 `upload-artifact@v4`、`download-artifact@v4`（显式传入 `run-id` 和 `GITHUB_TOKEN`），再调用正式恢复 helper。结果确认：
+
+- Artifact ZIP 保留了 `armbian-build/output/packages-hashed/` 与 `nc-recovery/identity/` 的预期相对目录结构。
+- 恢复 helper 在解包后的真实 Artifact 目录中通过完整身份与 SHA256 清单校验。
+- 合成 DEB 成功恢复，逐字节比较一致。
+
+这是 GitHub Artifact 的真实上传/下载/ZIP 布局 round-trip（同一 Run 的合成 fixture），不是历史完整构建 Run 的跨 Run 恢复，也不代表真实 Kernel Artifact cache hit。真实旧 Run 下载仍需等首个新的 NC 构建产出 recovery Artifact 后再验证。没有执行 Armbian 编译或触碰硬件。
