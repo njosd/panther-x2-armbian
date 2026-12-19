@@ -67,6 +67,8 @@ jobs:
           bash -n scripts/common/armbian/*.sh
           bash -n scripts/panther-x2-nc/*.sh
           bash -n scripts/panther-x2-nc/armbian/*.sh
+          bash -n scripts/panther-x2-nc/restore-native-artifact-cache.sh
+          bash -n tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
           legacy_nb_path="scripts/panther-x2-"nb"/"
           ! grep -R -n "$legacy_nb_path" scripts/panther-x2-nc
           grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
@@ -108,6 +110,10 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nc/test-repository-boundary.sh
 
+      - name: Verify native Artifact cache recovery contract
+        shell: bash
+        run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+
       - name: Validate NC NPU extension staging and identity without Armbian build
         shell: bash
         run: |
@@ -118,4 +124,4 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); YAML.load_file(".github/workflows/test-panther-x2-nc-recovery.yml"); puts "workflow YAML parse passed"'
