@@ -234,3 +234,55 @@ NPU 驱动技术实现和通用 NPU 工具留在 `rknpu-module`；系统仓库 N
 - 旧 `scripts/panther-x2-npu/` 中的 package builder 是较早版本，缺少当前 NC 路径版本中的完整持久化输入身份处理；本次没有将旧版本覆盖到 NC。
 - NB workflow 仍有 NPU inputs / extension staging 代码；这与 NB #44 结项归档策略不一致，需在下一批单独处理。不得将 NB 的 NPU extension 功能保留为 NC 的依赖。
 - NC 完整构建仍受原有授权门禁限制；本次未触发完整构建，未生成镜像，未操作设备。
+
+
+## 11. 历史 Workflow 归档与第一轮 CI 验收（2026-12-19）
+
+### NB #44 后续旧 Workflow 已归档
+
+以下旧入口已从活动 `.github/workflows/` 移出，原始 YAML 保存在 `docs/archive/2026-12/nb44-followup-workflows/`：
+
+- `package-panther-x2-npu-tf-image.yml`：旧 6.1.194 拼接式 NPU TF 镜像流程，依赖下载 NB #44 base image 和独立 Artifact；不是 NC 独立 Armbian 原生构建。
+- `test-rknpu-nb-6.1.194.yml`：旧 NB 6.1.194 real-config / modpost 验证。
+- `test-rknpu-pr3-l2-6.1.194.yml`：绑定 NB #44 6.1.194 Headers Artifact 与旧 driver commit 的 L2 验证，不构成 NC 6.1.195 ABI 证据。
+- `validate-panther-x2-npu-6.1.195-kernel-module-only.yml`：指向已被取代分支的默认分支注册 stub。
+
+归档索引：`docs/archive/2026-12/nb44-followup-workflows/README.md`。
+
+相关历史配置、补丁和脚本（例如 `config/panther-x2-6.1.194.config`、`patches/rknpu/`、`scripts/rknpu/`）仍被历史审计报告引用，暂时保留作为证据，不迁入 NC，也不作为 NC 构建输入。删除或搬迁这些材料前必须完成全仓库引用扫描；当前只归档了活动 Workflow 入口。
+
+### NC 第一轮迁移验证
+
+- NC native staging static validation：Run `50480737195`，commit `611098ef4350a537c475881578ed668916b89d19`，SUCCESS。
+  - NB/NC 变更边界检查通过。
+  - NC shell syntax 检查通过。
+  - NC repository boundary 检查通过。
+  - NPU extension staging / identity 检查通过。
+  - Workflow YAML 解析通过。
+- NC RootFS install regression：Run `50480789940`，commit `6b4d7ed7bfeaf86f29862a21c1d85f3867450bc4`，SUCCESS。
+  - NC repository boundary 检查通过。
+  - Shell syntax 通过。
+  - NPU extension staging、RootFS install hook、Armbian installer call chain 通过。
+  - Kernel Artifact cache recovery、cache identity persistence、DEB reversion、artifact obtain orchestration、kernel version preparation 均通过。
+  - workflow safety check 确认该测试流程不启动完整构建、不触碰硬件。
+
+前序 CI 失败 Run（`50480565790`、`50480674638`、`50480695306`、`50480733518`）暴露了旧路径残留、边界测试自匹配和过时 overlay 断言；已修正后由上述最新 Run 验证通过。它们仅作为迁移过程记录，不作为交付成功证据。
+
+### 仍未完成的 NPU 默认 DTB 集成（关键阻塞项）
+
+当前 NC package builder 的静态实现会：
+- 对精确 Kernel build 的 base DTB 按 Base Resource → IOMMU → OPP 顺序应用三个 DTBO 并验证 merged DTB；
+- 将三个 DTBO 和 merged DTB 放入 NPU DEB 的 `/usr/lib/panther-x2-npu/`；
+- 明确说明安装该 DEB 不会替换活动 DTB，也不会修改启动配置。
+
+因此，**当前已验证的是 overlay 构建/合并/结构检查和 NPU DEB RootFS 安装，不是默认启动 DTB 已启用 NPU IOMMU**。最终默认 DTB 仍未完成替换。后续必须按已审查的 Armbian 原生生命周期设计实现：在合适的 `pre_package_kernel_image` hook 复用同一次 NC 构建已生成的 merged DTB，更新实际 `INSTALL_DTBS_PATH` 默认 DTB，再验证最终 linux-dtb DEB 和镜像启动配置确实使用该 DTB。不得在 NPU package callback 中嵌套完整 builder、重复编译或二次叠加 overlay。
+
+### 当前交付状态
+
+- NC 目录边界：第一批已迁移，静态/RootFS 回归通过。
+- NB #44 后续旧 Workflow：4 个活动入口已归档。
+- NB Workflow 文件本身：尚未修改；其 NPU 相关 inputs / extension staging 仍待单独处理，不能把它当作 NC 的实现或依赖。
+- 旧 `scripts/panther-x2-npu/`：仍保留，待全仓库引用扫描后归档。
+- `scripts/panther-x2-nb/` 与 `tests/panther-x2-nb/`：仍保留原始版本，待按 NB 基线/历史归档策略整理。
+- NPU repository 重构分支：尚未迁移文件。
+- NC 完整 Armbian 构建、6.1.195 TF 镜像、默认启动 DTB 验证：均未执行/未完成。
