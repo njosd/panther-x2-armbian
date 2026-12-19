@@ -19,6 +19,19 @@ for workflow in "$nc_workflow" "${test_workflows[@]}"; do
   fi
 done
 
+for shared_path in \
+  scripts/common/install-build-dependencies.sh \
+  scripts/common/armbian/panther-x2-eth0.sh; do
+  [[ -s "$shared_path" ]] || { echo "Missing shared NB/NC helper: $shared_path" >&2; exit 1; }
+done
+for removed_duplicate in \
+  scripts/panther-x2-nb/install-build-dependencies.sh \
+  scripts/panther-x2-nc/install-build-dependencies.sh \
+  scripts/panther-x2-nb/armbian/panther-x2-eth0.sh \
+  scripts/panther-x2-nc/armbian/panther-x2-eth0.sh; do
+  [[ ! -e "$removed_duplicate" ]] || { echo "Duplicated helper remains in a flow-specific namespace: $removed_duplicate" >&2; exit 1; }
+done
+
 for path in \
   scripts/panther-x2-nc/prepare-armbian-build.sh \
   scripts/panther-x2-nc/prepare-npu-extension.sh \
