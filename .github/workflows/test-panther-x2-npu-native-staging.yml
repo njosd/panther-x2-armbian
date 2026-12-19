@@ -124,6 +124,21 @@ jobs:
           grep -Fq 'steps.prepare.outputs.kernel_source_commit' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nc/prepare-armbian-build.sh
           grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nc/prepare-armbian-build.sh
+          build_workflow=".github/workflows/build-panther-x2-npu-armbian-native.yml"
+          grep -Fq 'actions/download-artifact@v4' "$build_workflow"
+          grep -Fq 'actions: read' "$build_workflow"
+          grep -Fq 'kernel_config_sha256=' scripts/panther-x2-nc/prepare-armbian-build.sh
+          grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
+          grep -Fq 'steps.prepare.outputs.dts_source_blob' "$build_workflow"
+          grep -Fq 'restore-native-artifact-cache.sh' "$build_workflow"
+          cache_key="$(sed -n 's/^[[:space:]]*key: //p' "$build_workflow" | head -n 1)"
+          restore_key="$(awk '/^[[:space:]]*restore-keys: \|$/ { getline; sub(/^[[:space:]]*/, ""); print; exit }' "$build_workflow")"
+          run_id_suffix='${{ github.run_id }}'
+          [[ "$cache_key" == *"$run_id_suffix" ]]
+          [[ "${cache_key%"$run_id_suffix"}" == "$restore_key" ]] || {
+            echo "::error::Armbian cache restore prefix must exactly match the complete cache identity." >&2
+            exit 1
+          }
 
       - name: Enforce NC repository boundary
         shell: bash
