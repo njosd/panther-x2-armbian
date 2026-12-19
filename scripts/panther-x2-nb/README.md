@@ -2,7 +2,7 @@
 
 Status: CLOSED / HISTORICAL BASELINE (2026-12-19).
 
-This directory now contains only the NB base-system Armbian preparation, source resolver, build-input export, dependency installation, and base network extension used by the independent NB flow.
+This directory contains NB-specific Armbian preparation, kernel source resolution, build-input export, and NB-only orchestration. Stable helpers shared by NB and NC live under scripts/common/.
 
 - NB #44 / Linux 6.1.194 successful build and real-device acceptance remain historical evidence.
 - NB does not own or build the RKNPU driver, NPU package, board NPU overlays, or RKNN Runtime.
