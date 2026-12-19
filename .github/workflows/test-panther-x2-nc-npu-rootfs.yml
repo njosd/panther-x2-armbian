@@ -23,7 +23,8 @@ on:
       - "scripts/common/install-build-dependencies.sh"
       - "config/armbian/dts/panther-x2/**"
       - "tests/panther-x2-nc/test-kernel-source-resolver.sh"
-      - "tests/panther-x2-nc/test-apt-mirror-fallback.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
       - "tests/panther-x2-nc/test-npu-default-dtb-install.sh"
   push:
     branches:
@@ -50,7 +51,8 @@ on:
       - "scripts/common/install-build-dependencies.sh"
       - "config/armbian/dts/panther-x2/**"
       - "tests/panther-x2-nc/test-kernel-source-resolver.sh"
-      - "tests/panther-x2-nc/test-apt-mirror-fallback.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
   workflow_dispatch:
 
 permissions:
@@ -106,7 +108,7 @@ jobs:
         shell: bash
         run: |
           bash tests/panther-x2-nc/test-kernel-source-resolver.sh
-          bash tests/panther-x2-nc/test-apt-mirror-fallback.sh
+          bash tests/common/test-apt-mirror-fallback.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
         shell: bash
