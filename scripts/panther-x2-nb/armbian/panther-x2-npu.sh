@@ -21,7 +21,7 @@ function panther_x2_npu_input_file() {
   local relative_path="$1"
   local path="${USERPATCHES_PATH}/panther-x2-npu/${relative_path}"
   [[ -s "$path" ]] || exit_with_error "Missing Panther X2 NPU build input: $path"
-  printf '%s\\n' "$path"
+  printf '%s\n' "$path"
 }
 
 # The framework checkout's commit is pinned by the outer workflow and staged
@@ -42,7 +42,7 @@ function panther_x2_npu_read_framework_commit() {
     exit_with_error "Pinned Armbian framework identity is invalid"
     return 1
   }
-  printf '%s\\n' "$commit"
+  printf '%s\n' "$commit"
 }
 
 # Hash file content only. sha256sum's default filename field is location-dependent
@@ -81,7 +81,7 @@ function panther_x2_npu_persist_input_identity() {
     exit_with_error "Unable to create temporary Panther X2 NPU digest"
     return 1
   }
-  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\\n' "$input_digest" > "$digest_tmp"; then
+  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\n' "$input_digest" > "$digest_tmp"; then
     rm -f "$manifest_tmp" "$digest_tmp"
     exit_with_error "Unable to stage Panther X2 NPU identity pair"
     return 1
@@ -145,18 +145,18 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   kernel_config_file_sha256="$(sha256sum "$kernel_config_file" | awk '{print $1}')"
   kernel_patch_files_sha256="$(
     for patch_dir in ${KERNELPATCHDIR}; do
-      printf '%s\\n' "kernel_patch_dir=${patch_dir}"
+      printf '%s\n' "kernel_patch_dir=${patch_dir}"
       for patch_root in "$SRC/patch/kernel/${patch_dir}" "$USERPATCHES_PATH/kernel/${patch_dir}"; do
         if [[ -d "$patch_root" ]]; then
           (cd "$patch_root" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
         else
-          printf '%s\\n' "missing_patch_root=${patch_root##*/}"
+          printf '%s\n' "missing_patch_root=${patch_root##*/}"
         fi
       done
     done | sha256sum | awk '{print $1}'
   )"
   kernel_config_modification_identity="$(
-    printf '%s\\n' "${kernel_config_modifying_hashes_reduced[@]:-}" | sha256sum | awk '{print $1}'
+    printf '%s\n' "${kernel_config_modifying_hashes_reduced[@]:-}" | sha256sum | awk '{print $1}'
   )"
   [[ "$kernel_patch_files_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the complete Kernel patch file set"
   [[ "$kernel_config_file_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the selected Kernel config file"
