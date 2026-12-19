@@ -328,10 +328,10 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
 3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage B 不重复编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
-5. Native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 均通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`。
+5. 最新 Native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 均通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；NB base-system boundary regression Run `50486198977` 通过。
 
 仍需完成：
-1. 对最新提交 `8124ed399409622b1016678a62b263bd617d21c6` 的静态回归复核（仅包含完整构建授权 allowlist 更新）。
+1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
 2. 经手动 workflow_dispatch 启动 NC 完整 Armbian 6.1.195 build；不允许自动触发。
 3. 验证 RKNPU module ELF/architecture/vermagic/modpost/ABI 与同次 Kernel build 精确匹配。
 4. 验证 Stage A merged DTB 确实进入 linux-image/linux-dtb DEB 的默认 DTB 路径。
@@ -376,20 +376,22 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - NB #44 成功证据继续保留；失败 Run 的 Run ID、提交 SHA、日志/Artifact 元数据按历史记录保留。不得把这些失败尝试迁入 NC，也不得为兼容它们而增加 NC 依赖。
 - NB #44 之后个别成功的历史 Run 只保留审计记录，不自动提升为新的 NB 基线或 NC ABI 证据。
 
-### 当前 NC 目录与验证状态
+### 当前 NB / NC 目录与验证状态
 
 - NC 系统集成脚本：`scripts/panther-x2-nc/`。
 - NC 回归测试：`tests/panther-x2-nc/`。
 - NC 正式 Armbian 构建入口：`.github/workflows/build-panther-x2-npu-armbian-native.yml`。
 - NC 辅助验证入口：`.github/workflows/preflight-panther-x2-npu-armbian.yml`、`.github/workflows/test-panther-x2-npu-native-staging.yml`、`.github/workflows/test-panther-x2-nc-npu-rootfs.yml`。
+- NB 独立基础构建入口保留为 `.github/workflows/build-panther-x2-nb.yml`；NB 专属回归入口为 `.github/workflows/test-panther-x2-nb-boundary.yml`。
+- 两流程明确共享的稳定 helper 只位于 `scripts/common/`；Kernel resolver 因 NB/NC exclusion policy 不同而保持分离。
 - NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
-- 最新 NC native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 已通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`；覆盖目录边界、shell/YAML、6.1.195 resolver、APT fallback、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归，不等于完整 NC Kernel build 或最终 TF image 已通过。
+- 最新 NC native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 已通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper 引用、系统 DTS SHA256 staging、Armbian hook 顺序、Stage A/Stage B 边界、cache identity 和 RootFS 回归。NB base-system boundary regression Run `50486198977` 通过。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
 - NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
 
 ### Panther X2 DTS 所有权与默认 DTB
 
-- 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension staging 系统仓库 DTS，NC package builder 通过外部 `DTS_DIR` 编译/验证。NPU 仓库旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
-- 在 NC builder 完成输入迁移前，不得直接删除 NPU 仓库现有 DTS 文件。
+- 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension staging 系统仓库 DTS，NC package builder 通过外部 `DTS_DIR` 编译/验证。NPU 仓库 Draft PR #4 提供向后兼容的 `DTS_DIR ?= $(CURDIR)/dts` 接口；旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
+- 系统仓库已成为板级 DTS source of truth；NPU 仓库旧 DTS 只作为兼容副本，完整构建和 provenance 通过前不得删除。
 - NC 已实现 Stage A `pre_package_kernel_image` hook：在 linux-image/linux-dtb 打包前复用本次构建 base DTB，编译/合并/验证三个系统仓库 overlay，并原子替换 `BOOT_FDT_FILE`；Stage B `pre_package_kernel_headers` 复用 manifest/DTBO/merged DTB，只构建模块和 NPU DEB。静态与 RootFS 回归已通过，但完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像内容仍待实证。NPU DEB postinst 本身不修改 /boot 或启动配置。
 - Stage A/B hook 已按 Armbian 原生生命周期实现；仍必须通过完整 NC build 验证最终 linux-dtb DEB 和 TF 镜像实际使用该 merged DTB。完整构建证据通过前，不得宣称实机默认启动 NPU IOMMU 已验证。
 
