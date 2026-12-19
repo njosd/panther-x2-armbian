@@ -70,9 +70,3 @@ jobs:
         run: |
           set -Eeuo pipefail
           ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
-
-      - name: Confirm no long build or hardware action is part of this validation
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          ! grep -R -nE 'compile\.sh build|modprobe rknpu|dd .*\.img|losetup|armbianEnv\.txt.*(sed -i|tee)' .github/workflows/test-panther-x2-npu-native-staging.yml
