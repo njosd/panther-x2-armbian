@@ -49,7 +49,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   command -v modinfo >/dev/null 2>&1 || exit_with_error "modinfo is unavailable for NPU build identity"
   command -v ld >/dev/null 2>&1 || exit_with_error "ld is unavailable for NPU build identity"
   command -v ar >/dev/null 2>&1 || exit_with_error "ar is unavailable for NPU build identity"
-  host_tools_identity="git:$(git --version | head -n 1);make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version 2>&1 | head -n 1);fdtoverlay:$(fdtoverlay --version 2>&1 | head -n 1);fdtget:$(fdtget --version 2>&1 | head -n 1);modinfo:$(modinfo --version 2>&1 | head -n 1);ld:$(ld --version | head -n 1);ar:$(ar --version | head -n 1)"
+  host_tools_identity="git:$(git --version | head -n 1)@$(command -v git);make:$(make --version | head -n 1)@$(command -v make);cpp:$(cpp --version | head -n 1)@$(command -v cpp);dtc:$(dtc --version 2>&1 | head -n 1)@$(command -v dtc);fdtoverlay:$(fdtoverlay --version 2>&1 | head -n 1)@$(command -v fdtoverlay);fdtget:$(fdtget --version 2>&1 | head -n 1)@$(command -v fdtget);modinfo:$(modinfo --version 2>&1 | head -n 1)@$(command -v modinfo);ld:$(ld --version | head -n 1)@$(command -v ld);ar:$(ar --version | head -n 1)@$(command -v ar)"
   kernel_source_commit="${KERNEL_GIT_SHA1:-${PANTHER_KERNEL_COMMIT:-unknown}}"
   kernel_patch_identity="${KERNELPATCHDIR:-unknown}"
   kernel_config_identity="${LINUXCONFIG:-unknown}"
