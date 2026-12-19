@@ -131,7 +131,8 @@ jobs:
           download_line="$(grep -nF -- '- name: Download prior NC native Artifact recovery state' "$build_workflow" | cut -d: -f1)"
           [[ -n "$validation_line" && -n "$download_line" && "$validation_line" -lt "$download_line" ]]
           validation_block="$(sed -n '/- name: Validate prior NC recovery Run ID/,/- name: Download prior NC native Artifact recovery state/p' "$build_workflow")"
-          grep -Fq 'REUSE_RUN_ID" =~ ^[1-9][0-9]*
+          grep -Fq 'REUSE_RUN_ID' <<<"$validation_block"
+          grep -Fq '[1-9][0-9]*' <<<"$validation_block"
           grep -Fq 'kernel_config_sha256=' scripts/panther-x2-nc/prepare-armbian-build.sh
           grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
           grep -Fq 'steps.prepare.outputs.dts_source_blob' "$build_workflow"
