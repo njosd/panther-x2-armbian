@@ -31,6 +31,7 @@ for path in \
   tests/panther-x2-nc/test-npu-extension-preparation.sh \
   tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh \
   tests/panther-x2-nc/test-npu-rootfs-install-hook.sh \
+  tests/panther-x2-nc/test-npu-default-dtb-install.sh \
   config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts \
   config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts \
   config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts; do
