@@ -21,7 +21,7 @@ test ! -e "$TMP/opt-out-called"
   source "$EXTENSION"
   declare -Ag image_artifacts_debs_reversioned=()
   PANTHER_INCLUDE_NPU_SUPPORT="yes"
-  exit_with_error() { printf '%s\\n' "$*" >&2; return 1; }
+  exit_with_error() { printf '%s\n' "$*" >&2; return 1; }
   install_artifact_deb_chroot() { echo "unexpected install" > "$TMP/missing-called"; }
   if post_install_kernel_debs__panther_x2_npu; then
     echo "missing NPU DEB unexpectedly passed" >&2
@@ -35,7 +35,7 @@ test ! -e "$TMP/missing-called"
   source "$EXTENSION"
   declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="panther-x2-npu-legacy-rockchip64.deb")
   PANTHER_INCLUDE_NPU_SUPPORT="yes"
-  install_artifact_deb_chroot() { printf '%s\\n' "$1" > "$TMP/installed-id"; }
+  install_artifact_deb_chroot() { printf '%s\n' "$1" > "$TMP/installed-id"; }
   post_install_kernel_debs__panther_x2_npu
 )
 grep -Fxq 'panther-x2-npu' "$TMP/installed-id"
