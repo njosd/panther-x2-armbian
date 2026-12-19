@@ -379,7 +379,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 - 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `db74d957e03934672e39d31944a3d2815d06ef0f`，其后的提交仅更新文档和 Run ledger。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
-- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `245c173b5c7ae0ec43ead80781f34b65a4f1b426`。
+- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`；最新代码测试 head 为 `245c173b5c7ae0ec43ead80781f34b65a4f1b426`，其后仅有文档更新。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
 - 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 push/PR tooling validation Run `50489734755` SUCCESS，覆盖 Runtime installer/smoke-test 与 Makefile contracts；generic OrangePi 3B module smoke build 已改为 manual `workflow_dispatch` only，不再在 PR 事件中运行。早期 Run `50489375820` 的 Linux 7.3.8 兼容失败仅作为非目标环境历史记录，不构成 Panther X2 / 6.1.195 结论。
 
