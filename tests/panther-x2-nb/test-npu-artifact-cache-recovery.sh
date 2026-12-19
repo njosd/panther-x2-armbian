@@ -72,7 +72,11 @@ printf image > "$artifact_base_dir/${artifact_map_debs[linux-image]}"
 printf headers > "$artifact_base_dir/${artifact_map_debs[linux-headers]}"
 printf npu > "$artifact_base_dir/${artifact_map_debs[panther-x2-npu]}"
 tar -C "$artifact_base_dir" -cf "$artifact_final_file" "${artifact_map_debs[@]}"
+is_artifact_available_in_local_cache
+[[ "$artifact_exists_in_local_cache" == yes ]]
 for rel in "${artifact_map_debs[@]}"; do rm "$artifact_base_dir/$rel"; done
+is_artifact_available_in_local_cache
+[[ "$artifact_exists_in_local_cache" == yes ]]
 unpack_artifact_from_local_cache
 for rel in "${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; done
 declare -Ag image_artifacts_debs_installed=()

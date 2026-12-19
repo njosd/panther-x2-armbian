@@ -30,6 +30,24 @@ test ! -e "$TMP/opt-out-called"
 )
 test ! -e "$TMP/missing-called"
 
+test ! -e "$TMP/missing-called"
+
+# With an Artifact map entry but no restored DEB on disk, fail before installer.
+(
+  source "$EXTENSION"
+  declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="missing-npu.deb")
+  PANTHER_INCLUDE_NPU_SUPPORT="yes"
+  DEB_STORAGE="$TMP/debs-missing"
+  mkdir -p "$DEB_STORAGE"
+  exit_with_error() { printf '%s\\n' "$*" >&2; return 1; }
+  install_artifact_deb_chroot() { echo "unexpected install" > "$TMP/missing-file-called"; }
+  if post_install_kernel_debs__panther_x2_npu; then
+    echo "missing restored NPU DEB unexpectedly passed" >&2
+    exit 1
+  fi
+)
+test ! -e "$TMP/missing-file-called"
+
 # With the exact Artifact ID and a real staged DEB, call Armbian's native install helper.
 (
   source "$EXTENSION"
