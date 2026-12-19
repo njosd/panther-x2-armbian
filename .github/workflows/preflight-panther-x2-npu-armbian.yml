@@ -48,7 +48,7 @@ jobs:
           [[ "$UBOOT_VARIANT" == "jp_tvbox" || "$UBOOT_VARIANT" == "uboot_116" ]]
           bash -n scripts/panther-x2-nc/*.sh
           bash -n scripts/panther-x2-nc/armbian/*.sh
-          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
+          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-nc
 
       - name: Check out pinned Armbian framework
         shell: bash
