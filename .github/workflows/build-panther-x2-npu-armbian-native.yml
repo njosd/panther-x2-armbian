@@ -231,8 +231,8 @@ jobs:
             find output/images output/debs -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
           } >> "$manifest"
           test -s "$manifest"
-          find output/images -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
-          find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\\n' | sort
+          find output/images -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+          find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
 
       - name: Verify PR #21 NPU DEB and native RootFS installation
         if: env.INCLUDE_NPU_SUPPORT == 'true'
@@ -258,7 +258,7 @@ jobs:
               echo "::error::Expected exactly one Debian package named $wanted; found ${#found[@]}"
               return 1
             }
-            printf '%s\\n' "${found[0]}"
+            printf '%s\n' "${found[0]}"
           }
 
           for deb in "${all_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
@@ -330,7 +330,7 @@ jobs:
           }
           rootfs="${root_candidates[0]}"
 
-          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\\n${Version}\\n' panther-x2-npu-legacy-rockchip64)"
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
           mapfile -t installed_fields <<<"$installed_record"
           [[ "${installed_fields[0]:-}" == "install ok installed" ]]
           [[ "${installed_fields[1]:-}" == "$npu_version" ]]
