@@ -468,3 +468,8 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 ### 9.3 Kernel configuration identity added (2026-12-19)
 
 进一步收紧缓存身份：NC 的 `prepare-armbian-build.sh` 现在将实际生成的 `.config` SHA256 输出为 `kernel_config_sha256`；恢复身份同时记录并比较该 Hash 和实际选中的 DTS source blob。Actions cache key 也绑定这两个值。因此相同源码版本但配置或 DTS 内容不同的构建，不会错误命中同一个跨 Run 缓存键。
+
+
+### 9.4 Writable per-run cache with identity-only fallback (2026-12-19)
+
+修正 Actions Cache 的不可变 key 问题：若所有 Run 共用一个固定 key，第一次写入的部分缓存会阻止后续成功 Run 更新它。现在每个 Run 使用唯一 key（完整构建身份 + `github.run_id`），同时仅允许从完整身份完全相同的前缀恢复。该前缀包含 Kernel version/source/config hash、DTS blob、Armbian commit、DTS/U-Boot 选择、NPU source 和 NC 输入 bundle hash；不提供通用 fallback。每次 Run 都可保存更新后的完整或增量缓存，后续 Run 只从同一身份缓存恢复。
