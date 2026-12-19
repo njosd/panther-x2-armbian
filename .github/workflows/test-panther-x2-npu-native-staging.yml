@@ -29,8 +29,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          git fetch origin main
-          changed="$(git diff --name-only origin/main...HEAD)"
+          NC_MIGRATION_BASE="1a5dda44e80c2d063fa9194745e5252124205cff"
+          git cat-file -e "${NC_MIGRATION_BASE}^{commit}"
+          changed="$(git diff --name-only "${NC_MIGRATION_BASE}...HEAD")"
           printf '%s\n' "$changed"
           if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt)' <<<"$changed"; then
             echo "::error::NC NPU migration must not change the NB production workflow or shared board configuration."
