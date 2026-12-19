@@ -111,7 +111,7 @@ is_artifact_available_in_local_cache() {
  artifact_exists_in_local_cache=no
  [[ -f "$artifact_final_file" ]] && artifact_exists_in_local_cache=yes
 }
-mkdir -p "$TMP/remote-payload"
+mkdir -p "$TMP/remote-payload/global"
 printf image > "$TMP/remote-payload/${artifact_map_debs[linux-image]}"
 printf headers > "$TMP/remote-payload/${artifact_map_debs[linux-headers]}"
 printf npu > "$TMP/remote-payload/${artifact_map_debs[panther-x2-npu]}"
@@ -122,7 +122,7 @@ for rel in "${artifact_map_debs[@]}"; do [[ -s "$artifact_base_dir/$rel" ]]; don
 post_install_kernel_debs__panther_x2_npu
 grep -Fxq panther-x2-npu "$TMP/installed.log"
 
-rm -rf "$TMP/remote-payload"; mkdir -p "$TMP/remote-payload"
+rm -rf "$TMP/remote-payload"; mkdir -p "$TMP/remote-payload/global"
 printf image > "$TMP/remote-payload/${artifact_map_debs[linux-image]}"
 printf headers > "$TMP/remote-payload/${artifact_map_debs[linux-headers]}"
 rm -f "$artifact_final_file"
