@@ -35,7 +35,7 @@ for path in \
   [[ -s "$path" ]] || { echo "Missing NC-owned input: $path" >&2; exit 1; }
 done
 
-if grep -R -nE 'scripts/panther-x2-nb/|tests/panther-x2-nb/|scripts/panther-x2-npu/' \
+if grep -R -nE --exclude='test-repository-boundary.sh' 'scripts/panther-x2-nb/|tests/panther-x2-nb/|scripts/panther-x2-npu/' \
   scripts/panther-x2-nc tests/panther-x2-nc; then
   echo "NC implementation or tests still depend on legacy NB/NPU namespaces" >&2
   exit 1
