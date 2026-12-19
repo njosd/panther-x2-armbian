@@ -144,9 +144,9 @@ Kernel config modification inputs SHA256: ${kernel_config_modification_identity}
 Kernel family: ${LINUXFAMILY}
 Base DTB source selection: ${BOOT_FDT_FILE}
 EOF
-  artifact_version_parts["N"]="${input_digest:0:16}"
+  artifact_version_parts["N"]="${input_digest:0:32}"
   artifact_version_part_order+=("0085-N")
-  display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:16} (SHA256 ${input_digest})" "info"
+  display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:32} (SHA256 ${input_digest})" "info"
 }
 
 function artifact_kernel_extra_packages__panther_x2_npu() {
