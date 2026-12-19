@@ -45,7 +45,7 @@ grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
 (
   source "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
   mkdir -p "$TMP/path-a" "$TMP/path-b"
-  printf '%s\\n' 'identical NPU build input' > "$TMP/path-a/input"
+  printf '%s\n' 'identical NPU build input' > "$TMP/path-a/input"
   cp "$TMP/path-a/input" "$TMP/path-b/input"
   digest_a="$(panther_x2_npu_file_sha256 "$TMP/path-a/input")"
   digest_b="$(panther_x2_npu_file_sha256 "$TMP/path-b/input")"
