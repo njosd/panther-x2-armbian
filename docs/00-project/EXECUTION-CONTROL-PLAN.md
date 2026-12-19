@@ -533,3 +533,43 @@ Run `50498890688` — NC native pipeline static validation: **SUCCESS**。新增
 - Run `50499625495` — 输入身份闭包更新后的 NC NPU RootFS regression：SUCCESS。
 
 上述均为静态/合成回归，没有启动 Armbian 完整构建，也没有触碰 Panther X2 实机。真实历史 NC Run Artifact 跨 Run 恢复、Actions Cache 命中和 Armbian 原生 Kernel Artifact cache hit 仍为 PENDING。
+
+
+### 9.10 First real NC 6.1.195 build: package dependency and recovery upload defects (2026-12-19)
+
+真实 NC Run `50500873434`（commit `6d5fa4203b7d5e52ad69d0587c1c7e96bc9e5552`）完成了 Kernel 和 NPU 模块/DEB 构建，但在 RootFS 安装 NPU DEB 阶段失败；没有生成可烧录镜像。
+
+**已从真实日志和 DEB 控制字段确认的主失败原因：**
+- Armbian 将 Kernel Artifact DEB 的 `Version` 重写为 `26.11.0-trunk`。
+- NPU DEB 自身 `Version` 同样重写为 `26.11.0-trunk`，但 `Depends` 仍保留构建阶段的完整 Kernel Artifact hash 版本（`6.1.195-S1319-...-R448a`）。
+- Armbian pinned reversion helper 只替换 `Version` 字段，不会自动重写 `Depends`。旧回归只检查包版本和 payload，漏掉依赖字段。
+- RootFS 的 APT 因严格版本依赖不匹配而拒绝安装 NPU DEB（exit 100）。不是 Kernel/NPU 编译失败。
+
+**恢复 Artifact 上传失败原因：**
+- `actions/upload-artifact@v4` 遍历 `armbian-build/cache/` 时，在 root-owned `cache/aptcache/lists/noble-arm64/partial` 遇到 `EACCES`。
+- 该临时 APT partial-download 缓存不是原生 Kernel package/source cache 的必要恢复内容，应从 recovery Artifact 排除；不能因此删除或放宽整个 cache 的身份/校验边界。
+
+**本轮修复（PR #22）：**
+- 在 NC NPU extension 注册 Armbian 原生 `artifact_debs_reversion_functions` 回调，仅对 `panther-x2-npu` DEB 将 `Depends` 精确同步到同一 Artifact 的 `linux-image` 包最终 re-versioned 版本；保留严格等版本依赖，不移除依赖、不使用宽松 ABI 匹配。
+- 扩展 `test-npu-artifact-deb-reversion.sh`：fixture 注入原始 hash 版本依赖，调用 pinned Armbian 实际 reversion helper，并断言 NPU Depends 与最终 Kernel DEB Version 一致，且旧 hash 依赖不存在。
+- recovery upload path 排除 `armbian-build/cache/aptcache/**`，保留其他 Armbian cache、packages-hashed、DEBs、images、manifest 和 NPU build inputs。
+
+**Run #9 已确认的可复用产物（尚未视为可直接刷机）：**
+- Kernel package Artifact `17317550122`，SHA256 `2fb10e5c212f4704dd0eb3fb39ac3a82217ca803a4f3503c339e2236d3461f93`。
+- NPU package Artifact `17317001834`，SHA256 `ef27002adeb6f2963965ad2d8d2abaa42b4e44cf655fb45223ceb0815b1ba8ce`。
+- 两者 BUILD-IDENTITY 完全一致：Kernel 6.1.195 / source `13199b9faf2472900137cfd7384a8ad4c26c1293` / Armbian `3f3849bf50bfadff94d0d488eb968bdaf970dc72` / kernel_default DTS / JP-TvBox U-Boot / NPU source `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`。
+- 这些是编译和打包成功的独立 DEB 集，不是完整 TF 镜像；NPU DEB 在本次修复回归前仍存在 Depends 不匹配，不能直接作为已验证可安装包。
+- Recovery state Artifact `panther-x2-nc-reusable-build-state-50500873434` 未能上传；因此本 Run 没有完成真实跨 Run recovery。
+
+修复提交：
+- `c5a7ad2586d3781adf0a014f44b02aba1baef305` — NPU Depends reversion callback。
+- `a39a280ed90fb3921160e1f6547ada6eae428042` — DEB reversion regression assertions.
+- `ad939c291922bed791422f763206ee94fda2d155` — recovery upload exclusion.
+- `348ad6f313b8338125239c1bb805db7c959f0324` — YAML comment placement correction.
+
+CI at the time of this update:
+- Run `50507120402` — NC native pipeline static validation: SUCCESS (latest head `348ad6f...`).
+- Run `50507125233` — NC recovery regression: SUCCESS (latest head `348ad6f...`).
+- Run `50507120411` — NC NPU RootFS integration regression: running; final result pending.
+
+No new full Armbian build was started after the fixes. Next gate: wait for the NPU DEB reversion test and all PR checks; only then decide whether to launch a second NC build using the reusable Kernel/NPU outputs and verify that the new recovery Artifact can be restored by a later Run. No Panther X2 hardware or storage was touched.
