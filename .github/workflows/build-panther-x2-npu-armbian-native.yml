@@ -521,6 +521,9 @@ jobs:
           name: panther-x2-nc-reusable-build-state-${{ github.run_id }}
           path: |
             armbian-build/cache/
+            # Root-owned, transient APT partial-download state is not required
+            # for native build recovery and can block artifact traversal (EACCES).
+            !armbian-build/cache/aptcache/**
             armbian-build/output/packages-hashed/
             armbian-build/output/debs/
             armbian-build/output/images/
