@@ -286,3 +286,22 @@ NPU 驱动技术实现和通用 NPU 工具留在 `rknpu-module`；系统仓库 N
 - `scripts/panther-x2-nb/` 与 `tests/panther-x2-nb/`：仍保留原始版本，待按 NB 基线/历史归档策略整理。
 - NPU repository 重构分支：尚未迁移文件。
 - NC 完整 Armbian 构建、6.1.195 TF 镜像、默认启动 DTB 验证：均未执行/未完成。
+
+
+## 12. 跨仓库 Panther X2 DTS 所有权迁移（计划，尚未实施）
+
+NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 已明确：三个 Panther X2 overlay 是板级资源描述，不属于通用 RKNPU 驱动源代码。最终 DTS source of truth 应在系统仓库；NPU 仓库保留通用 DTBO 编译/合并/验证工具。
+
+当前 NC 仍从 NPU 仓库固定 commit `30c0facabe8a7bd44dfa821bdc9b034c53b8483a` 下载三个 overlay，并校验其 Git blob SHA。**在消费者迁移前不得直接删除或移动 NPU 仓库的 overlay 文件。**
+
+计划中的协调迁移：
+
+1. 在系统仓库新增 `config/armbian/dts/panther-x2/`，保存 Base Resource、IOMMU、OPP 三个板级 DTS 源文件，并记录源文件 SHA256、来源 commit 和审核状态。
+2. NPU 仓库 Makefile 将硬编码的 `DTS_DIR := $(CURDIR)/dts` 改为可覆盖的 `DTS_DIR ?= $(CURDIR)/dts`，使其提供通用 overlay 编译工具，可消费外部板级 DTS 输入。
+3. NC extension 从系统仓库 staging 目录复制三个 DTS 文件到 Armbian userpatches 的专用输入目录；把系统仓库 commit、文件 SHA256 和 overlay 顺序写入 NPU input identity manifest。
+4. NC package builder 使用 `make DTS_DIR=<staged-board-dts-dir> dtbo` 编译，并校验每个 DTS 的 SHA256；不再用 NPU repo commit 的 `dts/<board-file>` blob 作为板级 DTS 身份。
+5. 将默认 DTB 替换纳入 Armbian 原生 `pre_package_kernel_image` hook：复用已生成的 merged DTB，更新真正打包的默认 DTB；NPU DEB builder 不重复编译或应用 overlay。
+6. 更新 NC extension / package / RootFS / cache identity / provenance tests，确认 linux-dtb DEB 和最终镜像的默认 DTB 实际包含 IOMMU。
+7. 完成静态与回归测试后，才将 NPU 仓库旧 `dts/` 内容标记 deprecated 或归档；保留 Git 历史，不在本次迁移前删文件。
+
+当前状态：仅完成所有权约定和迁移设计，未复制/移动 DTS、未修改 NPU Makefile、未改变 NC overlay 来源、未运行完整构建。此项是 NC 最终默认启动 DTB 验收的关键工作，不得误报完成。
