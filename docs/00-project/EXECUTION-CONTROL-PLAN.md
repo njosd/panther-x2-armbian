@@ -154,6 +154,58 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 
 当前仓库已有该 Extension 实现，但完整 hook 在固定 Framework 下的端到端运行、当前 RKNPU pin 的模块编译、真实 Kernel Artifact cache hit/miss 仍未通过正式 NC 验证。历史 package callback harness 只证明 callback / DEB 结构路径，不等于完整 Extension hook 或正式 NC Artifact 已通过。
 
+#### 3.4.1 当前 NPU Artifact identity 覆盖情况
+
+对当前代码 `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` 的静态审查：
+
+已显式进入 NPU 独立版本摘要 `N` 的输入：
+- Armbian Framework commit；
+- RKNPU 精确源码 commit；
+- 三个 overlay 的路径、Git blob ID 和应用顺序；
+- Extension 文件、NPU build script、Debian control 文件的 SHA-256；
+- ARCH、ARCHITECTURE、BOOT_FDT_FILE；
+- MAINTAINER / MAINTAINERMAIL；
+- GCC/Clang 的版本标识；
+- make、cpp、dtc 版本，以及 fdtoverlay/fdtget 可执行文件路径。
+
+Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、patch/config 相关输入和 Armbian 内建的 headers hook 源码等。因此 NPU digest 不必重复复制全部 Kernel identity，但两者必须在同一个 Artifact Manifest 中关联。
+
+当前仍有的身份完整性缺口：
+1. NPU digest 当前只取 SHA-256 前 16 个十六进制字符（64 bit）；应在完整 Manifest / provenance 中保存完整 256-bit digest，短字段只用于 Armbian 版本标签。
+2. fdtoverlay、fdtget 当前只记录可执行文件路径，没有记录工具版本；git、modinfo 和实际链接/二进制工具链的版本身份也没有形成完整清单。
+3. `NPU-BUILD-PROVENANCE.txt` 记录 make/cpp/dtc 版本，但没有记录完整 NPU input digest、所有输入文件 SHA-256 和全部 host tool identities。
+4. Base DTB 的实际 SHA-256 在包 provenance 中记录，但它没有作为单独字段加入 NPU digest；当前依赖 Kernel Artifact identity 间接覆盖其来源。NC 必须验证板级 DTS/DTB 的所有修改均进入 Kernel Artifact identity；若存在绕过 Kernel patch/source identity 的修改路径，必须把最终 Base DTB hash 纳入缓存身份，不能只记录在包内。
+5. Runtime 尚未进入当前驱动包，也没有独立 Artifact identity；这符合驱动与用户态 Runtime 分离原则，但 Runtime 交付链仍待建立。
+
+结论：当前摘要已覆盖主要源码和打包输入，但**不能标记为完整、封闭的 NPU build environment identity**。在解除生产 guard 前，必须补齐工具链/host tools 版本清单、完整 digest provenance，并证明 Base DTB 的来源身份不会绕过 Kernel Artifact cache key。任何未覆盖输入变化时均不得复用旧缓存。
+
+#### 3.4.2 NPU DEB 从 Artifact 到最终镜像的安装闭环
+
+固定 Framework `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 静态审查结果：
+
+1. NPU extension 的 `artifact_kernel_extra_packages` 把 artifact ID `panther-x2-npu` 和包名登记到 Kernel Artifact package map。
+2. `main_default_build_packages()` 将 Artifact package map 转入 `image_artifacts_packages`、`image_artifacts_debs_reversioned` 等镜像构建映射。
+3. 这一步只表示 DEB 可被 Artifact 保存、恢复和寻址，**不表示它自动安装进 RootFS**。
+4. 固定版本 `lib/functions/rootfs/distro-agnostic.sh` 的 Kernel 安装段明确安装 `linux-image`、`linux-dtb`，以及按配置选择的 `linux-headers`；不会遍历并安装所有 Kernel Artifact 附加包。
+5. `post_install_kernel_debs` Hook 在上述 Kernel 包安装后、BSP 包安装前执行。当前 Panther NPU extension 尚未实现该 Hook。
+
+因此，当前代码的 NPU DEB 路径是“可由 Kernel Artifact 生成/登记”，但尚未闭合到“最终镜像安装”。NC 的最小原生修正方向是增加 opt-in 的 `post_install_kernel_debs__panther_x2_npu` Hook：当 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 时，先 fail-closed 检查 `image_artifacts_debs_reversioned[panther-x2-npu]` 存在，再调用 Armbian 原生 `install_artifact_deb_chroot panther-x2-npu`。这样复用原生本地 DEB 安装、APT 依赖解析和 installed-state tracking，不另造 RootFS 安装机制。
+
+该 Hook 目前只是经固定 Framework 源码确认的最小设计，**尚未写入代码或实际执行**。验证必须证明：
+- NPU opt-in 时 NPU DEB 必须存在且安装失败即终止；
+- NPU opt-out 时不登记、不安装 NPU DEB，基础镜像路径保持不变；
+- 安装包版本与 Kernel Artifact version / `linux-image` 精确依赖一致；
+- 最终 RootFS 的 dpkg status 和包文件清单中确实存在 NPU 包；
+- Kernel Artifact cache hit 与 miss 两条路径均能提供相同身份的 NPU DEB。
+
+#### 3.4.3 RKNN Runtime 独立交付
+
+- `librknnrt.so` 是用户态 Runtime，不属于 `rknpu.ko` 驱动包；现有 NPU DEB 测试明确排除 `librknnrt.so` 和 `rknn_server`。
+- Runtime 应使用独立版本、独立 Artifact / package identity 和独立 provenance，不能让 Runtime 更新无故触发 Kernel/NPU driver 重编。
+- 2.5.0 仍只是候选；RK3566 兼容性、与当前驱动 pin 的配套关系、二进制来源和再分发许可尚未全部确认。
+- 在来源和许可闭环前，不得把 SDK 二进制提交到公共仓库或公共 CI Artifact，也不得把设备首次启动在线下载作为唯一交付路径。
+- `rknn_server` 不作为 ARM64 本机正常推理的默认服务依赖；Immich 默认 ML service 也不会因安装 Runtime 自动使用 NPU，后端适配属于后续独立工作。
+
 设计时还必须同时解决：
 - NPU 驱动、补丁、DTBO、包脚本、Runtime（若作为独立包）及其依赖输入身份；
 - NPU 包版本如何进入 Kernel Artifact 或独立 Artifact 的版本身份；
@@ -248,8 +300,8 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - 固定 Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
 - Armbian Kernel / RootFS Artifact、Kernel packaging、RootFS restore 和最终 Image Build 的相关源码：STATIC_REVIEWED。
 - 真实 Kernel 源码 S1 / 对象闭包和部分跨 Runner 恢复研究：按已有报告复用，不重跑相同输入。
-- NPU 生产源码 pin：`8be8d4ad3885b0480a5aae4619392fff89230698`。
-- PR #3 候选 HEAD：`c8209d42f7d35ffda13980ac871acce70d01db3c`，仅为审查候选，不得自动替代生产 pin。
+- NPU 生产源码 pin：`30c0facabe8a7bd44dfa821bdc9b034c53b8483a`（PR #3 已合并；不再把旧 PR HEAD 作为候选 pin）。
+- 三层 overlay blob 身份：Base Resource `5c5183de4ae88cb1e85d28485c31ad977d4fe9e2`；IOMMU `19d553813b6c10b4020373ef26d5d19b180f4dcf`；OPP/Devfreq `94d53ff6e229d92257d06f64233d1b58a4567b5f`。
 - NB #44 / Linux 6.1.194 的模块、三层 DTBO/base DTB 组合和 NPU package callback harness 有历史证据，但不等于 NC 原生全流程或最终交付通过。
 
 ### 未完成 / 不得宣称通过
@@ -257,7 +309,8 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - S2 在 `OFFLINE_WORK=yes` 下的完整 CLI / patch-only 离线行为、patch commits 导出、补丁后快照及跨 Runner 恢复。
 - S3/S4 的 NC 实际原生构建和产物验收。
 - NPU 模块与目标 NC Kernel ABI 的正式验证。
-- NPU Debian 包进入 Armbian 原生 Artifact 和镜像包映射的完整闭环。
+- NPU DEB 已有 Artifact package map 静态接入，但尚未通过 `post_install_kernel_debs` Hook 安装进最终 RootFS；完整镜像交付闭环未完成。
+- NPU Artifact identity 的完整工具链/host-tools provenance、完整 SHA-256 digest 和 Base DTB cache-key 覆盖证明仍待补齐。
 - RKNN Runtime 的正式打包、依赖、许可和兼容性验收。
 - RootFS / 最终镜像 NC 完整构建及 TF 交付验证。
 
