@@ -482,3 +482,14 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - Actions Cache 改为每个 Run 唯一 key（完整身份 + Run ID），并设置仅含完整身份字段的精确 restore prefix。这样每个 Run 都能保存更新后的缓存；不会被第一个部分缓存占据固定 key，且没有跨身份 fallback。
 - 新增的 `.github/workflows/test-panther-x2-nc-recovery.yml` 作为独立轻量入口保留；当前 PR base 尚无此文件，不能把它描述为已触发的 PR check。PR 实际回归入口是上面的既有静态验证工作流。
 - 本地恢复回归已通过；截至本次检查，PR head `889b0765c69fcb1671dd55f5e6c5d98ad6596dfb` 没有返回对应 Actions Run 记录。远端 CI 状态仍为 NOT_OBSERVED，不宣称 PASS。
+
+
+### 9.6 GitHub Actions regression results (2026-12-19)
+
+PR #22 head `a97d24492f96c85831be2c85acf04fc1108da5ed` 的 NC 静态验证与恢复测试已实际运行：
+
+- Run `50498456597` — **Panther X2 NC native pipeline static validation: SUCCESS**。包含 Bash syntax、NB/NC boundary、NC repository boundary、恢复回归、NPU staging 回归和相关 Workflow YAML 解析。
+- Run `50498456593` — **Panther X2 NC NPU RootFS install regression tests: SUCCESS**。包含 pinned Armbian Framework installer call chain、完整 Kernel Artifact cache recovery、NPU 跨生命周期身份持久化、Kernel Artifact DEB reversioning / NPU RootFS handoff、`obtain_complete_artifact` cache orchestration、Kernel Artifact version preparation / NPU registration，以及禁止构建/触碰硬件的断言。
+- 两个 Run 均未调用 Armbian 完整镜像构建；没有实机操作。
+
+结论：NC 恢复脚本、原生 Artifact 缓存逻辑和 RootFS 安装交接的轻量回归已通过。**尚未验证** GitHub Actions 跨 Run 缓存实际命中、显式 `reuse_run_id` 从真实历史 Artifact 下载并恢复，以及 Armbian 日志显示实际 Kernel Artifact cache hit。下一步仍需有一个新 NC Run 产生首个带完整身份/清单的 recovery Artifact，之后才能对跨 Run 实际恢复作端到端验证。
