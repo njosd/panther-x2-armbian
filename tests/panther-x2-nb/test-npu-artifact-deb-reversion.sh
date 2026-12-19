@@ -130,9 +130,12 @@ for id in linux-image linux-headers panther-x2-npu; do
   grep -Fxq "Package: ${artifact_map_packages[$id]}" <<<"$control"
   grep -Fxq "Version: $artifact_final_version_reversioned" <<<"$control"
   grep -Fxq "Armbian-Original-Hash: $artifact_version" <<<"$control"
-  data_list="$(ar p "$output" data.tar | tar -tf -)"
-  grep -Fxq './usr/share/panther-test/payload.txt' <<<"$data_list"
-  ! grep -Fq "$artifact_map_debs[$id]" <<<"$data_list"
+  data_payload="$(ar p "$output" data.tar | tar -xOf - ./usr/share/panther-test/payload.txt)"
+  case "$id" in
+    linux-image) [[ "$data_payload" == "kernel-image-payload" ]] ;;
+    linux-headers) [[ "$data_payload" == "kernel-headers-payload" ]] ;;
+    panther-x2-npu) [[ "$data_payload" == "npu-driver-payload" ]] ;;
+  esac
   [[ ! -e "$PACKAGES_HASHED_STORAGE/${artifact_map_debs[$id]}" ]]
 done
 
