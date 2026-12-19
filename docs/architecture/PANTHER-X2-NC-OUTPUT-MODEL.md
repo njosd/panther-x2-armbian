@@ -200,7 +200,7 @@ NB #44 / Linux 6.1.194 已 CLOSED。NC 不以 NB #44 的 Kernel、Headers、Modu
 1. **Stage A — `pre_package_kernel_image`（已实现）：** 从 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 读取本次构建的 base DTB，使用系统仓库 DTS 构建并按 Base Resource → IOMMU → OPP 顺序合并，完成结构验证后原子替换 `BOOT_FDT_FILE`。写入 base、merged、default DTB SHA256 和 stage manifest。
 2. **Stage B — `pre_package_kernel_headers`（已实现）：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 已生成的 DTBO、merged DTB 和 manifest，不再次清理 staged DTS、不重复编译/合并 overlay。
 
-当前 builder 已拆分：Stage A 在 `pre_package_kernel_image` 中编译 DTBO、合并/验证 merged DTB、原子替换 `INSTALL_DTBS_PATH/BOOT_FDT_FILE` 并写入 stage manifest；Stage B 在 `pre_package_kernel_headers` 中校验 manifest 和默认 DTB hash，随后调用 NPU Makefile 的 `clean-module`（只清理模块对象，不删除 DTS_DIR 中的 DTBO），再编译模块并创建 NPU DEB；不得调用会删除 Stage A DTBO 的完整 `clean`，也不得重编译/二次合并 staged overlays。该实现已通过静态和 RootFS 回归，但尚未由完整 Armbian build 实际执行。
+当前 builder 已拆分：Stage A 在 `pre_package_kernel_image` 中编译 DTBO、合并/验证 merged DTB、原子替换 `INSTALL_DTBS_PATH/BOOT_FDT_FILE` 并写入 stage manifest；Stage A 在 DTBO 编译前执行一次完整 `make clean`；Stage B 在 `pre_package_kernel_headers` 中校验 manifest 和默认 DTB hash 后直接编译模块并创建 NPU DEB，不再调用任何 clean target，避免删除 Stage A DTBO/merged DTB，也不重编译/二次合并 staged overlays。该实现已通过静态和 RootFS 回归，但尚未由完整 Armbian build 实际执行。
 
 ### 9.4 当前验证边界
 
