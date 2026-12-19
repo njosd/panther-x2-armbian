@@ -1,4 +1,4 @@
-name: Panther X2 NPU — native pipeline static validation
+name: Panther X2 NC — native pipeline static validation
 
 on:
   pull_request:
