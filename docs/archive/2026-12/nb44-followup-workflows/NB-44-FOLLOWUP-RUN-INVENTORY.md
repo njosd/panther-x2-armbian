@@ -445,3 +445,23 @@ Failure-log Artifacts captured from the 6.1.194 PR3 validation branch: Run #63 `
 - NB build #45–83 and all archived NPU RootFS / RKNPU 6.1.194 / PR3 L2 / TF-image workflow runs are historical experiments. Their failures and cancellations are not to be migrated into NC.
 - Old workflow YAMLs are preserved under `docs/archive/2026-12/nb44-followup-workflows/`; NPU scripts/tests are preserved under `docs/archive/2026-12/nb44-followup-implementation/`.
 - Do not rerun these workflows to recover artifacts or repeat experiments. NC must build from its own pinned 6.1.195 Kernel, Armbian Framework, RKNPU source, system-owned board DTS, and independent provenance/cache identity.
+
+
+## Additional historical NPU experiment Artifacts
+
+These are representative retained artifacts from archived 6.1.194 experiment workflows. They are evidence of those historical attempts only; they are not NC build inputs.
+
+| Workflow | Run | Run ID | Artifact ID | Artifact name |
+|---|---:|---:|---:|---|
+| NB 6.1.194 RKNPU module/L2 | #188 | `50078133141` | `17127469742` | `rknpu-migration-panther-nb-6.1.194-build-evidence` |
+| NB 6.1.194 RKNPU module/L2 | #186 | `50075500590` | `17126901977` | `rknpu-migration-panther-nb-6.1.194-build-evidence` |
+| NB 6.1.194 RKNPU module/L2 | #180 | `50048922726` | `17114380972` | `rknpu-migration-panther-nb-6.1.194-build-evidence` |
+| NB 6.1.194 RKNPU module/L2 | #164 | `49999334706` | `17090508038` | `rknpu-migration-panther-nb-6.1.194-build-evidence` |
+| NB 6.1.194 A2B combined | #155 | `49952757747` | `17070891296` | `rknpu-nb-6.1.194-real-config-modpost` |
+| NB 6.1.194 A2B combined | #155 | `49952757747` | `17070446125` | `rknpu-a2b-combined-synthesized-source` |
+| NB 6.1.194 A2B combined | #155 | `49952757747` | `17070111744` | `rknpu-a2b-combined-exact-driver-sources` |
+| NB 6.1.194 RKNPU module/L2 | #26 | `49513911309` | `16868479637` | `rknpu-nb-6.1.194-real-config-modpost` |
+| Legacy NPU TF image package | #16 | `49214978535` | `16718397459` | `panther-x2-nb-6.1.194-NPU-TF-ETCHER-IMAGE` |
+| Legacy NPU TF image package | #15 | `49213035162` | `16717677340` | `panther-x2-nb-6.1.194-NPU-TF-ETCHER-IMAGE` |
+
+The artifacts listed above were available at inventory time. They remain historical validation outputs; the current NC pipeline rebuilds from its own 6.1.195 source pins and does not download or reuse them.
