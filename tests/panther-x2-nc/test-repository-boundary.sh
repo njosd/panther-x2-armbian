@@ -37,7 +37,7 @@ for path in \
   [[ -s "$path" ]] || { echo "Missing NC-owned input: $path" >&2; exit 1; }
 done
 
-if find scripts/panther-x2-nc tests/panther-x2-nc -type f -name '*.sh' -print0 | \
+if find scripts/panther-x2-nc tests/panther-x2-nc -type f -name '*.sh' ! -name 'test-repository-boundary.sh' -print0 | \
   xargs -0 -r grep -nE 'scripts/panther-x2-nb/|tests/panther-x2-nb/|scripts/panther-x2-npu/'; then
   echo "NC implementation or tests still depend on legacy NB/NPU namespaces" >&2
   exit 1
