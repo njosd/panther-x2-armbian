@@ -520,7 +520,8 @@ jobs:
             armbian-build/output/debs/
             armbian-build/output/images/
             armbian-build/output/nc-manifest/
-            armbian-build/userpatches/panther-x2-npu/            nc-recovery/identity/
+            armbian-build/userpatches/panther-x2-npu/
+            nc-recovery/identity/
 
           if-no-files-found: ignore
           compression-level: 0
