@@ -47,17 +47,6 @@ on:
         default: "separate"
         options:
           - "separate"
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
-      - "config/armbian/**"
-      - "config/panther-x2-nb-excluded-kernel-versions.txt"
-      - "scripts/panther-x2-nb/**"
-      - "tests/panther-x2-nb/**"
-      - "docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md"
-
 permissions:
   contents: read
 
