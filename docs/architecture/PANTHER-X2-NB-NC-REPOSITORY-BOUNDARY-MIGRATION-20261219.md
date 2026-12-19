@@ -352,7 +352,7 @@ NC 已从系统仓库固定 DTS SHA256 输入，不再从 NPU 仓库下载板级
 1. **Stage A — `pre_package_kernel_image`：** 只准备/编译板级 DTBO、按 Base Resource → IOMMU → OPP 顺序合并并验证，原子替换 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]/${BOOT_FDT_FILE}`，记录 base/merged/default DTB SHA256 和阶段 manifest。
 2. **Stage B — `pre_package_kernel_headers`：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 的 DTBO、merged DTB 和 manifest，禁止再次 clean staged DTS、重新编译 DTBO 或二次叠加。
 
-该 hook 顺序是固定 Framework 源码的静态确认；extension hook 已实现。最新 Native staging static validation Run `50485265983` 与 RootFS regression Run `50485265967` 均通过，head commit `5e441595b5e171be9165c7f34c27980b04df9b57`。两者覆盖 hook 顺序、Stage A/Stage B 边界、默认 DTB helper、extension staging、RootFS installer、cache/recovery 与 provenance 静态检查。完整 Armbian build 尚未执行；仍需在真实构建中验证 Stage A 实际输入/输出、最终 linux-dtb DEB 内容和 TF 镜像默认 DTB。
+该 hook 顺序是固定 Framework 源码的静态确认；extension hook 已实现。NPU Makefile 已新增 `clean-module`，将模块对象清理与 DTBO 清理分开，防止 Stage B 误删 Stage A 输出。NC static staging regression 已加入断言：Stage B 必须调用 `clean-module`，不得调用 `clean`、不得重编译/合并 overlay。两者覆盖 hook 顺序、Stage A/Stage B 边界、默认 DTB helper、extension staging、RootFS installer、cache/recovery 与 provenance 静态检查。完整 Armbian build 尚未执行；仍需在真实构建中验证 Stage A 实际输入/输出、最终 linux-dtb DEB 内容和 TF 镜像默认 DTB。
 
 
 ## 15. NB / NC 公共 helper 收敛（2026-12-19）
