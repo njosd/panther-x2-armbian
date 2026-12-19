@@ -481,4 +481,4 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 - 该静态验证现在会检查恢复 helper / 测试脚本 Bash 语法，执行恢复正反向测试，并解析相关 Workflow YAML。
 - Actions Cache 改为每个 Run 唯一 key（完整身份 + Run ID），并设置仅含完整身份字段的精确 restore prefix。这样每个 Run 都能保存更新后的缓存；不会被第一个部分缓存占据固定 key，且没有跨身份 fallback。
 - 新增的 `.github/workflows/test-panther-x2-nc-recovery.yml` 作为独立轻量入口保留；当前 PR base 尚无此文件，不能把它描述为已触发的 PR check。PR 实际回归入口是上面的既有静态验证工作流。
-- 本地恢复回归已通过；截至本次检查，PR head `0c11bf233c6f7341070c58baa090feff71191b3f` 没有返回对应 Actions Run 记录。远端 CI 状态仍为 NOT_OBSERVED，不宣称 PASS。
+- 本地恢复回归已通过；截至本次检查，PR head `889b0765c69fcb1671dd55f5e6c5d98ad6596dfb` 没有返回对应 Actions Run 记录。远端 CI 状态仍为 NOT_OBSERVED，不宣称 PASS。
