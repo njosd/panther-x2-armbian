@@ -238,7 +238,7 @@ jobs:
           sums="$recovery/nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
           packages="$recovery/armbian-build/output/packages-hashed"
           expected="$RUNNER_TEMP/panther-x2-nc-expected-identity.txt"
-          printf '%s\\n' \
+          printf '%s\n' \
             "kernel_version=$PANTHER_KERNEL_VERSION" \
             "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
             "armbian_commit=$ARMBIAN_COMMIT" \
