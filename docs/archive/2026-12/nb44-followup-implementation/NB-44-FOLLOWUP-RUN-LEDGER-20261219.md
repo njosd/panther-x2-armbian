@@ -28,7 +28,7 @@ Real-device acceptance is recorded separately in `docs/reports/2026-12/PANTHER-X
 
 These runs succeeded after #44, but they remain independent NB outputs. They are not NPU build parents and are not imported into NC.
 
-| Run | Run ID | Commit (12-char prefix) | Kernel | Artifact IDs (image / audit / DEBs) |
+| Run | Run ID | Commit SHA | Kernel | Artifact IDs (image / audit / DEBs) |
 |---:|---:|---|---|---|
 | #51 | `49511169237` | `8aebadc4b68f1545a2e2319ab58acba5dc08ce6b` | 6.1.195 | `16869121416 / 16869620616 / 16869470888` |
 | #61 | `50076135229` | `2f95754b1891bb95480af1a27fea1e67fc9855a9` | 6.1.195 | `17131614445 / 17133160966 / 17130909686` |
@@ -42,7 +42,7 @@ All listed Artifacts were checked on 2026-12-19 and were not expired. Their publ
 
 ## Failed and cancelled follow-up attempts
 
-| Run | Run ID | Commit (12-char prefix) | Result / observed stop point | Artifact disposition |
+| Run | Run ID | Commit SHA | Result / observed stop point | Artifact disposition |
 |---:|---:|---|---|---|
 | #45 | `49194755250` | `6083bbae5db748e3169ead232f86384c5e92d69e` | FAILED; no readable job/step record returned | No Artifacts |
 | #46 | `49194772353` | `d4bb68d41f9fa13ec8950781075645186abd6e85` | FAILED; no readable job/step record returned | No Artifacts |
