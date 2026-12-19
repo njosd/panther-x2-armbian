@@ -113,13 +113,17 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 5. `kernel_package()` 随后调用 `prepare_kernel_packaging_debs()` 生成 Image、DTB、Headers、libc-dev 等包。
 6. Headers 包回调从本次 Kernel worktree 收集 `.config`、`Module.symvers`、Makefile/Kconfig、include、scripts、部分 arch-specific Kbuild 文件及 tools 材料；并在包 postinst 中重新生成 scripts、scripts/mod 和 resolve_btfids 等构建辅助工具。
 7. Headers 包含 `Module.symvers`，但它不是完整 Kbuild worktree：打包过程会清理 tools、没有把整个内核对象树作为 headers 内容交付；某些生成状态通过 `.armbian-build.tar.gz` sidecar 保存并在 postinst 恢复。它不能被描述为完整 Kernel Build Context。
-8. 标准外部模块构建所需的主要头文件/Kbuild 材料已由 Headers DEB 提供，但这还不能证明 Panther RKNPU 驱动可仅凭该包成功构建。必须针对生产 pin 的真实 Makefile/Kbuild 依赖，检查是否需要额外生成文件、vmlinux/BTF、未打包对象、特殊工具链变量或额外符号表；再做一次受控模块构建验证。
-9. `artifact_kernel_extra_packages` 可向 Kernel Artifact package map 登记额外 DEB；对应包必须在 Kernel packaging 生命周期内生成，并确保其全部输入参与 Artifact version identity。
+8. 标准外部模块构建所需的主要头文件/Kbuild 材料已由 Headers DEB 提供。历史 Run `50075500590` 已使用 NB #44 / 6.1.194 的 Headers/Kbuild 材料成功构建旧 RKNPU pin `8be8d4ad3885b0480a5aae4619392fff89230698`，完成模块链接、modpost、modinfo、ELF 和 vermagic 检查；该证据证明“复用既有内核材料构建外部模块”路线可行，但不证明当前生产 pin 已通过，也不等于只解包 Headers DEB 后无需任何 Kbuild 准备。
+9. 当前生产 pin `30c0facabe8a7bd44dfa821bdc9b034c53b8483a` 的根 Makefile 和 Kbuild 与旧 pin 的 Git blob 完全相同（Makefile `7e07d57e9a260eadb3bce376e9cbb82528382a8d`；Kbuild `24b62ccf697abc1e17df35482f695d6c7c278fa4`），但 `src/rknpu_drv.c` 和 `src/rknpu_iommu.c` 已变化；当前 pin 的模块编译尚未验证，不能将旧 Run 结果迁移为当前 pin 的 L2 PASS。
+10. 仓库已有 `scripts/panther-x2-nb/export-kernel-build-inputs.sh`，可从 NB Headers DEB 提取 `.config`、`Module.symvers`、generated headers 和 modpost 文件并输出 manifest；但它硬限制 6.1.y，且没有完整导出 ARCH / CROSS_COMPILE / compiler identity 等通用 NC 构建上下文。可借鉴或抽取其校验逻辑，不应直接将其当成已具备通用 NC 能力的工具。
+11. `artifact_kernel_extra_packages` 可向 Kernel Artifact package map 登记额外 DEB；对应包必须在 Kernel packaging 生命周期内生成，并确保其全部输入参与 Artifact version identity。
 
 因此：
 - 当前没有证据支持把 `kernel_build/install` 和 `kernel_package` 直接拆成两个跨 Runner Job，只传 Kernel worktree 就继续打包。
-- 优先在同一原生生命周期内完成 build/install/package，并在正确的原生 Hook / callback 中生成依赖该 worktree 的 NPU 附加包或导出材料。
-- 若确实需要跨 Runner 构建 NPU 模块，先验证 Headers DEB 是否足够；若不够，再评估最小、完整、可验证的额外 Build Context。Build Context Artifact 目前是待研究选项，不是 Armbian 已有的通用 Artifact，也不是预设必须新增的组件。
+- 对 NC 默认的“同次 Armbian Kernel Artifact 集成 NPU”路径，优先使用现有 `pre_package_kernel_headers` Hook：它在 Headers package callback 内运行，能够访问本次 `kernel_work_dir`、`.config`、`Module.symvers` 和当前 headers staging context。当前 Panther NPU extension 正是通过该 Hook 调用构建/打包脚本，并以 `KDIR=${kernel_work_dir}` 使用同一 Kbuild worktree。
+- 该 Hook 只有在 `KERNEL_HAS_WORKING_HEADERS=yes` 且 Headers callback 实际执行时才会触发；NPU opt-in 路径必须 fail-closed 检查这一条件。若不满足，不能静默跳过 NPU 包。
+- 在这一原生生命周期内集成时，**不需要为了 NPU 模块额外创建跨 Runner Build Context Artifact**；直接消费本次构建上下文最安全，也避免重复准备 Kbuild 树。
+- 只有将 NPU 模块构建明确设计为独立跨 Runner Job 时，才需要验证 Headers DEB/导出材料能否完整满足当前 RKNPU pin；如果不足，再评估最小 Build Context。它仍不是预设必须新增的 Artifact。
 - 不得仅凭 Kernel 版本号、release 字符串或单个 `Module.symvers` 文件判断 ABI 兼容。
 
 ### 3.3 Extension 初始化与恢复边界
@@ -142,7 +146,15 @@ R1 可以使用 Armbian 原生 RootFS Artifact 缓存边界；R2–R4 的实际�
 
 ### 3.4 NPU 包接入原生流程的原则
 
-原生 `artifact_kernel_extra_packages` / `create_kernel_deb()` / package callback 是优先审查的接入点。设计时必须同时解决：
+原生 `artifact_kernel_version_parts`、`artifact_kernel_extra_packages`、`pre_package_kernel_headers`、`create_kernel_deb()` / package callback 已构成当前 Panther NPU 集成的最小候选接入链：
+1. `artifact_kernel_version_parts` 在缓存查找前把 NPU 输入摘要加入 Kernel Artifact version identity；
+2. `artifact_kernel_extra_packages` 把 NPU package ID 登记进 Kernel Artifact package map；
+3. `pre_package_kernel_headers` 在本次 Kernel packaging 生命周期内构建模块、DTBO 并调用原生 `create_kernel_deb()`；
+4. Armbian 随后按 Artifact package map 汇总和保存对应 DEB。
+
+当前仓库已有该 Extension 实现，但完整 hook 在固定 Framework 下的端到端运行、当前 RKNPU pin 的模块编译、真实 Kernel Artifact cache hit/miss 仍未通过正式 NC 验证。历史 package callback harness 只证明 callback / DEB 结构路径，不等于完整 Extension hook 或正式 NC Artifact 已通过。
+
+设计时还必须同时解决：
 - NPU 驱动、补丁、DTBO、包脚本、Runtime（若作为独立包）及其依赖输入身份；
 - NPU 包版本如何进入 Kernel Artifact 或独立 Artifact 的版本身份；
 - package map 如何把包正式交给 Armbian 镜像包安装流程；
