@@ -12,6 +12,7 @@ on:
       - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
       - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
       - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +49,7 @@ jobs:
           bash -n scripts/panther-x2-nb/prepare-npu-extension.sh
           bash -n tests/panther-x2-nb/test-npu-rootfs-install-hook.sh
           bash -n tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
+          bash -n tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
           bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
@@ -57,6 +59,10 @@ jobs:
       - name: Exercise pinned Armbian native installer call chain
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
+
+      - name: Verify cross-lifecycle NPU cache identity persistence
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
 
       - name: Verify this workflow cannot start a build or touch hardware
         shell: bash
