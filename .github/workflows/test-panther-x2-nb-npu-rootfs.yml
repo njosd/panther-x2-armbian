@@ -97,6 +97,8 @@ jobs:
           grep -Fq 'Verify native Armbian outputs and the PR #21 RootFS installation' "$build_workflow"
           grep -Fq 'dpkg-query --admindir=' "$build_workflow"
           grep -Fq 'install ok installed' "$build_workflow"
+          grep -Fq 'post_install_kernel_debs__panther_x2_npu' "$build_workflow"
+          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' "$build_workflow"
           grep -Fq 'NPU DEB was installed by the PR #21 Armbian native RootFS hook.' "$build_workflow"
           grep -Fq './compile.sh build' "$build_workflow"
           grep -Fq 'EXPECTED_KERNEL_COMMIT: "13199b9faf2472900137cfd7384a8ad4c26c1293"' "$build_workflow"
