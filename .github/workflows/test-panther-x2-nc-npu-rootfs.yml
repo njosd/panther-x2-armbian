@@ -38,6 +38,10 @@ on:
       - "tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh"
       - "tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh"
       - "tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh"
+      - "tests/panther-x2-nc/test-repository-boundary.sh"
+      - "scripts/panther-x2-nc/prepare-armbian-build.sh"
+      - "scripts/panther-x2-nc/resolve-kernel-source.sh"
+      - "scripts/panther-x2-nc/install-build-dependencies.sh"
   workflow_dispatch:
 
 permissions:
