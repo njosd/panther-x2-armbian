@@ -49,7 +49,15 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ! grep -nE 'compile\.sh[[:space:]]+build|make[[:space:]].*(Image|modules)|modprobe[[:space:]]+rknpu|(^|[[:space:]])dd[[:space:]].*\.img|losetup' .github/workflows/test-panther-x2-nb-npu-rootfs.yml
+          workflow=".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
+          if grep -Fq './compile.sh build' "$workflow" ||
+             grep -Eq 'make([[:space:]].*)?(Image|modules)' "$workflow" ||
+             grep -Eq 'modprobe[[:space:]]+rknpu' "$workflow" ||
+             grep -Eq '(^|[[:space:]])dd[[:space:]].*\.img' "$workflow" ||
+             grep -Eq '(^|[[:space:]])losetup([[:space:]]|$)' "$workflow"; then
+            echo "::error::Forbidden build or hardware operation found in the test-only workflow."
+            exit 1
+          fi
           echo "Test-only workflow guard passed."
 
       - name: Parse workflow YAML
