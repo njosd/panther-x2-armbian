@@ -1,0 +1,282 @@
+name: Panther X2 NB 6.1.194 NPU TF image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/package-panther-x2-npu-tf-image.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Download the exact NB #44 base image
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-nb-6.1.194-kernel_default-jp_tvbox
+          path: input/base
+          repository: ${{ github.repository }}
+          run-id: "49060568694"
+          github-token: ${{ github.token }}
+
+      - name: Download the exact NB #44 kernel headers package
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-nb-6.1.194-kernel_default-jp_tvbox-debs
+          path: input/headers
+          repository: ${{ github.repository }}
+          run-id: "49060568694"
+          github-token: ${{ github.token }}
+
+      - name: Download the already merged NPU DTB
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: panther-x2-rknpu-iommu-overlay-offline-audit
+          path: input/overlay
+          repository: ${{ github.repository }}
+          run-id: "49191292280"
+          github-token: ${{ github.token }}
+
+      - name: Download the existing RKNPU Debian package
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: rknpu-from-nb-6.1.194-existing-headers
+          path: input/rknpu
+          repository: ${{ github.repository }}
+          run-id: "49214553767"
+          github-token: ${{ github.token }}
+
+      - name: Verify immutable inputs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE="$(find input/base -type f -name '*.img.xz' -print -quit)"
+          MERGED="$(find input/overlay -type f -name 'panther-x2-npu-merged.dtb' -print -quit)"
+          DEB="$(find input/rknpu -type f -name 'panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb' -print -quit)"
+          HEADERS="$(find input/headers -type f -name 'linux-headers*.deb' -print -quit)"
+          test -n "$BASE" && test -s "$BASE"
+          test -n "$MERGED" && test -s "$MERGED"
+          test -n "$DEB" && test -s "$DEB"
+          test -n "$HEADERS" && test -s "$HEADERS"
+          test "$(sha256sum "$HEADERS" | awk '{print $1}')" = "d3554e333d5a0cf6f1b586149f81174b333bd91b6b3bd1bcadc037f8d7b9c861"
+          test "$(sha256sum "$MERGED" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          test "$(dpkg-deb -f "$DEB" Package)" = "panther-x2-rknpu"
+          test "$(dpkg-deb -f "$DEB" Version)" = "0.9.8+nb6.1.194-1"
+          test "$(dpkg-deb -f "$DEB" Architecture)" = "arm64"
+          test "$(sha256sum "$DEB" | awk '{print $1}')" = "934fb25eb7c7fabfe882609122bc8bcdad77ecc337e2052fa680ba2d36d60ed7"
+          # Verify the successful module build against the exact NB #44 config.
+          EVIDENCE="$(find input/rknpu -type f -name BUILD-MANIFEST.txt -print -quit)"
+          BEFORE_SEM="$(find input/rknpu -type f -name headers-config.before-semantic -print -quit)"
+          AFTER_SEM="$(find input/rknpu -type f -name headers-config.after-semantic -print -quit)"
+          AFTER_CONFIG="$(find input/rknpu -type f -name headers-config.after-prepare -print -quit)"
+          test -s "$EVIDENCE" && test -s "$BEFORE_SEM" && test -s "$AFTER_SEM" && test -s "$AFTER_CONFIG"
+          cmp -s "$BEFORE_SEM" "$AFTER_SEM"
+          test "$(sha256sum "$AFTER_CONFIG" | awk '{print $1}')" = "$(sed -n 's/^Kernel config SHA256: //p' "$EVIDENCE")"
+          test "$(sed -n 's/^Module.symvers SHA256: //p' "$EVIDENCE")" = "4b669b067ccedc2108ac78990fed7db3f7a6d3332c23143b600a21f482014cb1"
+          dpkg-deb -x "$HEADERS" "$RUNNER_TEMP/nb-headers-precheck"
+          ORIGINAL_CONFIG="$(find "$RUNNER_TEMP/nb-headers-precheck/usr/src" -type f -name .config -print -quit)"
+          test -s "$ORIGINAL_CONFIG"
+          sed -E '/^(CONFIG_CC_VERSION_TEXT|CONFIG_AS_VERSION|CONFIG_LD_VERSION|CONFIG_PAHOLE_VERSION)=/d' "$ORIGINAL_CONFIG" > "$RUNNER_TEMP/nb-config.semantic"
+          cmp -s "$RUNNER_TEMP/nb-config.semantic" "$BEFORE_SEM"
+          xz -t "$BASE"
+          mkdir -p work/output
+          cp "$BASE" work/output/panther-x2-nb-6.1.194-npu-tf.img.xz
+          cp "$MERGED" work/output/panther-x2-npu-merged.dtb
+          cp "$DEB" work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
+          echo "BASE_IMAGE=$GITHUB_WORKSPACE/work/output/panther-x2-nb-6.1.194-npu-tf.img.xz" >> "$GITHUB_ENV"
+          echo "MERGED_DTB=$GITHUB_WORKSPACE/work/output/panther-x2-npu-merged.dtb" >> "$GITHUB_ENV"
+          echo "RKNPU_DEB=$GITHUB_WORKSPACE/work/output/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb" >> "$GITHUB_ENV"
+          echo "HEADERS_DEB=$HEADERS" >> "$GITHUB_ENV"
+
+      - name: Patch only the TF image DTB and stage the driver package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends e2fsprogs util-linux xz-utils kmod
+          xz -dk "$BASE_IMAGE"
+          RAW="${BASE_IMAGE%.xz}"
+          LOOP="$(sudo losetup --find --show --partscan "$RAW")"
+          MOUNT_ROOT="$RUNNER_TEMP/panther-tf-mounts"
+          sudo mkdir -p "$MOUNT_ROOT"
+          cleanup() {
+            set +e
+            for m in "$MOUNT_ROOT"/*; do
+              mountpoint -q "$m" && sudo umount "$m"
+            done
+            sudo losetup -d "$LOOP"
+          }
+          trap cleanup EXIT
+          sudo udevadm settle
+          echo "===== BASE IMAGE PARTITION TABLE ====="
+          sudo fdisk -l "$RAW"
+          echo "===== LOOP DEVICE TREE ====="
+          sudo lsblk -o NAME,PATH,SIZE,FSTYPE,LABEL,PARTLABEL,UUID,MOUNTPOINTS "$LOOP"
+          mapfile -t PARTS < <(sudo lsblk -lnpo NAME "$LOOP" | tail -n +2)
+          test "${#PARTS[@]}" -gt 0 || { echo "::error::No partition devices found for $LOOP"; exit 1; }
+          for part in "${PARTS[@]}"; do
+            name="$(basename "$part")"
+            target="$MOUNT_ROOT/$name"
+            sudo mkdir -p "$target"
+            echo "===== PROBE $part ====="
+            sudo blkid "$part" || true
+            if ! sudo mount -o ro "$part" "$target"; then
+              echo "Read-only mount failed for $part; trying default mount"
+              sudo mount "$part" "$target" || true
+            fi
+            if mountpoint -q "$target"; then
+              echo "Mounted $part at $target"
+              sudo find "$target" -maxdepth 3 \( -name os-release -o -name rk3566-panther-x2.dtb \) -print | head -80
+            else
+              echo "Not mountable: $part"
+            fi
+          done
+          ROOTS=()
+          DTBS=()
+          declare -A DTB_SEEN=()
+          for m in "$MOUNT_ROOT"/*; do
+            mountpoint -q "$m" || continue
+            if [ -s "$m/etc/os-release" ] && { [ -d "$m/lib/modules/6.1.194-legacy-rockchip64" ] || [ -d "$m/usr/lib/modules/6.1.194-legacy-rockchip64" ]; }; then
+              ROOTS+=("$m")
+            fi
+            while IFS= read -r f; do
+              real="$(sudo readlink -f "$f")"
+              if [ -n "$real" ] && [ -z "${DTB_SEEN[$real]+x}" ]; then
+                DTBS+=("$real")
+                DTB_SEEN["$real"]=1
+              fi
+            done < <(sudo find -L "$m" -path '*/rockchip/rk3566-panther-x2.dtb' -print 2>/dev/null)
+          done
+          echo "Detected root filesystems: ${#ROOTS[@]}"
+          printf 'ROOT: %s\n' "${ROOTS[@]}"
+          echo "Detected Panther X2 DTBs: ${#DTBS[@]}"
+          printf 'DTB: %s\n' "${DTBS[@]}"
+          if [ "${#ROOTS[@]}" -ne 1 ] || [ "${#DTBS[@]}" -lt 1 ]; then
+            echo "::error::Expected exactly one root filesystem and at least one Panther X2 DTB."
+            echo "===== MOUNT TREE ====="
+            sudo find "$MOUNT_ROOT" -maxdepth 3 -printf '%y %p -> %l\n' | head -200
+            exit 1
+          fi
+          ROOTFS="${ROOTS[0]}"
+          echo "===== ROOTFS INSTALLED KERNEL PACKAGE CHECK ====="
+          KPKG_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' linux-image-legacy-rockchip64 2>/dev/null || true)"
+          KMOD_INFO="$(sudo dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f='${Status}|${Version}' kmod 2>/dev/null || true)"
+          echo "linux-image-legacy-rockchip64: $KPKG_INFO"
+          echo "kmod: $KMOD_INFO"
+          test "$KPKG_INFO" = "install ok installed|26.11.0-trunk" || { echo "::error::Target rootfs kernel package does not satisfy the RKNPU package exact dependency."; exit 1; }
+          test "${KMOD_INFO%%|*}" = "install ok installed" || { echo "::error::Target rootfs does not have kmod installed."; exit 1; }
+          EXTRACT="$RUNNER_TEMP/rknpu-package-check"
+          mkdir -p "$EXTRACT"
+          dpkg-deb -x "$RKNPU_DEB" "$EXTRACT"
+          MODULE="$(find "$EXTRACT" -type f \( -name 'rknpu.ko' -o -name 'rknpu.ko.xz' -o -name 'rknpu.ko.zst' \) -print -quit)"
+          test -n "$MODULE" || { echo "::error::RKNPU module is missing from the Debian package."; exit 1; }
+          VERMAGIC="$(modinfo -F vermagic "$MODULE")"
+          echo "RKNPU module vermagic: $VERMAGIC"
+          test "${VERMAGIC%% *}" = "6.1.194-legacy-rockchip64" || { echo "::error::RKNPU module vermagic does not match target kernel."; exit 1; }
+          PKG_MANIFEST="$EXTRACT/usr/share/doc/panther-x2-rknpu/BUILD-MANIFEST.txt"
+          test -s "$PKG_MANIFEST" || { echo "::error::RKNPU build provenance manifest missing from package."; exit 1; }
+          mapfile -t KCFG_FILES < <(sudo find "$MOUNT_ROOT" -type f -name "config-6.1.194-legacy-rockchip64" -print)
+          test "${#KCFG_FILES[@]}" -eq 1 || { echo "::error::Expected exactly one boot kernel config file, found ${#KCFG_FILES[@]}."; printf "%s\\n" "${KCFG_FILES[@]}"; exit 1; }
+          KCFG="${KCFG_FILES[0]}"
+          EXPECTED_CONFIG_SHA="$(sed -n 's/^Kernel config SHA256: //p' "$PKG_MANIFEST")"
+          ACTUAL_CONFIG_SHA="$(sudo sha256sum "$KCFG" | awk '{print $1}')"
+          dpkg-deb -x "$HEADERS_DEB" "$RUNNER_TEMP/nb-headers-extract"
+          mapfile -t HEADER_CONFIGS < <(find "$RUNNER_TEMP/nb-headers-extract/usr/src" -type f -name .config -print)
+          test "${#HEADER_CONFIGS[@]}" -eq 1 || { echo "::error::Expected one .config in the exact NB headers package."; exit 1; }
+          HEADER_CONFIG="${HEADER_CONFIGS[0]}"
+          HEADER_TREE="${HEADER_CONFIG%/.config}"
+          cp "$HEADER_CONFIG" "$RUNNER_TEMP/NB44-original-headers.config"
+          HEADER_CONFIG_SHA="$(sha256sum "$HEADER_CONFIG" | awk '{print $1}')"
+          echo "RKNPU build post-prepare config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 original headers config SHA256: $HEADER_CONFIG_SHA"
+          echo "NB #44 boot kernel config SHA256: $ACTUAL_CONFIG_SHA"
+          test "$HEADER_CONFIG_SHA" = "$ACTUAL_CONFIG_SHA" || { echo "::error::NB #44 boot config does not match the original exact headers config."; exit 1; }
+          EXPECTED_CONFIG_SHA="$(sed -n 's/^Kernel config SHA256: //p' "$PKG_MANIFEST")"
+          EXPECTED_SYMVERS_SHA="$(sed -n 's/^Module.symvers SHA256: //p' "$PKG_MANIFEST")"
+          ACTUAL_SYMVERS_SHA="$(sha256sum "$HEADER_TREE/Module.symvers" | awk '{print $1}')"
+          echo "NB #44 boot config SHA256: $ACTUAL_CONFIG_SHA"
+          echo "NB #44 headers config SHA256: $HEADER_CONFIG_SHA"
+          echo "RKNPU build manifest config SHA256: $EXPECTED_CONFIG_SHA"
+          echo "NB #44 Module.symvers SHA256: $ACTUAL_SYMVERS_SHA"
+          echo "RKNPU build manifest Module.symvers SHA256: $EXPECTED_SYMVERS_SHA"
+          test "$HEADER_CONFIG_SHA" = "$ACTUAL_CONFIG_SHA" || { echo "::error::NB #44 boot config differs from its exact headers package."; exit 1; }
+          test -n "$EXPECTED_CONFIG_SHA" || { echo "::error::RKNPU build config provenance missing."; exit 1; }
+          test -n "$EXPECTED_SYMVERS_SHA" && test "$ACTUAL_SYMVERS_SHA" = "$EXPECTED_SYMVERS_SHA" || { echo "::error::RKNPU module was not built against the exact NB #44 Module.symvers."; exit 1; }
+          echo "Exact NB headers config and symbol-version table verified; no synthetic make prepare rerun."
+          for required in CONFIG_ARM_SCMI_PROTOCOL=y CONFIG_IOMMU_SUPPORT=y CONFIG_OF_IOMMU=y CONFIG_IOMMU_DMA=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_PM_GENERIC_DOMAINS_OF=y CONFIG_PM_OPP=y CONFIG_DMA_SHARED_BUFFER=y CONFIG_DRM_GEM_SHMEM_HELPER=m; do
+            grep -Fxq "$required" "$KCFG" || { echo "::error::Required NPU kernel config missing: $required"; exit 1; }
+          done
+          echo "===== VERIFY EVERY NB #44 DTB COPY ====="
+          for dtb in "${DTBS[@]}"; do
+            hash="$(sudo sha256sum "$dtb" | awk '{print $1}')"
+            echo "$hash  $dtb"
+            test "$hash" = "56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37" || {
+              echo "::error::Unexpected original DTB hash at $dtb"
+              exit 1
+            }
+          done
+          ORIGINAL_SHA="56512436e5b4edd12534133f7a7464bcf0ea8a9bc1ac4bccd542ab1a56ce1d37"
+          # Discovery was read-only; remount the boot and root filesystems for writes.
+          declare -A RW_MOUNTS=()
+          RW_MOUNTS["$ROOTFS"]=1
+          for dtb in "${DTBS[@]}"; do
+            dtb_mount="$(findmnt -n -o TARGET --target "$dtb")"
+            test -n "$dtb_mount"
+            RW_MOUNTS["$dtb_mount"]=1
+          done
+          for mount_path in "${!RW_MOUNTS[@]}"; do
+            sudo mount -o remount,rw "$mount_path"
+            echo "Read-write target: $mount_path"
+          done
+          for dtb in "${DTBS[@]}"; do
+            sudo install -m 0644 "$MERGED_DTB" "$dtb"
+            test "$(sudo sha256sum "$dtb" | awk '{print $1}')" = "a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+          done
+          sudo install -d -m 0755 "$ROOTFS/root/panther-npu"
+          sudo install -m 0644 "$RKNPU_DEB" "$ROOTFS/root/panther-npu/"
+          sudo tee "$ROOTFS/root/panther-npu/README.txt" >/dev/null <<'EOF'
+          Panther X2 NPU validation package
+          Base kernel: 6.1.194-legacy-rockchip64
+          The NPU-enabled merged DTB is already installed in the TF image.
+          After first boot and SSH login, install and load the driver with:
+            dpkg -i /root/panther-npu/panther-x2-rknpu_0.9.8+nb6.1.194-1_arm64.deb
+            depmod -a
+            modprobe rknpu
+          Then inspect /sys/kernel/debug/rknpu/version, /dev/dri, dmesg and IOMMU state.
+          This package is staged, not auto-installed or auto-loaded.
+          eMMC is not accessed or modified by this workflow.
+          EOF
+          sudo sync
+          {
+            echo "Image source: NB #44 native Armbian image artifact 16656182204 (run 49060568694)"
+            echo "Kernel: 6.1.194-legacy-rockchip64"
+            echo "U-Boot selection: JP-TvBox"
+            echo "All original DTB copies SHA256: $ORIGINAL_SHA"
+            echo "All merged DTB copies SHA256: a6925444d6b8af25d32a666b65a0e543a1866e661cc999eedd4d3b345454e92f"
+            printf 'Patched DTB: %s\\n' "${DTBS[@]}"
+            echo "RKNPU package: $(basename "$RKNPU_DEB")"
+            echo "NPU driver state: staged, not installed or loaded"
+            echo "eMMC: not accessed"
+            echo "Hardware boot test: NOT RUN"
+          } | tee work/output/TF-IMAGE-MANIFEST.txt
+          sudo chown "$USER:$USER" "$RAW"
+          sudo xz -T0 -z -f "$RAW"
+          test "$RAW.xz" = "$BASE_IMAGE" || { echo "::error::Compressed image path differs from the declared output path."; exit 1; }
+          test -s "$BASE_IMAGE"
+          xz -t "$BASE_IMAGE"
+          sha256sum "$BASE_IMAGE" | tee work/output/SHA256SUMS
+
+      - name: Upload the complete Etcher-ready TF image
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: panther-x2-nb-6.1.194-NPU-TF-ETCHER-IMAGE
+          path: work/output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
