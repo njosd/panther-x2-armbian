@@ -175,7 +175,7 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 2. fdtoverlay、fdtget 当前只记录可执行文件路径，没有记录工具版本；git、modinfo 和实际链接/二进制工具链的版本身份也没有形成完整清单。
 3. `NPU-BUILD-PROVENANCE.txt` 记录 make/cpp/dtc 版本，但没有记录完整 NPU input digest、所有输入文件 SHA-256 和全部 host tool identities。
 4. Base DTB 的实际 SHA-256 在包 provenance 中记录，但它没有作为单独字段加入 NPU digest；当前依赖 Kernel Artifact identity 间接覆盖其来源。NC 必须验证板级 DTS/DTB 的所有修改均进入 Kernel Artifact identity；若存在绕过 Kernel patch/source identity 的修改路径，必须把最终 Base DTB hash 纳入缓存身份，不能只记录在包内。
-5. Runtime 尚未进入当前驱动包，也没有独立 Artifact identity；这符合驱动与用户态 Runtime 分离原则，但 Runtime 交付链仍待建立。
+5. Runtime 不进入当前驱动包，也尚无独立 Runtime Artifact identity；NPU 仓库已实现用户主动阅读/接受许可后的本地下载、校验、安装/卸载/状态工具（未执行），因此驱动与 Runtime 分离的获取入口已具备，但运行时兼容性/设备验收仍待完成。
 
 结论：当前摘要已覆盖主要源码和打包输入，但**不能标记为完整、封闭的 NPU build environment identity**。在解除生产 guard 前，必须补齐工具链/host tools 版本清单、完整 digest provenance，并证明 Base DTB 的来源身份不会绕过 Kernel Artifact cache key。任何未覆盖输入变化时均不得复用旧缓存。
 
@@ -202,7 +202,7 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 
 - `librknnrt.so` 是用户态 Runtime，不属于 `rknpu.ko` 驱动包；现有 NPU DEB 测试明确排除 `librknnrt.so` 和 `rknn_server`。
 - Runtime 应使用独立版本、独立 Artifact / package identity 和独立 provenance，不能让 Runtime 更新无故触发 Kernel/NPU driver 重编。
-- 2.5.0 仍只是候选；RK3566 兼容性、与当前驱动 pin 的配套关系、二进制来源和再分发许可尚未全部确认。
+- Runtime v2.5.0 的官方来源、tag/commit、ARM64 文件 Git blob SHA1/size 和 LICENSE 已完成静态核验；用户同意后本地获取/安装工具已实现但未执行。与当前 driver pin 的运行时兼容性仍 UNVERIFIED，下载后的本地 SHA256、C API smoke test 和设备推理验证仍待完成。
 - 在来源和许可闭环前，不得把 SDK 二进制提交到公共仓库或公共 CI Artifact，也不得把设备首次启动在线下载作为唯一交付路径。
 - `rknn_server` 不作为 ARM64 本机正常推理的默认服务依赖；Immich 默认 ML service 也不会因安装 Runtime 自动使用 NPU，后端适配属于后续独立工作。
 
@@ -328,7 +328,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
 3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage B 不重复编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
-5. 最新 最新 最新 NC native staging static validation Run `50487951375`、RootFS regression Run `50487951370`、NB base-system boundary regression Run `50487951389` 均 SUCCESS，head `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7`。
+5. 最新 最新 最新 NC native staging static validation Run `50487951375`、RootFS regression Run `50487951370`、NB base-system boundary regression Run `50487951389` 均 SUCCESS，head `1cd200719035e162398033fc87815dc565f4896c`。
 
 仍需完成：
 1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
@@ -373,7 +373,7 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 
 - NB #44（Run `49060568694`）是已结项的 Linux 6.1.194 基础系统成功基线。
 - #44 后续失败/取消的 NB build、6.1.194 RKNPU L2 和 TF 拼接式 NPU 镜像实验，不是 NC 的输入或父流程；相关 Workflow 已移入 `docs/archive/2026-12/nb44-followup-workflows/`，不再作为活动入口。
-- NB #44 成功证据继续保留；#44 后续 NB build #45–83、NB NPU RootFS #1–57、NB 6.1.194 RKNPU L2 #1–188、PR3 L2 #1–2、旧 TF image #1–16 等相关 run 的 Run ID、branch、commit SHA、结论和代表性 Artifact ID 已汇总到 `docs/archive/2026-12/nb44-followup-workflows/NB-44-FOLLOWUP-RUN-INVENTORY.md`。不得把这些失败尝试或成功的历史产物迁入 NC，也不得为兼容它们而增加 NC 依赖。
+- NB #44 成功证据继续保留；#44 后续 NB build #45–83、NB NPU RootFS #1–57、NB 6.1.194 RKNPU L2 #1–188、PR3 L2 #1–2、旧 TF image #1–16 等相关 run 的历史盘点保留在 `docs/archive/2026-12/nb44-followup-workflows/NB-44-FOLLOWUP-RUN-INVENTORY.md`。NB build #45–83 的逐次 Run ID、commit、结论、失败阶段和 Artifact 元数据另见 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`。不得把这些失败尝试或成功的历史产物迁入 NC，也不得为兼容它们而增加 NC 依赖。
 - NB #44 之后个别成功的历史 Run 只保留审计记录，不自动提升为新的 NB 基线或 NC ABI 证据。
 
 ### 当前 NB / NC 目录与验证状态
@@ -398,4 +398,4 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 ### RKNN Runtime
 
 - RKNPU kernel driver 与 RKNN Runtime 必须分开管理。
-- 当前 NPU 仓库尚无 Runtime 下载/许可/安装工具和 C API smoke test；官方许可与 ARM64 文件身份未核实前，不打包或公开分发 Runtime 二进制。
+- NPU 仓库已实现 Runtime v2.5.0 用户同意后本地下载/校验/安装/卸载/状态工具，但尚未执行；不打包或公开分发 Runtime 二进制。C API smoke test、driver/Runtime 兼容性和设备推理验证仍待完成。
