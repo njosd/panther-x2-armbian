@@ -21,6 +21,12 @@ grep -Fq 'rk3566-rknpu-iommu-overlay.dtbo' "$NPU_BUILDER"
 grep -Fq 'rk3566-rknpu-opp-overlay.dtbo' "$NPU_BUILDER"
 grep -Fq 'Base Resource -> IOMMU -> OPP applied' "$NPU_BUILDER"
 grep -Fq 'NPU-OVERLAY-NOTES.txt' "$NPU_BUILDER"
+grep -Fq 'NPU complete input identity SHA256:' "$NPU_BUILDER"
+grep -Fq 'Host build tools (paths and versions):' "$NPU_BUILDER"
+grep -Fq 'Kernel source identity (KERNEL_GIT_SHA1):' "$NPU_BUILDER"
+grep -Fq 'Kernel patch identity (KERNELPATCHDIR):' "$NPU_BUILDER"
+grep -Fq 'Base DTB SHA256:' "$NPU_BUILDER"
+grep -Fq 'post_install_kernel_debs__panther_x2_npu' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
 grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
@@ -78,5 +84,7 @@ test ! -e "$disabled/userpatches/panther-x2-npu"
   artifact_kernel_extra_packages__panther_x2_npu
   [[ "${artifact_map_packages["panther-x2-npu"]}" == "panther-x2-npu-legacy-rockchip64" ]]
 )
+
+bash "$ROOT/tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
 
 echo "Panther X2 NPU extension preparation tests passed."
