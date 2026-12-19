@@ -68,8 +68,10 @@ make_fixture() {
   local target="$1"
   mkdir -p "$target/config/boards"
   cat > "$target/config/boards/panther-x2.conf" <<'EOF'
-PANTHER_INCLUDE_NPU_SUPPORT="__PANTHER_INCLUDE_NPU_SUPPORT__"
-enable_extension "panther-x2-npu"
+PANTHER_INCLUDE_NPU_SUPPORT="no"
+if [[ "${PANTHER_INCLUDE_NPU_SUPPORT}" == "yes" ]]; then
+  enable_extension "panther-x2-npu"
+fi
 EOF
   git -C "$target" init -q
   git -C "$target" config user.name "Panther X2 tests"
@@ -84,6 +86,7 @@ make_fixture "$enabled"
 bash "$PREPARE" "$enabled" true "$FIXTURE_COMMIT"
 enabled_commit="$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$enabled/config/boards/panther-x2.conf"
+grep -Fq 'enable_extension "panther-x2-npu"' "$enabled/config/boards/panther-x2.conf"
 test -s "$enabled/userpatches/extensions/panther-x2-npu.sh"
 test -s "$enabled/userpatches/panther-x2-npu/build-npu-package.sh"
 test -s "$enabled/userpatches/panther-x2-npu/control"
@@ -101,6 +104,7 @@ disabled="$TMP/disabled"
 make_fixture "$disabled"
 bash "$PREPARE" "$disabled" false "$FIXTURE_COMMIT"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="no"' "$disabled/config/boards/panther-x2.conf"
+! grep -Fq 'enable_extension "panther-x2-npu"' "$disabled/config/boards/panther-x2.conf"
 test ! -e "$disabled/userpatches/extensions/panther-x2-npu.sh"
 test ! -e "$disabled/userpatches/panther-x2-npu"
 
