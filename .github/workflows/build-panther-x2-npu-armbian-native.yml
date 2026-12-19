@@ -18,7 +18,6 @@ on:
         required: true
         default: "手动指定版本"
         options:
-          - "最新"
           - "手动指定版本"
       kernel_version_number:
         description: "手动版本只填写 6.1. 后面的数字；选择“最新”时忽略此项"
@@ -42,7 +41,7 @@ on:
           - "JP-TvBox U-Boot"
           - "116 U-Boot"
       npu_delivery_mode:
-        description: "NPU Debian 包独立交付方式"
+        description: "NPU Debian 包独立交付方式（固定）"
         type: choice
         required: true
         default: "separate"
@@ -52,7 +51,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/workflows/build-panther-x2-nc.yml"
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - "config/armbian/**"
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "scripts/panther-x2-nb/**"
