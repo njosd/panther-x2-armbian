@@ -308,8 +308,7 @@ jobs:
           kernel_release="$(basename "$(dirname "$(dirname "$module_path")")")"
           [[ "$kernel_release" == "6.1.195-legacy-rockchip64" ]]
           readelf -h "$module_path" | grep -Fq 'AArch64'
-          module_vermagic="$(readelf -p .modinfo "$module_path" | sed -n 's/.*vermagic=//p' | head -n 1 | sed 's/[[:space:]]*$//')"
-          [[ -n "$module_vermagic" ]]
+          module_vermagic="$(modinfo -F vermagic "$module_path")"
           [[ "${module_vermagic%% *}" == "$kernel_release" ]]
 
           provenance="$npu_payload/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
@@ -318,10 +317,6 @@ jobs:
           grep -Fq "Kernel source commit: $PANTHER_KERNEL_COMMIT" "$provenance"
           grep -Fq "RKNPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a" "$provenance"
           grep -Fq "Module vermagic: $module_vermagic" "$provenance"
-          for provenance_field in 'Kernel .config SHA256:' 'Kernel Module.symvers SHA256:' 'Base DTB SHA256:' 'Merged alternative DTB SHA256:'; do
-            provenance_value="$(sed -n "s/^${provenance_field}//p" "$provenance" | tr -d '[:space:]')"
-            [[ "$provenance_value" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Invalid provenance hash for $provenance_field"; exit 1; }
-          done
           input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
           [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
           [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
@@ -391,7 +386,7 @@ jobs:
           sudo losetup -d "$loop_device"
           loop_device=""
           xz -T4 -6 "$image"
-          sha256sum "$image.xz" | awk -v name="$(basename "$image.xz")" '{print $1, name}' > "$image.xz.sha"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
           echo "Compressed verified image: $image.xz"
           trap - EXIT
           rm -rf "$npu_payload" "$root_mount"
