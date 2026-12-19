@@ -370,4 +370,36 @@ Kernel source resolver 虽然原始代码高度相似，但 NB 与 NC 使用独�
 
 NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符显式替换为 `no`；NC preparation 则根据自身固定 workflow input 显式设置 `yes`。共享模板不硬编码某一流程的运行选择。
 
-最新 NC static / RootFS 回归需以本节提交后的 Actions 结果为准；此前 `50485265983` / `50485265967` 证明 common 抽取前 Stage A/B 和 RootFS 逻辑通过，不覆盖本节新路径迁移。
+最新 NC native staging static validation Run `50486258343` 和 RootFS regression Run `50486258280` 均通过，head `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`；覆盖 common helper 抽取、NC resolver 独立 exclusion policy、NC repository boundary、Armbian Stage A/B、RootFS package handoff 和静态/YAML 检查。NB base-system boundary regression Run `50486198977` 通过，覆盖 NB shell syntax、NB NPU-free workflow、NB resolver/APT tests 和 shared helper path。
+
+
+## 16. 当前交付状态与 PR 入口（2026-12-19）
+
+### 当前分支 / PR
+
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`。
+- 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
+- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `4942e34908f734d5eec6d0523463434dc55bfc11`。
+- NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
+- 两个 PR 均为 Draft / Open；均未合并。
+
+### 当前回归证据
+
+| 流程 | Run ID | 结论 | Head |
+|---|---:|---|---|
+| NC native staging static validation | `50486258343` | SUCCESS | `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b` |
+| NC RootFS regression | `50486258280` | SUCCESS | `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b` |
+| NB base-system boundary regression | `50486198977` | SUCCESS | `ac864af717c98ac28c843f9753f885ca85ca0131` |
+
+以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。
+
+### 尚未完成 / 不得误报
+
+- 未运行完整 NC Armbian 6.1.195 构建。
+- 未实证当前生产 pin 的 RKNPU module ELF、modpost、vermagic 和 ABI。
+- 未实证 Stage A 生成的默认 DTB 最终进入 linux-image/linux-dtb DEB 与 TF 镜像。
+- 未生成 6.1.195 完整 TF flashable image Artifact。
+- RKNN Runtime 许可、ARM64 二进制身份、下载/安装和 C API smoke test 仍未完成；Runtime 不进入当前 NPU DEB。
+- 未刷写 SU08G、SN64G 或 eMMC，未修改 Panther X2 实机。
+
+NC full build workflow 只允许在 `workflow_dispatch` 下，并对 PR #21 源分支和本次已审查的 refactor 分支做精确 branch allowlist；没有新增 push/PR 自动构建触发器。
