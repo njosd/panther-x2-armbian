@@ -381,6 +381,63 @@ jobs:
           trap - EXIT
           rm -rf "$npu_payload" "$root_mount"
 
+      # Split independently reusable Debian outputs by package role. The kernel
+      # package set must survive a later NPU/RootFS failure on its own.
+      - name: Stage independent NC kernel and NPU package sets
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          stage="$GITHUB_WORKSPACE/nc-recovery"
+          mkdir -p "$stage/kernel-debs" "$stage/npu-debs" "$stage/identity"
+          printf '%s\\n' \\
+            "kernel_version=$PANTHER_KERNEL_VERSION" \\
+            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \\
+            "armbian_commit=$ARMBIAN_COMMIT" \\
+            "dts_choice=$DTS_CHOICE" \\
+            "uboot_variant=$UBOOT_VARIANT" \\
+            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \\
+            > "$stage/identity/BUILD-IDENTITY.txt"
+          shopt -s nullglob
+          for deb in output/debs/*.deb; do
+            package="$(dpkg-deb -f "$deb" Package 2>/dev/null || true)"
+            case "$package" in
+              panther-x2-npu-*) cp -p "$deb" "$stage/npu-debs/" ;;
+              linux-image-*|linux-dtb-*|linux-headers-*|linux-libc-dev-*) cp -p "$deb" "$stage/kernel-debs/" ;;
+            esac
+          done
+          for dir in "$stage/kernel-debs" "$stage/npu-debs"; do
+            find "$dir" -maxdepth 1 -type f -name '*.deb' -print0 | sort -z | xargs -0 -r sha256sum > "$dir/SHA256SUMS"
+          done
+          find "$stage" -maxdepth 2 -type f -printf '%P %s bytes\\n' | sort
+
+      - name: Upload independently reusable NC kernel packages
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-kernel-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
+          path: |
+            nc-recovery/kernel-debs/*.deb
+            nc-recovery/kernel-debs/SHA256SUMS
+            nc-recovery/identity/BUILD-IDENTITY.txt
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Upload independently reusable NC NPU packages
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-npu-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
+          path: |
+            nc-recovery/npu-debs/*.deb
+            nc-recovery/npu-debs/SHA256SUMS
+            nc-recovery/identity/BUILD-IDENTITY.txt
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
       # Persist every completed intermediate stage even when a later step fails.
       # This is a durable cross-run artifact, not an ephemeral Runner cache.
       - name: Persist NC intermediate build state for recovery
