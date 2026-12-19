@@ -473,3 +473,12 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 ### 9.4 Writable per-run cache with identity-only fallback (2026-12-19)
 
 修正 Actions Cache 的不可变 key 问题：若所有 Run 共用一个固定 key，第一次写入的部分缓存会阻止后续成功 Run 更新它。现在每个 Run 使用唯一 key（完整构建身份 + `github.run_id`），同时仅允许从完整身份完全相同的前缀恢复。该前缀包含 Kernel version/source/config hash、DTS blob、Armbian commit、DTS/U-Boot 选择、NPU source 和 NC 输入 bundle hash；不提供通用 fallback。每次 Run 都可保存更新后的完整或增量缓存，后续 Run 只从同一身份缓存恢复。
+
+
+### 9.5 CI wiring and cache rotation correction (2026-12-19)
+
+- 把恢复回归接入 PR base 分支已存在的 `.github/workflows/test-panther-x2-npu-native-staging.yml`。该既有静态验证工作流的 PR path filters 已覆盖 NC scripts/tests 和 NC 主 Workflow，因此不依赖新建 Workflow 已存在于 base 分支。
+- 该静态验证现在会检查恢复 helper / 测试脚本 Bash 语法，执行恢复正反向测试，并解析相关 Workflow YAML。
+- Actions Cache 改为每个 Run 唯一 key（完整身份 + Run ID），并设置仅含完整身份字段的精确 restore prefix。这样每个 Run 都能保存更新后的缓存；不会被第一个部分缓存占据固定 key，且没有跨身份 fallback。
+- 新增的 `.github/workflows/test-panther-x2-nc-recovery.yml` 作为独立轻量入口保留；当前 PR base 尚无此文件，不能把它描述为已触发的 PR check。PR 实际回归入口是上面的既有静态验证工作流。
+- 本地恢复回归已通过；截至本次检查，PR head `0c11bf233c6f7341070c58baa090feff71191b3f` 没有返回对应 Actions Run 记录。远端 CI 状态仍为 NOT_OBSERVED，不宣称 PASS。
