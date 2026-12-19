@@ -105,6 +105,7 @@ TOOL
     }
     dump_extension_method_sources_functions() { printf "fixture-extension-hook-source"; }
     calculate_hash_for_bash_deb_artifact() { hash_files="$(printf "fixture-framework-bash" | sha256sum | awk "{print \$1}")"; }
+    declare -gA artifact_map_packages=()
     call_extension_method() {
       case "$1" in
         artifact_kernel_version_parts) artifact_kernel_version_parts__panther_x2_npu ;;
