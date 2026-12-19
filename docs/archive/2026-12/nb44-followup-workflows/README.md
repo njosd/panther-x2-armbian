@@ -34,3 +34,12 @@ The inventory includes:
 - kernel-source snapshot validation run #1.
 
 The NB #44 success baseline and its image/DEB/audit Artifact IDs are called out separately. Later successful NB artifacts remain historical NB outputs only; failed/cancelled experiments are not NC dependencies and must not be rerun to reconstruct an NC build input.
+
+
+## Historical patch/config references retained in place
+
+- `config/panther-x2-6.1.194.config`
+- `patches/rknpu/0001-*.patch` through `0004-*.patch`
+- `scripts/rknpu/apply-nb-6.1-gem-compat.py`
+
+These files remain at their original paths because the historical NB #44 / 6.1.194 audit reports cite them. Their directories now contain README notices marking them HISTORICAL / DEPRECATED for active builds. They are not referenced by the current NB base-system workflow or NC 6.1.195 workflow and must not be copied into NC. Relocation requires updating the historical report references in the same reviewed change.
