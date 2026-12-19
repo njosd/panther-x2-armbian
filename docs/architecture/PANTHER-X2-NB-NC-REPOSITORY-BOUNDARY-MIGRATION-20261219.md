@@ -377,9 +377,9 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `1cd200719035e162398033fc87815dc565f4896c`。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `187e99809388a944f3c5dc574d2589e25eade5fc`。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
-- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `43bf1ac318996ec0088e8666a5dc2f3b78be0769`。
+- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `2eba12e3122b19f4ba659aad03f08d3b7cfe7c17`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
 - 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 installer static check Run `50487930904` 通过；同一 workflow 的通用 OrangePi 3B module build 因 Linux 7.3.8 `MODULE_IMPORT_NS(DMA_BUF)` 兼容错误失败，这不是 Panther X2 / 6.1.195 验证。
 
@@ -399,7 +399,7 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 - 未实证当前生产 pin 的 RKNPU module ELF、modpost、vermagic 和 ABI。
 - 未实证 Stage A 生成的默认 DTB 最终进入 linux-image/linux-dtb DEB 与 TF 镜像。
 - 未生成 6.1.195 完整 TF flashable image Artifact。
-- RKNN Runtime v2.5.0 许可审查和 ARM64 Git blob identity 已完成；用户同意后本地获取/安装工具已实现但未执行；本地 SHA256 固定值和 driver/Runtime 兼容性仍待验证；model-backed C API 初始化/query/destroy smoke-test 工具已实现但未执行，设备推理仍待验证。Runtime 不进入当前 NPU DEB。
+- RKNN Runtime v2.5.0 许可审查和 ARM64 Git blob identity 已完成；用户同意后本地获取/安装工具和 model-backed C API 初始化/query/destroy smoke-test 工具均已实现但未执行；本地 SHA256 固定值、driver/Runtime 兼容性和设备推理仍待验证。Runtime 不进入当前 NPU DEB。
 - 未刷写 SU08G、SN64G 或 eMMC，未修改 Panther X2 实机。
 
 NC full build workflow 只允许在 `workflow_dispatch` 下，并对 PR #21 源分支和本次已审查的 refactor 分支做精确 branch allowlist；没有新增 push/PR 自动构建触发器。
