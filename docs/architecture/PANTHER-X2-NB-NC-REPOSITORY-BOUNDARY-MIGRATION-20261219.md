@@ -377,19 +377,19 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `9963b57cc31a5f7fd3910324217c827d5f0ee8a8`，其后的提交仅更新文档和 Run ledger。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`；最新代码测试 head 为 `51b63e16c709a12be423b13d6ed54ae16dab381b`，其后的提交仅更新文档和 Run ledger。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
-- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `a615264ab88fba075913fe17d20d5e9c49a7bd1c`。
+- NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `245c173b5c7ae0ec43ead80781f34b65a4f1b426`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
-- 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 push/PR tooling validation Run `50489549032` SUCCESS，覆盖 Runtime installer/smoke-test 与 Makefile contracts；generic OrangePi 3B module smoke build 已改为 manual `workflow_dispatch` only，不再在 PR 事件中运行。早期 Run `50489375820` 的 Linux 7.3.8 兼容失败仅作为非目标环境历史记录，不构成 Panther X2 / 6.1.195 结论。
+- 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 push/PR tooling validation Run `50489734755` SUCCESS，覆盖 Runtime installer/smoke-test 与 Makefile contracts；generic OrangePi 3B module smoke build 已改为 manual `workflow_dispatch` only，不再在 PR 事件中运行。早期 Run `50489375820` 的 Linux 7.3.8 兼容失败仅作为非目标环境历史记录，不构成 Panther X2 / 6.1.195 结论。
 
 ### 当前回归证据
 
 | 流程 | Run ID | 结论 | Head |
 |---|---:|---|---|
-| NC native staging static validation | `50488927521` | SUCCESS | `9963b57cc31a5f7fd3910324217c827d5f0ee8a8` |
-| NC RootFS regression | `50488908530` | SUCCESS | `a8ff790a45925f48acc2c54e62b6f2004a3331c7` |
-| NB base-system boundary regression | `50488927505` | SUCCESS | `9963b57cc31a5f7fd3910324217c827d5f0ee8a8` |
+| NC native staging static validation | `50489703969` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
+| NC RootFS regression | `50489709355` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
+| NB base-system boundary regression | `50489709293` | SUCCESS | `51b63e16c709a12be423b13d6ed54ae16dab381b` |
 
 以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 NB build workflow #45–83 的完整 Run ID、commit、结论、失败阶段和 Artifact 元数据已记录于 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`；这些运行不再作为活动执行路径或 NC 输入。
 
