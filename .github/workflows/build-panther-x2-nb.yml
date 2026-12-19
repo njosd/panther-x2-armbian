@@ -51,9 +51,10 @@ on:
       - "scripts/panther-x2-nb/prepare-armbian-build.sh"
       - "scripts/common/install-build-dependencies.sh"
       - "scripts/common/armbian/panther-x2-eth0.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
       - "scripts/panther-x2-nb/resolve-kernel-source.sh"
       - "tests/panther-x2-nb/test-kernel-source-resolver.sh"
-      - "tests/panther-x2-nb/test-apt-mirror-fallback.sh"
+      - "tests/common/test-apt-mirror-fallback.sh"
 
 permissions:
   contents: read
@@ -115,7 +116,7 @@ jobs:
 
       - name: Run APT mirror fallback tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
+        run: bash tests/common/test-apt-mirror-fallback.sh
 
       - name: Prepare runner storage
         shell: bash
