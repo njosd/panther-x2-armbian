@@ -18,3 +18,19 @@ These workflow definitions were follow-up experiments around the completed NB #4
 - No NB #44 success evidence is deleted.
 - No archived Run, Artifact, cache, Kernel config, headers, Module.symvers, or NPU package is imported into NC.
 - NC remains an independent Armbian-native workflow with its own scripts, tests, fixed source pins, and final image provenance.
+
+
+## Run inventory
+
+Complete GitHub Actions run-number / Run ID / branch / conclusion / commit inventory for the archived follow-up families is in `NB-44-FOLLOWUP-RUN-INVENTORY.md`.
+
+The inventory includes:
+- NB base build workflow runs #44–83 (83 total run records for that workflow);
+- NB NPU RootFS workflow runs #1–57 (57);
+- NB 6.1.194 RKNPU module/L2 workflow runs #1–188 (188);
+- PR #3 L2 workflow runs #1–2;
+- legacy NPU TF image packaging runs #1–16;
+- superseded 6.1.195 module-only workflow runs #1–4;
+- kernel-source snapshot validation run #1.
+
+The NB #44 success baseline and its image/DEB/audit Artifact IDs are called out separately. Later successful NB artifacts remain historical NB outputs only; failed/cancelled experiments are not NC dependencies and must not be rerun to reconstruct an NC build input.
