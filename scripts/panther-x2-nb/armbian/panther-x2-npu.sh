@@ -24,12 +24,21 @@ function panther_x2_npu_input_file() {
   printf '%s\n' "$path"
 }
 
+# Hash file content only. sha256sum's default filename field is location-dependent
+# and must not leak absolute Runner paths into the cross-Runner Artifact identity.
+function panther_x2_npu_file_sha256() {
+  local path="$1"
+  [[ -s "$path" ]] || exit_with_error "Cannot hash missing Panther X2 NPU input: $path"
+  sha256sum < "$path" | awk '{print $1}'
+}
+
 function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
   local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
   local kernel_source_commit kernel_patch_identity kernel_config_identity
   local kernel_patch_files_sha256 kernel_config_file kernel_config_file_sha256 kernel_config_modification_identity
+  local kernel_dts_choice extension_sha256 build_script_sha256 control_sha256 input_identity_manifest
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
@@ -101,54 +110,51 @@ function artifact_kernel_version_parts__panther_x2_npu() {
     compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}gcc");ld:$("${KERNEL_COMPILER}ld" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}ld");ar:$("${KERNEL_COMPILER}ar" --version | head -n 1)@$(command -v "${KERNEL_COMPILER}ar")"
   fi
 
-  local input_digest
-  input_digest="$(
-    {
-      printf '%s\n' "framework_commit=${framework_commit}"
-      printf '%s\n' "source_commit=${PANTHER_NPU_SOURCE_COMMIT}"
-      printf '%s\n' "base_overlay_path=${PANTHER_NPU_BASE_OVERLAY_PATH}"
-      printf '%s\n' "base_overlay_blob=${PANTHER_NPU_BASE_OVERLAY_BLOB}"
-      printf '%s\n' "iommu_overlay_path=${PANTHER_NPU_IOMMU_OVERLAY_PATH}"
-      printf '%s\n' "iommu_overlay_blob=${PANTHER_NPU_IOMMU_OVERLAY_BLOB}"
-      printf '%s\n' "opp_overlay_path=${PANTHER_NPU_OPP_OVERLAY_PATH}"
-      printf '%s\n' "opp_overlay_blob=${PANTHER_NPU_OPP_OVERLAY_BLOB}"
-      printf '%s\n' "overlay_order=${PANTHER_NPU_OVERLAY_ORDER}"
-      printf '%s\n' "arch=${ARCH}"
-      printf '%s\n' "kernel_arch=${ARCHITECTURE}"
-      # The DTB is produced later in the same native Kernel lifecycle. Its
-      # source identity is therefore bound here to the exact kernel commit,
-      # patch set and config; the generated DTB SHA256 is recorded at build time.
-      printf '%s\n' "kernel_source_commit=${kernel_source_commit}"
-      printf '%s\n' "kernel_patch_identity=${kernel_patch_identity}"
-      printf '%s\n' "kernel_patch_files_sha256=${kernel_patch_files_sha256}"
-      printf '%s\n' "kernel_config_identity=${kernel_config_identity}"
-      printf '%s\n' "kernel_config_file_sha256=${kernel_config_file_sha256}"
-      printf '%s\n' "kernel_config_modification_identity=${kernel_config_modification_identity}"
-      printf '%s\n' "kernel_family=${LINUXFAMILY}"
-      printf '%s\n' "base_dtb=${BOOT_FDT_FILE}"
-      printf '%s\n' "maintainer=${MAINTAINER}"
-      printf '%s\n' "maintainer_mail=${MAINTAINERMAIL}"
-      printf '%s\n' "compiler=${compiler_identity}"
-      printf '%s\n' "host_tools=${host_tools_identity}"
-      sha256sum "$extension_file" "$build_script" "$control_file"
-    } | sha256sum | awk '{print $1}'
-  )"
-
-  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
-  declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
+  extension_sha256="$(panther_x2_npu_file_sha256 "$extension_file")"
+  build_script_sha256="$(panther_x2_npu_file_sha256 "$build_script")"
+  control_sha256="$(panther_x2_npu_file_sha256 "$control_file")"
+  kernel_dts_choice="${PANTHER_DTS_CHOICE:-unknown-in-Armbian-extension-environment}"
+  input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
   mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
-  printf '%s\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
-  cat > "${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt" <<EOF
+  cat > "$input_identity_manifest" <<EOF
+Armbian framework commit: ${framework_commit}
+NPU extension content SHA256: ${extension_sha256}
+NPU package builder content SHA256: ${build_script_sha256}
+NPU Debian control content SHA256: ${control_sha256}
+RKNPU source repository: ${PANTHER_NPU_SOURCE_REPO}
+RKNPU source commit: ${PANTHER_NPU_SOURCE_COMMIT}
+RKNPU Base Resource overlay path: ${PANTHER_NPU_BASE_OVERLAY_PATH}
+RKNPU Base Resource overlay blob SHA1: ${PANTHER_NPU_BASE_OVERLAY_BLOB}
+RKNPU IOMMU overlay path: ${PANTHER_NPU_IOMMU_OVERLAY_PATH}
+RKNPU IOMMU overlay blob SHA1: ${PANTHER_NPU_IOMMU_OVERLAY_BLOB}
+RKNPU OPP/Devfreq overlay path: ${PANTHER_NPU_OPP_OVERLAY_PATH}
+RKNPU OPP/Devfreq overlay blob SHA1: ${PANTHER_NPU_OPP_OVERLAY_BLOB}
+RKNPU overlay order: ${PANTHER_NPU_OVERLAY_ORDER}
+Architecture: ${ARCH}
+Kernel architecture: ${ARCHITECTURE}
 Kernel source commit: ${kernel_source_commit}
 Kernel patch directories: ${kernel_patch_identity}
 Kernel patch files SHA256: ${kernel_patch_files_sha256}
 Kernel config identity: ${kernel_config_identity}
-Kernel config file: ${kernel_config_file}
 Kernel config file SHA256: ${kernel_config_file_sha256}
 Kernel config effective modification inputs SHA256: ${kernel_config_modification_identity}
 Kernel family: ${LINUXFAMILY}
+DTS choice label: ${kernel_dts_choice}
 Base DTB source selection: ${BOOT_FDT_FILE}
+Base DTB output SHA256: recorded after same-build DTB generation in NPU-BUILD-PROVENANCE.txt
+Merged DTB output SHA256: recorded after same-build overlay validation in NPU-BUILD-PROVENANCE.txt
+Maintainer: ${MAINTAINER}
+Maintainer email: ${MAINTAINERMAIL}
+Kernel compiler identity: ${compiler_identity}
+Host build tools identity: ${host_tools_identity}
 EOF
+
+  local input_digest
+  input_digest="$(sha256sum < "$input_identity_manifest" | awk '{print $1}')"
+
+  [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
+  declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
+  printf '%s\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
   artifact_version_parts["N"]="${input_digest:0:32}"
   artifact_version_part_order+=("0085-N")
   display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:32} (SHA256 ${input_digest})" "info"
