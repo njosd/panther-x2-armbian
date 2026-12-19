@@ -49,6 +49,12 @@ jobs:
           ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-npu/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          prepare_step="$(sed -n '/- name: Resolve kernel, generate source-default config and select DTS/,/- name: Verify resolved kernel identity for NC NPU build/p' .github/workflows/build-panther-x2-npu-armbian-native.yml)"
+          ! grep -Fq '${{ steps.prepare.outputs.' <<<"$prepare_step"
+          grep -Fq 'test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'test "${{ steps.prepare.outputs.kernel_source_commit }}" = "13199b9faf2472900137cfd7384a8ad4c26c1293"' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nb/prepare-armbian-build.sh
+          grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nb/prepare-armbian-build.sh
 
       - name: Validate extension staging without building Armbian
         shell: bash
