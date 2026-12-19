@@ -44,6 +44,38 @@ function panther_x2_npu_load_persisted_identity() {
     PANTHER_NPU_INPUT_SHA256="$persisted_digest"
   fi
 }
+function panther_x2_npu_install_default_dtb() {
+  local merged_dtb="$1"
+  local install_dtbs_path="${tmp_kernel_install_dirs[INSTALL_DTBS_PATH]:-}"
+  local boot_fdt_file="${BOOT_FDT_FILE:-}"
+  local default_dtb_path temporary_dtb_path merged_sha256 installed_sha256
+
+  [[ -s "$merged_dtb" ]] || { exit_with_error "Merged Panther X2 NPU DTB is missing: $merged_dtb"; return 1; }
+  [[ -n "$install_dtbs_path" && -d "$install_dtbs_path" ]] || { exit_with_error "Armbian INSTALL_DTBS_PATH is unavailable in pre_package_kernel_image"; return 1; }
+  [[ -n "$boot_fdt_file" && "$boot_fdt_file" != /* && "$boot_fdt_file" != *".."* ]] || { exit_with_error "BOOT_FDT_FILE is empty or unsafe: $boot_fdt_file"; return 1; }
+
+  default_dtb_path="${install_dtbs_path}/${boot_fdt_file}"
+  [[ -s "$default_dtb_path" ]] || { exit_with_error "Armbian default DTB is missing before NPU integration: $default_dtb_path"; return 1; }
+  mkdir -p "$(dirname "$default_dtb_path")" || { exit_with_error "Unable to prepare default DTB directory"; return 1; }
+  temporary_dtb_path="$(dirname "$default_dtb_path")/.$(basename "$default_dtb_path").npu-tmp.$"
+  merged_sha256="$(sha256sum < "$merged_dtb" | awk '{print $1}')" || { exit_with_error "Unable to hash merged Panther X2 DTB"; return 1; }
+
+  run_host_command_logged install -m 0644 "$merged_dtb" "$temporary_dtb_path" || {
+    rm -f "$temporary_dtb_path"
+    exit_with_error "Unable to stage merged Panther X2 DTB for atomic replacement"
+    return 1
+  }
+  run_host_command_logged mv -f "$temporary_dtb_path" "$default_dtb_path" || {
+    rm -f "$temporary_dtb_path"
+    exit_with_error "Unable to atomically replace Panther X2 default DTB"
+    return 1
+  }
+
+  installed_sha256="$(sha256sum < "$default_dtb_path" | awk '{print $1}')" || { exit_with_error "Unable to hash installed Panther X2 default DTB"; return 1; }
+  [[ "$installed_sha256" == "$merged_sha256" ]] || { exit_with_error "Installed default DTB does not match the validated merged DTB"; return 1; }
+  printf '%s\n' "$installed_sha256"
+}
+
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
   local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
