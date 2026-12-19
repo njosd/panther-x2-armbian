@@ -5,6 +5,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 APT_INSTALL="$ROOT/.test-framework/lib/functions/rootfs/apt-install.sh"
+EXTENSION_MANAGER="$ROOT/.test-framework/lib/functions/general/extensions.sh"
 EXTENSION="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -32,12 +33,16 @@ extract_function() {
 
 extract_function install_deb_chroot "$APT_INSTALL" "$TMP/install-deb.sh"
 extract_function install_artifact_deb_chroot "$APT_INSTALL" "$TMP/install-artifact-deb.sh"
+extract_function call_extension_method "$EXTENSION_MANAGER" "$TMP/call-extension-method.sh"
 source "$TMP/install-deb.sh"
 source "$TMP/install-artifact-deb.sh"
+source "$TMP/call-extension-method.sh"
 source "$EXTENSION"
 
 display_alert() { :; }
 debug_dict() { :; }
+write_hook_point_metadata() { :; }
+get_extension_hook_stracktrace() { printf 'integration-test\\n'; }
 exit_with_error() { echo "$*" >&2; return 1; }
 run_host_command_logged() {
   [[ "$1" == cp ]] || { echo "unexpected host command: $*" >&2; return 90; }
@@ -48,6 +53,29 @@ chroot_sdcard_apt_get() {
   printf '%s\n' "$*" >> "$APT_CALLS"
   return "$APT_RESULT"
 }
+
+# Exercise Armbian's actual hook dispatcher with a caller-local variable.
+initialize_extension_manager_counter=1
+test_dynamic_scope() { test_dynamic_scope__assert; }
+test_dynamic_scope__assert() {
+  [[ "$kernel_config_source_filename" == "$expected_kernel_config" ]]
+  printf 'dynamic-scope-ok\\n' > "$TMP/dynamic-scope-ok"
+}
+run_dynamic_scope_test() {
+  local kernel_config_source_filename="$TMP/selected-kernel.config"
+  local expected_kernel_config="$TMP/selected-kernel.config"
+  call_extension_method test_dynamic_scope
+}
+run_dynamic_scope_test
+grep -Fxq 'dynamic-scope-ok' "$TMP/dynamic-scope-ok"
+
+# Exercise the project's real Kernel Artifact package-registration hook.
+declare -Ag artifact_map_packages=()
+BRANCH=current
+LINUXFAMILY=rockchip64
+PANTHER_INCLUDE_NPU_SUPPORT=yes
+artifact_kernel_extra_packages__panther_x2_npu
+[[ "${artifact_map_packages[panther-x2-npu]:-}" == "panther-x2-npu-current-rockchip64" ]]
 
 # Successful path: real Framework functions resolve the Artifact ID, copy the
 # package into target-rootfs staging, call apt, then mark the Artifact installed.
