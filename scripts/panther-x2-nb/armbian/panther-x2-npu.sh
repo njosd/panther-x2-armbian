@@ -62,18 +62,18 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   kernel_config_file_sha256="$(sha256sum "$kernel_config_file" | awk '{print $1}')"
   kernel_patch_files_sha256="$(
     for patch_dir in ${KERNELPATCHDIR}; do
-      printf '%s\\n' "kernel_patch_dir=${patch_dir}"
+      printf '%s\n' "kernel_patch_dir=${patch_dir}"
       for patch_root in "$SRC/patch/kernel/${patch_dir}" "$USERPATCHES_PATH/kernel/${patch_dir}"; do
         if [[ -d "$patch_root" ]]; then
           (cd "$patch_root" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
         else
-          printf '%s\\n' "missing_patch_root=${patch_root##*/}"
+          printf '%s\n' "missing_patch_root=${patch_root##*/}"
         fi
       done
     done | sha256sum | awk '{print $1}'
   )"
   kernel_config_modification_identity="$(
-    printf '%s\\n' "${kernel_config_modifying_hashes[@]:-}" | LC_ALL=C sort | sha256sum | awk '{print $1}'
+    printf '%s\n' "${kernel_config_modifying_hashes[@]:-}" | LC_ALL=C sort | sha256sum | awk '{print $1}'
   )"
   [[ "$kernel_patch_files_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the complete Kernel patch file set"
   [[ "$kernel_config_file_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the selected Kernel config file"
@@ -129,7 +129,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to calculate Panther X2 NPU artifact SHA-256 input digest"
   declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
   mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
-  printf '%s\\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
+  printf '%s\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
   cat > "${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt" <<EOF
 Kernel source commit: ${kernel_source_commit}
 Kernel patch directories: ${kernel_patch_identity}
