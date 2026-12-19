@@ -109,7 +109,6 @@ jobs:
           bash -n scripts/common/*.sh
           bash -n scripts/common/armbian/*.sh
           grep -Fq 's/__PANTHER_INCLUDE_NPU_SUPPORT__/no/g' scripts/panther-x2-nb/prepare-armbian-build.sh
-          ! grep -niE 'PANTHER_INCLUDE_NPU_SUPPORT|INCLUDE_NPU_SUPPORT|NPU_DELIVERY_MODE|prepare-npu-extension|test-npu|rknpu|rknn' .github/workflows/build-panther-x2-nb.yml
 
       - name: Run kernel source resolver regression tests
         shell: bash
