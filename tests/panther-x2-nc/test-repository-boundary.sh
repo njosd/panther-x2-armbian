@@ -23,8 +23,8 @@ for path in \
   scripts/panther-x2-nc/prepare-armbian-build.sh \
   scripts/panther-x2-nc/prepare-npu-extension.sh \
   scripts/panther-x2-nc/resolve-kernel-source.sh \
-  scripts/panther-x2-nc/install-build-dependencies.sh \
-  scripts/panther-x2-nc/armbian/panther-x2-eth0.sh \
+  scripts/common/install-build-dependencies.sh \
+  scripts/common/armbian/panther-x2-eth0.sh \
   scripts/panther-x2-nc/armbian/panther-x2-npu.sh \
   scripts/panther-x2-nc/armbian/build-npu-package.sh \
   scripts/panther-x2-nc/npu-package/control \
@@ -46,6 +46,10 @@ fi
 
 grep -Fq 'config/armbian/dts/panther-x2' scripts/panther-x2-nc/prepare-npu-extension.sh
 grep -Fq 'DTS_DIR=${npu_dts_dir}' scripts/panther-x2-nc/armbian/build-npu-package.sh
+grep -Fq 'scripts/common/install-build-dependencies.sh' scripts/panther-x2-nc/prepare-armbian-build.sh
+grep -Fq 'scripts/common/armbian/panther-x2-eth0.sh' scripts/panther-x2-nc/prepare-armbian-build.sh
+grep -Fq 'scripts/common/install-build-dependencies.sh' scripts/panther-x2-nb/prepare-armbian-build.sh
+grep -Fq 'scripts/common/armbian/panther-x2-eth0.sh' scripts/panther-x2-nb/prepare-armbian-build.sh
 ! grep -Eq 'PANTHER_NPU_(BASE|IOMMU|OPP)_OVERLAY_(PATH|BLOB)' scripts/panther-x2-nc/armbian/panther-x2-npu.sh scripts/panther-x2-nc/armbian/build-npu-package.sh
 
 echo "NC repository boundary checks passed."
