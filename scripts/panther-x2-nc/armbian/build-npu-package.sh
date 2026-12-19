@@ -328,7 +328,7 @@ function panther_x2_npu_build_and_package() {
   fi
 
   display_alert "Building Panther X2 RKNPU module from the same Kernel tree" "$kernel_work_dir" "info"
-  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" clean
+  env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}" clean-module
   env "${npu_make_env[@]}" make -C "$npu_source_dir" "${npu_make_args[@]}"
   [[ -s "${npu_source_dir}/rknpu.ko" ]] || { exit_with_error "RKNPU module build did not produce rknpu.ko"; return 1; }
 
