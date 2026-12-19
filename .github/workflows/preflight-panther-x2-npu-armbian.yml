@@ -1,4 +1,4 @@
-name: Panther X2 NPU — 6.1.195 Armbian preflight
+name: Panther X2 NC — 6.1.195 Armbian preflight
 
 on:
   workflow_dispatch:
