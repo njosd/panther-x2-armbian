@@ -326,7 +326,7 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 本阶段已完成：
 1. NB / NC workflow、scripts、tests 命名空间分离；NB NPU 输入和集成步骤已剥离。
 2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
-3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage B 使用 NPU Makefile 的 `clean-module` 只清理模块产物，不删除 Stage A DTBO，不重复编译/合并 overlays；静态回归已断言这一边界。
+3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage A 在 DTBO 构建前清理一次模块/overlay 旧产物；Stage B 不调用任何 clean target，直接使用已验证的同次 Kernel tree 编译模块，避免删除 Stage A DTBO；静态回归断言 Stage B 不清理、不重编译/合并 overlays。
 4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
 5. 最新代码回归 NC native staging static validation Run `50488643794`、RootFS regression Run `50488643851`、NB base-system boundary regression Run `50488643796` 均 SUCCESS，head `b1f4ba97ab8f9503ba500660d62dd9c757f37656`。此后仅有文档更新。
 
