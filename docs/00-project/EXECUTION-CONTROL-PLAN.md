@@ -403,12 +403,12 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 
 ## 9. 2026-12-19 NC 跨 Run 原生 Artifact 恢复实施记录
 
-状态：STATIC_REVIEWED / IMPLEMENTED, NOT_RUN（尚未通过新的 Actions Run 实证）。
+状态：IMPLEMENTED；静态验证与真实 GitHub Artifact 合成 ZIP round-trip 已 VERIFIED；真实历史 NC Run 跨 Run 恢复及 Armbian Kernel Artifact cache hit 仍 NOT_VERIFIED。
 
 本轮仅修改 NC workflow，不触发构建：
 
 - Armbian Framework 固定 commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 Kernel Artifact 类型为 `deb-tar`；原生缓存文件位于 `PACKAGES_HASHED_STORAGE`，固定框架将其定义为 `${DEST}/packages-hashed`。仅缓存 `armbian-build/cache` 并不足以证明 Kernel Artifact 本体已跨 Runner 持久化。
-- NC Actions cache 现同时覆盖 `armbian-build/cache` 与 `armbian-build/output/packages-hashed`，缓存键绑定 Kernel version/source commit、Framework commit、DTS、U-Boot、NPU pin，以及 NC scripts / common eth0 extension / Armbian board config 的内容 Hash。移除 workflow 文件自身 Hash，避免每次仅修改 workflow 就使构建产物缓存失效。
+- NC Actions cache 现同时覆盖 `armbian-build/cache` 与 `armbian-build/output/packages-hashed`。完整输入身份绑定 Kernel version/source commit/config SHA256、DTS blob、Framework commit、DTS/U-Boot 选择、NPU source pin，以及构建入口 Workflow、全部 NC scripts、全部 common scripts、Armbian board config 和内核版本排除策略文件的内容 Hash；构建入口或公共构建逻辑变化会使旧缓存身份失效。
 - 失败恢复 Artifact 现包含 `armbian-build/output/packages-hashed/`，并在 staging 阶段生成该目录的 SHA256 清单；同时保存完整 `BUILD-IDENTITY.txt`。
 - Workflow Dispatch 新增可选 `reuse_run_id`。填写后从指定历史 Run 下载恢复 Artifact，严格比较 Kernel version/source commit、Framework、DTS、U-Boot、NPU source 和 NC 输入 bundle SHA256；校验 packages-hashed 全部文件 SHA256 后，才恢复到本次 Armbian `output/packages-hashed`。身份或校验不匹配时 fail-closed。
 - 独立 Kernel / NPU DEB Artifact 仍分开上传；计数输出已去除 `wc -l` 空格填充，上传条件同时拒绝空输出，避免无包时误上传空 Artifact。
@@ -422,7 +422,7 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 边界与待验证事项：
 1. 以上是 workflow 代码实施和固定 Framework 源码静态审查，不代表已实测 Actions cache hit、跨 Run 下载或 Armbian Kernel Artifact hit。
 2. 之前的 Run `50490554608` 没有上传 `packages-hashed`，不能作为本次恢复入口的来源；必须选择本次新机制生成的后续 Run。
-3. 必须在后续非完整构建验证中确认 Artifact ZIP 内路径布局与恢复脚本预期一致，并验证 checksum 和 identity mismatch 均能 fail-closed。
+3. 已通过 Run `50498890688` 和 `50499558415` 的同 Run 合成 Artifact 上传/下载，确认 ZIP 路径布局、完整身份与 SHA256 清单校验及逐字节恢复；身份 mismatch、内容损坏、清单遗漏、符号链接和篡改清单的 fail-closed 由恢复回归覆盖。真实历史构建 Run 的跨 Run 恢复仍待验证。
 4. 真正跳过 Kernel 编译的证据必须来自 Armbian 原生日志明确显示 Kernel Artifact local-cache hit / unpack；仅看到 GitHub Actions cache hit 或 DEB 已下载不够。
 5. 完整 TF 镜像仍必须由 Armbian 原生 Image Build 生成。当前不启动完整构建，不将本轮状态标记为 VERIFIED。
 
@@ -509,3 +509,27 @@ Run `50498890688` — NC native pipeline static validation: **SUCCESS**。新增
 - 合成 DEB 成功恢复，逐字节比较一致。
 
 这是 GitHub Artifact 的真实上传/下载/ZIP 布局 round-trip（同一 Run 的合成 fixture），不是历史完整构建 Run 的跨 Run 恢复，也不代表真实 Kernel Artifact cache hit。真实旧 Run 下载仍需等首个新的 NC 构建产出 recovery Artifact 后再验证。没有执行 Armbian 编译或触碰硬件。
+
+### 9.9 Recovery input validation and build identity closure (2026-12-19)
+
+本轮继续静态审查后修正两项缓存恢复边界：
+
+- `reuse_run_id` 现在在 `actions/download-artifact@v4` 之前校验为正整数 Run ID（`^[1-9][0-9]*$`）；原先下载之后才校验的重复代码已移除。既有静态验证增加步骤顺序和校验表达式断言。
+- `input_bundle_sha256` 扩大覆盖范围：`.github/workflows/build-panther-x2-npu-armbian-native.yml`、`scripts/panther-x2-nc/**`、`scripts/common/**`、`config/armbian/**` 和 `config/panther-x2-npu-excluded-kernel-versions.txt`。缓存 key、预期恢复身份和失败时暂存的 BUILD-IDENTITY 使用同一表达式；避免 Workflow 编译参数或公共构建脚本变化后错误复用旧身份缓存。
+- 修正静态验证文件编辑时产生的重复尾部；最终文件保留单一 steps 列表，Workflow YAML parse 和 Artifact ZIP round-trip 均通过。
+
+本轮相关提交：
+- `f4fddd3782c055d6949dc6844d2e468613905b1a` — Run ID 下载前校验。
+- `8267b248a107c5289b9091518fcd7e0e41b0eaec` — 修复静态验证文件重复尾部。
+- `f7960130bf35449d7b45023680997938bc7ac43a` — 扩大构建输入身份闭包。
+- `3b433d7d680fcddaf1c77e711d0ea691d2ba8bf7` — 增加输入身份覆盖断言。
+
+验证：
+- Run `50499558415` — NC native pipeline static validation：SUCCESS。
+- Run `50499563576` — NC recovery regression：SUCCESS。
+- Run `50499563494` — NC NPU RootFS regression：SUCCESS。
+- Run `50499563507` — NB base-system boundary regression：SUCCESS。
+- Run `50499629678` — 更新身份覆盖断言后的 NC native pipeline static validation：SUCCESS。
+- Run `50499625495` — 输入身份闭包更新后的 NC NPU RootFS regression：SUCCESS。
+
+上述均为静态/合成回归，没有启动 Armbian 完整构建，也没有触碰 Panther X2 实机。真实历史 NC Run Artifact 跨 Run 恢复、Actions Cache 命中和 Armbian 原生 Kernel Artifact cache hit 仍为 PENDING。
