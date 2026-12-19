@@ -45,6 +45,9 @@ grep -Fxq 'panther-x2-npu' "$TMP/installed-id"
   source "$EXTENSION"
   declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="panther-x2-npu-legacy-rockchip64.deb")
   PANTHER_INCLUDE_NPU_SUPPORT="yes"
+  DEB_STORAGE="$TMP/debs-failure"
+  mkdir -p "$DEB_STORAGE"
+  printf 'npu-deb' > "$DEB_STORAGE/panther-x2-npu-legacy-rockchip64.deb"
   install_artifact_deb_chroot() { return 37; }
   if post_install_kernel_debs__panther_x2_npu; then
     echo "native installer failure was swallowed" >&2

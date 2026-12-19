@@ -246,8 +246,13 @@ function artifact_kernel_extra_packages__panther_x2_npu() {
 function post_install_kernel_debs__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
-  if [[ -z "${image_artifacts_debs_reversioned[panther-x2-npu]:-}" ]]; then
-    exit_with_error "NPU support is enabled but the panther-x2-npu Kernel Artifact DEB is missing"
+  local npu_deb_rel_path="${image_artifacts_debs_reversioned[panther-x2-npu]:-}"
+  if [[ -z "$npu_deb_rel_path" ]]; then
+    exit_with_error "NPU support is enabled but the panther-x2-npu Kernel Artifact DEB is missing from the Artifact map"
+    return 1
+  fi
+  if [[ -z "${DEB_STORAGE:-}" || ! -f "${DEB_STORAGE}/${npu_deb_rel_path}" ]]; then
+    exit_with_error "NPU support is enabled but the cached/restored panther-x2-npu DEB is missing: ${DEB_STORAGE:-<unset>}/${npu_deb_rel_path}"
     return 1
   fi
 
