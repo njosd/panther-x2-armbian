@@ -207,13 +207,13 @@ NPU 驱动技术实现和通用 NPU 工具留在 `rknpu-module`；系统仓库 N
 | `scripts/panther-x2-nb/prepare-armbian-build.sh` | `scripts/panther-x2-nc/prepare-armbian-build.sh` | 已复制并修正内部路径 |
 | `scripts/panther-x2-nb/prepare-npu-extension.sh` | `scripts/panther-x2-nc/prepare-npu-extension.sh` | 已复制并修正内部路径 |
 | `scripts/panther-x2-nb/resolve-kernel-source.sh` | `scripts/panther-x2-nc/resolve-kernel-source.sh` | 已复制并修正内部路径 |
-| `scripts/panther-x2-nb/install-build-dependencies.sh` | `scripts/panther-x2-nc/install-build-dependencies.sh` | 已复制，先保持 NC 自包含 |
-| `scripts/panther-x2-nb/armbian/panther-x2-eth0.sh` | `scripts/panther-x2-nc/armbian/panther-x2-eth0.sh` | 已复制 |
+| `scripts/panther-x2-nb/install-build-dependencies.sh` | `scripts/common/install-build-dependencies.sh` | 两份内容完全相同，已抽取为 common；NB/NC 都调用同一实现 |
+| `scripts/panther-x2-nb/armbian/panther-x2-eth0.sh` | `scripts/common/armbian/panther-x2-eth0.sh` | 两份内容完全相同，已抽取为 Panther X2 common Armbian extension |
 | `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` | `scripts/panther-x2-nc/armbian/panther-x2-npu.sh` | 已复制 |
 | `scripts/panther-x2-nb/armbian/build-npu-package.sh` | `scripts/panther-x2-nc/armbian/build-npu-package.sh` | 已复制当前 PR #21 版本，保留持久化输入身份和 Framework commit 解析修复 |
 | `scripts/panther-x2-nb/npu-package/control` | `scripts/panther-x2-nc/npu-package/control` | 已复制 |
 
-测试迁移：将当前 NC Workflow 依赖的 resolver、APT、NPU extension、artifact cache/recovery、package callback、RootFS framework/install hook 等 12 个测试复制到 `tests/panther-x2-nc/`，并修正其脚本路径。旧 NB 路径暂时保留，等待 NB #44 历史归档与零引用核验后再处理。
+测试迁移：将 NC Workflow 依赖的 resolver、APT、NPU extension、artifact cache/recovery、RootFS framework/install hook 等测试放入 `tests/panther-x2-nc/`；NB 基础 resolver/APT 测试留在 `tests/panther-x2-nb/`。APT 测试分别验证各自流程，但共同调用 `scripts/common/install-build-dependencies.sh`。
 
 ### Workflow 路径切换
 
@@ -353,3 +353,21 @@ NC 已从系统仓库固定 DTS SHA256 输入，不再从 NPU 仓库下载板级
 2. **Stage B — `pre_package_kernel_headers`：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 的 DTBO、merged DTB 和 manifest，禁止再次 clean staged DTS、重新编译 DTBO 或二次叠加。
 
 该 hook 顺序是固定 Framework 源码的静态确认；extension hook 已实现。最新 Native staging static validation Run `50485265983` 与 RootFS regression Run `50485265967` 均通过，head commit `5e441595b5e171be9165c7f34c27980b04df9b57`。两者覆盖 hook 顺序、Stage A/Stage B 边界、默认 DTB helper、extension staging、RootFS installer、cache/recovery 与 provenance 静态检查。完整 Armbian build 尚未执行；仍需在真实构建中验证 Stage A 实际输入/输出、最终 linux-dtb DEB 内容和 TF 镜像默认 DTB。
+
+
+## 15. NB / NC 公共 helper 收敛（2026-12-19）
+
+逐文件内容对比确认以下两组文件在 NB / NC 原实现中完全相同，且输入/输出契约稳定，已抽取至明确的 common 命名空间：
+
+| Common path | NB/NC 调用位置 | 说明 |
+|---|---|---|
+| `scripts/common/install-build-dependencies.sh` | NB/NC 的 `prepare-armbian-build.sh` | Ubuntu Noble 隔离 APT mirror 与 host dependency bootstrap；保留签名校验和 fail-closed 行为 |
+| `scripts/common/armbian/panther-x2-eth0.sh` | NB/NC 的 `prepare-armbian-build.sh` | Panther X2 onboard Ethernet 的 Armbian final-rootfs systemd .link extension |
+
+对应的 NB / NC 目录副本已删除，两个流程都通过 common 路径引用；各自 workflow path filters 已加入 common 路径，NC static regression 会检查 common/NB/NC shell syntax 和两流程调用边界。
+
+Kernel source resolver 虽然原始代码高度相似，但 NB 与 NC 使用独立的排除版本策略文件（分别为 `config/panther-x2-nb-excluded-kernel-versions.txt` 与 `config/panther-x2-npu-excluded-kernel-versions.txt`），因此保留两个独立 resolver，禁止通过一个隐含 NB policy 的 common resolver 造成流程耦合。
+
+NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符显式替换为 `no`；NC preparation 则根据自身固定 workflow input 显式设置 `yes`。共享模板不硬编码某一流程的运行选择。
+
+最新 NC static / RootFS 回归需以本节提交后的 Actions 结果为准；此前 `50485265983` / `50485265967` 证明 common 抽取前 Stage A/B 和 RootFS 逻辑通过，不覆盖本节新路径迁移。
