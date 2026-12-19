@@ -43,8 +43,12 @@ jobs:
           git cat-file -e "${NC_MIGRATION_BASE}^{commit}"
           changed="$(git diff --name-only "${NC_MIGRATION_BASE}...HEAD")"
           printf '%s\n' "$changed"
-          if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt)' <<<"$changed"; then
-            echo "::error::NC NPU migration must not change the NB production workflow or shared board configuration."
+          unexpected_config_changes="$(grep -E '^config/armbian/' <<<"$changed" | grep -Ev '^config/armbian/dts/panther-x2/' || true)"
+          if grep -Fxq '.github/workflows/build-panther-x2-nb.yml' <<<"$changed" ||
+             [[ -n "$unexpected_config_changes" ]] ||
+             grep -Fxq 'config/panther-x2-nb-excluded-kernel-versions.txt' <<<"$changed"; then
+            echo "::error::NC migration may add only the Panther X2 board DTS namespace; it must not change the NB workflow or shared board configuration."
+            printf '%s\n' "$unexpected_config_changes"
             exit 1
           fi
 
