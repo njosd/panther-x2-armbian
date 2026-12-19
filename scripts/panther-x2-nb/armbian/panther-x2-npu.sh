@@ -21,7 +21,28 @@ function panther_x2_npu_input_file() {
   local relative_path="$1"
   local path="${USERPATCHES_PATH}/panther-x2-npu/${relative_path}"
   [[ -s "$path" ]] || exit_with_error "Missing Panther X2 NPU build input: $path"
-  printf '%s\n' "$path"
+  printf '%s\\n' "$path"
+}
+
+# The framework checkout's commit is pinned by the outer workflow and staged
+# as an immutable input. Armbian may copy source trees into containers without
+# preserving .git, so never derive this identity from $SRC at extension runtime.
+function panther_x2_npu_read_framework_commit() {
+  local identity_file="${USERPATCHES_PATH}/panther-x2-npu/armbian-framework-commit.txt"
+  local commit
+  [[ -s "$identity_file" ]] || {
+    exit_with_error "Pinned Armbian framework identity file is missing: $identity_file"
+    return 1
+  }
+  IFS= read -r commit < "$identity_file" || {
+    exit_with_error "Unable to read pinned Armbian framework identity"
+    return 1
+  }
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || {
+    exit_with_error "Pinned Armbian framework identity is invalid"
+    return 1
+  }
+  printf '%s\\n' "$commit"
 }
 
 # Hash file content only. sha256sum's default filename field is location-dependent
@@ -60,7 +81,7 @@ function panther_x2_npu_persist_input_identity() {
     exit_with_error "Unable to create temporary Panther X2 NPU digest"
     return 1
   }
-  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\n' "$input_digest" > "$digest_tmp"; then
+  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\\n' "$input_digest" > "$digest_tmp"; then
     rm -f "$manifest_tmp" "$digest_tmp"
     exit_with_error "Unable to stage Panther X2 NPU identity pair"
     return 1
@@ -70,8 +91,6 @@ function panther_x2_npu_persist_input_identity() {
     exit_with_error "Unable to set Panther X2 NPU identity file permissions"
     return 1
   }
-  # Each rename is atomic. If the process stops between them, the reader's
-  # manifest/digest cross-check rejects the mixed generation.
   if ! mv -f "$manifest_tmp" "${identity_dir}/input-identity-manifest.txt"; then
     rm -f "$manifest_tmp" "$digest_tmp"
     exit_with_error "Unable to atomically replace Panther X2 NPU identity manifest"
@@ -100,7 +119,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${PANTHER_NPU_BASE_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU Base Resource overlay blob identity"
   [[ "${PANTHER_NPU_IOMMU_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU IOMMU overlay blob identity"
   [[ "${PANTHER_NPU_OPP_OVERLAY_BLOB}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Invalid pinned RKNPU OPP overlay blob identity"
-  framework_commit="$(git -C "$SRC" rev-parse HEAD)" || exit_with_error "Unable to resolve pinned Armbian framework commit"
+  framework_commit="$(panther_x2_npu_read_framework_commit)" || return 1
 
   command -v make >/dev/null 2>&1 || exit_with_error "make is unavailable for NPU build identity"
   command -v cpp >/dev/null 2>&1 || exit_with_error "cpp is unavailable for NPU build identity"
@@ -121,25 +140,23 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   [[ "${KERNEL_CONFIGURE:-no}" != "yes" ]] || exit_with_error "NPU Artifact caching is disabled when KERNEL_CONFIGURE=yes because the effective kernel config is interactive"
   [[ "${CREATE_PATCHES:-no}" != "yes" ]] || exit_with_error "NPU Artifact caching is disabled while CREATE_PATCHES=yes because the kernel patch set is being generated"
 
-  # artifact_kernel_prepare_version() resolves this exact input before calling
-  # extension hooks. Use its selected path rather than reconstructing a path.
   kernel_config_file="${kernel_config_source_filename:-}"
   [[ -s "$kernel_config_file" ]] || exit_with_error "Armbian's selected Kernel config source is unavailable for NPU artifact identity"
   kernel_config_file_sha256="$(sha256sum "$kernel_config_file" | awk '{print $1}')"
   kernel_patch_files_sha256="$(
     for patch_dir in ${KERNELPATCHDIR}; do
-      printf '%s\n' "kernel_patch_dir=${patch_dir}"
+      printf '%s\\n' "kernel_patch_dir=${patch_dir}"
       for patch_root in "$SRC/patch/kernel/${patch_dir}" "$USERPATCHES_PATH/kernel/${patch_dir}"; do
         if [[ -d "$patch_root" ]]; then
           (cd "$patch_root" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
         else
-          printf '%s\n' "missing_patch_root=${patch_root##*/}"
+          printf '%s\\n' "missing_patch_root=${patch_root##*/}"
         fi
       done
     done | sha256sum | awk '{print $1}'
   )"
   kernel_config_modification_identity="$(
-    printf '%s\n' "${kernel_config_modifying_hashes_reduced[@]:-}" | sha256sum | awk '{print $1}'
+    printf '%s\\n' "${kernel_config_modifying_hashes_reduced[@]:-}" | sha256sum | awk '{print $1}'
   )"
   [[ "$kernel_patch_files_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the complete Kernel patch file set"
   [[ "$kernel_config_file_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the selected Kernel config file"
@@ -148,12 +165,8 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
     compiler_identity="clang:$(clang --version | head -n 1)@$(command -v clang)"
-    if command -v ld.lld >/dev/null 2>&1; then
-      compiler_identity+=";ld.lld:$(ld.lld --version 2>&1 | head -n 1)"
-    fi
-    if command -v llvm-ar >/dev/null 2>&1; then
-      compiler_identity+=";llvm-ar:$(llvm-ar --version 2>&1 | head -n 1)"
-    fi
+    if command -v ld.lld >/dev/null 2>&1; then compiler_identity+=";ld.lld:$(ld.lld --version 2>&1 | head -n 1)"; fi
+    if command -v llvm-ar >/dev/null 2>&1; then compiler_identity+=";llvm-ar:$(llvm-ar --version 2>&1 | head -n 1)"; fi
   else
     [[ -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
     command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
@@ -167,9 +180,6 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   control_sha256="$(panther_x2_npu_file_sha256 "$control_file")"
   kernel_dts_choice="${PANTHER_DTS_CHOICE:-}"
   if [[ -z "$kernel_dts_choice" ]]; then
-    # PANTHER_DTS_CHOICE is a runner-side workflow value and may not be
-    # exported into Armbian's build container. The staged patch is the
-    # authoritative effective selection in that case.
     kernel_dts_choice="kernel_default"
     for patch_dir in ${KERNELPATCHDIR}; do
       if [[ -s "$USERPATCHES_PATH/kernel/${patch_dir}/0001-panther-x2-dts-a-version.patch" ]]; then
@@ -241,8 +251,6 @@ function artifact_kernel_extra_packages__panther_x2_npu() {
   artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
 }
 
-# Install the cached NPU DEB through Armbian's native chroot package helper.
-# Registering an extra Kernel Artifact package alone does not install it in RootFS.
 function post_install_kernel_debs__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
 
@@ -255,7 +263,6 @@ function post_install_kernel_debs__panther_x2_npu() {
     exit_with_error "NPU support is enabled but the cached/restored panther-x2-npu DEB is missing: ${DEB_STORAGE:-<unset>}/${npu_deb_rel_path}"
     return 1
   fi
-
   install_artifact_deb_chroot "panther-x2-npu" ""
 }
 
