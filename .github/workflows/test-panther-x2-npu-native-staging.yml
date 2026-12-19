@@ -7,6 +7,7 @@ on:
       - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-nc/**"
+      - "scripts/common/**"
       - "tests/panther-x2-nc/**"
       - "config/armbian/dts/panther-x2/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
@@ -19,6 +20,7 @@ on:
       - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
       - "scripts/panther-x2-nc/**"
+      - "scripts/common/**"
       - "tests/panther-x2-nc/**"
       - "config/armbian/dts/panther-x2/**"
   workflow_dispatch:
