@@ -1,6 +1,21 @@
 name: Panther X2 NC — NPU RootFS install regression tests
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
+      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
   push:
     branches:
       - fix/npu-rootfs-install-provenance
