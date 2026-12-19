@@ -49,9 +49,9 @@ on:
       - "config/armbian/panther-x2.conf"
       - "config/panther-x2-nb-excluded-kernel-versions.txt"
       - "scripts/panther-x2-nb/prepare-armbian-build.sh"
+      - "scripts/common/install-build-dependencies.sh"
+      - "scripts/common/armbian/panther-x2-eth0.sh"
       - "scripts/panther-x2-nb/resolve-kernel-source.sh"
-      - "scripts/panther-x2-nb/install-build-dependencies.sh"
-      - "scripts/panther-x2-nb/armbian/panther-x2-eth0.sh"
       - "tests/panther-x2-nb/test-kernel-source-resolver.sh"
       - "tests/panther-x2-nb/test-apt-mirror-fallback.sh"
 
