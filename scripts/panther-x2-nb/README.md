@@ -1,10 +1,11 @@
-# NB #44 historical build implementation
+# NB base-system build implementation
 
-Status: CLOSED / HISTORICAL (2026-12-19).
+Status: CLOSED / HISTORICAL BASELINE (2026-12-19).
 
-This directory preserves the NB 6.1.y base-system build implementation associated with the completed NB #44 baseline and its historical follow-up attempts. NB #44 success evidence is retained in the NB #44 report. Subsequent failed/cancelled workflow runs are archived and are not inputs to NC.
+This directory now contains only the NB base-system Armbian preparation, source resolver, build-input export, dependency installation, and base network extension used by the independent NB flow.
 
-- Do not add new NC functionality here.
-- Do not treat NB #44 outputs, caches, config snapshots, headers, or Module.symvers as NC inputs.
-- NC has its own implementation in scripts/panther-x2-nc/ and tests/panther-x2-nc/.
-- The historical NB workflow and this directory remain for traceability; changes here must not be used as a shortcut for NC implementation.
+- NB #44 / Linux 6.1.194 successful build and real-device acceptance remain historical evidence.
+- NB does not own or build the RKNPU driver, NPU package, board NPU overlays, or RKNN Runtime.
+- NPU follow-up scripts and their failed/incomplete variants have been moved to docs/archive/2026-12/nb44-followup-implementation/.
+- NC has its own independent implementation in scripts/panther-x2-nc/ and does not consume NB scripts or artifacts.
+- Do not add NPU integration code here.
