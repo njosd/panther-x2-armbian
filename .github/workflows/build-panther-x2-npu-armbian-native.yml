@@ -130,6 +130,8 @@ jobs:
             "$GITHUB_WORKSPACE/armbian-build" true
           grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' armbian-build/config/boards/panther-x2.conf
           test -s armbian-build/userpatches/extensions/panther-x2-npu.sh
+          grep -Fq 'post_install_kernel_debs__panther_x2_npu' armbian-build/userpatches/extensions/panther-x2-npu.sh
+          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' armbian-build/userpatches/extensions/panther-x2-npu.sh
 
       - name: Build image and packages with Armbian native compile.sh
         working-directory: armbian-build
