@@ -39,6 +39,7 @@ grep -Fq 'input-identity-manifest.txt' "$ROOT/scripts/panther-x2-nb/armbian/pant
 grep -Fq 'NPU cache identity inputs:' "$NPU_BUILDER"
 grep -Fq 'panther_x2_npu_file_sha256' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'DTS choice label:' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+grep -Fq '0001-panther-x2-dts-a-version.patch' "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
 
 # The cache-key file digest must be invariant to checkout/Runner path.
