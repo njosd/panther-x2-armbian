@@ -377,7 +377,7 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 
 ### 当前分支 / PR
 
-- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b`。
+- 系统仓库重构分支：`refactor/npu-system-boundary-20261219`，HEAD `604914a3f3afeb9904c1214ac3b0878f173327b4`。
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
 - NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `4942e34908f734d5eec6d0523463434dc55bfc11`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
@@ -391,7 +391,7 @@ NB preparation 在 Armbian workspace 中将共享 board config 的 NPU 占位符
 | NC RootFS regression | `50486258280` | SUCCESS | `e9e9ba6582c4054b3f19775b3243d5ba4e52a32b` |
 | NB base-system boundary regression | `50486198977` | SUCCESS | `ac864af717c98ac28c843f9753f885ca85ca0131` |
 
-以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。
+以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 run inventory 已覆盖 7 组相关 workflow family（含 NB build #45–83、NB NPU RootFS #1–57、RKNPU NB 6.1.194 #1–188 等），不再将其作为活动执行路径。
 
 ### 尚未完成 / 不得误报
 
