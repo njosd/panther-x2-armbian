@@ -126,16 +126,27 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
 
-      # Keep production NPU builds fail-closed until the full NC package and
-      # delivery path has passed a dedicated build validation.
-      - name: Guard incomplete NPU package pipeline
+      # PR #21's real-build validation is deliberately limited to this branch,
+      # an explicit manual dispatch, and the exact 6.1.195 source baseline.
+      # The default/main branch remains fail-closed for NPU builds.
+      - name: Authorize isolated PR #21 NPU full-build validation
         if: env.INCLUDE_NPU_SUPPORT == 'true'
         shell: bash
         run: |
           set -Eeuo pipefail
-          echo "::error::NPU package generation is implemented but not yet cleared for a production build."
-          echo "Static staging tests run above; NC build, package artifact and delivery validation remain pending."
-          exit 2
+          [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] || {
+            echo "::error::PR #21 NPU validation requires an explicit workflow_dispatch."
+            exit 2
+          }
+          [[ "$GITHUB_REF" == "refs/heads/fix/npu-rootfs-install-provenance" ]] || {
+            echo "::error::NPU full-build validation is restricted to the PR #21 branch."
+            exit 2
+          }
+          [[ "$KERNEL_VERSION_MODE" == "manual" && "$KERNEL_VERSION_NUMBER" == "195" ]] || {
+            echo "::error::PR #21 NPU full-build validation is pinned to manual Linux 6.1.195."
+            exit 2
+          }
+          echo "PR #21 isolated NPU full-build validation authorized."
 
       - name: Run kernel source resolver regression tests
         shell: bash
@@ -178,6 +189,10 @@ jobs:
             "$DTS_CHOICE" \
             "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/nb-manifest/BUILD-MANIFEST.txt"
+          if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
+            test "$PANTHER_KERNEL_VERSION" = "6.1.195"
+            test "$PANTHER_KERNEL_COMMIT" = "13199b9faf2472900137cfd7384a8ad4c26c1293"
+          fi
 
       - name: Prepare optional Panther X2 NPU extension
         shell: bash
@@ -186,12 +201,24 @@ jobs:
           bash scripts/panther-x2-nb/prepare-npu-extension.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             "$INCLUDE_NPU_SUPPORT"
+          if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
+            grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' armbian-build/config/boards/panther-x2.conf
+            grep -Fq 'enable_extension "panther-x2-npu"' armbian-build/config/boards/panther-x2.conf
+            grep -Fq 'post_install_kernel_debs__panther_x2_npu' armbian-build/userpatches/extensions/panther-x2-npu.sh
+            grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' armbian-build/userpatches/extensions/panther-x2-npu.sh
+          fi
 
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
         shell: bash
         run: |
           set -Eeuo pipefail
+          compression_output="sha,img,xz"
+          if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
+            # Keep the raw image temporarily so the PR #21 acceptance step can
+            # mount its RootFS read-only and verify the native dpkg install.
+            compression_output="sha,img"
+          fi
           ./compile.sh build \
             BOARD=panther-x2 \
             BRANCH=legacy \
@@ -200,7 +227,7 @@ jobs:
             BUILD_MINIMAL=no \
             KERNEL_CONFIGURE=no \
             UBOOT_CONFIGURE=no \
-            COMPRESS_OUTPUTIMAGE=sha,img,xz
+            "COMPRESS_OUTPUTIMAGE=$compression_output"
 
       - name: Finalize build provenance and checksums
         working-directory: armbian-build
@@ -225,6 +252,144 @@ jobs:
           test -s "$manifest"
           find output/images -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
           find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
+
+      - name: Verify PR #21 NPU DEB and native RootFS installation
+        if: env.INCLUDE_NPU_SUPPORT == 'true'
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$PANTHER_KERNEL_VERSION" = "6.1.195"
+          test "$PANTHER_KERNEL_COMMIT" = "13199b9faf2472900137cfd7384a8ad4c26c1293"
+          manifest="output/nb-manifest/BUILD-MANIFEST.txt"
+          test -s "$manifest"
+          mapfile -t images < <(find output/images -maxdepth 1 -type f -name '*.img' -print)
+          mapfile -t all_debs < <(find output/debs -maxdepth 1 -type f -name '*.deb' -print)
+          [[ "${#images[@]}" -eq 1 ]]
+          [[ "${#all_debs[@]}" -gt 0 ]]
+
+          find_deb_by_package() {
+            local wanted="$1" found=() deb
+            for deb in "${all_debs[@]}"; do
+              [[ "$(dpkg-deb -f "$deb" Package)" == "$wanted" ]] && found+=("$deb")
+            done
+            [[ "${#found[@]}" -eq 1 ]] || {
+              echo "::error::Expected exactly one Debian package named $wanted; found ${#found[@]}"
+              return 1
+            }
+            printf '%s\n' "${found[0]}"
+          }
+
+          for deb in "${all_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
+          image_deb="$(find_deb_by_package linux-image-legacy-rockchip64)"
+          npu_deb="$(find_deb_by_package panther-x2-npu-legacy-rockchip64)"
+          image_version="$(dpkg-deb -f "$image_deb" Version)"
+          npu_version="$(dpkg-deb -f "$npu_deb" Version)"
+          [[ "$(dpkg-deb -f "$npu_deb" Architecture)" == "arm64" ]]
+          [[ "$npu_version" == "$image_version" ]]
+          npu_depends="$(dpkg-deb -f "$npu_deb" Depends)"
+          grep -Fq "linux-image-legacy-rockchip64 (= $image_version)" <<<"$npu_depends"
+
+          npu_payload="$(mktemp -d)"
+          root_mount="$(mktemp -d)"
+          loop_device=""
+          mounted_parts=()
+          raw_image="${images[0]}"
+          cleanup_rootfs_check() {
+            for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint" || true; done
+            [[ -z "$loop_device" ]] || sudo losetup -d "$loop_device" || true
+            rm -rf "$npu_payload" "$root_mount"
+          }
+          trap cleanup_rootfs_check EXIT
+          dpkg-deb -x "$npu_deb" "$npu_payload"
+
+          module_path="$(find "$npu_payload/lib/modules" -type f -name rknpu.ko -print -quit)"
+          test -s "$module_path"
+          kernel_release="$(basename "$(dirname "$(dirname "$module_path")")")"
+          [[ "$kernel_release" == "6.1.195-legacy-rockchip64" ]]
+          readelf -h "$module_path" | grep -Fq 'AArch64'
+          module_vermagic="$(modinfo -F vermagic "$module_path")"
+          [[ "${module_vermagic%% *}" == "$kernel_release" ]]
+
+          provenance="$npu_payload/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+          test -s "$provenance"
+          grep -Fq "Armbian framework commit: $ARMBIAN_COMMIT" "$provenance"
+          grep -Fq "Kernel source commit: $PANTHER_KERNEL_COMMIT" "$provenance"
+          grep -Fq "RKNPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a" "$provenance"
+          grep -Fq "Module vermagic: $module_vermagic" "$provenance"
+          input_digest="$(awk -F': ' '/^NPU complete input identity SHA256:/ {print $2; exit}' "$provenance")"
+          [[ "$input_digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$npu_version" == *"N${input_digest:0:32}"* ]]
+
+          for expected in \
+            usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo \
+            usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo \
+            usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-OVERLAY-NOTES.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # The Armbian image is inspected without changing it: loop device
+          # and every partition are mounted read-only; no target hardware is touched.
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          root_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && root_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+          [[ "${#root_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one read-only RootFS partition with dpkg status; found ${#root_candidates[@]}"
+            exit 1
+          }
+          rootfs="${root_candidates[0]}"
+
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]]
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]]
+
+          cmp "$module_path" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo" "$rootfs/usr/lib/panther-x2-npu/overlays/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/lib/modules/$kernel_release/modules.dep"
+          grep -Fq 'updates/rknpu.ko:' "$rootfs/lib/modules/$kernel_release/modules.dep"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          echo "PR #21 native RootFS installation verified: dpkg status, exact package payload, depmod output, and provenance."
+          {
+            echo
+            echo "PR #21 real RootFS install: PASS"
+            echo "NPU DEB package version: $npu_version"
+            echo "NPU input identity SHA256: $input_digest"
+            echo "NPU module vermagic: $module_vermagic"
+            echo "NPU module SHA256: $(sha256sum "$module_path" | cut -d' ' -f1)"
+            echo "NPU DEB SHA256: $(sha256sum "$npu_deb" | cut -d' ' -f1)"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
+          } >> "$manifest"
+
+          # Compress only after read-only RootFS acceptance. Preserve Armbian's
+          # raw-image checksum in the manifest and publish the normal TF .img.xz.
+          image="${images[0]}"
+          sudo umount "${mounted_parts[@]}"
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          xz -T4 -6 "$image"
+          sha256sum "$image.xz" | awk '{print $1, "image.img.xz"}' > "$image.xz.sha"
+          echo "Compressed verified image: $image.xz"
+          trap - EXIT
+          rm -rf "$npu_payload" "$root_mount"
 
       - name: Upload flashable compressed image
         if: success()
