@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   static-validation:
@@ -144,6 +145,60 @@ jobs:
       - name: Verify native Artifact cache recovery contract
         shell: bash
         run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+
+      - name: Prepare synthetic Armbian recovery Artifact fixture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p armbian-build/output/packages-hashed/kernel nc-recovery/identity
+          printf 'synthetic native Kernel Artifact package\\n' > armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb
+          cat > nc-recovery/identity/BUILD-IDENTITY.txt <<'IDENTITY'
+          kernel_version=6.1.195
+          kernel_source_commit=13199b9faf2472900137cfd7384a8ad4c26c1293
+          kernel_config_sha256=fixture-config-hash
+          armbian_commit=3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          dts_choice=kernel_default
+          dts_source_blob=fixture-dts-blob
+          uboot_variant=jp_tvbox
+          npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a
+          input_bundle_sha256=fixture-input-hash
+          IDENTITY
+          (
+            cd armbian-build
+            find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum
+          ) > nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS
+          cp nc-recovery/identity/BUILD-IDENTITY.txt "$RUNNER_TEMP/expected-recovery-identity.txt"
+
+      - name: Upload synthetic NC recovery Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          path: |
+            armbian-build/output/packages-hashed/
+            nc-recovery/identity/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Download synthetic recovery Artifact by Run ID
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/panther-x2-nc-recovery-fixture
+
+      - name: Verify real Artifact ZIP layout and restore package cache
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nc/restore-native-artifact-cache.sh \
+            "$RUNNER_TEMP/panther-x2-nc-recovery-fixture" \
+            "$RUNNER_TEMP/expected-recovery-identity.txt" \
+            "$RUNNER_TEMP/restored-packages-hashed"
+          cmp armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb \
+            "$RUNNER_TEMP/restored-packages-hashed/kernel/linux-image-fixture.deb"
+
 
       - name: Validate NC NPU extension staging and identity without Armbian build
         shell: bash
