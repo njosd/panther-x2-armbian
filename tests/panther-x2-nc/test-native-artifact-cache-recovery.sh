@@ -48,7 +48,26 @@ if bash "$RESTORE" "$artifact" "$expected" "$tmp/corrupt-destination"; then
 fi
 [[ ! -e "$tmp/corrupt-destination/kernel/linux-image-fixture.deb" ]]
 
-# Unsafe manifest paths must be rejected before checksum processing.
+# An unlisted file must invalidate the whole cache, not be silently restored.
+printf 'kernel artifact fixture\n' > "$artifact/armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb"
+printf 'unlisted package\n' > "$artifact/armbian-build/output/packages-hashed/kernel/linux-dtb-unlisted.deb"
+if bash "$RESTORE" "$artifact" "$expected" "$tmp/incomplete-manifest-destination"; then
+  echo "ERROR: cache with an unlisted file was accepted." >&2
+  exit 1
+fi
+[[ ! -e "$tmp/incomplete-manifest-destination" ]]
+rm "$artifact/armbian-build/output/packages-hashed/kernel/linux-dtb-unlisted.deb"
+
+# Symlinks are not valid package-cache content.
+ln -s linux-image-fixture.deb "$artifact/armbian-build/output/packages-hashed/kernel/linked.deb"
+if bash "$RESTORE" "$artifact" "$expected" "$tmp/symlink-destination"; then
+  echo "ERROR: cache containing a symlink was accepted." >&2
+  exit 1
+fi
+[[ ! -e "$tmp/symlink-destination" ]]
+rm "$artifact/armbian-build/output/packages-hashed/kernel/linked.deb"
+
+# A modified checksum manifest (including path traversal) must be rejected.
 printf '%064d  output/packages-hashed/../../outside\n' 0 > "$artifact/nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
 if bash "$RESTORE" "$artifact" "$expected" "$tmp/unsafe-destination"; then
   echo "ERROR: unsafe checksum path was accepted." >&2
