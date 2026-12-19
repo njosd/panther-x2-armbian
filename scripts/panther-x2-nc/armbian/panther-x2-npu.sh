@@ -259,6 +259,29 @@ function artifact_kernel_extra_packages__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   declare -g PANTHER_NPU_PACKAGE_NAME="$(panther_x2_npu_package_name)"
   artifact_map_packages+=(["${PANTHER_NPU_PACKAGE_ID}"]="${PANTHER_NPU_PACKAGE_NAME}")
+  artifact_debs_reversion_functions+=(panther_x2_npu_reversion_dependencies)
+}
+
+# Armbian rewrites every package's Version for RootFS deployment, but its
+# standard reversioner leaves Depends untouched. Keep the NPU package's strict
+# dependency aligned with the re-versioned kernel image package.
+function panther_x2_npu_reversion_dependencies() {
+  local package_id="$1"
+  [[ "$package_id" == "panther-x2-npu" ]] || return 0
+  [[ -s "${control_file_new:-}" ]] || {
+    exit_with_error "NPU DEB reversion control file is unavailable"
+    return 1
+  }
+  local kernel_package="${artifact_map_packages[linux-image]:-}"
+  [[ -n "$kernel_package" && -n "${artifact_final_version_reversioned:-}" ]] || {
+    exit_with_error "Re-versioned Kernel package identity is unavailable for NPU Depends"
+    return 1
+  }
+  sed -i -E "s|^Depends:.*$|Depends: ${kernel_package} (= ${artifact_final_version_reversioned})|" "$control_file_new"
+  grep -Fxq "Depends: ${kernel_package} (= ${artifact_final_version_reversioned})" "$control_file_new" || {
+    exit_with_error "Unable to align NPU package dependency with the re-versioned Kernel package"
+    return 1
+  }
 }
 
 function post_install_kernel_debs__panther_x2_npu() {
