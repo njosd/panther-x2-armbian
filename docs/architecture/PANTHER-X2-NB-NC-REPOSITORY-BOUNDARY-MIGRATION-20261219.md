@@ -381,15 +381,15 @@ NB preparation 不包含 NPU 变量或 NPU extension 操作；共享 board confi
 - 系统仓库 Draft PR #22：`refactor/npu-system-boundary-20261219` → `fix/npu-rootfs-install-provenance`（以 PR #21 当前 head 为 base，避免重复包含 PR #21 的变更）。
 - NPU 仓库重构分支：`refactor/panther-npu-boundary-20261219`，HEAD `2eba12e3122b19f4ba659aad03f08d3b7cfe7c17`。
 - NPU 仓库 Draft PR #4：`refactor/panther-npu-boundary-20261219` → `main`。
-- 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 installer static check Run `50487930904` 通过；同一 workflow 的通用 OrangePi 3B module build 因 Linux 7.3.8 `MODULE_IMPORT_NS(DMA_BUF)` 兼容错误失败，这不是 Panther X2 / 6.1.195 验证。
+- 两个 PR 均为 Draft / Open；均未合并。NPU PR #4 的 Runtime installer/smoke-tool 与 Makefile cleanup static check Run `50488656247` 通过；同一 workflow 的通用 OrangePi 3B module build 因 Linux 7.3.8 的 hrtimer、platform remove、`linux/pfn_t.h`、`MODULE_IMPORT_NS(DMA_BUF)` API/header 兼容错误失败，这不是 Panther X2 / 6.1.195 验证。
 
 ### 当前回归证据
 
 | 流程 | Run ID | 结论 | Head |
 |---|---:|---|---|
-| NC native staging static validation | `50487951375` | SUCCESS | `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7` |
-| NC RootFS regression | `50487951370` | SUCCESS | `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7` |
-| NB base-system boundary regression | `50487951389` | SUCCESS | `1cd200719035c4a7b0f4f22bce46cddf9e12a5c7` |
+| NC native staging static validation | `50488927521` | SUCCESS | `9963b57cc31a5f7fd3910324217c827d5f0ee8a8` |
+| NC RootFS regression | `50488908530` | SUCCESS | `a8ff790a45925f48acc2c54e62b6f2004a3331c7` |
+| NB base-system boundary regression | `50488927505` | SUCCESS | `9963b57cc31a5f7fd3910324217c827d5f0ee8a8` |
 
 以上只证明静态、脚本和 RootFS 测试桩回归；不代表真实 Kernel/RKNPU build、最终 linux-dtb DEB、完整 RootFS image 或 TF 镜像已验收。NB #44 后续 NB build workflow #45–83 的完整 Run ID、commit、结论、失败阶段和 Artifact 元数据已记录于 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`；这些运行不再作为活动执行路径或 NC 输入。
 
