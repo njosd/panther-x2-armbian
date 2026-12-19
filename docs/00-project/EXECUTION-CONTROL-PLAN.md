@@ -425,3 +425,27 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 3. 必须在后续非完整构建验证中确认 Artifact ZIP 内路径布局与恢复脚本预期一致，并验证 checksum 和 identity mismatch 均能 fail-closed。
 4. 真正跳过 Kernel 编译的证据必须来自 Armbian 原生日志明确显示 Kernel Artifact local-cache hit / unpack；仅看到 GitHub Actions cache hit 或 DEB 已下载不够。
 5. 完整 TF 镜像仍必须由 Armbian 原生 Image Build 生成。当前不启动完整构建，不将本轮状态标记为 VERIFIED。
+
+
+### 9.1 Recovery validation hardening (2026-12-19)
+
+追加 fail-closed helper `scripts/panther-x2-nc/restore-native-artifact-cache.sh`，Workflow 不再内嵌一段未独立测试的恢复 shell：
+
+- 严格比较预期身份文件与 Artifact 身份文件。
+- 拒绝缺失/空的 package cache、符号链接和特殊文件。
+- 从下载的完整 `packages-hashed` 目录重新计算 SHA256 清单，与 Artifact 清单逐字节比较；同时验证文件内容和清单完整性，避免遗漏文件被静默带入。
+- 只有所有检查通过后才复制到 Armbian 原生 `output/packages-hashed`。
+
+新增 `tests/panther-x2-nc/test-native-artifact-cache-recovery.sh`，覆盖匹配身份成功、身份不匹配拒绝、内容损坏拒绝、清单遗漏文件拒绝、符号链接拒绝及篡改清单拒绝。
+
+新增独立轻量 Workflow：`.github/workflows/test-panther-x2-nc-recovery.yml`，仅运行 Bash 语法和恢复回归，不调用 Armbian 编译、不执行 NB 构建。NC 主 Workflow 也纳入同一回归测试步骤。
+
+本轮追加提交：
+- `0a6d017f697c072ebcd63cb48bb69d5b73910c41` — 恢复 helper。
+- `2db16055a2c54bc0e54ed1739852a71471d02783` — 初始恢复回归测试。
+- `1e08348f18cacef0998c204afd70494579ab66b4` — NC Workflow 接入 helper 和测试。
+- `98618d5b6ea51f36b8967d75630b1f9c4e1bdb35` — 独立轻量回归 Workflow。
+- `67d32a394a5d40bd3eadc089acea92b1fe26d97d` — 完整文件清单校验和符号链接拒绝。
+- `4f11fff4c2f31994a7b29c6dda2b5f8cc3697e26` — 补齐完整性与符号链接负向测试。
+
+验证状态：代码已提交并完成远端文件复核；尚未取得轻量 GitHub Actions 回归 Run 结果，因此仍标记为 NOT_RUN，不能标记为测试通过。完整 NC 构建未启动。
