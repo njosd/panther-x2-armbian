@@ -190,3 +190,47 @@ NPU 驱动技术实现和通用 NPU 工具留在 `rknpu-module`；系统仓库 N
 2. 将 #44 后续失败/取消的 NB build 尝试标记为历史归档，不为它们修复兼容性，不迁移其专属临时脚本。
 3. 对后续成功运行只保留审计记录；除非有独立、明确的有效技术产物并经 ABI / provenance 复核，否则不复用。
 4. NC 专属实现从 PR #21 当前代码和 NPU 仓库固定 pin 独立整理；公共脚本从内容与调用契约识别，不从 NB 历史失败尝试抽取。
+
+
+## 10. 第一批 NC 命名空间迁移（2026-12-19）
+
+### 已完成的代码迁移
+
+已在本分支新增 `scripts/panther-x2-nc/` 和 `tests/panther-x2-nc/`，并将 NC Workflow 及其辅助 Workflow 的调用路径切换到 NC 命名空间。
+
+迁移来源不是 NB #44 的失败 Run Artifact，也不是后续失败尝试的缓存或构建产物；来源是 **PR #21 当前分支中 NC Workflow 实际调用的源文件版本**。此前这些 NC 实现虽然放在 `scripts/panther-x2-nb/` / `tests/panther-x2-nb/` 目录，但其内容已承担 NC 功能，属于目录归属错误。本次按内容与调用者迁移，并保留原路径供 NB 历史流程审查，暂不删除。
+
+脚本迁移映射：
+
+| 原路径 | NC 新路径 | 处理 |
+|---|---|---|
+| `scripts/panther-x2-nb/prepare-armbian-build.sh` | `scripts/panther-x2-nc/prepare-armbian-build.sh` | 已复制并修正内部路径 |
+| `scripts/panther-x2-nb/prepare-npu-extension.sh` | `scripts/panther-x2-nc/prepare-npu-extension.sh` | 已复制并修正内部路径 |
+| `scripts/panther-x2-nb/resolve-kernel-source.sh` | `scripts/panther-x2-nc/resolve-kernel-source.sh` | 已复制并修正内部路径 |
+| `scripts/panther-x2-nb/install-build-dependencies.sh` | `scripts/panther-x2-nc/install-build-dependencies.sh` | 已复制，先保持 NC 自包含 |
+| `scripts/panther-x2-nb/armbian/panther-x2-eth0.sh` | `scripts/panther-x2-nc/armbian/panther-x2-eth0.sh` | 已复制 |
+| `scripts/panther-x2-nb/armbian/panther-x2-npu.sh` | `scripts/panther-x2-nc/armbian/panther-x2-npu.sh` | 已复制 |
+| `scripts/panther-x2-nb/armbian/build-npu-package.sh` | `scripts/panther-x2-nc/armbian/build-npu-package.sh` | 已复制当前 PR #21 版本，保留持久化输入身份和 Framework commit 解析修复 |
+| `scripts/panther-x2-nb/npu-package/control` | `scripts/panther-x2-nc/npu-package/control` | 已复制 |
+
+测试迁移：将当前 NC Workflow 依赖的 resolver、APT、NPU extension、artifact cache/recovery、package callback、RootFS framework/install hook 等 12 个测试复制到 `tests/panther-x2-nc/`，并修正其脚本路径。旧 NB 路径暂时保留，等待 NB #44 历史归档与零引用核验后再处理。
+
+### Workflow 路径切换
+
+以下 Workflow 已切换到 NC 专属脚本/测试路径：
+
+- `.github/workflows/build-panther-x2-npu-armbian-native.yml`
+- `.github/workflows/preflight-panther-x2-npu-armbian.yml`
+- `.github/workflows/test-panther-x2-nc-npu-rootfs.yml`
+- `.github/workflows/test-panther-x2-npu-native-staging.yml`
+
+并新增 `tests/panther-x2-nc/test-repository-boundary.sh`，要求 NC Workflow、NC scripts 和 NC tests 不再引用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧的 `scripts/panther-x2-npu/` 命名空间。该检查已接入 NC build、RootFS regression 和 native staging static workflow。
+
+### 尚未完成 / 不得误报为通过
+
+- 目前完成的是路径迁移和 Workflow 调用更新；尚未执行 GitHub Actions 回归工作流。
+- 尚未完成 Shell/YAML 解析和测试运行结果确认。
+- 尚未删除旧 `scripts/panther-x2-nb/`、`scripts/panther-x2-npu/` 或 `tests/panther-x2-nb/` 文件。
+- 旧 `scripts/panther-x2-npu/` 中的 package builder 是较早版本，缺少当前 NC 路径版本中的完整持久化输入身份处理；本次没有将旧版本覆盖到 NC。
+- NB workflow 仍有 NPU inputs / extension staging 代码；这与 NB #44 结项归档策略不一致，需在下一批单独处理。不得将 NB 的 NPU extension 功能保留为 NC 的依赖。
+- NC 完整构建仍受原有授权门禁限制；本次未触发完整构建，未生成镜像，未操作设备。
