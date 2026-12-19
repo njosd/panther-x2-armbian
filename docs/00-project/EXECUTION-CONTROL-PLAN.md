@@ -373,7 +373,7 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 
 - NB #44（Run `49060568694`）是已结项的 Linux 6.1.194 基础系统成功基线。
 - #44 后续失败/取消的 NB build、6.1.194 RKNPU L2 和 TF 拼接式 NPU 镜像实验，不是 NC 的输入或父流程；相关 Workflow 已移入 `docs/archive/2026-12/nb44-followup-workflows/`，不再作为活动入口。
-- NB #44 成功证据继续保留；失败 Run 的 Run ID、提交 SHA、日志/Artifact 元数据按历史记录保留。不得把这些失败尝试迁入 NC，也不得为兼容它们而增加 NC 依赖。
+- NB #44 成功证据继续保留；#44 后续 NB build #45–83、NB NPU RootFS #1–57、NB 6.1.194 RKNPU L2 #1–188、PR3 L2 #1–2、旧 TF image #1–16 等相关 run 的 Run ID、branch、commit SHA、结论和代表性 Artifact ID 已汇总到 `docs/archive/2026-12/nb44-followup-workflows/NB-44-FOLLOWUP-RUN-INVENTORY.md`。不得把这些失败尝试或成功的历史产物迁入 NC，也不得为兼容它们而增加 NC 依赖。
 - NB #44 之后个别成功的历史 Run 只保留审计记录，不自动提升为新的 NB 基线或 NC ABI 证据。
 
 ### 当前 NB / NC 目录与验证状态
