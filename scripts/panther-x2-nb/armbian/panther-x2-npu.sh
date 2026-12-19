@@ -29,6 +29,7 @@ function artifact_kernel_version_parts__panther_x2_npu() {
 
   local extension_file build_script control_file compiler_identity framework_commit host_tools_identity
   local kernel_source_commit kernel_patch_identity kernel_config_identity
+  local kernel_patch_files_sha256 kernel_config_file kernel_config_file_sha256 kernel_config_modification_identity
   extension_file="${USERPATCHES_PATH}/extensions/panther-x2-npu.sh"
   build_script="$(panther_x2_npu_input_file build-npu-package.sh)"
   control_file="$(panther_x2_npu_input_file control)"
@@ -55,6 +56,28 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   kernel_config_identity="${LINUXCONFIG:-unknown}"
   [[ "$kernel_source_commit" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Kernel source commit is unavailable for NPU artifact identity"
   [[ "$kernel_patch_identity" != "unknown" && "$kernel_config_identity" != "unknown" ]] || exit_with_error "Kernel patch/config identity is incomplete for NPU artifact identity"
+
+  kernel_config_file="${USERPATCHES_PATH}/config/kernel/${LINUXCONFIG}.config"
+  [[ -s "$kernel_config_file" ]] || exit_with_error "Selected Panther X2 kernel config file is missing: $kernel_config_file"
+  kernel_config_file_sha256="$(sha256sum "$kernel_config_file" | awk '{print $1}')"
+  kernel_patch_files_sha256="$(
+    for patch_dir in ${KERNELPATCHDIR}; do
+      printf '%s\\n' "kernel_patch_dir=${patch_dir}"
+      for patch_root in "$SRC/patch/kernel/${patch_dir}" "$USERPATCHES_PATH/kernel/${patch_dir}"; do
+        if [[ -d "$patch_root" ]]; then
+          (cd "$patch_root" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum)
+        else
+          printf '%s\\n' "missing_patch_root=${patch_root##*/}"
+        fi
+      done
+    done | sha256sum | awk '{print $1}'
+  )"
+  kernel_config_modification_identity="$(
+    printf '%s\\n' "${kernel_config_modifying_hashes[@]:-}" | LC_ALL=C sort | sha256sum | awk '{print $1}'
+  )"
+  [[ "$kernel_patch_files_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the complete Kernel patch file set"
+  [[ "$kernel_config_file_sha256" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash the selected Kernel config file"
+  [[ "$kernel_config_modification_identity" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Failed to hash Kernel config modification inputs"
 
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
@@ -107,6 +130,17 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   declare -g PANTHER_NPU_INPUT_SHA256="$input_digest"
   mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
   printf '%s\\n' "$input_digest" > "${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
+  cat > "${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt" <<EOF
+Kernel source commit: ${kernel_source_commit}
+Kernel patch directories: ${kernel_patch_identity}
+Kernel patch files SHA256: ${kernel_patch_files_sha256}
+Kernel config identity: ${kernel_config_identity}
+Kernel config file: ${kernel_config_file}
+Kernel config file SHA256: ${kernel_config_file_sha256}
+Kernel config modification inputs SHA256: ${kernel_config_modification_identity}
+Kernel family: ${LINUXFAMILY}
+Base DTB source selection: ${BOOT_FDT_FILE}
+EOF
   artifact_version_parts["N"]="${input_digest:0:16}"
   artifact_version_part_order+=("0085-N")
   display_alert "Panther X2 NPU artifact identity" "N${input_digest:0:16} (SHA256 ${input_digest})" "info"
