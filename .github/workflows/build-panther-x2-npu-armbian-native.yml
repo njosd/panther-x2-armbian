@@ -399,6 +399,7 @@ jobs:
           name: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-audit-report
           path: |
             armbian-build/output/nc-manifest/BUILD-MANIFEST.txt
+            armbian-build/output/nc-manifest/kernel-config.seed
             armbian-build/output/images/*.sha
             armbian-build/output/images/*.txt
           if-no-files-found: error
