@@ -219,7 +219,7 @@ export PANTHER_DTS_CHOICE="$DTS_CHOICE"
 
 mkdir -p "$(dirname -- "$MANIFEST")"
 cat > "$MANIFEST" <<EOF
-Project: Panther X2 NB
+Project: Panther X2 NC
 Armbian repository: ${ARMBIAN_REPO}
 Armbian commit: ${ARMBIAN_COMMIT}
 Armbian OS release: noble (Ubuntu 24.04 LTS)
@@ -254,4 +254,4 @@ EOF
   echo "dts_source_blob=$selected_dts_blob"
 } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 
-echo "Prepared Armbian-native build inputs for Panther X2 NB."
+echo "Prepared Armbian-native build inputs for Panther X2 NC."
