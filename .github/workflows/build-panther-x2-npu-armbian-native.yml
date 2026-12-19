@@ -202,7 +202,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: armbian-build/cache
-          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'config/armbian/**', '.github/workflows/build-panther-x2-npu-armbian-native.yml') }}
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
 
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
@@ -412,13 +412,13 @@ jobs:
             find "$dir" -maxdepth 1 -type f -name '*.deb' -print0 | sort -z | xargs -0 -r sha256sum > "$dir/SHA256SUMS"
           done
           find "$stage" -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
-          kernel_count="$(find "$stage/kernel-debs" -maxdepth 1 -type f -name '*.deb' | wc -l)"
-          npu_count="$(find "$stage/npu-debs" -maxdepth 1 -type f -name '*.deb' | wc -l)"
+          kernel_count="$(find "$stage/kernel-debs" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
+          npu_count="$(find "$stage/npu-debs" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
           echo "kernel_package_count=$kernel_count" >> "$GITHUB_OUTPUT"
           echo "npu_package_count=$npu_count" >> "$GITHUB_OUTPUT"
 
       - name: Upload independently reusable NC kernel packages
-        if: always() && steps.stage-packages.outputs.kernel_package_count != '0'
+        if: always() && steps.stage-packages.outputs.kernel_package_count != '' && steps.stage-packages.outputs.kernel_package_count != '0'
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-nc-kernel-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
@@ -431,7 +431,7 @@ jobs:
           retention-days: 90
 
       - name: Upload independently reusable NC NPU packages
-        if: always() && steps.stage-packages.outputs.npu_package_count != '0'
+        if: always() && steps.stage-packages.outputs.npu_package_count != '' && steps.stage-packages.outputs.npu_package_count != '0'
         uses: actions/upload-artifact@v4
         with:
           name: panther-x2-nc-npu-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
