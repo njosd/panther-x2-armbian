@@ -8,6 +8,7 @@ These workflow definitions were follow-up experiments around the completed NB #4
 - `test-rknpu-nb-6.1.194.yml`: old NB-specific 6.1.194 real-config/modpost experiment.
 - `test-rknpu-pr3-l2-6.1.194.yml`: old RKNPU PR #3 L2 test tied to the NB #44 6.1.194 headers Artifact and an earlier driver commit. It is not ABI evidence for NC 6.1.195.
 - `validate-panther-x2-npu-6.1.195-kernel-module-only.yml`: default-branch registration stub pointing to a superseded workflow branch; no longer a supported entry point.
+- `validate-panther-real-kernel-source-snapshot.yml`: research-only S1/S2 source snapshot experiment pinned to the NB #44 6.1.194 kernel commit; its technique may inform future NC recovery work, but the NB #44 source snapshot is not an NC input.
 
 ## Preservation rules
 
