@@ -31,12 +31,8 @@ source "$resolver_output"
 board_config="$ARMBIAN_DIR/config/boards/panther-x2.conf"
 grep -q '__PANTHER_KERNEL_COMMIT__' "$board_config"
 grep -q '__PANTHER_UBOOT_VARIANT__' "$board_config"
-grep -q '__PANTHER_INCLUDE_NPU_SUPPORT__' "$board_config"
 sed -i "s/__PANTHER_KERNEL_COMMIT__/$kernel_source_commit/g" "$board_config"
 sed -i "s/__PANTHER_UBOOT_VARIANT__/$UBOOT_VARIANT/g" "$board_config"
-# NB is a base-system-only flow; it must never register the NC NPU extension.
-sed -i 's/__PANTHER_INCLUDE_NPU_SUPPORT__/no/g' "$board_config"
-grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="no"' "$board_config"
 
 # Install the Panther-specific systemd .link rule as an Armbian native
 # extension. The hook runs during final rootfs tweaks inside Armbian's build
