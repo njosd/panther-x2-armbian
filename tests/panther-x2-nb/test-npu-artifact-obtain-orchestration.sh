@@ -127,7 +127,7 @@ prepare_hashed_tar() {
 verify_reversioned_set() {
   local version="$1"
   for package in linux-image-current-rockchip64 linux-headers-current-rockchip64 panther-x2-npu-current-rockchip64; do
-    local output="$DEB_STORAGE/global/${package}_${REVISION}_arm64__${version}.deb"
+    local output="$DEB_STORAGE/${package}_${REVISION}_arm64__${version}.deb"
     [[ -s "$output" ]]
     local control
     control="$(ar p "$output" control.tar | tar -xOf - ./control)"
@@ -144,7 +144,7 @@ rm -rf "$DEB_STORAGE" "$PACKAGES_HASHED_STORAGE"
 mkdir -p "$DEB_STORAGE/global"
 version="6.1.195-test-Rabcd"
 for package in linux-image-current-rockchip64 linux-headers-current-rockchip64 panther-x2-npu-current-rockchip64; do
-  make_deb "$package" "$REVISION" "preversioned-$package" "$DEB_STORAGE/global/${package}_${REVISION}_arm64__${version}.deb"
+  make_deb "$package" "$REVISION" "preversioned-$package" "$DEB_STORAGE/${package}_${REVISION}_arm64__${version}.deb"
 done
 obtain_complete_artifact
 [[ "$artifact_exists_in_local_reversioned_cache" == yes ]]
@@ -155,7 +155,7 @@ obtain_complete_artifact
 # A missing NPU member invalidates the whole reversioned cache. With a complete
 # hashed deb-tar present, the same native orchestrator must restore and re-version
 # all three packages, then remove the hashed inputs as the Framework normally does.
-rm "$DEB_STORAGE/global/panther-x2-npu-current-rockchip64_${REVISION}_arm64__${version}.deb"
+rm "$DEB_STORAGE/panther-x2-npu-current-rockchip64_${REVISION}_arm64__${version}.deb"
 prepare_hashed_tar "$version"
 obtain_complete_artifact
 [[ "$artifact_exists_in_local_reversioned_cache" == no ]]
