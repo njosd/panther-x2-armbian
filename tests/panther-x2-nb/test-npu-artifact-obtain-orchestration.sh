@@ -166,10 +166,13 @@ obtain_complete_artifact
 echo "ORCHESTRATION: reversioned outputs generated; checking package metadata and payloads"
 verify_reversioned_set "$version"
 echo "ORCHESTRATION: package metadata and payloads verified"
-for package in linux-image-current-rockchip64 linux-headers-current-rockchip64 panther-x2-npu-current-rockchip64; do
-  [[ ! -e "$PACKAGES_HASHED_STORAGE/global/${package}_${version}_arm64.deb" ]]
-done
-echo "ORCHESTRATION: hashed DEBs removed"
+# The two pre-existing reversioned members are trusted and skipped, so their
+# restored hashed counterparts remain; only the missing NPU member is re-versioned
+# and its hashed source is removed by the native helper.
+[[ -s "$PACKAGES_HASHED_STORAGE/global/linux-image-current-rockchip64_${version}_arm64.deb" ]]
+[[ -s "$PACKAGES_HASHED_STORAGE/global/linux-headers-current-rockchip64_${version}_arm64.deb" ]]
+[[ ! -e "$PACKAGES_HASHED_STORAGE/global/panther-x2-npu-current-rockchip64_${version}_arm64.deb" ]]
+echo "ORCHESTRATION: reversioned cache hits preserved; only NPU hashed source consumed"
 [[ ! -e "$artifact_final_file" ]]
 echo "ORCHESTRATION: hashed tar removed"
 
