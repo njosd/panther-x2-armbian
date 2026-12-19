@@ -6,6 +6,7 @@ on:
       - fix/npu-rootfs-install-provenance
     paths:
       - ".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
+      - ".github/workflows/build-panther-x2-nb.yml"
       - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
       - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
       - "scripts/panther-x2-nb/prepare-npu-extension.sh"
@@ -88,6 +89,38 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
 
+      - name: Verify PR #21 native full-build and RootFS acceptance contract
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workflow=".github/workflows/build-panther-x2-nb.yml"
+          grep -Fq 'Authorize isolated PR #21 NPU full-build validation' "$workflow"
+          grep -Fq 'refs/heads/fix/npu-rootfs-install-provenance' "$workflow"
+          grep -Fq 'PANTHER_KERNEL_COMMIT" = "13199b9faf2472900137cfd7384a8ad4c26c1293"' "$workflow"
+          grep -Fq './compile.sh build' "$workflow"
+          grep -Fq 'COMPRESS_OUTPUTIMAGE=$compression_output' "$workflow"
+          grep -Fq 'post_install_kernel_debs__panther_x2_npu' "$workflow"
+          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+          grep -Fq 'dpkg-query --admindir=' "$workflow"
+          grep -Fq 'install ok installed' "$workflow"
+          grep -Fq 'losetup --find --show --read-only --partscan' "$workflow"
+          grep -Fq 'mount -o ro,noload' "$workflow"
+          grep -Fq 'usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo' "$workflow"
+          grep -Fq 'NPU complete input identity SHA256:' "$workflow"
+          grep -Fq 'RKNN Runtime: not included' "$workflow"
+          ruby -ryaml -e '
+            path = ARGV.fetch(0)
+            workflow = YAML.load_file(path)
+            steps = workflow.fetch("jobs").fetch("build").fetch("steps")
+            steps.each_with_index do |step, index|
+              next unless step["run"]
+              script = "/tmp/panther-nb-workflow-step-#{index}.sh"
+              File.write(script, step.fetch("run"))
+              abort "Shell syntax failed for workflow step #{index}: #{step["name"]}" unless system("bash", "-n", script)
+            end
+            puts "PR #21 native build workflow YAML and embedded shell syntax passed"
+          ' "$workflow"
+
       - name: Verify this workflow cannot start a build or touch hardware
         shell: bash
         run: |
@@ -115,4 +148,4 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/test-panther-x2-nb-npu-rootfs.yml"); puts "Workflow YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/test-panther-x2-nb-npu-rootfs.yml"); YAML.load_file(".github/workflows/build-panther-x2-nb.yml"); puts "Test and native build workflow YAML parse passed"'
