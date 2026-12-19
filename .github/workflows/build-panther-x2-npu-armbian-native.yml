@@ -181,12 +181,14 @@ jobs:
           set -Eeuo pipefail
           bash scripts/panther-x2-nb/prepare-npu-extension.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
-            "$INCLUDE_NPU_SUPPORT"
+            "$INCLUDE_NPU_SUPPORT" \
+            "$ARMBIAN_COMMIT"
           if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
             grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' armbian-build/config/boards/panther-x2.conf
             grep -Fq 'enable_extension "panther-x2-npu"' armbian-build/config/boards/panther-x2.conf
             grep -Fq 'post_install_kernel_debs__panther_x2_npu' armbian-build/userpatches/extensions/panther-x2-npu.sh
             grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' armbian-build/userpatches/extensions/panther-x2-npu.sh
+            test "$(cat armbian-build/userpatches/panther-x2-npu/armbian-framework-commit.txt)" = "$ARMBIAN_COMMIT"
           fi
 
       - name: Build Panther X2 with Armbian native pipeline
@@ -196,8 +198,6 @@ jobs:
           set -Eeuo pipefail
           compression_output="sha,img,xz"
           if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
-            # Keep the raw image temporarily so the PR #21 acceptance step can
-            # mount its RootFS read-only and verify the native dpkg install.
             compression_output="sha,img"
           fi
           ./compile.sh build \
@@ -231,8 +231,8 @@ jobs:
             find output/images output/debs -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
           } >> "$manifest"
           test -s "$manifest"
-          find output/images -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
-          find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\n' | sort
+          find output/images -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
+          find output/debs -maxdepth 1 -type f -name '*.deb' -printf '%f %s bytes\\n' | sort
 
       - name: Verify PR #21 NPU DEB and native RootFS installation
         if: env.INCLUDE_NPU_SUPPORT == 'true'
@@ -258,7 +258,7 @@ jobs:
               echo "::error::Expected exactly one Debian package named $wanted; found ${#found[@]}"
               return 1
             }
-            printf '%s\n' "${found[0]}"
+            printf '%s\\n' "${found[0]}"
           }
 
           for deb in "${all_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
@@ -311,8 +311,6 @@ jobs:
             test -s "$npu_payload/$expected"
           done
 
-          # The Armbian image is inspected without changing it: loop device
-          # and every partition are mounted read-only; no target hardware is touched.
           loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
           root_candidates=()
           while read -r partition; do
@@ -332,7 +330,7 @@ jobs:
           }
           rootfs="${root_candidates[0]}"
 
-          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\\n${Version}\\n' panther-x2-npu-legacy-rockchip64)"
           mapfile -t installed_fields <<<"$installed_record"
           [[ "${installed_fields[0]:-}" == "install ok installed" ]]
           [[ "${installed_fields[1]:-}" == "$npu_version" ]]
@@ -359,8 +357,6 @@ jobs:
             echo "RKNN Runtime: not included; license-gated Runtime delivery remains separate."
           } >> "$manifest"
 
-          # Compress only after read-only RootFS acceptance. Preserve Armbian's
-          # raw-image checksum in the manifest and publish the normal TF .img.xz.
           image="${images[0]}"
           sudo umount "${mounted_parts[@]}"
           mounted_parts=()
