@@ -42,7 +42,7 @@ function panther_x2_npu_read_framework_commit() {
     exit_with_error "Pinned Armbian framework identity is invalid"
     return 1
   }
-  printf '%s\\n' "$commit"
+  printf '%s\n' "$commit"
 }
 
 function artifact_kernel_version_parts__panther_x2_npu() {
