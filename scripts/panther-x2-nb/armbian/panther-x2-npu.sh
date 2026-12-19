@@ -59,10 +59,18 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   if [[ "${KERNEL_COMPILER:-}" == "clang" ]]; then
     command -v clang >/dev/null 2>&1 || exit_with_error "Selected Armbian Clang toolchain is unavailable"
     compiler_identity="clang:$(clang --version | head -n 1)"
+    if command -v ld.lld >/dev/null 2>&1; then
+      compiler_identity+=";ld.lld:$(ld.lld --version 2>&1 | head -n 1)"
+    fi
+    if command -v llvm-ar >/dev/null 2>&1; then
+      compiler_identity+=";llvm-ar:$(llvm-ar --version 2>&1 | head -n 1)"
+    fi
   else
     [[ -n "${KERNEL_COMPILER:-}" ]] || exit_with_error "KERNEL_COMPILER is unavailable for NPU artifact identity"
     command -v "${KERNEL_COMPILER}gcc" >/dev/null 2>&1 || exit_with_error "Selected Armbian GCC toolchain is unavailable: ${KERNEL_COMPILER}gcc"
-    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
+    command -v "${KERNEL_COMPILER}ld" >/dev/null 2>&1 || exit_with_error "Selected Armbian cross-linker is unavailable: ${KERNEL_COMPILER}ld"
+    command -v "${KERNEL_COMPILER}ar" >/dev/null 2>&1 || exit_with_error "Selected Armbian archiver is unavailable: ${KERNEL_COMPILER}ar"
+    compiler_identity="gcc:${KERNEL_COMPILER}:$("${KERNEL_COMPILER}gcc" --version | head -n 1);ld:$("${KERNEL_COMPILER}ld" --version | head -n 1);ar:$("${KERNEL_COMPILER}ar" --version | head -n 1)"
   fi
 
   local input_digest
