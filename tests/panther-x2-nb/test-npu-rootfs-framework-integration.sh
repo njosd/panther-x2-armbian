@@ -56,7 +56,7 @@ chroot_sdcard_apt_get() {
   export APT_CALLS="$TMP/apt-success.log" APT_RESULT=0
   : > "$APT_CALLS"
   export SDCARD="$TMP/rootfs-success"
-  mkdir -p "$SDCARD"
+  mkdir -p "$SDCARD/root"
   export DEB_STORAGE="$TMP/debs"
   mkdir -p "$DEB_STORAGE"
   printf 'test-deb-payload\n' > "$DEB_STORAGE/panther-x2-npu-test.deb"
@@ -83,7 +83,7 @@ bash -Eeuo pipefail -c '
   run_host_command_logged() { shift; cp "$@"; }
   chroot_sdcard_apt_get() { return 37; }
   export SDCARD="$3" DEB_STORAGE="$4"
-  mkdir -p "$SDCARD"
+  mkdir -p "$SDCARD/root"
   declare -Ag image_artifacts_debs_reversioned=(["panther-x2-npu"]="panther-x2-npu-test.deb")
   declare -Ag image_artifacts_debs_installed=()
   PANTHER_INCLUDE_NPU_SUPPORT=yes
