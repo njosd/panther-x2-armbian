@@ -136,7 +136,7 @@ jobs:
 
       - name: Run APT mirror fallback tests
         shell: bash
-        run: bash tests/panther-x2-nc/test-apt-mirror-fallback.sh
+        run: bash tests/common/test-apt-mirror-fallback.sh
 
       - name: Prepare runner storage
         shell: bash
