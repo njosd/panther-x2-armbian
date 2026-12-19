@@ -95,7 +95,8 @@ make -C "$kernel_source_dir" ARCH=arm64 defconfig
   --enable DRM \
   --enable VIDEO_DEV \
   --enable V4L_MEM2MEM_DRIVERS \
-  --module VIDEO_ROCKCHIP_RGA
+  --module VIDEO_ROCKCHIP_RGA \
+  --enable ZONE_DMA32
 
 make -C "$kernel_source_dir" ARCH=arm64 olddefconfig
 
@@ -120,11 +121,23 @@ grep -qx 'CONFIG_VIDEO_ROCKCHIP_RGA=m' "$kernel_source_dir/.config" || {
   echo "CONFIG_VIDEO_ROCKCHIP_RGA did not resolve to module=m" >&2
   exit 1
 }
+grep -qx 'CONFIG_ZONE_DMA32=y' "$kernel_source_dir/.config" || {
+  echo "CONFIG_ZONE_DMA32 is required for GFP_DMA32 IOMMU page-table allocations" >&2
+  exit 1
+}
+
+kernel_config_sha256="$(sha256sum "$kernel_source_dir/.config" | awk '{print $1}')"
+[[ "$kernel_config_sha256" =~ ^[0-9a-f]{64}$ ]] || {
+  echo "Failed to calculate the generated kernel config SHA256" >&2
+  exit 1
+}
 grep -q 'VIDEO_ROCKCHIP_RGA' "$kernel_source_dir/drivers/media/platform/rockchip/rga/Kconfig"
 grep -q 'rockchip-rga.o' "$kernel_source_dir/drivers/media/platform/rockchip/rga/Makefile"
 
 mkdir -p "$ARMBIAN_DIR/userpatches/config/kernel"
 cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/userpatches/config/kernel/panther-x2-generic-6.1.config"
+mkdir -p "$ARMBIAN_DIR/output/nc-manifest"
+cp "$kernel_source_dir/.config" "$ARMBIAN_DIR/output/nc-manifest/kernel-config.seed"
 
 # The vendor pcie_mhi directory has no Kconfig symbol: its Makefile declares
 # obj-m unconditionally. A host-side source edit is lost when Armbian obtains
@@ -219,7 +232,7 @@ export PANTHER_DTS_CHOICE="$DTS_CHOICE"
 
 mkdir -p "$(dirname -- "$MANIFEST")"
 cat > "$MANIFEST" <<EOF
-Project: Panther X2 NB
+Project: Panther X2 NC
 Armbian repository: ${ARMBIAN_REPO}
 Armbian commit: ${ARMBIAN_COMMIT}
 Armbian OS release: noble (Ubuntu 24.04 LTS)
@@ -231,7 +244,9 @@ Kernel version: ${kernel_version}
 Kernel source commit: ${kernel_source_commit}
 Kernel source commit subject: ${kernel_source_commit_subject}
 Kernel source commit date: ${kernel_source_commit_date}
-Kernel configuration: generic ARM64 defconfig plus in-tree RGA module (CONFIG_VIDEO_ROCKCHIP_RGA=m)
+Kernel configuration: generic ARM64 defconfig plus in-tree RGA module (CONFIG_VIDEO_ROCKCHIP_RGA=m) and CONFIG_ZONE_DMA32=y
+Kernel generated seed .config SHA256: ${kernel_config_sha256}
+IOMMU page-table allocation policy: pinned kernel uses GFP_DMA32 for both first- and second-level page tables; CONFIG_ZONE_DMA32 explicitly enabled and asserted
 Kernel compatibility patches: none\nRGA driver: in-tree drivers/media/platform/rockchip/rga; CONFIG_VIDEO_ROCKCHIP_RGA=m; no vendor source or DT overlay added
 Kernel driver policy: ath11k WLAN, MHI/WWAN and vendor pcie_mhi disabled; standard PCI/PCIe and unrelated in-tree networking retained
 Network interface naming: systemd .link rule maps verified platform-fe010000.ethernet onboard Ethernet to eth0; USB NICs unaffected
@@ -254,4 +269,4 @@ EOF
   echo "dts_source_blob=$selected_dts_blob"
 } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 
-echo "Prepared Armbian-native build inputs for Panther X2 NB."
+echo "Prepared Armbian-native build inputs for Panther X2 NC."

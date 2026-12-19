@@ -1,6 +1,49 @@
 #!/usr/bin/env bash
 # Build and package the RKNPU module and DT overlay against this exact Armbian kernel.
 
+function panther_x2_npu_load_persisted_identity() {
+  local identity_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity.sha256"
+  local manifest_file="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
+  local persisted_digest manifest_digest
+
+  [[ -s "$identity_file" ]] || {
+    exit_with_error "Full NPU input SHA-256 identity file is missing during package callback"
+    return 1
+  }
+  [[ -s "$manifest_file" ]] || {
+    exit_with_error "NPU input identity manifest is missing during package callback"
+    return 1
+  }
+  persisted_digest="$(cat "$identity_file")" || {
+    exit_with_error "Unable to read persisted NPU input identity"
+    return 1
+  }
+  [[ "$persisted_digest" =~ ^[0-9a-f]{64}$ ]] || {
+    exit_with_error "Persisted NPU input SHA-256 identity is invalid during package callback"
+    return 1
+  }
+  manifest_digest="$(sha256sum < "$manifest_file" | awk '{print $1}')" || {
+    exit_with_error "Unable to hash persisted NPU input identity manifest"
+    return 1
+  }
+  [[ "$manifest_digest" =~ ^[0-9a-f]{64}$ && "$manifest_digest" == "$persisted_digest" ]] || {
+    exit_with_error "Persisted NPU input identity digest does not match its manifest"
+    return 1
+  }
+
+  if [[ -n "${PANTHER_NPU_INPUT_SHA256:-}" ]]; then
+    [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || {
+      exit_with_error "In-memory NPU input SHA-256 identity is invalid during package callback"
+      return 1
+    }
+    [[ "${PANTHER_NPU_INPUT_SHA256}" == "$persisted_digest" ]] || {
+      exit_with_error "In-memory NPU input identity does not match the persisted manifest"
+      return 1
+    }
+  else
+    PANTHER_NPU_INPUT_SHA256="$persisted_digest"
+  fi
+}
 function panther_x2_npu_build_and_package() {
   local npu_source_dir="${SRC}/cache/sources/panther-x2-rknpu-module"
   local npu_repo="${PANTHER_NPU_SOURCE_REPO:?NPU source repository is not configured}"
@@ -129,7 +172,19 @@ function panther_x2_npu_build_and_package() {
   else
     npu_toolchain_version="$("${KERNEL_COMPILER}gcc" --version | head -n 1)"
   fi
-  npu_host_tools_version="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
+  npu_host_tools_version="git:$(git --version | head -n 1) [$(command -v git)];make:$(make --version | head -n 1) [$(command -v make)];cpp:$(cpp --version | head -n 1) [$(command -v cpp)];dtc:$(dtc --version 2>&1 | head -n 1) [$(command -v dtc)];fdtoverlay:$(fdtoverlay --version 2>&1 | head -n 1) [$(command -v fdtoverlay)];fdtget:$(fdtget --version 2>&1 | head -n 1) [$(command -v fdtget)];modinfo:$(modinfo --version 2>&1 | head -n 1) [$(command -v modinfo)];ld:$(ld --version | head -n 1) [$(command -v ld)];ar:$(ar --version | head -n 1) [$(command -v ar)]"
+  if [[ "${KERNEL_COMPILER}" != "clang" ]]; then
+    npu_host_tools_version+=";cross-gcc:$("${KERNEL_COMPILER}gcc" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}gcc")]"
+    npu_host_tools_version+=";cross-ld:$("${KERNEL_COMPILER}ld" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}ld")]"
+    npu_host_tools_version+=";cross-ar:$("${KERNEL_COMPILER}ar" --version | head -n 1) [$(command -v "${KERNEL_COMPILER}ar")]"
+  else
+    npu_host_tools_version+=";clang:$(clang --version | head -n 1) [$(command -v clang)]"
+    for npu_llvm_tool in ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip; do
+      if command -v "$npu_llvm_tool" >/dev/null 2>&1; then
+        npu_host_tools_version+=";${npu_llvm_tool}:$("$npu_llvm_tool" --version 2>&1 | head -n 1) [$(command -v "$npu_llvm_tool")]"
+      fi
+    done
+  fi
   display_alert "Panther X2 RKNPU toolchain" "$npu_toolchain_version" "info"
 
   create_kernel_deb "${PANTHER_NPU_PACKAGE_NAME}" "${SRC}/cache/sources" panther_x2_npu_package_callback "${PANTHER_NPU_PACKAGE_ID}"
@@ -148,15 +203,17 @@ function panther_x2_npu_package_callback() {
   local npu_dtb_dir="${package_directory}/usr/lib/panther-x2-npu/dtb"
   local npu_doc_dir="${package_directory}/usr/share/doc/${npu_package_name}"
   local npu_control_output="${package_DEBIAN_dir}/control"
-  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit
+  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit npu_input_identity_sha256 npu_input_identity_manifest
 
   [[ -s "$npu_module_source" && -s "$npu_base_overlay_source" && -s "$npu_iommu_overlay_source" && -s "$npu_opp_overlay_source" && -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU module, three-layer DTBO set, or merged DTB disappeared before Debian packaging"
   [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
   [[ "${PANTHER_KERNEL_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || exit_with_error "Panther kernel source commit is unavailable for NPU provenance"
-
+  panther_x2_npu_load_persisted_identity
+  npu_input_identity_sha256="${PANTHER_NPU_INPUT_SHA256}"
+  npu_input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
-  npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
+  npu_framework_commit="$(panther_x2_npu_read_framework_commit)" || return 1
 
   install -d -m 0755 "$npu_module_dir" "$npu_overlay_dir" "$npu_dtb_dir" "$npu_doc_dir"
   install -m 0644 "$npu_module_source" "${npu_module_dir}/rknpu.ko"
@@ -179,13 +236,19 @@ Apply only after reviewing the target boot configuration.
 EOF
 
   cat > "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt" <<EOF
+NPU complete input identity SHA256: ${npu_input_identity_sha256}
+NPU package version digest suffix (128-bit): ${npu_input_identity_sha256:0:32}
 Armbian framework commit: ${npu_framework_commit}
 Kernel source commit: ${PANTHER_KERNEL_COMMIT}
+Kernel source identity (KERNEL_GIT_SHA1): ${KERNEL_GIT_SHA1:-unknown}
+Kernel patch identity (KERNELPATCHDIR): ${KERNELPATCHDIR:-unknown}
+Kernel config identity (LINUXCONFIG): ${LINUXCONFIG:-unknown}
+Kernel family: ${LINUXFAMILY}
 Kernel release: ${npu_expected_release}
 Kernel architecture: ${ARCHITECTURE}
 Kernel compiler: ${KERNEL_COMPILER}
 Kernel compiler version: ${npu_toolchain_version}
-Host build tools: ${npu_host_tools_version}
+Host build tools (paths and versions): ${npu_host_tools_version}
 Kernel .config SHA256: ${npu_config_sha256}
 Kernel Module.symvers SHA256: ${npu_symvers_sha256}
 RKNPU source repository: ${npu_repo}
@@ -206,6 +269,10 @@ IOMMU DTBO SHA256: $(sha256sum "$npu_iommu_overlay_source" | cut -d' ' -f1)
 OPP/Devfreq DTBO SHA256: $(sha256sum "$npu_opp_overlay_source" | cut -d' ' -f1)
 Module vermagic: ${npu_actual_vermagic}
 EOF
+  {
+    printf '\nNPU cache identity inputs:\n'
+    cat "$npu_input_identity_manifest"
+  } >> "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt"
 
   cat > "${npu_doc_dir}/NPU-OVERLAY-NOTES.txt" <<EOF
 This package contains the default three-layer Panther X2 NPU device-tree set:

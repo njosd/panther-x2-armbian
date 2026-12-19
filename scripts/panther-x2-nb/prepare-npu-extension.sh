@@ -3,9 +3,18 @@ set -Eeuo pipefail
 
 ARMBIAN_DIR="${1:?Armbian build directory is required}"
 INCLUDE_NPU_SUPPORT="${2:?NPU support selection is required}"
+ARMBIAN_COMMIT="${3:?Pinned Armbian framework commit is required}"
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 [[ -d "$ARMBIAN_DIR/.git" ]] || { echo "Armbian source checkout is missing" >&2; exit 1; }
+[[ "$ARMBIAN_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Pinned Armbian framework commit is invalid" >&2
+  exit 1
+}
+[[ "$(git -C "$ARMBIAN_DIR" rev-parse HEAD)" == "$ARMBIAN_COMMIT" ]] || {
+  echo "Armbian checkout does not match the supplied pinned commit" >&2
+  exit 1
+}
 board_config="$ARMBIAN_DIR/config/boards/panther-x2.conf"
 grep -q '__PANTHER_INCLUDE_NPU_SUPPORT__' "$board_config" || {
   echo "Panther X2 board config NPU selection placeholder is missing" >&2
@@ -30,6 +39,8 @@ case "$INCLUDE_NPU_SUPPORT" in
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
+    printf '%s\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
+    chmod 0644 "$npu_input_dir/armbian-framework-commit.txt"
 
     grep -Fq 'enable_extension "panther-x2-npu"' "$board_config" || {
       echo "Panther X2 board config does not enable the NPU extension" >&2
@@ -61,7 +72,8 @@ grep -Fxq "PANTHER_INCLUDE_NPU_SUPPORT=\"$npu_value\"" "$board_config" || {
 
 if [[ "$npu_value" == "yes" ]]; then
   [[ -s "$extension_dst" && -s "$npu_input_dir/build-npu-package.sh" && -s "$npu_input_dir/control" ]]
-  echo "Prepared opt-in Panther X2 NPU extension and package inputs."
+  [[ "$(cat "$npu_input_dir/armbian-framework-commit.txt")" == "$ARMBIAN_COMMIT" ]]
+  echo "Prepared opt-in Panther X2 NPU extension and pinned framework identity."
 else
   echo "NPU support disabled; Panther X2 base build path remains unchanged."
 fi

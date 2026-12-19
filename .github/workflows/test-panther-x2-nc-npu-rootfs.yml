@@ -1,0 +1,167 @@
+name: Panther X2 NC — NPU RootFS install regression tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
+      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
+  push:
+    branches:
+      - fix/npu-rootfs-install-provenance
+    paths:
+      - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
+      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-nc-npu-rootfs-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  npu-rootfs-regression:
+    name: Shell syntax, extension staging and RootFS hook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out PR source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Check out pinned Armbian Framework source
+        uses: actions/checkout@v4
+        with:
+          repository: armbian/build
+          ref: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          path: .test-framework
+
+      - name: Validate shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+          bash -n scripts/panther-x2-nb/armbian/build-npu-package.sh
+          bash -n scripts/panther-x2-nb/prepare-npu-extension.sh
+          bash -n tests/panther-x2-nb/test-npu-rootfs-install-hook.sh
+          bash -n tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
+          bash -n tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
+          bash -n tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh
+          bash -n tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh
+          bash -n tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
+          bash -n tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
+          bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      - name: Run NPU extension staging and RootFS install regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+
+      - name: Exercise pinned Armbian native installer call chain
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
+
+      - name: Verify complete Kernel Artifact cache recovery
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh
+
+      - name: Verify cross-lifecycle NPU cache identity persistence
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
+
+      - name: Verify native Kernel Artifact DEB reversioning and NPU RootFS handoff
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh
+
+      - name: Verify native obtain_complete_artifact cache orchestration
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
+
+      - name: Verify native Kernel Artifact version preparation and NPU registration
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
+
+      - name: Verify PR #21 native full-build and RootFS acceptance contract
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workflow=".github/workflows/build-panther-x2-npu-armbian-native.yml"
+          grep -Fq 'Authorize isolated PR #21 NPU full-build validation' "$workflow"
+          grep -Fq 'refs/heads/fix/npu-rootfs-install-provenance' "$workflow"
+          grep -Fq 'PANTHER_KERNEL_COMMIT" = "13199b9faf2472900137cfd7384a8ad4c26c1293"' "$workflow"
+          grep -Fq './compile.sh build' "$workflow"
+          grep -Fq 'COMPRESS_OUTPUTIMAGE=$compression_output' "$workflow"
+          grep -Fq 'post_install_kernel_debs__panther_x2_npu' "$workflow"
+          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+          grep -Fq 'dpkg-query --admindir=' "$workflow"
+          grep -Fq 'install ok installed' "$workflow"
+          grep -Fq 'losetup --find --show --read-only --partscan' "$workflow"
+          grep -Fq 'mount -o ro,noload' "$workflow"
+          grep -Fq 'usr/lib/panther-x2-npu/overlays/00-rk3566-rknpu-base.dtbo' "$workflow"
+          grep -Fq 'NPU complete input identity SHA256:' "$workflow"
+          grep -Fq 'RKNN Runtime: not included' "$workflow"
+          ruby -ryaml -e '
+            path = ARGV.fetch(0)
+            workflow = YAML.load_file(path)
+            steps = workflow.fetch("jobs").fetch("build").fetch("steps")
+            steps.each_with_index do |step, index|
+              next unless step["run"]
+              script = "/tmp/panther-nc-workflow-step-#{index}.sh"
+              File.write(script, step.fetch("run"))
+              abort "Shell syntax failed for workflow step #{index}: #{step["name"]}" unless system("bash", "-n", script)
+            end
+            puts "PR #21 native build workflow YAML and embedded shell syntax passed"
+          ' "$workflow"
+
+      - name: Verify this workflow cannot start a build or touch hardware
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workflow=".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
+          # Exclude this guard step itself so its search patterns cannot match.
+          workflow_body="$(awk '
+            /^      - name: Verify PR #21 native full-build and RootFS acceptance contract/ { skip=1; next }
+            /^      - name: Verify this workflow cannot start a build or touch hardware/ { skip=1; next }
+            /^      - name: Parse workflow YAML/ { skip=0 }
+            !skip { print }
+          ' "$workflow")"
+          build_command='./compile.sh'
+          build_mode='build'
+          if grep -Fq "$build_command $build_mode" <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])make[[:space:]]+(Image|modules)([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])modprobe[[:space:]]+rknpu([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])dd[[:space:]].*\.img([[:space:]]|$)' <<<"$workflow_body" ||
+             grep -Eq '(^|[[:space:]])losetup([[:space:]]|$)' <<<"$workflow_body"; then
+            echo "::error::Forbidden build or hardware operation found in the test-only workflow."
+            exit 1
+          fi
+          echo "Test-only workflow guard passed."
+
+      - name: Parse workflow YAML
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/test-panther-x2-nc-npu-rootfs.yml"); YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); puts "Test and native build workflow YAML parse passed"'
