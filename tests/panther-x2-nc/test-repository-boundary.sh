@@ -63,6 +63,9 @@ grep -Fq 'scripts/common/install-build-dependencies.sh' scripts/panther-x2-nc/pr
 grep -Fq 'scripts/common/armbian/panther-x2-eth0.sh' scripts/panther-x2-nc/prepare-armbian-build.sh
 grep -Fq 'scripts/common/install-build-dependencies.sh' scripts/panther-x2-nb/prepare-armbian-build.sh
 grep -Fq 'scripts/common/armbian/panther-x2-eth0.sh' scripts/panther-x2-nb/prepare-armbian-build.sh
-! grep -Eq 'PANTHER_NPU_(BASE|IOMMU|OPP)_OVERLAY_(PATH|BLOB)' scripts/panther-x2-nc/armbian/panther-x2-npu.sh scripts/panther-x2-nc/armbian/build-npu-package.sh
+if grep -Eq 'PANTHER_NPU_(BASE|IOMMU|OPP)_OVERLAY_(PATH|BLOB)' scripts/panther-x2-nc/armbian/panther-x2-npu.sh scripts/panther-x2-nc/armbian/build-npu-package.sh; then
+  echo "NC NPU extension still carries deprecated overlay path/blob variables" >&2
+  exit 1
+fi
 
 echo "NC repository boundary checks passed."
