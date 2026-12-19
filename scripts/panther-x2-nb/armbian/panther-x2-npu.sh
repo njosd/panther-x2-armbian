@@ -113,7 +113,20 @@ function artifact_kernel_version_parts__panther_x2_npu() {
   extension_sha256="$(panther_x2_npu_file_sha256 "$extension_file")"
   build_script_sha256="$(panther_x2_npu_file_sha256 "$build_script")"
   control_sha256="$(panther_x2_npu_file_sha256 "$control_file")"
-  kernel_dts_choice="${PANTHER_DTS_CHOICE:-unknown-in-Armbian-extension-environment}"
+  kernel_dts_choice="${PANTHER_DTS_CHOICE:-}"
+  if [[ -z "$kernel_dts_choice" ]]; then
+    # PANTHER_DTS_CHOICE is a runner-side workflow value and may not be
+    # exported into Armbian's build container. The staged patch is the
+    # authoritative effective selection in that case.
+    kernel_dts_choice="kernel_default"
+    for patch_dir in ${KERNELPATCHDIR}; do
+      if [[ -s "$USERPATCHES_PATH/kernel/${patch_dir}/0001-panther-x2-dts-a-version.patch" ]]; then
+        kernel_dts_choice="a_version"
+        break
+      fi
+    done
+  fi
+  [[ "$kernel_dts_choice" == "kernel_default" || "$kernel_dts_choice" == "a_version" ]] || exit_with_error "Unknown Panther X2 DTS choice in NPU Artifact identity: $kernel_dts_choice"
   input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
   mkdir -p "${USERPATCHES_PATH}/panther-x2-npu"
   cat > "$input_identity_manifest" <<EOF
