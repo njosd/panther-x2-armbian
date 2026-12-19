@@ -75,18 +75,34 @@ EOF
 
 enabled="$TMP/enabled"
 make_fixture "$enabled"
-bash "$PREPARE" "$enabled" true
+bash "$PREPARE" "$enabled" true "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$enabled/config/boards/panther-x2.conf"
 test -s "$enabled/userpatches/extensions/panther-x2-npu.sh"
 test -s "$enabled/userpatches/panther-x2-npu/build-npu-package.sh"
 test -s "$enabled/userpatches/panther-x2-npu/control"
+[[ "$(cat "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt")" == "3f3849bf50bfadff94d0d488eb968bdaf970dc72" ]]
 
 disabled="$TMP/disabled"
 make_fixture "$disabled"
-bash "$PREPARE" "$disabled" false
+bash "$PREPARE" "$disabled" false "3f3849bf50bfadff94d0d488eb968bdaf970dc72"
 grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="no"' "$disabled/config/boards/panther-x2.conf"
 test ! -e "$disabled/userpatches/extensions/panther-x2-npu.sh"
 test ! -e "$disabled/userpatches/panther-x2-npu"
+
+# Read the staged framework identity even when the Armbian source has no .git.
+(
+  source "$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
+  USERPATCHES_PATH="$enabled/userpatches"
+  SRC="$TMP/src-without-git"
+  mkdir -p "$SRC"
+  [[ ! -e "$SRC/.git" ]]
+  [[ "$(panther_x2_npu_read_framework_commit)" == "3f3849bf50bfadff94d0d488eb968bdaf970dc72" ]]
+  printf '%s\\n' 'not-a-commit' > "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt"
+  if panther_x2_npu_read_framework_commit >/dev/null 2>&1; then
+    echo "Invalid pinned framework identity unexpectedly accepted" >&2
+    exit 1
+  fi
+)
 
 # Exercise the extension's opt-in artifact package registration independently
 # from Armbian's build: the framework derives artifact_map_debs from this map.
