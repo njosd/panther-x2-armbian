@@ -14,27 +14,33 @@ trap 'rm -rf "$work_dir"' EXIT
 
 export SRC="$FRAMEWORK_ROOT"
 export USERPATCHES_PATH="$work_dir/userpatches"
-mkdir -p "$SRC/cache/sources/panther-x2-rknpu-module/dts"
-mkdir -p "$USERPATCHES_PATH/panther-x2-npu"
+mkdir -p "$SRC/cache/sources/panther-x2-rknpu-module"
+mkdir -p "$USERPATCHES_PATH/panther-x2-npu/dts"
 
 cp "$PROJECT_ROOT/scripts/panther-x2-nc/npu-package/control" "$USERPATCHES_PATH/panther-x2-npu/control"
+cp "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+cp "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+cp "$PROJECT_ROOT/config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts" "$USERPATCHES_PATH/panther-x2-npu/dts/"
+printf '%s\n' "$(git -C "$PROJECT_ROOT" rev-parse HEAD)" > "$USERPATCHES_PATH/panther-x2-npu/system-repo-commit.txt"
 
 # Source the exact pinned identities used by the production extension.
 # shellcheck disable=SC1091
 source "$PROJECT_ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
 
 [[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse HEAD)" == "$PANTHER_NPU_SOURCE_COMMIT" ]]
-[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_BASE_OVERLAY_PATH}")" == "$PANTHER_NPU_BASE_OVERLAY_BLOB" ]]
-[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_IOMMU_OVERLAY_PATH}")" == "$PANTHER_NPU_IOMMU_OVERLAY_BLOB" ]]
-[[ "$(git -C "$RKNPU_SOURCE_DIR" rev-parse "${PANTHER_NPU_SOURCE_COMMIT}:${PANTHER_NPU_OPP_OVERLAY_PATH}")" == "$PANTHER_NPU_OPP_OVERLAY_BLOB" ]]
+npu_dts_dir="$USERPATCHES_PATH/panther-x2-npu/dts"
+[[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-overlay.dts" | awk '{print $1}')" == "$PANTHER_NPU_BASE_OVERLAY_SHA256" ]]
+[[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dts" | awk '{print $1}')" == "$PANTHER_NPU_IOMMU_OVERLAY_SHA256" ]]
+[[ "$(sha256sum "$npu_dts_dir/rk3566-rknpu-opp-overlay.dts" | awk '{print $1}')" == "$PANTHER_NPU_OPP_OVERLAY_SHA256" ]]
+make -C "$RKNPU_SOURCE_DIR" ARCH=arm64 KDIR="$KERNEL_HEADERS_ROOT" DTS_DIR="$npu_dts_dir" dtbo
+fdtoverlay -i "$BASE_DTB" -o "$npu_dts_dir/rk3566-panther-x2-npu.dtb" \
+  "$npu_dts_dir/rk3566-rknpu-overlay.dtbo" \
+  "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dtbo" \
+  "$npu_dts_dir/rk3566-rknpu-opp-overlay.dtbo"
 
 module_source="$(find "$RKNPU_EVIDENCE_ROOT" -type f -name rknpu.ko -print -quit)"
 [[ -s "$module_source" && -s "$BASE_DTB" && -s "$COMBINED_DTB" ]]
 cp "$module_source" "$SRC/cache/sources/panther-x2-rknpu-module/rknpu.ko"
-cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
-cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-iommu-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
-cp "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-opp-overlay.dtbo" "$SRC/cache/sources/panther-x2-rknpu-module/dts/"
-cp "$COMBINED_DTB" "$SRC/cache/sources/panther-x2-rknpu-module/dts/rk3566-panther-x2-npu.dtb"
 
 # Recreate the relevant Armbian package callback scope without running a
 # kernel build or installing anything on a target device.
@@ -57,12 +63,10 @@ npu_toolchain_version="$(aarch64-linux-gnu-gcc --version | head -n 1)"
 npu_host_tools_version="make:$(make --version | head -n 1);cpp:$(cpp --version | head -n 1);dtc:$(dtc --version | head -n 1)"
 npu_repo="$PANTHER_NPU_SOURCE_REPO"
 npu_commit="$PANTHER_NPU_SOURCE_COMMIT"
-npu_base_overlay_path="$PANTHER_NPU_BASE_OVERLAY_PATH"
-npu_base_overlay_blob="$PANTHER_NPU_BASE_OVERLAY_BLOB"
-npu_iommu_overlay_path="$PANTHER_NPU_IOMMU_OVERLAY_PATH"
-npu_iommu_overlay_blob="$PANTHER_NPU_IOMMU_OVERLAY_BLOB"
-npu_opp_overlay_path="$PANTHER_NPU_OPP_OVERLAY_PATH"
-npu_opp_overlay_blob="$PANTHER_NPU_OPP_OVERLAY_BLOB"
+npu_system_repo_commit="$(cat "$USERPATCHES_PATH/panther-x2-npu/system-repo-commit.txt")"
+npu_base_overlay_sha256="$PANTHER_NPU_BASE_OVERLAY_SHA256"
+npu_iommu_overlay_sha256="$PANTHER_NPU_IOMMU_OVERLAY_SHA256"
+npu_opp_overlay_sha256="$PANTHER_NPU_OPP_OVERLAY_SHA256"
 npu_overlay_order="$PANTHER_NPU_OVERLAY_ORDER"
 npu_base_dtb_sha256="$(sha256sum "$BASE_DTB" | cut -d' ' -f1)"
 npu_validation_dtb_sha256="$(sha256sum "$COMBINED_DTB" | cut -d' ' -f1)"
@@ -111,9 +115,10 @@ grep -Fqx '1. 00-rk3566-rknpu-base.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
 grep -Fqx '2. 10-rk3566-rknpu-iommu.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
 grep -Fqx '3. 20-rk3566-rknpu-opp.dtbo' "$overlay_dir/OVERLAY-ORDER.txt"
 grep -Fq "RKNPU source commit: $npu_commit" "$provenance_file"
-grep -Fq "RKNPU Base Resource overlay DTS blob SHA1: $npu_base_overlay_blob" "$provenance_file"
-grep -Fq "RKNPU IOMMU overlay DTS blob SHA1: $npu_iommu_overlay_blob" "$provenance_file"
-grep -Fq "RKNPU OPP/Devfreq overlay DTS blob SHA1: $npu_opp_overlay_blob" "$provenance_file"
+grep -Fq "System repository commit: $npu_system_repo_commit" "$provenance_file"
+grep -Fq "Panther X2 Base Resource DTS SHA256: $npu_base_overlay_sha256" "$provenance_file"
+grep -Fq "Panther X2 IOMMU DTS SHA256: $npu_iommu_overlay_sha256" "$provenance_file"
+grep -Fq "Panther X2 OPP/Devfreq DTS SHA256: $npu_opp_overlay_sha256" "$provenance_file"
 grep -Fq "Base DTB SHA256: $npu_base_dtb_sha256" "$provenance_file"
 grep -Fq "Merged alternative DTB SHA256: $npu_validation_dtb_sha256" "$provenance_file"
 [[ "$(sha256sum "$work_dir/extracted/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" | cut -d' ' -f1)" == "$npu_validation_dtb_sha256" ]]
@@ -123,9 +128,9 @@ grep -Fq 'Do not apply the three DTBOs on top of it.' "$notes_file"
 grep -Fq '1000 MHz disabled' "$notes_file"
 [[ "$(modinfo -F version "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko")" == "0.9.8" ]]
 [[ "$(sha256sum "$work_dir/extracted/lib/modules/6.1.194-legacy-rockchip64/updates/rknpu.ko" | cut -d' ' -f1)" == "$(sha256sum "$module_source" | cut -d' ' -f1)" ]]
-[[ "$(sha256sum "$overlay_dir/00-rk3566-rknpu-base.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-overlay.dtbo" | cut -d' ' -f1)" ]]
-[[ "$(sha256sum "$overlay_dir/10-rk3566-rknpu-iommu.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-iommu-overlay.dtbo" | cut -d' ' -f1)" ]]
-[[ "$(sha256sum "$overlay_dir/20-rk3566-rknpu-opp.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$RKNPU_SOURCE_DIR/dts/rk3566-rknpu-opp-overlay.dtbo" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/00-rk3566-rknpu-base.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$npu_dts_dir/rk3566-rknpu-overlay.dtbo" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/10-rk3566-rknpu-iommu.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$npu_dts_dir/rk3566-rknpu-iommu-overlay.dtbo" | cut -d' ' -f1)" ]]
+[[ "$(sha256sum "$overlay_dir/20-rk3566-rknpu-opp.dtbo" | cut -d' ' -f1)" == "$(sha256sum "$npu_dts_dir/rk3566-rknpu-opp-overlay.dtbo" | cut -d' ' -f1)" ]]
 
 echo "NPU package callback regression passed."
 dpkg-deb -f "$deb_path" Package Version Architecture Depends
