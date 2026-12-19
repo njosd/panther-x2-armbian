@@ -27,9 +27,8 @@ expect_failure() {
   grep -Fq "$expected_text" "$TMP/stderr"
 }
 
-# Fixed historical refs remain reproducible.
-expect_success manual 193 6.1.193 0be2604739501bcf7f73769528fc0fcd4f499e71
-expect_success manual 194 6.1.194 617de09a01778f2dd32faab2a3dc2630bded7eeb
+# The NC production input is Linux 6.1.195 and must resolve to its exact pin.
+expect_success manual 195 6.1.195 13199b9faf2472900137cfd7384a8ad4c26c1293
 
 # Known project exclusions are rejected even though the generic repository has
 # commits with the same numeric release values.
@@ -37,7 +36,7 @@ expect_failure manual 99 "项目明确排除"
 expect_failure manual 174 "项目明确排除"
 
 # Input format errors must be reported before any source resolution.
-expect_failure manual "6.1.194" "请输入有效的版本数字"
+expect_failure manual "6.1.195" "请输入有效的版本数字"
 expect_failure manual "abc" "请输入有效的版本数字"
 
 # Latest must always follow the current main HEAD and still identify a 6.1.y release.
@@ -47,4 +46,4 @@ source "$TMP/latest.env"
 [[ "$kernel_version" =~ ^6\.1\.[0-9]+$ ]]
 [[ "$kernel_source_commit" =~ ^[0-9a-f]{40}$ ]]
 
-echo "Panther X2 NB kernel source resolver tests passed."
+echo "Panther X2 NC kernel source resolver tests passed."
