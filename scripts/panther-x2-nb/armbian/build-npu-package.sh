@@ -234,7 +234,7 @@ OPP/Devfreq DTBO SHA256: $(sha256sum "$npu_opp_overlay_source" | cut -d' ' -f1)
 Module vermagic: ${npu_actual_vermagic}
 EOF
   {
-    printf '\\nNPU cache identity inputs:\\n'
+    printf '\nNPU cache identity inputs:\n'
     cat "$npu_input_identity_manifest"
   } >> "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt"
 
