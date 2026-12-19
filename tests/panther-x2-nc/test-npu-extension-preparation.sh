@@ -57,12 +57,9 @@ grep -Fq 'OPP voltages are reference candidates' "$NPU_CONTROL"
   [[ "$digest_a" == "$digest_b" ]]
 )
 grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
-grep -Fq 'PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_BASE_OVERLAY_SHA256="e8da211c6db335aff3294da96120ae17fb70e69755399e3df2cd7c40e8ef1418"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_SHA256="ba66453d0eb5c5ded6b2f452bf718a3b07cd80787312041d3796b45c722643ee"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+grep -Fq 'PANTHER_NPU_OPP_OVERLAY_SHA256="253c5b9b33622e82a903b08ed25a5df45bae9b2f6d9fb12879d842c494f05f5d"' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
 grep -Fq 'does not select the RK3568 IOMMU v2 driver' "$NPU_BUILDER"
 grep -Fq 'does not reference the OPP table' "$NPU_BUILDER"
 ! grep -Eq 'PANTHER_NPU_OVERLAY_PATH|PANTHER_NPU_OVERLAY_BLOB|rk3566-rknpu\.dtbo' "$ROOT/scripts/panther-x2-nc/armbian/panther-x2-npu.sh" "$NPU_BUILDER"
@@ -90,7 +87,15 @@ grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$enabled/config/boards/panther-x2
 test -s "$enabled/userpatches/extensions/panther-x2-npu.sh"
 test -s "$enabled/userpatches/panther-x2-npu/build-npu-package.sh"
 test -s "$enabled/userpatches/panther-x2-npu/control"
+test -s "$enabled/userpatches/panther-x2-npu/system-repo-commit.txt"
+test -s "$enabled/userpatches/panther-x2-npu/board-dts-manifest.txt"
+test -s "$enabled/userpatches/panther-x2-npu/dts/rk3566-rknpu-overlay.dts"
+test -s "$enabled/userpatches/panther-x2-npu/dts/rk3566-rknpu-iommu-overlay.dts"
+test -s "$enabled/userpatches/panther-x2-npu/dts/rk3566-rknpu-opp-overlay.dts"
 [[ "$(cat "$enabled/userpatches/panther-x2-npu/armbian-framework-commit.txt")" == "$enabled_commit" ]]
+[[ "$(cat "$enabled/userpatches/panther-x2-npu/system-repo-commit.txt")" == "$(git -C "$ROOT" rev-parse HEAD)" ]]
+grep -Fq 'system_repo_commit=' "$enabled/userpatches/panther-x2-npu/board-dts-manifest.txt"
+grep -Fq 'e8da211c6db335aff3294da96120ae17fb70e69755399e3df2cd7c40e8ef1418' "$enabled/userpatches/panther-x2-npu/board-dts-manifest.txt"
 
 disabled="$TMP/disabled"
 make_fixture "$disabled"
