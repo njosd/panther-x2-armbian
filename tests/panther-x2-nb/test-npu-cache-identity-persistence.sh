@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 EXTENSION="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
 BUILDER="$ROOT/scripts/panther-x2-nb/armbian/build-npu-package.sh"
 TMP="$(mktemp -d)"

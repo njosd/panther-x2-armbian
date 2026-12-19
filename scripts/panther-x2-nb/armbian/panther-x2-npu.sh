@@ -60,7 +60,7 @@ function panther_x2_npu_persist_input_identity() {
     exit_with_error "Unable to create temporary Panther X2 NPU digest"
     return 1
   }
-  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\\n' "$input_digest" > "$digest_tmp"; then
+  if ! cat "$source_manifest" > "$manifest_tmp" || ! printf '%s\n' "$input_digest" > "$digest_tmp"; then
     rm -f "$manifest_tmp" "$digest_tmp"
     exit_with_error "Unable to stage Panther X2 NPU identity pair"
     return 1
