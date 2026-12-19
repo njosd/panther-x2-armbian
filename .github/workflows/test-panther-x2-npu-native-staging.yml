@@ -89,6 +89,8 @@ jobs:
           grep -Fq 'dtb-stage-manifest.txt' scripts/panther-x2-nc/armbian/build-npu-package.sh
           headers_stage="$(sed -n '/^function panther_x2_npu_build_and_package()/,/^}/p' scripts/panther-x2-nc/armbian/build-npu-package.sh)"
           ! grep -Eq 'fdtoverlay -i|make .* dtbo' <<<"$headers_stage"
+          grep -Fq 'clean-module' <<<"$headers_stage"
+          ! grep -Eq 'make .* clean([[:space:]]|$)' <<<"$headers_stage"
           ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-nc/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
