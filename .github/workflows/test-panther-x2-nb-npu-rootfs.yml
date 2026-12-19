@@ -16,6 +16,7 @@ on:
       - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
       - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
       - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
   workflow_dispatch:
 
 permissions:
@@ -56,6 +57,7 @@ jobs:
           bash -n tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh
           bash -n tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh
           bash -n tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
+          bash -n tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
           bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
@@ -81,6 +83,10 @@ jobs:
       - name: Verify native obtain_complete_artifact cache orchestration
         shell: bash
         run: bash tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
+
+      - name: Verify native Kernel Artifact version preparation and NPU registration
+        shell: bash
+        run: bash tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
 
       - name: Verify this workflow cannot start a build or touch hardware
         shell: bash
