@@ -19,9 +19,11 @@ extract_function() {
     active {
       print
       line=$0
-      opens=gsub(/\\{/, "{", line)
-      closes=gsub(/\\}/, "}", line)
-      depth += opens - closes
+      for (i=1; i<=length(line); i++) {
+        char=substr(line, i, 1)
+        if (char == "{") depth++
+        else if (char == "}") depth--
+      }
       if (depth == 0) exit
     }
     END { if (!active || depth != 0) exit 1 }
