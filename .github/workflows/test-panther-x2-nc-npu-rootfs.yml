@@ -5,34 +5,34 @@ on:
     paths:
       - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
-      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
-      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
-      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
-      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
-      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
-      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
-      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
+      - "scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nc/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nc/prepare-npu-extension.sh"
+      - "tests/panther-x2-nc/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nc/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nc/test-npu-cache-identity-persistence.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-cache-recovery.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh"
   push:
     branches:
       - fix/npu-rootfs-install-provenance
     paths:
       - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
-      - "scripts/panther-x2-nb/armbian/panther-x2-npu.sh"
-      - "scripts/panther-x2-nb/armbian/build-npu-package.sh"
-      - "scripts/panther-x2-nb/prepare-npu-extension.sh"
-      - "tests/panther-x2-nb/test-npu-extension-preparation.sh"
-      - "tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
-      - "tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh"
-      - "tests/panther-x2-nb/test-npu-cache-identity-persistence.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh"
-      - "tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh"
+      - "scripts/panther-x2-nc/armbian/panther-x2-npu.sh"
+      - "scripts/panther-x2-nc/armbian/build-npu-package.sh"
+      - "scripts/panther-x2-nc/prepare-npu-extension.sh"
+      - "tests/panther-x2-nc/test-npu-extension-preparation.sh"
+      - "tests/panther-x2-nc/test-npu-rootfs-install-hook.sh"
+      - "tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh"
+      - "tests/panther-x2-nc/test-npu-cache-identity-persistence.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-cache-recovery.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh"
+      - "tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh"
   workflow_dispatch:
 
 permissions:
@@ -64,45 +64,45 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash -n scripts/panther-x2-nb/armbian/panther-x2-npu.sh
-          bash -n scripts/panther-x2-nb/armbian/build-npu-package.sh
-          bash -n scripts/panther-x2-nb/prepare-npu-extension.sh
-          bash -n tests/panther-x2-nb/test-npu-rootfs-install-hook.sh
-          bash -n tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
-          bash -n tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
-          bash -n tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh
-          bash -n tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh
-          bash -n tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
-          bash -n tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
-          bash -n tests/panther-x2-nb/test-npu-extension-preparation.sh
+          bash -n scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          bash -n scripts/panther-x2-nc/armbian/build-npu-package.sh
+          bash -n scripts/panther-x2-nc/prepare-npu-extension.sh
+          bash -n tests/panther-x2-nc/test-npu-rootfs-install-hook.sh
+          bash -n tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh
+          bash -n tests/panther-x2-nc/test-npu-cache-identity-persistence.sh
+          bash -n tests/panther-x2-nc/test-npu-artifact-cache-recovery.sh
+          bash -n tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh
+          bash -n tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh
+          bash -n tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh
+          bash -n tests/panther-x2-nc/test-npu-extension-preparation.sh
 
       - name: Run NPU extension staging and RootFS install regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+        run: bash tests/panther-x2-nc/test-npu-extension-preparation.sh
 
       - name: Exercise pinned Armbian native installer call chain
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-rootfs-framework-integration.sh
+        run: bash tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh
 
       - name: Verify complete Kernel Artifact cache recovery
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-artifact-cache-recovery.sh
+        run: bash tests/panther-x2-nc/test-npu-artifact-cache-recovery.sh
 
       - name: Verify cross-lifecycle NPU cache identity persistence
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-cache-identity-persistence.sh
+        run: bash tests/panther-x2-nc/test-npu-cache-identity-persistence.sh
 
       - name: Verify native Kernel Artifact DEB reversioning and NPU RootFS handoff
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-artifact-deb-reversion.sh
+        run: bash tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh
 
       - name: Verify native obtain_complete_artifact cache orchestration
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-artifact-obtain-orchestration.sh
+        run: bash tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh
 
       - name: Verify native Kernel Artifact version preparation and NPU registration
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-artifact-kernel-version-preparation.sh
+        run: bash tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh
 
       - name: Verify PR #21 native full-build and RootFS acceptance contract
         shell: bash
@@ -115,7 +115,7 @@ jobs:
           grep -Fq './compile.sh build' "$workflow"
           grep -Fq 'COMPRESS_OUTPUTIMAGE=$compression_output' "$workflow"
           grep -Fq 'post_install_kernel_debs__panther_x2_npu' "$workflow"
-          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' scripts/panther-x2-nb/armbian/panther-x2-npu.sh
+          grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
           grep -Fq 'dpkg-query --admindir=' "$workflow"
           grep -Fq 'install ok installed' "$workflow"
           grep -Fq 'losetup --find --show --read-only --partscan' "$workflow"
