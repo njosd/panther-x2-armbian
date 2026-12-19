@@ -1,6 +1,6 @@
 # Panther X2 Armbian / 项目 C
 
-本仓库当前唯一活动主线为**项目 C：Armbian 常驻系统与家庭照片中心平台**。最新实机基线为 NB #44 / Linux 6.1.194，已写入 eMMC 并成功启动；项目 A、项目 B 已关闭归档，历史资料完整保留。
+本仓库当前唯一活动主线为**项目 C：Armbian 常驻系统与家庭照片中心平台**。最新已验收实机基线为 NB #44 / Linux 6.1.194，已写入 eMMC 并成功启动。NB #44 后续失败/取消尝试已归档，不作为 NC 的输入或父流程。当前 NC 是独立的 Armbian 原生构建与 NPU 集成交付，目标 Linux 6.1.195；目录迁移后的静态和 RootFS 回归已通过，完整构建及最终镜像仍待完成。项目 A、项目 B 已关闭归档，历史资料完整保留。
 
 > **跨仓库协同说明（2026-12-17）**：Panther X2 是统一主项目，技术工作方向固定称为「Panther X2 系统平台」与「Panther X2 NPU 驱动适配」。这两个名称指工作方向，不是历史项目编号。仓库职责、跨仓库依赖、当前驱动专项状态和统一验收规则见[仓库与工作方向协同说明](docs/00-project/PANTHER-X2-REPOSITORY-COORDINATION.md)。
 
@@ -13,10 +13,11 @@
 
 ## 项目 C 当前基线
 
-- [NB #42 / Linux 6.1.194 eMMC 启动与基础系统验收报告](docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)
+- [NB #44 / Linux 6.1.194 eMMC 启动与基础系统验收报告](docs/reports/2026-12/PANTHER-X2-NB-44-6.1.194-EMMC-BOOT-AND-BASELINE-20261213.md)
 - [NA / Linux 6.1.193 TF 历史构建与硬件核查报告](docs/reports/2026-12/PANTHER-X2-PROJECT-C-6.1.193-BASELINE-AND-HARDWARE-AUDIT-20261211.md)
 - [Panther X2 硬件与启动设备基准（含 Linux/U-Boot MMC 编号、eMMC/TF 分区及 U-Boot ext4 读取实测）](docs/hardware/PANTHER-X2-HARDWARE-INVENTORY.md)
-- NB 基础软件包构建实现：`.github/workflows/build-panther-x2-nb.yml` 与 `scripts/panther-x2-nb/`；它不是 NC 正式入口。
+- NB #44 是 CLOSED 的基础系统历史基线；后续旧失败尝试已归档至 `docs/archive/2026-12/nb44-followup-workflows/`，不迁入 NC。
+- NC 独立构建入口：`.github/workflows/build-panther-x2-npu-armbian-native.yml`；NC 专属实现位于 `scripts/panther-x2-nc/`，回归测试位于 `tests/panther-x2-nc/`。NC 不调用 NB 目录，也不继承 NB Artifact。
 - NB / NC 职责、L1–L4 分段复用和唯一执行顺序以 [执行控制计划](docs/00-project/EXECUTION-CONTROL-PLAN.md) 为准。
 - Armbian Build Framework：`armbian/build@3f3849bf50bfadff94d0d488eb968bdaf970dc72`
 - Kernel：`unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb`
@@ -27,7 +28,7 @@
 
 ## NB / NC 构建与交付模型
 
-- [NB / NC 构建模型](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NB 独立完成 Linux 6.1.y 基础软件包原生构建与打包验证；NC 在此基础上集成 NPU，并通过 L1–L4 阶段复用完成原生 Debian 包及整体/分包交付。NC 正式入口和完整端到端流程尚待实现。
+- [NB / NC 构建模型](docs/architecture/PANTHER-X2-NC-OUTPUT-MODEL.md)：NB #44 已结项；NC 从自身固定 Kernel / Framework / NPU 输入独立完成 Armbian 原生构建、NPU 集成、Debian packaging、RootFS 和 TF 镜像交付。NC Workflow 已建立，静态与 RootFS regression 已通过，完整构建尚未执行。
 
 - [Armbian 真实内核源码快照研究（2026-12-18）](docs/reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)：合成 Git 跨 Job S1/S2 已验证；真实 NB #44 / 6.1.194 源码 S1/S2 已由 Run #50240498282 验证通过。
 
@@ -35,18 +36,18 @@
 
 - [项目 C 实施架构与计划：NB 基础软件包、NC NPU 集成与 RGA 原生模块](docs/architecture/PANTHER-X2-PROJECT-C-IMPLEMENTATION-ARCHITECTURE-AND-PLAN.md)
 - RGA 当前处于 NB 配置改动后的 CI 验收阶段；尚未确认最终模块包和镜像通过。
-- RKNPU 集成与 Debian 包交付属于 NC；按 L1–L4 阶段复用 NB 基础构建成果，严格绑定 Kernel ABI。
+- RKNPU 驱动与 Debian 包交付属于 NC；严格绑定 NC 同次 Kernel build 的 Headers、Module.symvers、DTB 和 ABI，不使用 NB #44 的构建产物。
 
 ## 当前任务顺序
 
 构建与驱动集成严格遵循 [权威执行控制计划](docs/00-project/EXECUTION-CONTROL-PLAN.md)，本 README 不另设并行顺序：
 
-1. **NB：** 完成 Linux 6.1.y 基础软件包的 Armbian 原生构建与 Debian 打包验证。
-2. **NC-L1：** 审查并锁定 NPU 驱动、补丁、DTS/DTBO、Extension、工具链及输入 Hash。
-3. **NC-L2：** 使用 NB 对应构建身份的精确 Kbuild / Headers / Module.symvers 编译 RKNPU 模块并完成 modpost、ELF、vermagic 验证。
-4. **NC-L3：** 验证 Panther X2 平台 DTS/DTBO、资源关系和 Armbian Extension 集成。
-5. **NC-L4：** 使用 Armbian 原生机制生成 Debian 包并完成 separate / bundle 交付；整体封装不重复构建。
-6. **实机验收：** 软件层验收完成后，另行取得明确授权再执行。
+1. **NB：** NB #44 / 6.1.194 已 CLOSED；后续失败/取消尝试归档，不重跑、不迁入 NC。
+2. **NC-L1：** 锁定 Linux 6.1.195 Kernel、Framework、RKNPU driver、板级 DTS、补丁、工具链及完整输入 Hash。
+3. **NC-L2：** 在 NC 自身同次 Kernel build 上下文验证 RKNPU 模块、modpost、ELF、vermagic、Headers 和 Module.symvers ABI。
+4. **NC-L3：** 完成 Panther X2 DTS/DTBO、IOMMU、时钟、电源域和 Armbian 原生集成；必须把 IOMMU 纳入最终默认启动 DTB，而不只是生成独立 DTBO/merged DTB。
+5. **NC-L4：** 使用 Armbian 原生机制生成 NPU Debian 包，闭合 RootFS 安装、Runtime 独立许可/获取/安装和 separate / bundle 交付。
+6. **最终交付：** 生成并校验 6.1.195 TF 烧录包；实机刷卡需另行取得明确授权。
 
 每阶段复用前阶段已验证产物。输入未变化不重复执行；输入变化只使受影响阶段及下游失效。Immich、存储、备份恢复、iMac 访问和采购评估属于平台应用阶段，不改变 NB / NC 构建顺序。
 
