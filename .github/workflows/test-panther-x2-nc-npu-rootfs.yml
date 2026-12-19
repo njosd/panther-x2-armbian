@@ -16,9 +16,14 @@ on:
       - "tests/panther-x2-nc/test-npu-artifact-deb-reversion.sh"
       - "tests/panther-x2-nc/test-npu-artifact-obtain-orchestration.sh"
       - "tests/panther-x2-nc/test-npu-artifact-kernel-version-preparation.sh"
+      - "tests/panther-x2-nc/test-repository-boundary.sh"
+      - "scripts/panther-x2-nc/prepare-armbian-build.sh"
+      - "scripts/panther-x2-nc/resolve-kernel-source.sh"
+      - "scripts/panther-x2-nc/install-build-dependencies.sh"
   push:
     branches:
       - fix/npu-rootfs-install-provenance
+      - refactor/npu-system-boundary-20261219
     paths:
       - ".github/workflows/test-panther-x2-nc-npu-rootfs.yml"
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
