@@ -39,7 +39,7 @@ case "$INCLUDE_NPU_SUPPORT" in
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
-    printf '%s\\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
+    printf '%s\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
     chmod 0644 "$npu_input_dir/armbian-framework-commit.txt"
 
     grep -Fq 'enable_extension "panther-x2-npu"' "$board_config" || {
