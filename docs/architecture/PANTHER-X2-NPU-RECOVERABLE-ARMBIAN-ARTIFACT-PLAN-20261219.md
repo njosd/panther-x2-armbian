@@ -240,3 +240,29 @@ The same pattern applies to RootFS:
 - verify that the computed RootFS identity matches before accepting the cache hit.
 
 This is the preferred minimum viable design for K and R. Saving the `deb-tar` as an additional archival copy is optional, not required for the first cache-restore proof.
+
+
+## 11. RootFS staging hook must participate in the RootFS cache identity
+
+A final cache-key audit found a second important issue.
+
+At the pinned framework commit, `calculate_rootfs_cache_id()` hashes:
+- the aggregated RootFS package set;
+- the framework RootFS cache/create scripts;
+- the `custom_apt_repo` extension hook;
+- selected desktop inputs.
+
+It does **not** hash the `post_post_debootstrap_tweaks` hook used by the Panther extension to copy the NPU package and test assets into the base rootfs.
+
+Therefore a persistent RootFS cache could silently reuse an older tarball after the NPU .deb or staged helper files change.
+
+Before enabling R cache reuse, add an explicit Panther NPU rootfs-stage fingerprint to the RootFS cache name. The pinned framework's `calculate_rootfs_cache_id()` appends `EXTRA_ROOTFS_NAME` to `cache_type`, which is then part of the RootFS Artifact name and final path.
+
+The fingerprint should cover at least:
+- SHA256 of the exact NPU .deb being staged;
+- the Panther `post_post_debootstrap_tweaks` hook implementation;
+- SHA256 values of the Runtime helper, C smoke-test assets and model-preparation assets staged into the rootfs.
+
+The same computed `EXTRA_ROOTFS_NAME` must be passed to both standalone `rootfs` and final `build` commands. If the NPU package or any staged asset changes, the RootFS cache identity must change; if they do not change, the existing RootFS tarball remains reusable.
+
+This is a required correctness gate, not an optional optimization. Until it is implemented and tested, do not trust a restored RootFS Artifact solely because its filename exists.
