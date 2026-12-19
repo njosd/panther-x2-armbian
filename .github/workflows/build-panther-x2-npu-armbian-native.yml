@@ -140,6 +140,10 @@ jobs:
         shell: bash
         run: bash tests/panther-x2-nc/test-kernel-source-resolver.sh
 
+      - name: Run native Artifact cache recovery regression tests
+        shell: bash
+        run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+
       - name: Run APT mirror fallback tests
         shell: bash
         run: bash tests/common/test-apt-mirror-fallback.sh
@@ -233,10 +237,6 @@ jobs:
             echo "::error::reuse_run_id must be a numeric GitHub Actions run ID."
             exit 2
           }
-          recovery="$RUNNER_TEMP/panther-x2-nc-recovery"
-          identity="$recovery/nc-recovery/identity/BUILD-IDENTITY.txt"
-          sums="$recovery/nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
-          packages="$recovery/armbian-build/output/packages-hashed"
           expected="$RUNNER_TEMP/panther-x2-nc-expected-identity.txt"
           printf '%s\n' \
             "kernel_version=$PANTHER_KERNEL_VERSION" \
@@ -247,19 +247,10 @@ jobs:
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
             "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
             > "$expected"
-          cmp -s "$expected" "$identity" || {
-            echo "::error::Recovery artifact build identity does not exactly match this NC run."
-            diff -u "$expected" "$identity" || true
-            exit 1
-          }
-          [[ -d "$packages" && -f "$sums" && -s "$sums" ]] || {
-            echo "::error::Recovery artifact does not contain a verifiable Armbian packages-hashed cache."
-            exit 1
-          }
-          (cd "$recovery/armbian-build" && sha256sum -c "$sums")
-          mkdir -p output/packages-hashed
-          cp -a "$packages/." output/packages-hashed/
-          echo "Restored identity-matched Armbian native package cache from run $REUSE_RUN_ID."
+          bash ../scripts/panther-x2-nc/restore-native-artifact-cache.sh \
+            "$RUNNER_TEMP/panther-x2-nc-recovery" \
+            "$expected" \
+            output/packages-hashed
 
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
