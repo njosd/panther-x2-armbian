@@ -189,7 +189,7 @@ function post_install_kernel_debs__panther_x2_npu() {
     return 1
   fi
 
-  install_artifact_deb_chroot "panther-x2-npu"
+  install_artifact_deb_chroot "panther-x2-npu" ""
 }
 
 function pre_package_kernel_headers__panther_x2_npu() {
