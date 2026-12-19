@@ -305,3 +305,34 @@ NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 
 7. 完成静态与回归测试后，才将 NPU 仓库旧 `dts/` 内容标记 deprecated 或归档；保留 Git 历史，不在本次迁移前删文件。
 
 当前状态：已完成所有权约定和迁移设计，并在 NPU 仓库重构分支完成可覆盖 DTS_DIR 的向后兼容接口准备；尚未复制/移动 DTS、未改变 NC overlay 来源、未让 NC builder 消费外部 DTS、未运行完整构建。此项是 NC 最终默认启动 DTB 验收的关键工作，不得误报完成。
+
+
+## 13. 系统仓库接管 Panther X2 DTS 输入（第一阶段完成，2026-12-19）
+
+### 已完成
+
+1. 在系统仓库新增板级 DTS source of truth：
+   - `config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts`
+   - `config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts`
+   - `config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts`
+2. 三个文件按 NPU source commit `30c0facabe8a7bd44dfa821bdc9b034c53b8483a` 原样复制，并在目录 README 记录来源 Git blob SHA-1 和文件 SHA-256。
+3. NC extension `prepare-npu-extension.sh` 现在校验三个系统仓库 DTS 文件 SHA-256，将其复制到 Armbian userpatches 的专用目录，并记录 System repository commit、Armbian Framework commit 和 board DTS manifest。
+4. NC NPU extension 将系统仓库 commit 和三个 DTS SHA-256 纳入 NPU Artifact identity manifest。
+5. NC package builder 现在使用 `DTS_DIR=$USERPATCHES_PATH/panther-x2-npu/dts` 调用 NPU Makefile，使用系统仓库 DTS 构建三个 DTBO，并在该目录生成/验证 merged DTB；不再使用 NPU 仓库 Git blob SHA-1 作为板级 DTS 身份。
+6. NPU 仓库 Makefile 重构分支增加 `DTS_DIR ?= $(CURDIR)/dts`，保持默认行为并明确支持外部板级 DTS 输入。
+7. NC tests 已更新：不再把 NB #44 的 6.1.194 package callback/full-extension harness 当作 NC 测试；这两个依赖历史 NB headers 的测试副本已从 NC 命名空间移除，原始历史版本仍保留在 NB 测试目录。Kernel source resolver 测试改为验证 NC 6.1.195 精确 pin。
+8. NC 回归 Workflow 已增加 resolver、APT fallback、系统 DTS staging 和边界检查。
+
+### 最新回归证据
+
+- Native staging static validation：Run `50481667104`，head `8608704491581bd446ed7796ef64b7860a2a0fca`，SUCCESS。
+- RootFS install regression：Run `50481667102`，head `8608704491581bd446ed7796ef64b7860a2a0fca`，SUCCESS。
+- RootFS Run 覆盖 NC repository boundary、Shell syntax、6.1.195 resolver、APT mirror fallback、DTS SHA256 staging、extension identity、Armbian native installer call chain、Kernel Artifact cache recovery、cross-lifecycle identity persistence、DEB reversioning、artifact obtain orchestration、RootFS package handoff、Workflow safety 和 YAML parse。
+- 早期失败 Run 是迁移期间的 guard/测试清单更新问题；最新两个 Run 的完整相关步骤均通过。
+
+### 尚未完成
+
+- NPU 仓库仍保留旧 `dts/` 三个 overlay 文件，尚未归档/删除；需等 NC 完整构建和 provenance 通过后再处理。
+- NC builder 目前仍只将 merged DTB 作为 NPU DEB 中的备选文件；尚未通过 Armbian `pre_package_kernel_image` hook 更新 linux-dtb DEB 的默认 DTB。
+- 未运行 NC 完整 6.1.195 Kernel / NPU build，未生成最终 TF 镜像，未进行实机验证。
+- NC 完整构建授权门禁仍保持 fail-closed，当前 refactor 分支尚未被加入生产构建 allowlist。
