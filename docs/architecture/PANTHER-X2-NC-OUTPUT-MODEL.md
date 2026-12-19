@@ -166,73 +166,56 @@ NB #44 / Linux 6.1.194 已 CLOSED。NC 不以 NB #44 的 Kernel、Headers、Modu
 - 输入未变时复用有效产物；输入变化时只使受影响阶段及下游失效。不得为了缓存命中率或阶段独立性破坏 Armbian 原生流程。
 - NC 完整构建授权门禁不得为测试方便而绕过；本次目录迁移和回归测试不触发完整 Kernel build，不操作设备。
 
-## 9. Armbian extension 与 NPU 附加包集成设计（2026-12-17）
+## 9. NC Armbian extension 与 NPU 附加包集成（当前实现与待完成项）
 
-本节记录对固定 Armbian Build Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的只读源码核查结果。以下是已核实的原生接口与建议设计，不表示 NC extension 已实现或构建已通过。
+本节按固定 Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的源码核查结果和当前 NC 实现更新。
 
-### 8.1 Extension 注入与启用
+### 9.1 Extension 注入
 
-- Armbian extension manager 支持通过 `ENABLE_EXTENSIONS`（兼容变量 `EXT`）启用 extension；逗号分隔多个名称。
-- Extension 查找优先级包括 `${USERPATCHES_PATH}/extensions`，其次为 Armbian 源码树的 `extensions`。
-- 目录式 extension 的标准形式为 `<extension-root>/<extension-name>/<extension-name>.sh`。
-- 因此 NC 的建议形式是由 NB 准备阶段把受版本控制的 NPU extension 放入实际构建使用的 `userpatches/extensions/<name>/<name>.sh`，并在 Armbian extension manager 初始化前显式启用。不能只在宿主机 export 一个变量后就假定 Docker 内构建环境会继承它。
-- **已核实的注入路径：** `prepare-armbian-build.sh` 将 extension 文件复制到 Armbian checkout 的 `userpatches/extensions/`；现有 `panther-x2-eth0` 即采用此方式。
-- Panther 板级配置在 `do_main_configuration` 加载板级配置时执行 `enable_extension`；固定版本 `main-config.sh` 随后才调用 `initialize_extension_manager`。因此板级配置中的 `enable_extension` 调用处于允许加载 extension 的时间窗口。
-- 固定版本 `cli-docker.sh` 明确将宿主机 `USERPATCHES_PATH` bind-mount 到容器内默认位置；不需要依赖宿主机自定义环境变量穿透 Docker，也不需要为 NPU 单独传递 `ENABLE_EXTENSIONS`。
-- **NC 最小注入方案：** 沿用现有模式，由准备脚本把 NPU extension 放入 `userpatches/extensions/panther-x2-npu.sh`（浮动文件形式，与现有 eth0 extension 一致）；在 Panther 板级配置中仅当 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 时调用 `enable_extension "panther-x2-npu"`。NPU 默认关闭，不加载该 extension。
-- **仍待确认：** 上述路径已由固定版本源码静态核实，但尚未通过 NC 实际构建验证；同时还需核实 extension 输入文件如何纳入 Armbian artifact 版本摘要。
+- NC 的准备脚本 `scripts/panther-x2-nc/prepare-npu-extension.sh` 将 extension 放入实际构建使用的 `userpatches/extensions/panther-x2-npu.sh`，并将 builder、control、Armbian Framework commit、System repository commit 和三个系统仓库 DTS 文件 staging 到 `userpatches/panther-x2-npu/`。
+- Panther X2 board config 仅在 NPU support 显式开启时启用该 extension；NPU 默认关闭。
+- 固定 Framework 的 extension manager / `ENABLE_EXTENSIONS` / `USERPATCHES_PATH` bind mount 行为已静态核实，NC extension staging 和 identity 回归已通过。
+- 当前 NC workflow 调用独立 `scripts/panther-x2-nc/`，不调用 NB 路径。
 
-### 8.2 同次内核构建中的 NPU 包生成
+### 9.2 NPU 输入身份与缓存
 
-固定 Armbian 版本提供以下集成点：
+当前 NC extension 的 Artifact identity 显式覆盖：
+- RKNPU driver repository 精确 commit；
+- System repository commit；
+- 三个 Panther X2 board DTS 的 SHA256；
+- extension、NPU package builder、Debian control 文件内容摘要；
+- Armbian Framework commit 和 Kernel Artifact 的输入身份；
+- 同次 Kernel build 的配置、补丁和 ABI 身份。
 
-- `artifact_kernel_extra_packages`：登记额外 kernel artifact Debian 包。
-- `pre_package_kernel_headers`：headers 打包阶段的 extension hook，可访问实际内核构建树及 headers 暂存内容；必须保留并确认 `KERNEL_HAS_WORKING_HEADERS=yes`，否则不能假定该 hook 一定执行。
-- `create_kernel_deb`：使用 Armbian 原生 Debian 包生成流程创建附加包；NPU 包应使用独立暂存目录和独立内容回调，不修改 `linux-headers` 包目录。
-- 附加包登记需要正确建立 artifact package / deb 映射；只登记包名而不生成对应 deb 不构成完整交付。
-- NPU 模块和 DTBO 的编译输入必须来自本次 NB kernel build tree、同次生成的配置/符号资料及对应工具链；禁止使用 DietPi headers 或另一轮构建的同版本 headers 替代。
+系统 DTS 在 NC extension staging 时按 SHA256 校验，identity manifest 在缓存查找前形成并持久化；RootFS regression 已验证跨生命周期 identity persistence、cache recovery、DEB reversion 和 artifact obtain orchestration。
 
-建议职责分工：
+### 9.3 Armbian 原生包生命周期
 
-1. `artifact_kernel_extra_packages` 在 artifact 版本准备阶段登记 NPU 附加包。
-2. `pre_package_kernel_headers` 在实际内核树和 headers 材料可用时，构建 RKNPU 模块与 DTBO，并通过 Armbian 的 `create_kernel_deb` 生成独立 NPU deb。
-3. Armbian 原生 artifact 机制负责收集、命名和缓存基础 kernel deb 与附加 NPU deb。
-4. NC 外层只负责将已生成的基础镜像与 NPU 包按 `separate` 或 `bundle` 组织交付，不重复构建内核或驱动。
+固定 Framework 的 `kernel-debs.sh` 已确认：
+- `artifact_kernel_extra_packages` 用于登记额外 NPU Kernel Artifact DEB。
+- `pre_package_kernel_image` 在 linux-image 包复制 DTB 到 `/usr/lib/linux-image-...` 前执行；随后才生成独立 linux-dtb DEB。
+- `pre_package_kernel_headers` 位于 linux-headers package callback，执行顺序晚于 linux-image 和 linux-dtb 包。
 
-### 8.3 缓存身份必须包含 NPU 外部输入
+因此当前实现必须拆为两个 hook：
+1. **Stage A — `pre_package_kernel_image`（待实现）：** 从 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 读取本次构建的 base DTB，使用系统仓库 DTS 构建并按 Base Resource → IOMMU → OPP 顺序合并，完成 fdtget / Phandle / OPP 验证后原子替换 `BOOT_FDT_FILE`。写入 base、merged、default DTB SHA256 和 stage manifest。
+2. **Stage B — `pre_package_kernel_headers`（当前 package hook，待拆分）：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 已生成的 DTBO、merged DTB 和 manifest，不再次清理 staged DTS、不重复编译/合并 overlay。
 
-Armbian 会依据 artifact 版本决定是否复用缓存。固定版本 `artifact_kernel_prepare_version()` 的执行顺序已核实：先计算内核源码、补丁、配置和通用 hook 哈希，再调用 `artifact_kernel_version_parts`，随后才登记 `artifact_kernel_extra_packages`，最后形成 artifact 版本。因而 NPU 输入摘要必须在 `artifact_kernel_version_parts` 中加入，才能在缓存查找前生效。
+当前 builder 仍在 headers hook 中完成 DTBO 编译和 merged DTB 验证，且只把 merged DTB 放入 NPU DEB 的辅助目录；尚未替换默认 DTB。Stage A / Stage B 的拆分是 NC 完整构建前的关键工作。
 
-需要特别注意：固定版本内建的 `hash_hooks` 列表包含 `pre_package_kernel_image`、`kernel_copy_extra_sources`、`pre_package_kernel_headers` 和 `kernel_extra_create_patches`，**不包含 `artifact_kernel_version_parts` 本身**。所以不能依赖该版本 hook 函数自动进入通用 hook hash；必须显式计算并加入摘要值。hook 函数中调用的外部脚本、控制文件、DTS 或其他仓库源码也不会因此自动递归纳入哈希。
+### 9.4 当前验证边界
 
-因此，NC extension 必须把 NPU 输入身份显式纳入 kernel artifact 版本组成，至少包括：
+- 已通过：NC extension staging、DTS SHA256 校验、Artifact identity、Kernel Artifact cache recovery、RootFS package registration/handoff、shell/YAML 静态检查。
+- 未通过/未执行：完整 Kernel / RKNPU build、默认 DTB 替换、最终 linux-dtb DEB 内容检查、TF 镜像生成。
+- NPU DEB 安装脚本不修改启动配置；默认 DTB 应由同一次 NC Kernel build 生成并进入 linux-dtb DEB。
+- RKNN Runtime 仍独立于 Kernel driver，当前未包含在 NPU DEB 中。
 
-- RKNPU 外部源码的精确 Git commit（若源码以归档形式提供，则使用归档 SHA-256）；
-- DTBO DTS / overlay 输入内容摘要；
-- NPU 构建脚本、补丁 series、Debian 控制文件摘要；
-- 影响产物的编译参数和工具链身份。
+### 9.5 当前下一步
 
-上述摘要必须在 artifact 缓存查找之前确定。NPU 任一输入变化都应改变 artifact 身份，避免复用过期的 NPU deb。缓存命中时复用已包含 NPU deb 的完整 artifact；缓存未命中时才执行内核和 NPU 附加包构建。
+先实现 Stage A 默认 DTB hook 与原子替换 helper，再将 Stage B 改为只复用已有 DTBO/merged DTB；增加 Framework hook 顺序测试和默认 DTB helper 单元测试。通过静态/RootFS 回归后，才考虑授权启动完整 NC build。
 
-### 8.4 当前完成状态与实施边界
+## 10. 历史研究：NB #44 kernel source snapshot transport（2026-12-18；非 NC 输入）
 
-| 项目 | 状态 |
-|---|---|
-| Armbian extension manager / `ENABLE_EXTENSIONS` 机制 | 固定版本源码已核实 |
-| extension 标准目录与加载优先级 | 固定版本源码已核实 |
-| `artifact_kernel_extra_packages` / headers hook | 固定版本源码已核实 |
-| Armbian 原生附加 deb 生成机制 | 固定版本源码已核实 |
-| NPU 外部输入纳入 artifact 缓存身份 | 设计要求已明确，尚未实现 |
-| NB workflow 到 Docker 的 extension 注入 | 固定版本源码及现有 eth0 路径已静态核实；NC 尚未构建验证 |
-| 同次 kernel tree 编译 RKNPU / DTBO | 设计已明确，尚未构建验证 |
-| NC 正式 workflow 与交付 | 尚未实现 |
-
-**下一步顺序：** extension 文件注入路径已经核实，无需再追查 Docker 环境变量传递。下一步只需收敛 NPU artifact 摘要的文件清单和版本字段，再确定单一 NPU extension 的三个 hook（`artifact_kernel_version_parts`、`artifact_kernel_extra_packages`、`pre_package_kernel_headers`）及最小参数接口。当前不新增 workflow、不触发 Actions、不修改设备，也不重建内核。
-
-
-## 10. NB kernel source snapshot transport research（2026-12-18）
-
-为后续 NPU L2 跨 Job 构建准备精确源码输入，新增独立研究记录：[Panther X2 Armbian 真实内核源码快照研究](../reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)。
+**历史状态说明：** 本节是围绕 NB #44 / Linux 6.1.194 的研究记录，相关 workflow 已归档。其 S1/S2 成功或未完成的实验结果均不是 NC 的 Kernel 输入、父 Artifact 或必须复用的前置步骤。NC 应从自身 6.1.195 固定输入重新验证所需的跨 Run 恢复机制。\n\n为后续 NPU L2 跨 Job 构建准备精确源码输入，新增独立研究记录：[Panther X2 Armbian 真实内核源码快照研究](../reports/2026-12/PANTHER-X2-ARMBIAN-REAL-KERNEL-SOURCE-SNAPSHOT-RESEARCH-20261218.md)。
 
 - **已验证（合成仓库）：** Run #50239003257 的 Full/Shallow S1 导出、Artifact 上传、独立 Job 下载/恢复及 Armbian 原生 checkout 全部通过。
 - **已建立、待运行（真实源码）：** 独立 workflow `.github/workflows/validate-panther-real-kernel-source-snapshot.yml`，固定 NB #44 的 `unifreq/linux-6.1.y@617de09a01778f2dd32faab2a3dc2630bded7eeb` 和 Framework commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72`。
