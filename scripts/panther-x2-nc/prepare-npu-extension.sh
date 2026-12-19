@@ -5,7 +5,17 @@ ARMBIAN_DIR="${1:?Armbian build directory is required}"
 INCLUDE_NPU_SUPPORT="${2:?NPU support selection is required}"
 ARMBIAN_COMMIT="${3:?Pinned Armbian framework commit is required}"
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+SYSTEM_DTS_DIR="$ROOT/config/armbian/dts/panther-x2"
+SYSTEM_REPO_COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
 
+readonly BASE_DTS="rk3566-rknpu-overlay.dts"
+readonly IOMMU_DTS="rk3566-rknpu-iommu-overlay.dts"
+readonly OPP_DTS="rk3566-rknpu-opp-overlay.dts"
+readonly BASE_DTS_SHA256="e8da211c6db335aff3294da96120ae17fb70e69755399e3df2cd7c40e8ef1418"
+readonly IOMMU_DTS_SHA256="ba66453d0eb5c5ded6b2f452bf718a3b07cd80787312041d3796b45c722643ee"
+readonly OPP_DTS_SHA256="253c5b9b33622e82a903b08ed25a5df45bae9b2f6d9fb12879d842c494f05f5d"
+
+[[ "$SYSTEM_REPO_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "System repository commit is unavailable" >&2; exit 1; }
 [[ -d "$ARMBIAN_DIR/.git" ]] || { echo "Armbian source checkout is missing" >&2; exit 1; }
 [[ "$ARMBIAN_COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
   echo "Pinned Armbian framework commit is invalid" >&2
@@ -29,30 +39,40 @@ case "$INCLUDE_NPU_SUPPORT" in
     control_src="$ROOT/scripts/panther-x2-nc/npu-package/control"
     extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-npu.sh"
     npu_input_dir="$ARMBIAN_DIR/userpatches/panther-x2-npu"
+    npu_dts_dir="$npu_input_dir/dts"
 
-    for file in "$extension_src" "$builder_src" "$control_src"; do
+    for file in "$extension_src" "$builder_src" "$control_src" \
+      "$SYSTEM_DTS_DIR/$BASE_DTS" "$SYSTEM_DTS_DIR/$IOMMU_DTS" "$SYSTEM_DTS_DIR/$OPP_DTS"; do
       [[ -s "$file" ]] || { echo "Required NPU build input is missing: $file" >&2; exit 1; }
     done
     bash -n "$extension_src"
     bash -n "$builder_src"
-    mkdir -p "$(dirname "$extension_dst")" "$npu_input_dir"
+    [[ "$(sha256sum "$SYSTEM_DTS_DIR/$BASE_DTS" | awk '{print $1}')" == "$BASE_DTS_SHA256" ]] || { echo "Panther X2 Base Resource DTS SHA256 mismatch" >&2; exit 1; }
+    [[ "$(sha256sum "$SYSTEM_DTS_DIR/$IOMMU_DTS" | awk '{print $1}')" == "$IOMMU_DTS_SHA256" ]] || { echo "Panther X2 IOMMU DTS SHA256 mismatch" >&2; exit 1; }
+    [[ "$(sha256sum "$SYSTEM_DTS_DIR/$OPP_DTS" | awk '{print $1}')" == "$OPP_DTS_SHA256" ]] || { echo "Panther X2 OPP DTS SHA256 mismatch" >&2; exit 1; }
+    mkdir -p "$(dirname "$extension_dst")" "$npu_input_dir" "$npu_dts_dir"
     install -m 0644 "$extension_src" "$extension_dst"
     install -m 0644 "$builder_src" "$npu_input_dir/build-npu-package.sh"
     install -m 0644 "$control_src" "$npu_input_dir/control"
+    install -m 0644 "$SYSTEM_DTS_DIR/$BASE_DTS" "$npu_dts_dir/$BASE_DTS"
+    install -m 0644 "$SYSTEM_DTS_DIR/$IOMMU_DTS" "$npu_dts_dir/$IOMMU_DTS"
+    install -m 0644 "$SYSTEM_DTS_DIR/$OPP_DTS" "$npu_dts_dir/$OPP_DTS"
     printf '%s\n' "$ARMBIAN_COMMIT" > "$npu_input_dir/armbian-framework-commit.txt"
-    chmod 0644 "$npu_input_dir/armbian-framework-commit.txt"
+    printf '%s\n' "$SYSTEM_REPO_COMMIT" > "$npu_input_dir/system-repo-commit.txt"
+    {
+      printf 'system_repo_commit=%s\n' "$SYSTEM_REPO_COMMIT"
+      (cd "$npu_dts_dir" && sha256sum "$BASE_DTS" "$IOMMU_DTS" "$OPP_DTS")
+    } > "$npu_input_dir/board-dts-manifest.txt"
+    chmod 0644 "$npu_input_dir/armbian-framework-commit.txt" "$npu_input_dir/system-repo-commit.txt" "$npu_input_dir/board-dts-manifest.txt"
 
     grep -Fq 'enable_extension "panther-x2-npu"' "$board_config" || {
       echo "Panther X2 board config does not enable the NPU extension" >&2
       exit 1
     }
     grep -Fq 'PANTHER_NPU_SOURCE_COMMIT="30c0facabe8a7bd44dfa821bdc9b034c53b8483a"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_BASE_OVERLAY_PATH="dts/rk3566-rknpu-overlay.dts"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_PATH="dts/rk3566-rknpu-iommu-overlay.dts"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_OPP_OVERLAY_PATH="dts/rk3566-rknpu-opp-overlay.dts"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_BASE_OVERLAY_BLOB="5c5183de4ae88cb1e85d28485c31ad977d4fe9e2"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_IOMMU_OVERLAY_BLOB="19d553813b6c10b4020373ef26d5d19b180f4dcf"' "$extension_dst"
-    grep -Fq 'PANTHER_NPU_OPP_OVERLAY_BLOB="94d53ff6e229d92257d06f64233d1b58a4567b5f"' "$extension_dst"
+    grep -Fq "PANTHER_NPU_BASE_OVERLAY_SHA256=\"$BASE_DTS_SHA256\"" "$extension_dst"
+    grep -Fq "PANTHER_NPU_IOMMU_OVERLAY_SHA256=\"$IOMMU_DTS_SHA256\"" "$extension_dst"
+    grep -Fq "PANTHER_NPU_OPP_OVERLAY_SHA256=\"$OPP_DTS_SHA256\"" "$extension_dst"
     grep -Fq 'PANTHER_NPU_OVERLAY_ORDER="base-resource,iommu,opp-devfreq"' "$extension_dst"
     ;;
   false)
