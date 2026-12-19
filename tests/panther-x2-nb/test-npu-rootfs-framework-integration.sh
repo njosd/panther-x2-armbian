@@ -59,7 +59,7 @@ initialize_extension_manager_counter=1
 test_dynamic_scope() { test_dynamic_scope__assert; }
 test_dynamic_scope__assert() {
   [[ "$kernel_config_source_filename" == "$expected_kernel_config" ]]
-  printf 'dynamic-scope-ok\\n' > "$TMP/dynamic-scope-ok"
+  printf 'dynamic-scope-ok\n' > "$TMP/dynamic-scope-ok"
 }
 run_dynamic_scope_test() {
   local kernel_config_source_filename="$TMP/selected-kernel.config"
