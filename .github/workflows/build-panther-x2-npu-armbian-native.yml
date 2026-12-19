@@ -214,9 +214,9 @@ jobs:
           path: |
             armbian-build/cache
             armbian-build/output/packages-hashed
-          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}-${{ github.run_id }}
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}-${{ github.run_id }}
           restore-keys: |
-            panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}-
+            panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}-
 
       - name: Validate prior NC recovery Run ID
         if: inputs.reuse_run_id != ''
@@ -257,7 +257,7 @@ jobs:
             "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
             "uboot_variant=$UBOOT_VARIANT" \
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
-            "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
+            "input_bundle_sha256=${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}" \
             > "$expected"
           bash ../scripts/panther-x2-nc/restore-native-artifact-cache.sh \
             "$RUNNER_TEMP/panther-x2-nc-recovery" \
@@ -461,7 +461,7 @@ jobs:
             "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
             "uboot_variant=$UBOOT_VARIANT" \
             "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
-            "input_bundle_sha256=${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}" \
+            "input_bundle_sha256=${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}" \
             > "$stage/identity/BUILD-IDENTITY.txt"
           if [[ -d output/packages-hashed ]]; then
             find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum \
