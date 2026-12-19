@@ -69,7 +69,11 @@ jobs:
           ! grep -Fq 'git -C "$SRC" rev-parse HEAD' scripts/panther-x2-nc/armbian/build-npu-package.sh
           grep -Fq 'fdtoverlay -i "$npu_base_dtb" -o "$npu_merged_dtb_source"' scripts/panther-x2-nc/armbian/build-npu-package.sh
           grep -Fq 'usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' scripts/panther-x2-nc/armbian/build-npu-package.sh
-          grep -Fq 'Package installation does NOT apply overlays, replace the active DTB, or modify boot config.' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'The NPU DEB postinst does NOT apply overlays, replace the active DTB, or modify boot config.' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'function pre_package_kernel_image__panther_x2_npu()' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'panther_x2_npu_prepare_board_dtb' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'function panther_x2_npu_prepare_board_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'function panther_x2_npu_install_default_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
           ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-nc/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
           ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
