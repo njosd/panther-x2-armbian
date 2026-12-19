@@ -133,7 +133,7 @@ jobs:
           grep -Fq 'restore-native-artifact-cache.sh' "$build_workflow"
           cache_key="$(sed -n 's/^[[:space:]]*key: //p' "$build_workflow" | head -n 1)"
           restore_key="$(awk '/^[[:space:]]*restore-keys: \|$/ { getline; sub(/^[[:space:]]*/, ""); print; exit }' "$build_workflow")"
-          run_id_suffix="$(printf '%s' '
+          run_id_suffix="$(printf "\044\173\173 github.run_id \175\175")"
           [[ "$cache_key" == *"$run_id_suffix" ]]
           cache_identity_prefix="${cache_key%$run_id_suffix}"
           [[ "$cache_identity_prefix" == "$restore_key" ]] || {
