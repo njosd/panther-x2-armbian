@@ -318,7 +318,7 @@ NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 
 2. 三个文件按 NPU source commit `30c0facabe8a7bd44dfa821bdc9b034c53b8483a` 原样复制，并在目录 README 记录来源 Git blob SHA-1 和文件 SHA-256。
 3. NC extension `prepare-npu-extension.sh` 现在校验三个系统仓库 DTS 文件 SHA-256，将其复制到 Armbian userpatches 的专用目录，并记录 System repository commit、Armbian Framework commit 和 board DTS manifest。
 4. NC NPU extension 将系统仓库 commit 和三个 DTS SHA-256 纳入 NPU Artifact identity manifest。
-5. NC package builder 现在使用 `DTS_DIR=$USERPATCHES_PATH/panther-x2-npu/dts` 调用 NPU Makefile，使用系统仓库 DTS 构建三个 DTBO，并在该目录生成/验证 merged DTB；不再使用 NPU 仓库 Git blob SHA-1 作为板级 DTS 身份。
+5. NC package builder 使用 `DTS_DIR=$USERPATCHES_PATH/panther-x2-npu/dts` 调用 NPU Makefile，使用系统仓库 DTS 构建三个 DTBO；不再使用 NPU 仓库 Git blob SHA-1 作为板级 DTS 身份。随后新增 Stage A `pre_package_kernel_image` hook 生成/验证 merged DTB，并原子替换 `INSTALL_DTBS_PATH/BOOT_FDT_FILE`；Stage B `pre_package_kernel_headers` 只复用 Stage A manifest/DTBO/merged DTB，构建模块和 NPU DEB。
 6. NPU 仓库 Makefile 重构分支增加 `DTS_DIR ?= $(CURDIR)/dts`，保持默认行为并明确支持外部板级 DTS 输入。
 7. NC tests 已更新：不再把 NB #44 的 6.1.194 package callback/full-extension harness 当作 NC 测试；这两个依赖历史 NB headers 的测试副本已从 NC 命名空间移除，原始历史版本仍保留在 NB 测试目录。Kernel source resolver 测试改为验证 NC 6.1.195 精确 pin。
 8. NC 回归 Workflow 已增加 resolver、APT fallback、系统 DTS staging 和边界检查。
@@ -333,7 +333,7 @@ NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 
 ### 尚未完成
 
 - NPU 仓库仍保留旧 `dts/` 三个 overlay 文件，尚未归档/删除；需等 NC 完整构建和 provenance 通过后再处理。
-- NC builder 目前仍只将 merged DTB 作为 NPU DEB 中的备选文件；尚未通过 Armbian `pre_package_kernel_image` hook 更新 linux-dtb DEB 的默认 DTB。
+- Stage A/Stage B hook 代码已实现，静态测试确认 hook 顺序和默认 DTB 原子替换 helper；但还没有通过完整 Armbian build 实际执行 Stage A，也未检查最终 linux-dtb DEB 内容，因此默认启动 DTB 的最终集成仍未实证。
 - 未运行 NC 完整 6.1.195 Kernel / NPU build，未生成最终 TF 镜像，未进行实机验证。
 - NC 完整构建授权门禁仍保持 fail-closed，当前 refactor 分支尚未被加入生产构建 allowlist。
 
@@ -347,9 +347,9 @@ NPU 仓库新建的 `docs/architecture/PANTHER-X2-RKNPU-REPOSITORY-BOUNDARY.md` 
 - 因此该 hook 执行时，`tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 已有 Kbuild 安装的 DTB；修改这里的 `BOOT_FDT_FILE` 会同时影响后续 linux-image 的 DTB 副本和紧接着生成的 linux-dtb DEB。
 - `pre_package_kernel_headers` hook 位于 linux-headers package callback 内，执行顺序晚于 linux-image 和 linux-dtb 包；它不能承担默认 DTB 替换职责。
 
-据此，下一批实现必须拆成两个 Armbian 原生阶段：
+据此，NC extension/builder 已按两个 Armbian 原生阶段实现（尚待完整构建实证）：
 
 1. **Stage A — `pre_package_kernel_image`：** 只准备/编译板级 DTBO、按 Base Resource → IOMMU → OPP 顺序合并并验证，原子替换 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]/${BOOT_FDT_FILE}`，记录 base/merged/default DTB SHA256 和阶段 manifest。
 2. **Stage B — `pre_package_kernel_headers`：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 的 DTBO、merged DTB 和 manifest，禁止再次 clean staged DTS、重新编译 DTBO 或二次叠加。
 
-该 hook 顺序是固定 Framework 源码的静态确认；尚未修改 extension hook，也尚未执行完整 Armbian build。实现后需增加 hook 顺序静态测试、默认 DTB 原子替换单元测试和最终 linux-dtb DEB 内容验收。
+该 hook 顺序是固定 Framework 源码的静态确认；extension hook 已实现。Native staging static validation Run `50482350902` 与 RootFS regression Run `50482350908` 均通过，包含 hook 顺序测试和默认 DTB 原子替换 helper 测试。尚未执行完整 Armbian build；仍需在真实构建中验证 Stage A 输入/输出、最终 linux-dtb DEB 内容和 TF 镜像默认 DTB。
