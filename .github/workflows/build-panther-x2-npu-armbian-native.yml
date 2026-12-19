@@ -372,6 +372,23 @@ jobs:
           trap - EXIT
           rm -rf "$npu_payload" "$root_mount"
 
+      # Persist every completed intermediate stage even when a later step fails.
+      # This is a durable cross-run artifact, not an ephemeral Runner cache.
+      - name: Persist NC intermediate build state for recovery
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-reusable-build-state-${{ github.run_id }}
+          path: |
+            armbian-build/cache/
+            armbian-build/output/debs/
+            armbian-build/output/images/
+            armbian-build/output/nc-manifest/
+            armbian-build/userpatches/panther-x2-npu/
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 30
+
       - name: Upload NC flashable compressed NPU image
         if: success()
         uses: actions/upload-artifact@v4
