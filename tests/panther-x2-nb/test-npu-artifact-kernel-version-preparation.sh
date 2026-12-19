@@ -71,6 +71,7 @@ TOOL
     NAME_KERNEL=""
     SRC_LOADADDR=""
     KERNEL_DO_STUBBLE=no
+    declare -ga EXTRA_STUBBLE_DEVICETREES=()
     BOOT_FDT_FILE=rockchip/rk3566-panther-x2.dtb
     MAINTAINER="Panther X2 test"
     MAINTAINERMAIL="test@example.invalid"
