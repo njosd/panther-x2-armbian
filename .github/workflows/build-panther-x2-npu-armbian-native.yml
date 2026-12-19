@@ -201,7 +201,9 @@ jobs:
         id: armbian-cache
         uses: actions/cache@v4
         with:
-          path: armbian-build/cache
+          path: |
+            armbian-build/cache
+            armbian-build/output/packages-hashed
           key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('scripts/panther-x2-nc/**', 'scripts/common/armbian/panther-x2-eth0.sh', 'config/armbian/**') }}
 
       - name: Build Panther X2 with Armbian native pipeline
@@ -452,6 +454,7 @@ jobs:
           name: panther-x2-nc-reusable-build-state-${{ github.run_id }}
           path: |
             armbian-build/cache/
+            armbian-build/output/packages-hashed/
             armbian-build/output/debs/
             armbian-build/output/images/
             armbian-build/output/nc-manifest/
