@@ -5,7 +5,7 @@
 
 本文保留 NB / NC 的架构设计与历史验证记录。当前 NB #44 是封存的基础系统证据样本；NC 从自己的 Kernel / Framework / NPU 固定输入开始独立构建，不依赖 NB workflow、Artifact 或缓存。本文旧段落中若仍出现“NC 在 NB 已验证产物之上构建”或旧脚本路径，以本段、执行控制计划和仓库边界迁移记录为准。
 
-## 0. 最新实现状态补充 — 2026-12-17
+## 0. 最新实现状态补充 — 2026-12-19
 
 本节是当前交付边界的权威补充；后文中关于单一 DTBO 输入、NPU 包仅有一个 Overlay 或 staging 测试尚未执行的旧记录，均以本节为准。
 
@@ -19,19 +19,19 @@
 
 三层均作为默认输入构建；分层不是可选功能开关。构建脚本会对本次 NC 选定的 base DTB 执行有序 `fdtoverlay`，并用 `fdtget` 校验 NPU/IOMMU phandle、OPP 频率/电压、1000 MHz disabled、600 MHz 初始时钟、供电常开和 QoS 属性。
 
-计划中的 NPU deb 内容为：
-- 与本次 NB kernel ABI 匹配的 `rknpu.ko`；
+当前 NC NPU DEB 内容为：
+- 与同次 NC Kernel build 匹配的 `rknpu.ko`；
 - 三个有序 DTBO，安装在 `/usr/lib/panther-x2-npu/overlays/`；
-- `OVERLAY-ORDER.txt`；
-- build provenance 和 OPP/Overlay 说明。
+- merged DTB 审计副本，安装在 `/usr/lib/panther-x2-npu/dtb/`；
+- `NPU-BUILD-PROVENANCE.txt`、overlay notes 和 package metadata。
 
-包安装只放置文件，不应用 Overlay、不改写活动 DTB 或启动配置。实际应用仍是独立、可回退且需明确授权的步骤。
+默认启动 DTB 由 Stage A 在 linux-image/linux-dtb 打包前替换，因此 NPU DEB postinst 不修改 `/boot` 或启动配置；最终包内容仍待完整 Armbian build 验收。
 
 ### 已有验证，不等于完整交付
 
 - NB #44 / Linux 6.1.194 的模块、Makefile 三层 DTBO 构建和实际 base DTB 叠加验证：[Run #50075500590](https://github.com/njosd/panther-x2-armbian/actions/runs/50075500590)，没有重建 kernel Image。
 - NPU extension staging / shell regression：[Run #50077252664](https://github.com/njosd/panther-x2-armbian/actions/runs/50077252664)，通过。
-- 这些结果验证源码、模块和 Overlay 静态组合；没有执行 NPU-enabled Armbian/NC 完整构建，也没有生成/安装最终 NPU deb。
+- 这些是 NB #44 / 6.1.194 的历史实验结果，不是 NC 6.1.195 ABI 证据。NC 目前已有独立 RootFS regression 与 staging CI；完整 NC build 尚未执行。
 
 ### RKNN Runtime 单独交付
 
@@ -41,11 +41,11 @@
 
 ### 当前未完成的交付门
 
-- NC 正式构建入口、阶段截断/复用及基础构建材料导出仍未完成。
-- NPU deb 尚未通过受控 NB #44 package harness 实际生成；package install/remove、depmod、依赖闭包尚未验证。
-- `separate` / `bundle` 产物组织与 cache hit/miss 尚未实现/验证。
-- Runtime 独立 deb、版本/许可证和实际推理验收尚未完成。
-- 主 NB workflow 的 NPU fail-closed guard 保持开启。
+- NC 正式 Armbian 入口和 NC 专属 scripts/tests 已完成；完整 6.1.195 构建尚未执行。
+- NPU DEB package builder、Artifact registration、RootFS installer hook 和 provenance 已实现并通过静态/RootFS CI；真实同次 Kernel build 产物及最终镜像仍待验证。
+- 当前 NC 交付模式固定为 separate；bundle 不在当前交付范围。
+- Runtime 独立下载/许可/安装工具、ARM64 文件身份和 C API smoke test 尚未完成。
+- NB workflow 已移除 NPU 职责，NC build 保留精确 workflow_dispatch + branch/version allowlist。
 - 未在 Panther X2 实机加载模块、应用 Overlay、修改启动配置或运行推理。
 
 ---
@@ -61,12 +61,12 @@
 
 ## 2. NC 输入界面
 
-未来由 NC 正式构建入口收集系统构建参数及 NPU 交付选项。不得把这些选项描述为现有 NB workflow 已具备的完整 NC 入口：
+当前 NC 正式构建入口为独立 Armbian-native workflow；输入与固定值如下。NB workflow 不提供 NPU 输入，也不负责 NPU 构建：
 
 | 输入 | 类型 | 默认值 | 规则 |
 |---|---|---|---|
-| 是否构建 NPU 支持 | choice / boolean | 否 | 否时完全走 NB 原有路径；是时才启用 NPU 附加构建 |
-| NPU 交付方式 | choice | 分离交付 | 仅在选择“是”时生效；可选“分离交付”或“整合交付” |
+| NPU 支持 | 当前 workflow 固定启用 | 是 | NC workflow 设置 `INCLUDE_NPU_SUPPORT=true`；系统板级模板默认 `no`，由 NC preparation 显式 opt-in |
+| NPU 交付方式 | 当前 workflow 固定 | separate | 只交付独立 NPU DEB 和完整 TF 镜像；bundle 暂不启用 |
 
 建议 workflow input 标识：
 
@@ -146,7 +146,7 @@ NB #44 / Linux 6.1.194 已 CLOSED。NC 不以 NB #44 的 Kernel、Headers、Modu
 
 - **NB：** NB #44 / 6.1.194 成功基线保留为历史证据；其后失败/取消尝试和 6.1.194 NPU 拼接式工作流已归档，不作为 NC 输入。
 - **NC Workflow：** `.github/workflows/build-panther-x2-npu-armbian-native.yml` 已存在；NC 自有实现位于 `scripts/panther-x2-nc/`，测试位于 `tests/panther-x2-nc/`。
-- **NC 回归：** Native staging static validation Run `50481667104` 和 RootFS regression Run `50481667102` 均通过，覆盖 6.1.195 resolver、board DTS SHA256 staging、输入身份、缓存恢复、RootFS handoff、Workflow YAML/shell 和安全门禁。
+- **NC 回归：** Native staging static validation Run `50485265983` 和 RootFS regression Run `50485265967` 均通过，head `5e441595b5e171be9165c7f34c27980b04df9b57`，覆盖 6.1.195 resolver、board DTS SHA256 staging、输入身份、缓存恢复、RootFS handoff、Armbian hook 顺序、Stage A/Stage B 边界、Workflow YAML/shell 和安全门禁。
 - **系统 DTS：** 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/`，NC extension 已按 SHA256 校验并 staging；NPU 仓库旧 DTS 文件暂时保留以维持来源追溯。
 - **默认 DTB：** Stage A `pre_package_kernel_image` hook 和 Stage B `pre_package_kernel_headers` 复用逻辑已实现；静态/RootFS CI 已通过 hook 顺序和原子替换 helper 测试。完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像是否包含 IOMMU-enabled 默认 DTB仍待实证。
 - **完整构建：** NC 完整 6.1.195 Armbian build、NPU DEB、最终 TF 镜像尚未执行/交付；完整构建授权门禁保持 fail-closed。
@@ -196,22 +196,22 @@ NB #44 / Linux 6.1.194 已 CLOSED。NC 不以 NB #44 的 Kernel、Headers、Modu
 - `pre_package_kernel_image` 在 linux-image 包复制 DTB 到 `/usr/lib/linux-image-...` 前执行；随后才生成独立 linux-dtb DEB。
 - `pre_package_kernel_headers` 位于 linux-headers package callback，执行顺序晚于 linux-image 和 linux-dtb 包。
 
-因此当前实现必须拆为两个 hook：
-1. **Stage A — `pre_package_kernel_image`（待实现）：** 从 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 读取本次构建的 base DTB，使用系统仓库 DTS 构建并按 Base Resource → IOMMU → OPP 顺序合并，完成 fdtget / Phandle / OPP 验证后原子替换 `BOOT_FDT_FILE`。写入 base、merged、default DTB SHA256 和 stage manifest。
-2. **Stage B — `pre_package_kernel_headers`（当前 package hook，待拆分）：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 已生成的 DTBO、merged DTB 和 manifest，不再次清理 staged DTS、不重复编译/合并 overlay。
+因此当前实现拆为两个 hook：
+1. **Stage A — `pre_package_kernel_image`（已实现）：** 从 `tmp_kernel_install_dirs[INSTALL_DTBS_PATH]` 读取本次构建的 base DTB，使用系统仓库 DTS 构建并按 Base Resource → IOMMU → OPP 顺序合并，完成结构验证后原子替换 `BOOT_FDT_FILE`。写入 base、merged、default DTB SHA256 和 stage manifest。
+2. **Stage B — `pre_package_kernel_headers`（已实现）：** 只构建 RKNPU 模块并创建 NPU DEB；复用 Stage A 已生成的 DTBO、merged DTB 和 manifest，不再次清理 staged DTS、不重复编译/合并 overlay。
 
 当前 builder 已拆分：Stage A 在 `pre_package_kernel_image` 中编译 DTBO、合并/验证 merged DTB、原子替换 `INSTALL_DTBS_PATH/BOOT_FDT_FILE` 并写入 stage manifest；Stage B 在 `pre_package_kernel_headers` 中校验 manifest 和默认 DTB hash，随后只编译模块并创建 NPU DEB，不再清理/重编译/二次合并 staged overlays。该实现已通过静态和 RootFS 回归，但尚未由完整 Armbian build 实际执行。
 
 ### 9.4 当前验证边界
 
-- 已通过：NC extension staging、DTS SHA256 校验、Artifact identity、Kernel Artifact cache recovery、RootFS package registration/handoff、shell/YAML 静态检查、Armbian hook 顺序静态核验、默认 DTB 原子替换 helper。
+- 已通过：NC extension staging、DTS SHA256 校验、Artifact identity、Kernel Artifact cache recovery、RootFS package registration/handoff、shell/YAML 静态检查、Armbian hook 顺序静态核验、Stage A/Stage B 单次构建边界和默认 DTB 原子替换 helper。
 - 未执行：完整 Kernel / RKNPU build、真实 Stage A overlay 编译/合并、最终 linux-dtb DEB 内容检查、TF 镜像生成。
 - NPU DEB 安装脚本不修改启动配置；默认 DTB 应由同一次 NC Kernel build 生成并进入 linux-dtb DEB。
 - RKNN Runtime 仍独立于 Kernel driver，当前未包含在 NPU DEB 中。
 
 ### 9.5 当前下一步
 
-下一步对 Stage A/Stage B 代码做最终静态审查，检查 provenance 与最终包验收路径；静态/RootFS 回归已通过。之后仍需在用户授权下启动完整 NC build，实际验证 overlay 编译、默认 DTB 进入 linux-dtb DEB、最终 TF 镜像和完整 provenance。
+下一步是在授权的 NC branch 上通过 workflow_dispatch 启动完整 Armbian 6.1.195 构建，实际验证 Stage A overlay 编译、默认 DTB 进入 linux-image/linux-dtb DEB、NPU DEB RootFS 安装、模块 ABI/vermagic、最终 TF 镜像和完整 provenance。此 build 不写入任何实机存储。
 
 ## 10. 历史研究：NB #44 kernel source snapshot transport（2026-12-18；非 NC 输入）
 
