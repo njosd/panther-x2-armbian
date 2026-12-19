@@ -392,13 +392,13 @@ jobs:
           set -Eeuo pipefail
           stage="$GITHUB_WORKSPACE/nc-recovery"
           mkdir -p "$stage/kernel-debs" "$stage/npu-debs" "$stage/identity"
-          printf '%s\n' \\
-            "kernel_version=$PANTHER_KERNEL_VERSION" \\
-            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \\
-            "armbian_commit=$ARMBIAN_COMMIT" \\
-            "dts_choice=$DTS_CHOICE" \\
-            "uboot_variant=$UBOOT_VARIANT" \\
-            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \\
+          printf '%s\n' \
+            "kernel_version=$PANTHER_KERNEL_VERSION" \
+            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "armbian_commit=$ARMBIAN_COMMIT" \
+            "dts_choice=$DTS_CHOICE" \
+            "uboot_variant=$UBOOT_VARIANT" \
+            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
             > "$stage/identity/BUILD-IDENTITY.txt"
           shopt -s nullglob
           for deb in output/debs/*.deb; do
