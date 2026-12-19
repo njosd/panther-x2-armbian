@@ -201,7 +201,7 @@ EOF
 
   cat > "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt" <<EOF
 NPU complete input identity SHA256: ${npu_input_identity_sha256}
-NPU package version digest suffix: ${npu_input_identity_sha256:0:16}
+NPU package version digest suffix (128-bit): ${npu_input_identity_sha256:0:32}
 Armbian framework commit: ${npu_framework_commit}
 Kernel source commit: ${PANTHER_KERNEL_COMMIT}
 Kernel source identity (KERNEL_GIT_SHA1): ${KERNEL_GIT_SHA1:-unknown}
