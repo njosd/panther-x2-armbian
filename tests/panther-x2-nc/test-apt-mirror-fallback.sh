@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-INSTALLER="$ROOT/scripts/panther-x2-nc/install-build-dependencies.sh"
+INSTALLER="$ROOT/scripts/common/install-build-dependencies.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
