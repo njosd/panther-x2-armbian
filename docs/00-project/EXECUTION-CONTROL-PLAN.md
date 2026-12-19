@@ -399,3 +399,29 @@ S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再�
 
 - RKNPU kernel driver 与 RKNN Runtime 必须分开管理。
 - NPU 仓库已实现 Runtime v2.5.0 用户同意后本地下载/校验/安装/卸载/状态工具，但尚未执行；不打包或公开分发 Runtime 二进制。model-backed C API 初始化/query/destroy smoke-test 工具已实现但尚未执行；driver/Runtime 兼容性和设备推理验证仍待完成。
+
+
+## 9. 2026-12-19 NC 跨 Run 原生 Artifact 恢复实施记录
+
+状态：STATIC_REVIEWED / IMPLEMENTED, NOT_RUN（尚未通过新的 Actions Run 实证）。
+
+本轮仅修改 NC workflow，不触发构建：
+
+- Armbian Framework 固定 commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 Kernel Artifact 类型为 `deb-tar`；原生缓存文件位于 `PACKAGES_HASHED_STORAGE`，固定框架将其定义为 `${DEST}/packages-hashed`。仅缓存 `armbian-build/cache` 并不足以证明 Kernel Artifact 本体已跨 Runner 持久化。
+- NC Actions cache 现同时覆盖 `armbian-build/cache` 与 `armbian-build/output/packages-hashed`，缓存键绑定 Kernel version/source commit、Framework commit、DTS、U-Boot、NPU pin，以及 NC scripts / common eth0 extension / Armbian board config 的内容 Hash。移除 workflow 文件自身 Hash，避免每次仅修改 workflow 就使构建产物缓存失效。
+- 失败恢复 Artifact 现包含 `armbian-build/output/packages-hashed/`，并在 staging 阶段生成该目录的 SHA256 清单；同时保存完整 `BUILD-IDENTITY.txt`。
+- Workflow Dispatch 新增可选 `reuse_run_id`。填写后从指定历史 Run 下载恢复 Artifact，严格比较 Kernel version/source commit、Framework、DTS、U-Boot、NPU source 和 NC 输入 bundle SHA256；校验 packages-hashed 全部文件 SHA256 后，才恢复到本次 Armbian `output/packages-hashed`。身份或校验不匹配时 fail-closed。
+- 独立 Kernel / NPU DEB Artifact 仍分开上传；计数输出已去除 `wc -l` 空格填充，上传条件同时拒绝空输出，避免无包时误上传空 Artifact。
+
+本轮提交（同一 NC 分支）：
+- `f6c5a8a90b591a75bfd9fc9a215acb175eb841f3` — staging 计数与缓存输入键修正。
+- `26fb80280db4c6553f1abfce3f593e5d392de077` — 持久化 Armbian 原生 `packages-hashed` 目录。
+- `6c9c8119e81d88e6d2544073ad1363b756c4c78b` — 增加按身份和 SHA256 校验的跨 Run 恢复入口。
+- `82aed0434f95d9de5a2b7bbe7852b78451a56b94`、`96b02920adfb4b6ef2606fc77d29c87caffeb7c7` — 修正恢复清单路径和换行格式。
+
+边界与待验证事项：
+1. 以上是 workflow 代码实施和固定 Framework 源码静态审查，不代表已实测 Actions cache hit、跨 Run 下载或 Armbian Kernel Artifact hit。
+2. 之前的 Run `50490554608` 没有上传 `packages-hashed`，不能作为本次恢复入口的来源；必须选择本次新机制生成的后续 Run。
+3. 必须在后续非完整构建验证中确认 Artifact ZIP 内路径布局与恢复脚本预期一致，并验证 checksum 和 identity mismatch 均能 fail-closed。
+4. 真正跳过 Kernel 编译的证据必须来自 Armbian 原生日志明确显示 Kernel Artifact local-cache hit / unpack；仅看到 GitHub Actions cache hit 或 DEB 已下载不够。
+5. 完整 TF 镜像仍必须由 Armbian 原生 Image Build 生成。当前不启动完整构建，不将本轮状态标记为 VERIFIED。
