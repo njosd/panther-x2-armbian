@@ -60,6 +60,10 @@ jobs:
           ref: 3f3849bf50bfadff94d0d488eb968bdaf970dc72
           path: .test-framework
 
+      - name: Enforce NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
       - name: Validate shell syntax
         shell: bash
         run: |
