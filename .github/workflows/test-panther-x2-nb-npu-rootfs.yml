@@ -118,6 +118,7 @@ jobs:
           workflow=".github/workflows/test-panther-x2-nb-npu-rootfs.yml"
           # Exclude this guard step itself so its search patterns cannot match.
           workflow_body="$(awk '
+            /^      - name: Verify the real-build workflow checks PR #21 RootFS installation/ { skip=1; next }
             /^      - name: Verify this workflow cannot start a build or touch hardware/ { skip=1; next }
             /^      - name: Parse workflow YAML/ { skip=0 }
             !skip { print }
