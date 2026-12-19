@@ -2,7 +2,6 @@
 # Exercise Armbian's real obtain_complete_artifact orchestration with isolated DEB fixtures.
 # No kernel build, OCI network access, APT, RootFS, or hardware is involved.
 set -Eeuo pipefail
-set -x
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRAMEWORK="$ROOT/.test-framework/lib/functions/artifacts/artifacts-obtain.sh"
@@ -52,7 +51,7 @@ SHOW_DEBUG=no
 OCI_TARGET_BASE=""
 mkdir -p "$PACKAGES_HASHED_STORAGE" "$DEB_STORAGE"
 
-display_alert() { printf "ALERT: %s | %s | %s\\n" "$1" "$2" "$3" >&2; }
+display_alert() { :; }
 debug_var() { :; }
 debug_dict() { :; }
 github_actions_add_output() { :; }
@@ -94,7 +93,7 @@ done_with_temp_dir() {
 }
 
 make_deb() {
-  local package="$1" version="$2" payload="$3" output="$4"
+  local package="$1" version="$2" payload="$3" output="$4" original_hash="${5:-}"
   local build="$TMP/build-$package"
   mkdir -p "$build/control" "$build/data/usr/share/panther-orchestration"
   cat > "$build/control/control" <<EOF
@@ -103,6 +102,9 @@ Version: $version
 Architecture: arm64
 Description: isolated Armbian orchestration fixture
 EOF
+  if [[ -n "$original_hash" ]]; then
+    printf "Armbian-Original-Hash: %s\\n" "$original_hash" >> "$build/control/control"
+  fi
   printf '%s\n' "$payload" > "$build/data/usr/share/panther-orchestration/payload.txt"
   (cd "$build/control" && tar cf "$build/control.tar" .)
   (cd "$build/data" && tar cf "$build/data.tar" .)
@@ -145,7 +147,7 @@ rm -rf "$DEB_STORAGE" "$PACKAGES_HASHED_STORAGE"
 mkdir -p "$DEB_STORAGE/global"
 version="6.1.195-test-Rabcd"
 for package in linux-image-current-rockchip64 linux-headers-current-rockchip64 panther-x2-npu-current-rockchip64; do
-  make_deb "$package" "$REVISION" "preversioned-$package" "$DEB_STORAGE/${package}_${REVISION}_arm64__${version}.deb"
+  make_deb "$package" "$REVISION" "preversioned-$package" "$DEB_STORAGE/${package}_${REVISION}_arm64__${version}.deb" "$version"
 done
 obtain_complete_artifact
 [[ "$artifact_exists_in_local_reversioned_cache" == yes ]]
