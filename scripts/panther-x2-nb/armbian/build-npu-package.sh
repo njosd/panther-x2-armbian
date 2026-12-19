@@ -160,7 +160,7 @@ function panther_x2_npu_package_callback() {
   local npu_dtb_dir="${package_directory}/usr/lib/panther-x2-npu/dtb"
   local npu_doc_dir="${package_directory}/usr/share/doc/${npu_package_name}"
   local npu_control_output="${package_DEBIAN_dir}/control"
-  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit npu_input_identity_sha256
+  local npu_config_sha256 npu_symvers_sha256 npu_framework_commit npu_input_identity_sha256 npu_input_identity_manifest
 
   [[ -s "$npu_module_source" && -s "$npu_base_overlay_source" && -s "$npu_iommu_overlay_source" && -s "$npu_opp_overlay_source" && -s "$npu_merged_dtb_source" ]] || exit_with_error "NPU module, three-layer DTBO set, or merged DTB disappeared before Debian packaging"
   [[ -s "${kernel_work_dir}/.config" && -s "${kernel_work_dir}/Module.symvers" ]] || exit_with_error "Same-build kernel ABI inputs are missing during package callback"
@@ -173,6 +173,8 @@ function panther_x2_npu_package_callback() {
   [[ "${PANTHER_NPU_INPUT_SHA256}" =~ ^[0-9a-f]{64}$ ]] || exit_with_error "Full NPU input SHA-256 identity is invalid during package callback"
 
   npu_input_identity_sha256="${PANTHER_NPU_INPUT_SHA256}"
+  npu_input_identity_manifest="${USERPATCHES_PATH}/panther-x2-npu/input-identity-manifest.txt"
+  [[ -s "$npu_input_identity_manifest" ]] || exit_with_error "NPU input identity manifest is missing during package callback"
   npu_config_sha256="$(sha256sum "${kernel_work_dir}/.config" | cut -d' ' -f1)"
   npu_symvers_sha256="$(sha256sum "${kernel_work_dir}/Module.symvers" | cut -d' ' -f1)"
   npu_framework_commit="$(git -C "$SRC" rev-parse HEAD)"
@@ -231,6 +233,10 @@ IOMMU DTBO SHA256: $(sha256sum "$npu_iommu_overlay_source" | cut -d' ' -f1)
 OPP/Devfreq DTBO SHA256: $(sha256sum "$npu_opp_overlay_source" | cut -d' ' -f1)
 Module vermagic: ${npu_actual_vermagic}
 EOF
+  {
+    printf '\\nNPU cache identity inputs:\\n'
+    cat "$npu_input_identity_manifest"
+  } >> "${npu_doc_dir}/NPU-BUILD-PROVENANCE.txt"
 
   cat > "${npu_doc_dir}/NPU-OVERLAY-NOTES.txt" <<EOF
 This package contains the default three-layer Panther X2 NPU device-tree set:
