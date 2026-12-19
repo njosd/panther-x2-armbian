@@ -167,10 +167,13 @@ jobs:
             "$DTS_CHOICE" \
             "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/nc-manifest/BUILD-MANIFEST.txt"
-          if [[ "$INCLUDE_NPU_SUPPORT" == "true" ]]; then
-            test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"
-            test "${{ steps.prepare.outputs.kernel_source_commit }}" = "13199b9faf2472900137cfd7384a8ad4c26c1293"
-          fi
+      - name: Verify resolved kernel identity for NC NPU build
+        if: env.INCLUDE_NPU_SUPPORT == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "${{ steps.prepare.outputs.kernel_version }}" = "6.1.195"
+          test "${{ steps.prepare.outputs.kernel_source_commit }}" = "13199b9faf2472900137cfd7384a8ad4c26c1293"
 
       - name: Prepare optional Panther X2 NPU extension
         shell: bash
