@@ -138,4 +138,11 @@ test ! -e "$disabled/userpatches/panther-x2-npu"
 
 bash "$ROOT/tests/panther-x2-nb/test-npu-rootfs-install-hook.sh"
 
+# The IOMMU page-table allocators in the pinned 6.1.195 kernel use GFP_DMA32;
+# make the corresponding low-4-GiB zone an explicit, fail-closed build input.
+grep -Fq -- '--enable ZONE_DMA32' "$ROOT/scripts/panther-x2-nb/prepare-armbian-build.sh"
+grep -Fq "CONFIG_ZONE_DMA32=y" "$ROOT/scripts/panther-x2-nb/prepare-armbian-build.sh"
+grep -Fq 'Kernel generated seed .config SHA256:' "$ROOT/scripts/panther-x2-nb/prepare-armbian-build.sh"
+grep -Fq 'kernel-config.seed' "$ROOT/scripts/panther-x2-nb/prepare-armbian-build.sh"
+
 echo "Panther X2 NPU extension preparation tests passed."
