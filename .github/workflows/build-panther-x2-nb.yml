@@ -101,6 +101,16 @@ jobs:
             echo "错误：U-Boot 选择无效。" >&2
             exit 2
           }
+      - name: Check NB base-system boundary and shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-nb/*.sh
+          bash -n scripts/common/*.sh
+          bash -n scripts/common/armbian/*.sh
+          grep -Fq 's/__PANTHER_INCLUDE_NPU_SUPPORT__/no/g' scripts/panther-x2-nb/prepare-armbian-build.sh
+          ! grep -niE '(^|[^[:alpha:]])(NPU|RKNPU|RKNN)([^[:alpha:]]|$)|include_npu|npu_delivery' .github/workflows/build-panther-x2-nb.yml
+
       - name: Run kernel source resolver regression tests
         shell: bash
         run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
