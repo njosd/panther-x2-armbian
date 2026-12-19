@@ -31,7 +31,10 @@ for path in \
   tests/panther-x2-nc/test-npu-extension-preparation.sh \
   tests/panther-x2-nc/test-npu-package-callback.sh \
   tests/panther-x2-nc/test-npu-rootfs-framework-integration.sh \
-  tests/panther-x2-nc/test-npu-rootfs-install-hook.sh; do
+  tests/panther-x2-nc/test-npu-rootfs-install-hook.sh \
+  config/armbian/dts/panther-x2/rk3566-rknpu-overlay.dts \
+  config/armbian/dts/panther-x2/rk3566-rknpu-iommu-overlay.dts \
+  config/armbian/dts/panther-x2/rk3566-rknpu-opp-overlay.dts; do
   [[ -s "$path" ]] || { echo "Missing NC-owned input: $path" >&2; exit 1; }
 done
 
@@ -40,5 +43,9 @@ if grep -R -nE --exclude='test-repository-boundary.sh' 'scripts/panther-x2-nb/|t
   echo "NC implementation or tests still depend on legacy NB/NPU namespaces" >&2
   exit 1
 fi
+
+grep -Fq 'config/armbian/dts/panther-x2' scripts/panther-x2-nc/prepare-npu-extension.sh
+grep -Fq 'DTS_DIR=${npu_dts_dir}' scripts/panther-x2-nc/armbian/build-npu-package.sh
+! grep -Eq 'PANTHER_NPU_(BASE|IOMMU|OPP)_OVERLAY_(PATH|BLOB)' scripts/panther-x2-nc/armbian/panther-x2-npu.sh scripts/panther-x2-nc/armbian/build-npu-package.sh
 
 echo "NC repository boundary checks passed."
