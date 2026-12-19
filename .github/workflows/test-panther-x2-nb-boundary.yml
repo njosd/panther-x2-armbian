@@ -1,0 +1,65 @@
+name: Panther X2 NB — base-system boundary regression
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-panther-x2-nb.yml"
+      - ".github/workflows/test-panther-x2-nb-boundary.yml"
+      - "scripts/panther-x2-nb/**"
+      - "scripts/common/**"
+      - "tests/panther-x2-nb/**"
+      - "tests/common/**"
+      - "config/panther-x2-nb-excluded-kernel-versions.txt"
+      - "config/armbian/panther-x2.conf"
+  push:
+    branches:
+      - refactor/npu-system-boundary-20261219
+    paths:
+      - ".github/workflows/build-panther-x2-nb.yml"
+      - ".github/workflows/test-panther-x2-nb-boundary.yml"
+      - "scripts/panther-x2-nb/**"
+      - "scripts/common/**"
+      - "tests/panther-x2-nb/**"
+      - "tests/common/**"
+      - "config/panther-x2-nb-excluded-kernel-versions.txt"
+      - "config/armbian/panther-x2.conf"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: panther-x2-nb-boundary-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  base-boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out Panther X2 project
+        uses: actions/checkout@v4
+
+      - name: Check NB base-only responsibilities and shell syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/panther-x2-nb/*.sh
+          bash -n scripts/common/*.sh
+          bash -n scripts/common/armbian/*.sh
+          ! grep -niE 'PANTHER_INCLUDE_NPU_SUPPORT|INCLUDE_NPU_SUPPORT|NPU_DELIVERY_MODE|prepare-npu-extension|test-npu|rknpu|rknn' scripts/panther-x2-nb/prepare-armbian-build.sh
+          ! grep -niE 'PANTHER_INCLUDE_NPU_SUPPORT|INCLUDE_NPU_SUPPORT|NPU_DELIVERY_MODE|prepare-npu-extension|test-npu|rknpu|rknn' .github/workflows/build-panther-x2-nb.yml
+
+      - name: Run NB kernel source resolver regression tests
+        shell: bash
+        run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
+
+      - name: Run shared APT dependency installer regression tests
+        shell: bash
+        run: bash tests/common/test-apt-mirror-fallback.sh
+
+      - name: Parse NB workflow YAML
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-nb.yml"); YAML.load_file(".github/workflows/test-panther-x2-nb-boundary.yml"); puts "NB workflow YAML parse passed"'

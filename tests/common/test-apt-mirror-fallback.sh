@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-INSTALLER="$ROOT/scripts/panther-x2-nb/install-build-dependencies.sh"
+INSTALLER="$ROOT/scripts/common/install-build-dependencies.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
@@ -66,4 +66,4 @@ fi
 grep -Fq "No configured Ubuntu Noble APT mirror" "$TMP/all-failed.out"
 ! grep -q '^install ' "$APT_TEST_LOG"
 
-echo "Panther X2 NB APT mirror fallback tests passed."
+echo "Panther X2 shared APT mirror fallback tests passed."

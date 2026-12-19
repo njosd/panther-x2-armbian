@@ -1,4 +1,4 @@
-name: Panther X2 NPU — native pipeline static validation
+name: Panther X2 NC — native pipeline static validation
 
 on:
   pull_request:
@@ -6,15 +6,28 @@ on:
       - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
       - ".github/workflows/test-panther-x2-npu-native-staging.yml"
       - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
-      - "scripts/panther-x2-nb/**"
-      - "tests/panther-x2-nb/**"
-      - "scripts/panther-x2-npu/**"
+      - "scripts/panther-x2-nc/**"
+      - "scripts/common/**"
+      - "tests/panther-x2-nc/**"
+      - "config/armbian/dts/panther-x2/**"
       - "config/panther-x2-npu-excluded-kernel-versions.txt"
       - "docs/architecture/PANTHER-X2-NPU-ARMBIAN-NATIVE-PIPELINE-AUDIT-20261218.md"
+  push:
+    branches:
+      - refactor/npu-system-boundary-20261219
+    paths:
+      - ".github/workflows/build-panther-x2-npu-armbian-native.yml"
+      - ".github/workflows/test-panther-x2-npu-native-staging.yml"
+      - ".github/workflows/preflight-panther-x2-npu-armbian.yml"
+      - "scripts/panther-x2-nc/**"
+      - "scripts/common/**"
+      - "tests/panther-x2-nc/**"
+      - "config/armbian/dts/panther-x2/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   static-validation:
@@ -29,11 +42,21 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          git fetch origin main
-          changed="$(git diff --name-only origin/main...HEAD)"
+          NC_MIGRATION_BASE="1a5dda44e80c2d063fa9194745e5252124205cff"
+          git cat-file -e "${NC_MIGRATION_BASE}^{commit}"
+          changed="$(git diff --name-only "${NC_MIGRATION_BASE}...HEAD")"
           printf '%s\n' "$changed"
-          if grep -Eq '^(.github/workflows/build-panther-x2-nb.yml|config/armbian/|config/panther-x2-nb-excluded-kernel-versions.txt)' <<<"$changed"; then
-            echo "::error::NC NPU migration must not change the NB production workflow or shared board configuration."
+          unexpected_config_changes="$(grep -E '^config/armbian/' <<<"$changed" | grep -Ev '^config/armbian/dts/panther-x2/' || true)"
+          if [[ -n "$unexpected_config_changes" ]] ||
+             grep -Fxq 'config/panther-x2-nb-excluded-kernel-versions.txt' <<<"$changed"; then
+            echo "::error::NC migration must not change shared board configuration or NB kernel policy."
+            printf '%s\n' "$unexpected_config_changes"
+            exit 1
+          fi
+          # NB remains an independent base-system workflow. Its only permitted
+          # migration change is removal of the historical NPU follow-up path.
+          if grep -niE 'PANTHER_INCLUDE_NPU_SUPPORT|INCLUDE_NPU_SUPPORT|NPU_DELIVERY_MODE|prepare-npu-extension|test-npu|rknpu|rknn' .github/workflows/build-panther-x2-nb.yml; then
+            echo "::error::NB workflow still contains NPU integration responsibilities."
             exit 1
           fi
 
@@ -41,36 +64,156 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash -n scripts/panther-x2-npu/*.sh
-          bash -n scripts/panther-x2-npu/armbian/*.sh
-          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
-          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'create_kernel_deb' scripts/panther-x2-npu/armbian/build-npu-package.sh
-          grep -Fq 'panther_x2_npu_read_framework_commit' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          grep -Fq 'panther_x2_npu_read_framework_commit' scripts/panther-x2-npu/armbian/build-npu-package.sh
-          ! grep -Fq 'git -C "$SRC" rev-parse HEAD' scripts/panther-x2-npu/armbian/panther-x2-npu.sh
-          ! grep -Fq 'git -C "$SRC" rev-parse HEAD' scripts/panther-x2-npu/armbian/build-npu-package.sh
-          grep -Fq 'boot/overlay-user' scripts/panther-x2-npu/armbian/build-npu-package.sh
-          grep -Fq 'user_overlays=' scripts/panther-x2-npu/armbian/build-npu-package.sh
-          ! grep -Fq 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-npu/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
+          assert_absent_fixed() {
+            local pattern="$1"
+            shift
+            if grep -Fq -- "$pattern" "$@"; then
+              echo "::error::Unexpected forbidden text: $pattern" >&2
+              return 1
+            fi
+          }
+          assert_absent_regex() {
+            local pattern="$1"
+            shift
+            if grep -Eq -- "$pattern" "$@"; then
+              echo "::error::Unexpected forbidden pattern: $pattern" >&2
+              return 1
+            fi
+          }
+          bash -n scripts/common/*.sh
+          bash -n scripts/common/armbian/*.sh
+          bash -n scripts/panther-x2-nc/*.sh
+          bash -n scripts/panther-x2-nc/armbian/*.sh
+          bash -n scripts/panther-x2-nc/restore-native-artifact-cache.sh
+          bash -n tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+          legacy_nb_path="scripts/panther-x2-"nb"/"
+          if grep -R -nF --include='*.sh' "$legacy_nb_path" scripts/panther-x2-nc; then
+            echo "::error::NC shell scripts reference the legacy NB implementation path." >&2
+            exit 1
+          fi
+          grep -Fq '30c0facabe8a7bd44dfa821bdc9b034c53b8483a' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'artifact_kernel_extra_packages__panther_x2_npu' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'create_kernel_deb' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'panther_x2_npu_read_framework_commit' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'panther_x2_npu_read_framework_commit' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          assert_absent_fixed 'git -C "$SRC" rev-parse HEAD' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          assert_absent_fixed 'git -C "$SRC" rev-parse HEAD' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'fdtoverlay -i "$npu_base_dtb" -o "$npu_merged_dtb_source"' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'The NPU DEB postinst does NOT apply overlays, replace the active DTB, or modify boot config.' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'function pre_package_kernel_image__panther_x2_npu()' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'panther_x2_npu_prepare_board_dtb' scripts/panther-x2-nc/armbian/panther-x2-npu.sh
+          grep -Fq 'function panther_x2_npu_prepare_board_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'function panther_x2_npu_install_default_dtb()' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          assert_absent_fixed 'librknnrt.so' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          assert_absent_fixed 'rknn_api.h' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'DTS_DIR=${npu_dts_dir}' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          grep -Fq 'dtb-stage-manifest.txt' scripts/panther-x2-nc/armbian/build-npu-package.sh
+          headers_stage="$(sed -n '/^function panther_x2_npu_build_and_package()/,/^}/p' scripts/panther-x2-nc/armbian/build-npu-package.sh)"
+          assert_absent_regex 'fdtoverlay -i|make .* dtbo' <<<"$headers_stage"
+          stage_a="$(sed -n '/^function panther_x2_npu_prepare_board_dtb()/,/^}/p' scripts/panther-x2-nc/armbian/build-npu-package.sh)"
+          stage_a_clean_line="$(grep -nF '"${npu_make_args[@]}" clean' <<<"$stage_a" | cut -d: -f1)"
+          stage_a_dtbo_line="$(grep -nF '"${npu_make_args[@]}" dtbo' <<<"$stage_a" | cut -d: -f1)"
+          [[ -n "$stage_a_clean_line" && -n "$stage_a_dtbo_line" && "$stage_a_clean_line" -lt "$stage_a_dtbo_line" ]]
+          assert_absent_regex 'make .* clean(-module)?([[:space:]]|$)' <<<"$headers_stage"
+          assert_absent_fixed 'armbianEnv.txt' <(sed -n '/function panther_x2_npu_package_callback()/,$p' scripts/panther-x2-nc/armbian/build-npu-package.sh | grep -E 'sed -i|tee|cat >|install')
           grep -Fq './compile.sh build' .github/workflows/build-panther-x2-npu-armbian-native.yml
-          ! grep -Eq '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
+          assert_absent_regex '^  (push|workflow_run|workflow_call):' .github/workflows/build-panther-x2-npu-armbian-native.yml
           prepare_step="$(sed -n '/- name: Resolve kernel, generate source-default config and select DTS/,/- name: Verify resolved kernel identity for NC NPU build/p' .github/workflows/build-panther-x2-npu-armbian-native.yml)"
-          ! grep -Fq 'steps.prepare.outputs.' <<<"$prepare_step"
+          assert_absent_fixed 'steps.prepare.outputs.' <<<"$prepare_step"
           grep -Fq 'steps.prepare.outputs.kernel_version' .github/workflows/build-panther-x2-npu-armbian-native.yml
           grep -Fq 'steps.prepare.outputs.kernel_source_commit' .github/workflows/build-panther-x2-npu-armbian-native.yml
-          grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nb/prepare-armbian-build.sh
-          grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nb/prepare-armbian-build.sh
+          grep -Fq 'Project: Panther X2 NC' scripts/panther-x2-nc/prepare-armbian-build.sh
+          grep -Fq 'Prepared Armbian-native build inputs for Panther X2 NC.' scripts/panther-x2-nc/prepare-armbian-build.sh
+          build_workflow=".github/workflows/build-panther-x2-npu-armbian-native.yml"
+          grep -Fq 'actions/download-artifact@v4' "$build_workflow"
+          validation_line="$(grep -nF -- '- name: Validate prior NC recovery Run ID' "$build_workflow" | cut -d: -f1)"
+          download_line="$(grep -nF -- '- name: Download prior NC native Artifact recovery state' "$build_workflow" | cut -d: -f1)"
+          [[ -n "$validation_line" && -n "$download_line" && "$validation_line" -lt "$download_line" ]]
+          validation_block="$(sed -n '/- name: Validate prior NC recovery Run ID/,/- name: Download prior NC native Artifact recovery state/p' "$build_workflow")"
+          grep -Fq 'REUSE_RUN_ID' <<<"$validation_block"
+          grep -Fq '[1-9][0-9]*' <<<"$validation_block"
+          grep -Fq 'kernel_config_sha256=' scripts/panther-x2-nc/prepare-armbian-build.sh
+          grep -Fq 'steps.prepare.outputs.kernel_config_sha256' "$build_workflow"
+          grep -Fq 'steps.prepare.outputs.dts_source_blob' "$build_workflow"
+          grep -Fq 'restore-native-artifact-cache.sh' "$build_workflow"
+          grep -Fq 'restore-keys: |' "$build_workflow"
+          grep -Fq 'github.run_id' "$build_workflow"
+          grep -Fq 'kernel_config_sha256' "$build_workflow"
+          grep -Fq 'dts_source_blob' "$build_workflow"
+          grep -Fq "input_bundle_sha256" "$build_workflow"
+          grep -Fq "hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt')" "$build_workflow"
+
+      - name: Enforce NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
+      - name: Verify native Artifact cache recovery contract
+        shell: bash
+        run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
+
+      - name: Prepare synthetic Armbian recovery Artifact fixture
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p armbian-build/output/packages-hashed/kernel nc-recovery/identity
+          printf 'synthetic native Kernel Artifact package\\n' > armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb
+          cat > nc-recovery/identity/BUILD-IDENTITY.txt <<'IDENTITY'
+          kernel_version=6.1.195
+          kernel_source_commit=13199b9faf2472900137cfd7384a8ad4c26c1293
+          kernel_config_sha256=fixture-config-hash
+          armbian_commit=3f3849bf50bfadff94d0d488eb968bdaf970dc72
+          dts_choice=kernel_default
+          dts_source_blob=fixture-dts-blob
+          uboot_variant=jp_tvbox
+          npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a
+          input_bundle_sha256=fixture-input-hash
+          IDENTITY
+          (
+            cd armbian-build
+            find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum
+          ) > nc-recovery/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS
+          cp nc-recovery/identity/BUILD-IDENTITY.txt "$RUNNER_TEMP/expected-recovery-identity.txt"
+
+      - name: Upload synthetic NC recovery Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          path: |
+            armbian-build/output/packages-hashed/
+            nc-recovery/identity/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Download synthetic recovery Artifact by Run ID
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-nc-recovery-fixture-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/panther-x2-nc-recovery-fixture
+
+      - name: Verify real Artifact ZIP layout and restore package cache
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/panther-x2-nc/restore-native-artifact-cache.sh \
+            "$RUNNER_TEMP/panther-x2-nc-recovery-fixture" \
+            "$RUNNER_TEMP/expected-recovery-identity.txt" \
+            "$RUNNER_TEMP/restored-packages-hashed"
+          cmp armbian-build/output/packages-hashed/kernel/linux-image-fixture.deb \
+            "$RUNNER_TEMP/restored-packages-hashed/kernel/linux-image-fixture.deb"
+
 
       - name: Validate NC NPU extension staging and identity without Armbian build
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+          bash tests/panther-x2-nc/test-npu-extension-preparation.sh
 
       - name: Parse workflow YAML
         shell: bash
         run: |
           set -Eeuo pipefail
-          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); puts "workflow YAML parse passed"'
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/build-panther-x2-npu-armbian-native.yml"); YAML.load_file(".github/workflows/test-panther-x2-npu-native-staging.yml"); YAML.load_file(".github/workflows/preflight-panther-x2-npu-armbian.yml"); YAML.load_file(".github/workflows/test-panther-x2-nc-recovery.yml"); puts "workflow YAML parse passed"'

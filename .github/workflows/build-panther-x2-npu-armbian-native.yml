@@ -47,8 +47,14 @@ on:
         default: "separate"
         options:
           - "separate"
+      reuse_run_id:
+        description: "可选：从此前 NC Run 恢复已保存的 Armbian 原生 Artifact（仅恢复身份完全匹配的包缓存）"
+        type: string
+        required: false
+        default: ""
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: panther-x2-nc-${{ github.ref }}
@@ -100,9 +106,13 @@ jobs:
             exit 2
           }
 
+      - name: Verify NC repository boundary
+        shell: bash
+        run: bash tests/panther-x2-nc/test-repository-boundary.sh
+
       - name: Run NPU extension staging regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+        run: bash tests/panther-x2-nc/test-npu-extension-preparation.sh
 
       # PR #21's real-build validation is deliberately limited to this branch,
       # an explicit manual dispatch, and the exact 6.1.195 source baseline.
@@ -116,8 +126,8 @@ jobs:
             echo "::error::PR #21 NPU validation requires an explicit workflow_dispatch."
             exit 2
           }
-          [[ "$GITHUB_REF" == "refs/heads/fix/npu-rootfs-install-provenance" ]] || {
-            echo "::error::NPU full-build validation is restricted to the PR #21 branch."
+          [[ "$GITHUB_REF" == "refs/heads/fix/npu-rootfs-install-provenance" || "$GITHUB_REF" == "refs/heads/refactor/npu-system-boundary-20261219" ]] || {
+            echo "::error::NPU full-build validation is restricted to the PR #21 source branch or the reviewed NC boundary-refactor branch."
             exit 2
           }
           [[ "$KERNEL_VERSION_MODE" == "manual" && "$KERNEL_VERSION_NUMBER" == "195" ]] || {
@@ -128,11 +138,15 @@ jobs:
 
       - name: Run kernel source resolver regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
+        run: bash tests/panther-x2-nc/test-kernel-source-resolver.sh
+
+      - name: Run native Artifact cache recovery regression tests
+        shell: bash
+        run: bash tests/panther-x2-nc/test-native-artifact-cache-recovery.sh
 
       - name: Run APT mirror fallback tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
+        run: bash tests/common/test-apt-mirror-fallback.sh
 
       - name: Prepare runner storage
         shell: bash
@@ -160,7 +174,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-nb/prepare-armbian-build.sh \
+          bash scripts/panther-x2-nc/prepare-armbian-build.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             "$KERNEL_VERSION_MODE" \
             "$KERNEL_VERSION_NUMBER" \
@@ -179,7 +193,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-nb/prepare-npu-extension.sh \
+          bash scripts/panther-x2-nc/prepare-npu-extension.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             "$INCLUDE_NPU_SUPPORT" \
             "$ARMBIAN_COMMIT"
@@ -190,6 +204,65 @@ jobs:
             grep -Fq 'install_artifact_deb_chroot "panther-x2-npu" ""' armbian-build/userpatches/extensions/panther-x2-npu.sh
             test "$(cat armbian-build/userpatches/panther-x2-npu/armbian-framework-commit.txt)" = "$ARMBIAN_COMMIT"
           fi
+
+      # Each run gets a writable cache key. Restore is permitted only from the
+      # exact same complete build identity; no generic or cross-identity fallback.
+      - name: Restore or seed identity-pinned Armbian build cache
+        id: armbian-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            armbian-build/cache
+            armbian-build/output/packages-hashed
+          key: panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            panther-x2-nc-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ steps.prepare.outputs.kernel_config_sha256 }}-${{ steps.prepare.outputs.dts_source_blob }}-${{ env.ARMBIAN_COMMIT }}-${{ env.DTS_CHOICE }}-${{ env.UBOOT_VARIANT }}-npu-30c0facabe8a7bd44dfa821bdc9b034c53b8483a-${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}-
+
+      - name: Validate prior NC recovery Run ID
+        if: inputs.reuse_run_id != ''
+        shell: bash
+        env:
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$REUSE_RUN_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo "::error::reuse_run_id must be a positive numeric GitHub Actions run ID."
+            exit 2
+          }
+
+      - name: Download prior NC native Artifact recovery state
+        if: inputs.reuse_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: panther-x2-nc-reusable-build-state-${{ inputs.reuse_run_id }}
+          run-id: ${{ inputs.reuse_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/panther-x2-nc-recovery
+
+      - name: Verify and restore prior Armbian native package cache
+        if: inputs.reuse_run_id != ''
+        working-directory: armbian-build
+        shell: bash
+        env:
+          REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
+        run: |
+          set -Eeuo pipefail
+          expected="$RUNNER_TEMP/panther-x2-nc-expected-identity.txt"
+          printf '%s\n' \
+            "kernel_version=$PANTHER_KERNEL_VERSION" \
+            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "kernel_config_sha256=${{ steps.prepare.outputs.kernel_config_sha256 }}" \
+            "armbian_commit=$ARMBIAN_COMMIT" \
+            "dts_choice=$DTS_CHOICE" \
+            "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
+            "uboot_variant=$UBOOT_VARIANT" \
+            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
+            "input_bundle_sha256=${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}" \
+            > "$expected"
+          bash ../scripts/panther-x2-nc/restore-native-artifact-cache.sh \
+            "$RUNNER_TEMP/panther-x2-nc-recovery" \
+            "$expected" \
+            output/packages-hashed
 
       - name: Build Panther X2 with Armbian native pipeline
         working-directory: armbian-build
@@ -367,6 +440,100 @@ jobs:
           echo "Compressed verified image: $image.xz"
           trap - EXIT
           rm -rf "$npu_payload" "$root_mount"
+
+      # Split independently reusable Debian outputs by package role. The kernel
+      # package set must survive a later NPU/RootFS failure on its own.
+      - name: Stage independent NC kernel and NPU package sets
+        id: stage-packages
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        working-directory: armbian-build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          stage="$GITHUB_WORKSPACE/nc-recovery"
+          mkdir -p "$stage/kernel-debs" "$stage/npu-debs" "$stage/identity"
+          printf '%s\n' \
+            "kernel_version=$PANTHER_KERNEL_VERSION" \
+            "kernel_source_commit=$PANTHER_KERNEL_COMMIT" \
+            "kernel_config_sha256=${{ steps.prepare.outputs.kernel_config_sha256 }}" \
+            "armbian_commit=$ARMBIAN_COMMIT" \
+            "dts_choice=$DTS_CHOICE" \
+            "dts_source_blob=${{ steps.prepare.outputs.dts_source_blob }}" \
+            "uboot_variant=$UBOOT_VARIANT" \
+            "npu_source_commit=30c0facabe8a7bd44dfa821bdc9b034c53b8483a" \
+            "input_bundle_sha256=${{ hashFiles('.github/workflows/build-panther-x2-npu-armbian-native.yml', 'scripts/panther-x2-nc/**', 'scripts/common/**', 'config/armbian/**', 'config/panther-x2-npu-excluded-kernel-versions.txt') }}" \
+            > "$stage/identity/BUILD-IDENTITY.txt"
+          if [[ -d output/packages-hashed ]]; then
+            find output/packages-hashed -type f -print0 | sort -z | xargs -0 -r sha256sum \
+              > "$stage/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
+          else
+            : > "$stage/identity/ARMBIAN-PACKAGES-HASHED-SHA256SUMS"
+          fi
+          shopt -s nullglob
+          for deb in output/debs/*.deb; do
+            package="$(dpkg-deb -f "$deb" Package 2>/dev/null || true)"
+            case "$package" in
+              panther-x2-npu-*) cp -p "$deb" "$stage/npu-debs/" ;;
+              linux-image-*|linux-dtb-*|linux-headers-*|linux-libc-dev-*) cp -p "$deb" "$stage/kernel-debs/" ;;
+            esac
+          done
+          for dir in "$stage/kernel-debs" "$stage/npu-debs"; do
+            find "$dir" -maxdepth 1 -type f -name '*.deb' -print0 | sort -z | xargs -0 -r sha256sum > "$dir/SHA256SUMS"
+          done
+          find "$stage" -maxdepth 2 -type f -printf '%P %s bytes\n' | sort
+          kernel_count="$(find "$stage/kernel-debs" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
+          npu_count="$(find "$stage/npu-debs" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
+          echo "kernel_package_count=$kernel_count" >> "$GITHUB_OUTPUT"
+          echo "npu_package_count=$npu_count" >> "$GITHUB_OUTPUT"
+
+      - name: Upload independently reusable NC kernel packages
+        if: always() && steps.stage-packages.outputs.kernel_package_count != '' && steps.stage-packages.outputs.kernel_package_count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-kernel-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
+          path: |
+            nc-recovery/kernel-debs/*.deb
+            nc-recovery/kernel-debs/SHA256SUMS
+            nc-recovery/identity/BUILD-IDENTITY.txt
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Upload independently reusable NC NPU packages
+        if: always() && steps.stage-packages.outputs.npu_package_count != '' && steps.stage-packages.outputs.npu_package_count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-npu-${{ steps.prepare.outputs.kernel_version }}-${{ steps.prepare.outputs.kernel_source_commit }}-${{ env.DTS_CHOICE }}
+          path: |
+            nc-recovery/npu-debs/*.deb
+            nc-recovery/npu-debs/SHA256SUMS
+            nc-recovery/identity/BUILD-IDENTITY.txt
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      # Persist every completed intermediate stage even when a later step fails.
+      # This is a durable cross-run artifact, not an ephemeral Runner cache.
+      - name: Persist NC intermediate build state for recovery
+        if: always() && steps.prepare.outputs.kernel_version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: panther-x2-nc-reusable-build-state-${{ github.run_id }}
+          # APT partial-download cache is transient and may be root-owned; exclude it
+          # so artifact traversal cannot fail with EACCES. Native package/source caches remain.
+          path: |
+            armbian-build/cache/
+            !armbian-build/cache/aptcache/**
+            armbian-build/output/packages-hashed/
+            armbian-build/output/debs/
+            armbian-build/output/images/
+            armbian-build/output/nc-manifest/
+            armbian-build/userpatches/panther-x2-npu/
+            nc-recovery/identity/
+
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 30
 
       - name: Upload NC flashable compressed NPU image
         if: success()

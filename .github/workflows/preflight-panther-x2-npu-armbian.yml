@@ -1,4 +1,4 @@
-name: Panther X2 NPU — 6.1.195 Armbian preflight
+name: Panther X2 NC — 6.1.195 Armbian preflight
 
 on:
   workflow_dispatch:
@@ -46,9 +46,10 @@ jobs:
           set -Eeuo pipefail
           [[ "$DTS_CHOICE" == "kernel_default" || "$DTS_CHOICE" == "a_version" ]]
           [[ "$UBOOT_VARIANT" == "jp_tvbox" || "$UBOOT_VARIANT" == "uboot_116" ]]
-          bash -n scripts/panther-x2-npu/*.sh
-          bash -n scripts/panther-x2-npu/armbian/*.sh
-          ! grep -R -n 'scripts/panther-x2-nb/' scripts/panther-x2-npu
+          bash -n scripts/panther-x2-nc/*.sh
+          bash -n scripts/panther-x2-nc/armbian/*.sh
+          legacy_nb_path="scripts/panther-x2-"nb"/"
+          ! grep -R -n "$legacy_nb_path" scripts/panther-x2-nc
 
       - name: Check out pinned Armbian framework
         shell: bash
@@ -63,7 +64,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-npu/prepare-armbian-build.sh \
+          bash scripts/panther-x2-nc/prepare-armbian-build.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             manual 195 "$DTS_CHOICE" "$UBOOT_VARIANT" \
             "$GITHUB_WORKSPACE/armbian-build/output/npu-manifest/PREFLIGHT-MANIFEST.txt"
@@ -74,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-npu/prepare-npu-extension.sh "$GITHUB_WORKSPACE/armbian-build" true
+          bash scripts/panther-x2-nc/prepare-npu-extension.sh "$GITHUB_WORKSPACE/armbian-build" true
           board="armbian-build/config/boards/panther-x2.conf"
           grep -Fxq 'PANTHER_INCLUDE_NPU_SUPPORT="yes"' "$board"
           test -s armbian-build/userpatches/extensions/panther-x2-npu.sh

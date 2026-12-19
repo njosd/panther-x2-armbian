@@ -37,7 +37,7 @@ sed -i "s/__PANTHER_UBOOT_VARIANT__/$UBOOT_VARIANT/g" "$board_config"
 # Install the Panther-specific systemd .link rule as an Armbian native
 # extension. The hook runs during final rootfs tweaks inside Armbian's build
 # container, so the rule is present in the actual image, not just on the host.
-eth0_extension_src="$ROOT/scripts/panther-x2-nb/armbian/panther-x2-eth0.sh"
+eth0_extension_src="$ROOT/scripts/common/armbian/panther-x2-eth0.sh"
 eth0_extension_dst="$ARMBIAN_DIR/userpatches/extensions/panther-x2-eth0.sh"
 [[ -s "$eth0_extension_src" ]] || { echo "Panther X2 eth0 Armbian extension is missing" >&2; exit 1; }
 grep -Fq 'enable_extension "panther-x2-eth0"' "$board_config" || {
@@ -62,7 +62,7 @@ git -C "$kernel_source_dir" cat-file -e "${kernel_source_commit}:${DTS_PATH}" ||
 # Third-party runner sources cannot block this step; failed Ubuntu mirrors are
 # tried in sequence, and dependency installation is mandatory.
 apt_result="$RUNNER_TEMP/panther-apt-mirror.env"
-PANTHER_APT_RESULT_FILE="$apt_result" bash "$ROOT/scripts/panther-x2-nb/install-build-dependencies.sh"
+PANTHER_APT_RESULT_FILE="$apt_result" bash "$ROOT/scripts/common/install-build-dependencies.sh"
 # shellcheck disable=SC1090
 source "$apt_result"
 
@@ -232,7 +232,7 @@ export PANTHER_DTS_CHOICE="$DTS_CHOICE"
 
 mkdir -p "$(dirname -- "$MANIFEST")"
 cat > "$MANIFEST" <<EOF
-Project: Panther X2 NC
+Project: Panther X2 NB
 Armbian repository: ${ARMBIAN_REPO}
 Armbian commit: ${ARMBIAN_COMMIT}
 Armbian OS release: noble (Ubuntu 24.04 LTS)
@@ -269,4 +269,4 @@ EOF
   echo "dts_source_blob=$selected_dts_blob"
 } >> "${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
 
-echo "Prepared Armbian-native build inputs for Panther X2 NC."
+echo "Prepared Armbian-native build inputs for Panther X2 NB."

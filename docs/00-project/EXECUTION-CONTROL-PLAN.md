@@ -175,7 +175,7 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 2. fdtoverlay、fdtget 当前只记录可执行文件路径，没有记录工具版本；git、modinfo 和实际链接/二进制工具链的版本身份也没有形成完整清单。
 3. `NPU-BUILD-PROVENANCE.txt` 记录 make/cpp/dtc 版本，但没有记录完整 NPU input digest、所有输入文件 SHA-256 和全部 host tool identities。
 4. Base DTB 的实际 SHA-256 在包 provenance 中记录，但它没有作为单独字段加入 NPU digest；当前依赖 Kernel Artifact identity 间接覆盖其来源。NC 必须验证板级 DTS/DTB 的所有修改均进入 Kernel Artifact identity；若存在绕过 Kernel patch/source identity 的修改路径，必须把最终 Base DTB hash 纳入缓存身份，不能只记录在包内。
-5. Runtime 尚未进入当前驱动包，也没有独立 Artifact identity；这符合驱动与用户态 Runtime 分离原则，但 Runtime 交付链仍待建立。
+5. Runtime 不进入当前驱动包，也尚无独立 Runtime Artifact identity；NPU 仓库已实现用户主动阅读/接受许可后的本地下载、校验、安装/卸载/状态工具（未执行），因此驱动与 Runtime 分离的获取入口已具备，但运行时兼容性/设备验收仍待完成。
 
 结论：当前摘要已覆盖主要源码和打包输入，但**不能标记为完整、封闭的 NPU build environment identity**。在解除生产 guard 前，必须补齐工具链/host tools 版本清单、完整 digest provenance，并证明 Base DTB 的来源身份不会绕过 Kernel Artifact cache key。任何未覆盖输入变化时均不得复用旧缓存。
 
@@ -187,11 +187,11 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 2. `main_default_build_packages()` 将 Artifact package map 转入 `image_artifacts_packages`、`image_artifacts_debs_reversioned` 等镜像构建映射。
 3. 这一步只表示 DEB 可被 Artifact 保存、恢复和寻址，**不表示它自动安装进 RootFS**。
 4. 固定版本 `lib/functions/rootfs/distro-agnostic.sh` 的 Kernel 安装段明确安装 `linux-image`、`linux-dtb`，以及按配置选择的 `linux-headers`；不会遍历并安装所有 Kernel Artifact 附加包。
-5. `post_install_kernel_debs` Hook 在上述 Kernel 包安装后、BSP 包安装前执行。当前 Panther NPU extension 尚未实现该 Hook。
+5. `post_install_kernel_debs` Hook 在上述 Kernel 包安装后、BSP 包安装前执行。Panther NPU extension 已实现该 Hook，并在 opt-in 时 fail-closed 检查 Artifact DEB 映射后调用 Armbian 原生 `install_artifact_deb_chroot`。
 
-因此，当前代码的 NPU DEB 路径是“可由 Kernel Artifact 生成/登记”，但尚未闭合到“最终镜像安装”。NC 的最小原生修正方向是增加 opt-in 的 `post_install_kernel_debs__panther_x2_npu` Hook：当 `PANTHER_INCLUDE_NPU_SUPPORT=yes` 时，先 fail-closed 检查 `image_artifacts_debs_reversioned[panther-x2-npu]` 存在，再调用 Armbian 原生 `install_artifact_deb_chroot panther-x2-npu`。这样复用原生本地 DEB 安装、APT 依赖解析和 installed-state tracking，不另造 RootFS 安装机制。
+因此，NC 的 NPU DEB 路径已实现“Kernel Artifact 生成/登记 → post_install_kernel_debs → Armbian 原生 RootFS 安装”。当前 CI RootFS 回归覆盖该 Hook 的 opt-in/opt-out、缺失包 fail-closed、原生 installer call chain 和安装状态；仍需完整 Armbian build 实证最终镜像内安装结果。
 
-该 Hook 目前只是经固定 Framework 源码确认的最小设计，**尚未写入代码或实际执行**。验证必须证明：
+该 Hook 已写入 NC extension，RootFS regression 已执行其测试桩验证。完整镜像仍需证明：
 - NPU opt-in 时 NPU DEB 必须存在且安装失败即终止；
 - NPU opt-out 时不登记、不安装 NPU DEB，基础镜像路径保持不变；
 - 安装包版本与 Kernel Artifact version / `linux-image` 精确依赖一致；
@@ -202,7 +202,7 @@ Kernel Artifact 自身的原生版本身份另行覆盖 Kernel source commit、p
 
 - `librknnrt.so` 是用户态 Runtime，不属于 `rknpu.ko` 驱动包；现有 NPU DEB 测试明确排除 `librknnrt.so` 和 `rknn_server`。
 - Runtime 应使用独立版本、独立 Artifact / package identity 和独立 provenance，不能让 Runtime 更新无故触发 Kernel/NPU driver 重编。
-- 2.5.0 仍只是候选；RK3566 兼容性、与当前驱动 pin 的配套关系、二进制来源和再分发许可尚未全部确认。
+- Runtime v2.5.0 的官方来源、tag/commit、ARM64 文件 Git blob SHA1/size 和 LICENSE 已完成静态核验；用户同意后本地获取/安装工具已实现但未执行。与当前 driver pin 的运行时兼容性仍 UNVERIFIED；model-backed C API 初始化/query/destroy smoke-test 工具已实现但未执行，下载后的本地 SHA256 和设备推理验证仍待完成。
 - 在来源和许可闭环前，不得把 SDK 二进制提交到公共仓库或公共 CI Artifact，也不得把设备首次启动在线下载作为唯一交付路径。
 - `rknn_server` 不作为 ARM64 本机正常推理的默认服务依赖；Immich 默认 ML service 也不会因安装 Runtime 自动使用 NPU，后端适配属于后续独立工作。
 
@@ -309,33 +309,38 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - S2 在 `OFFLINE_WORK=yes` 下的完整 CLI / patch-only 离线行为、patch commits 导出、补丁后快照及跨 Runner 恢复。
 - S3/S4 的 NC 实际原生构建和产物验收。
 - NPU 模块与目标 NC Kernel ABI 的正式验证。
-- NPU DEB 已有 Artifact package map 静态接入，但尚未通过 `post_install_kernel_debs` Hook 安装进最终 RootFS；完整镜像交付闭环未完成。
+- NPU DEB 已接入 Artifact package map 和 `post_install_kernel_debs` 原生 RootFS 安装 Hook；CI 回归已通过，但完整 Armbian 镜像内实际安装仍待全量构建验证。
 - NPU Artifact identity 的完整工具链/host-tools provenance、完整 SHA-256 digest 和 Base DTB cache-key 覆盖证明仍待补齐。
 - RKNN Runtime 的正式打包、依赖、许可和兼容性验收。
 - RootFS / 最终镜像 NC 完整构建及 TF 交付验证。
 
-### 当前唯一具体执行任务：S2 离线 fail-closed 前置契约
+### 当前执行任务：NC 6.1.195 完整原生构建与镜像验收
 
-固定研究输入：
-- Kernel version：`6.1.194`
-- Kernel source commit：`617de09a01778f2dd32faab2a3dc2630bded7eeb`
+固定生产输入：
+- Kernel version：`6.1.195`
+- Kernel source commit：`13199b9faf2472900137cfd7384a8ad4c26c1293`
 - Armbian Framework commit：`3f3849bf50bfadff94d0d488eb968bdaf970dc72`
-- S1 Artifact ID：`17200858421`
-- `OFFLINE_WORK=yes`
-- `KERNEL_SKIP_MAKEFILE_VERSION=yes`
+- NPU driver source commit：`30c0facabe8a7bd44dfa821bdc9b034c53b8483a`
+- Panther X2 board DTS：`config/armbian/dts/panther-x2/`，SHA256 在 NC extension 中固定校验。
 
-必须完成：
-1. 验证 S1 bare-tree marker、精确 commit 和完整 Git object closure。
-2. 利用已验证的 S1 Makefile 证据，避免 Framework CLI identity resolver 默认 HTTP 获取 Kernel Makefile；在 manifest 固定版本身份。
-3. 在 `OFFLINE_WORK=yes` 下运行 Armbian 原生 CLI；不得通过改为 `OFFLINE_WORK=no` 绕过离线契约。
-4. 禁止 Armbian Git / ORAS 网络回退；对象缺失或身份不匹配必须立即失败。
-5. 保留 Armbian 原生 `kernel-patches-to-git` 补丁生命周期。
-6. 输出补丁 commits、补丁后源码快照、tree identity 和 Manifest。
-7. 不推送远端 Git，不修改 S1 父 Artifact。
+本阶段已完成：
+1. NB / NC workflow、scripts、tests 命名空间分离；NB NPU 输入和集成步骤已剥离。
+2. NB #44 后续失败/取消 NPU 尝试已归档，不作为 NC 输入。
+3. NC Stage A `pre_package_kernel_image` / Stage B `pre_package_kernel_headers` 已实现；Stage A 在 DTBO 构建前清理一次模块/overlay 旧产物；Stage B 不调用任何 clean target，直接使用已验证的同次 Kernel tree 编译模块，避免删除 Stage A DTBO；静态回归断言 Stage B 不清理、不重编译/合并 overlays。
+4. NPU DEB 已通过原生 `post_install_kernel_debs` 接入 RootFS。
+5. 最新回归：NC native staging static validation Run `50489893126`、NC RootFS regression Run `50489897906`、NB base-system boundary regression Run `50489897904` 均 SUCCESS，head `db74d957e03934672e39d31944a3d2815d06ef0f`。覆盖系统仓库 DTS 目录传入 NPU Makefile 的显式断言、Stage A clean-before-DTBO 顺序、Stage B 不调用 clean、默认 DTB helper、RootFS/cache/provenance 和 NB NPU-free 边界。
 
-此前通过将 `OFFLINE_WORK=no` 并替换网络函数进行的恢复/checkout 研究，不等同正式 S2 契约完成。完整 CLI（含 host bootstrap）的离线行为、patch commits 导出及跨 Runner 恢复仍为 NOT_RUN / PENDING。
+仍需完成：
+1. Draft PR #22（系统仓库）和 Draft PR #4（NPU 仓库）已建立，尚未合并。
+2. 经手动 workflow_dispatch 启动 NC 完整 Armbian 6.1.195 build；不允许自动触发。
+3. 验证 RKNPU module ELF/architecture/vermagic/modpost/ABI 与同次 Kernel build 精确匹配。
+4. 验证 Stage A merged DTB 确实进入 linux-image/linux-dtb DEB 的默认 DTB 路径。
+5. 验证 NPU DEB 进入最终 RootFS，dpkg status、module.dep、包版本和 provenance 一致。
+6. 输出完整 TF 可烧录 `.img` / `.img.xz`、SHA256、DEB set 和 build manifest；仅 CI 生成 Artifact，不刷写 TF/eMMC。
 
-本轮不得启动第二次完整构建；不得取消、重启或干扰仍运行的 195 Run；195 完成后只读盘点产物。不得操作 Panther 实机，不安装软件，不修改系统、内核、驱动或网络服务。生产 NPU guard 保持 fail-closed。
+RKNN Runtime v2.5.0 官方 LICENSE 已审查：必须由用户先阅读/接受，且未明确授权第三方再分发原始未修改 Runtime 二进制。本次 full build 不得将 Runtime 二进制塞入 NPU DEB 或公共 Artifact。NPU 仓库已记录官方 tag/commit、ARM64 文件路径、Git blob SHA1/size，并实现用户主动接受许可后的本地下载/安装/状态/卸载工具（尚未执行）；model-backed C API 初始化/query/destroy smoke-test 工具也已实现但未执行。下载后的本地 SHA256 固定值、设备端 driver/Runtime 兼容性和模型推理验证仍待完成。
+
+S2 的 6.1.194 离线恢复研究仍保留为独立历史研究维度，不再是阻塞本次 NC 6.1.195 完整构建的唯一任务。不得为此重跑 NB #44 或使用其 Headers/Module.symvers。
 
 ## 7. 执行纪律
 
@@ -358,3 +363,213 @@ S1/S2 已有证据必须按原输入和报告复用，不重跑相同测试。NC
 - **N/A**：不适用并说明理由。
 
 不得用“整体通过”掩盖任何未通过或未执行的阶段。
+
+
+## 7. 2026-12-19 仓库迁移与历史归档补充
+
+本节补充当前仓库目录和历史运行处置，不改变前述 NB / NC 职责与执行原则。
+
+### NB #44 后续尝试
+
+- NB #44（Run `49060568694`）是已结项的 Linux 6.1.194 基础系统成功基线。
+- #44 后续失败/取消的 NB build、6.1.194 RKNPU L2 和 TF 拼接式 NPU 镜像实验，不是 NC 的输入或父流程；相关 Workflow 已移入 `docs/archive/2026-12/nb44-followup-workflows/`，不再作为活动入口。
+- NB #44 成功证据继续保留；#44 后续 NB build #45–83、NB NPU RootFS #1–57、NB 6.1.194 RKNPU L2 #1–188、PR3 L2 #1–2、旧 TF image #1–16 等相关 run 的历史盘点保留在 `docs/archive/2026-12/nb44-followup-workflows/NB-44-FOLLOWUP-RUN-INVENTORY.md`。NB build #45–83 的逐次 Run ID、commit、结论、失败阶段和 Artifact 元数据另见 `docs/archive/2026-12/nb44-followup-implementation/NB-44-FOLLOWUP-RUN-LEDGER-20261219.md`。不得把这些失败尝试或成功的历史产物迁入 NC，也不得为兼容它们而增加 NC 依赖。
+- NB #44 之后个别成功的历史 Run 只保留审计记录，不自动提升为新的 NB 基线或 NC ABI 证据。
+
+### 当前 NB / NC 目录与验证状态
+
+- NC 系统集成脚本：`scripts/panther-x2-nc/`。
+- NC 回归测试：`tests/panther-x2-nc/`。
+- NC 正式 Armbian 构建入口：`.github/workflows/build-panther-x2-npu-armbian-native.yml`。
+- NC 辅助验证入口：`.github/workflows/preflight-panther-x2-npu-armbian.yml`、`.github/workflows/test-panther-x2-npu-native-staging.yml`、`.github/workflows/test-panther-x2-nc-npu-rootfs.yml`。
+- NB 独立基础构建入口保留为 `.github/workflows/build-panther-x2-nb.yml`；NB 专属回归入口为 `.github/workflows/test-panther-x2-nb-boundary.yml`。
+- 两流程明确共享的稳定 helper 只位于 `scripts/common/`；Kernel resolver 因 NB/NC exclusion policy 不同而保持分离。
+- NC 不得调用 `scripts/panther-x2-nb/`、`tests/panther-x2-nb/` 或旧 `scripts/panther-x2-npu/` 路径。
+- 最新 NC native staging static validation Run `50489893126`、RootFS regression Run `50489897906`、NB base-system boundary regression Run `50489897904` 均通过，head `db74d957e03934672e39d31944a3d2815d06ef0f`；覆盖目录边界、shell/YAML、6.1.195 resolver、独立 NC exclusion policy、common helper/test 引用、系统 DTS SHA256 staging、显式 DTS_DIR 传递、Armbian hook 顺序、Stage A clean-before-DTBO、Stage B no-clean、cache identity 和 RootFS 回归。上述结果不等于完整 NC Kernel build 或最终 TF image 已通过。
+- NC 的 6.1.195 固定输入仍以本文件前述定义和当前 workflow pin 为准。NC 不继承 NB #44 的 Kernel、Headers、Module.symvers、Artifact、缓存或配置快照。
+
+### Panther X2 DTS 所有权与默认 DTB
+
+- 三个 Panther X2 专属 NPU overlay 已复制到系统仓库 `config/armbian/dts/panther-x2/` 并记录 SHA256；NC extension staging 系统仓库 DTS，NC package builder 通过外部 `DTS_DIR` 编译/验证。NPU 仓库 Draft PR #4 提供向后兼容的 `DTS_DIR ?= $(CURDIR)/dts` 接口；旧 `dts/` 文件暂时保留，等完整 NC build/provenance 验证后再归档。
+- 系统仓库已成为板级 DTS source of truth；NPU 仓库旧 DTS 只作为兼容副本，完整构建和 provenance 通过前不得删除。
+- NC 已实现 Stage A `pre_package_kernel_image` hook：在 linux-image/linux-dtb 打包前复用本次构建 base DTB，编译/合并/验证三个系统仓库 overlay，并原子替换 `BOOT_FDT_FILE`；Stage B `pre_package_kernel_headers` 复用 manifest/DTBO/merged DTB，只构建模块和 NPU DEB。静态与 RootFS 回归已通过，但完整 Armbian build 尚未执行，最终 linux-dtb DEB/TF 镜像内容仍待实证。NPU DEB postinst 本身不修改 /boot 或启动配置。
+- Stage A/B hook 已按 Armbian 原生生命周期实现；仍必须通过完整 NC build 验证最终 linux-dtb DEB 和 TF 镜像实际使用该 merged DTB。完整构建证据通过前，不得宣称实机默认启动 NPU IOMMU 已验证。
+
+### RKNN Runtime
+
+- RKNPU kernel driver 与 RKNN Runtime 必须分开管理。
+- NPU 仓库已实现 Runtime v2.5.0 用户同意后本地下载/校验/安装/卸载/状态工具，但尚未执行；不打包或公开分发 Runtime 二进制。model-backed C API 初始化/query/destroy smoke-test 工具已实现但尚未执行；driver/Runtime 兼容性和设备推理验证仍待完成。
+
+
+## 9. 2026-12-19 NC 跨 Run 原生 Artifact 恢复实施记录
+
+状态：IMPLEMENTED；静态验证与真实 GitHub Artifact 合成 ZIP round-trip 已 VERIFIED；真实历史 NC Run 跨 Run 恢复及 Armbian Kernel Artifact cache hit 仍 NOT_VERIFIED。
+
+本轮仅修改 NC workflow，不触发构建：
+
+- Armbian Framework 固定 commit `3f3849bf50bfadff94d0d488eb968bdaf970dc72` 的 Kernel Artifact 类型为 `deb-tar`；原生缓存文件位于 `PACKAGES_HASHED_STORAGE`，固定框架将其定义为 `${DEST}/packages-hashed`。仅缓存 `armbian-build/cache` 并不足以证明 Kernel Artifact 本体已跨 Runner 持久化。
+- NC Actions cache 现同时覆盖 `armbian-build/cache` 与 `armbian-build/output/packages-hashed`。完整输入身份绑定 Kernel version/source commit/config SHA256、DTS blob、Framework commit、DTS/U-Boot 选择、NPU source pin，以及构建入口 Workflow、全部 NC scripts、全部 common scripts、Armbian board config 和内核版本排除策略文件的内容 Hash；构建入口或公共构建逻辑变化会使旧缓存身份失效。
+- 失败恢复 Artifact 现包含 `armbian-build/output/packages-hashed/`，并在 staging 阶段生成该目录的 SHA256 清单；同时保存完整 `BUILD-IDENTITY.txt`。
+- Workflow Dispatch 新增可选 `reuse_run_id`。填写后从指定历史 Run 下载恢复 Artifact，严格比较 Kernel version/source commit、Framework、DTS、U-Boot、NPU source 和 NC 输入 bundle SHA256；校验 packages-hashed 全部文件 SHA256 后，才恢复到本次 Armbian `output/packages-hashed`。身份或校验不匹配时 fail-closed。
+- 独立 Kernel / NPU DEB Artifact 仍分开上传；计数输出已去除 `wc -l` 空格填充，上传条件同时拒绝空输出，避免无包时误上传空 Artifact。
+
+本轮提交（同一 NC 分支）：
+- `f6c5a8a90b591a75bfd9fc9a215acb175eb841f3` — staging 计数与缓存输入键修正。
+- `26fb80280db4c6553f1abfce3f593e5d392de077` — 持久化 Armbian 原生 `packages-hashed` 目录。
+- `6c9c8119e81d88e6d2544073ad1363b756c4c78b` — 增加按身份和 SHA256 校验的跨 Run 恢复入口。
+- `82aed0434f95d9de5a2b7bbe7852b78451a56b94`、`96b02920adfb4b6ef2606fc77d29c87caffeb7c7` — 修正恢复清单路径和换行格式。
+
+边界与待验证事项：
+1. 以上是 workflow 代码实施和固定 Framework 源码静态审查，不代表已实测 Actions cache hit、跨 Run 下载或 Armbian Kernel Artifact hit。
+2. 之前的 Run `50490554608` 没有上传 `packages-hashed`，不能作为本次恢复入口的来源；必须选择本次新机制生成的后续 Run。
+3. 已通过 Run `50498890688` 和 `50499558415` 的同 Run 合成 Artifact 上传/下载，确认 ZIP 路径布局、完整身份与 SHA256 清单校验及逐字节恢复；身份 mismatch、内容损坏、清单遗漏、符号链接和篡改清单的 fail-closed 由恢复回归覆盖。真实历史构建 Run 的跨 Run 恢复仍待验证。
+4. 真正跳过 Kernel 编译的证据必须来自 Armbian 原生日志明确显示 Kernel Artifact local-cache hit / unpack；仅看到 GitHub Actions cache hit 或 DEB 已下载不够。
+5. 完整 TF 镜像仍必须由 Armbian 原生 Image Build 生成。当前不启动完整构建，不将本轮状态标记为 VERIFIED。
+
+
+### 9.1 Recovery validation hardening (2026-12-19)
+
+追加 fail-closed helper `scripts/panther-x2-nc/restore-native-artifact-cache.sh`，Workflow 不再内嵌一段未独立测试的恢复 shell：
+
+- 严格比较预期身份文件与 Artifact 身份文件。
+- 拒绝缺失/空的 package cache、符号链接和特殊文件。
+- 从下载的完整 `packages-hashed` 目录重新计算 SHA256 清单，与 Artifact 清单逐字节比较；同时验证文件内容和清单完整性，避免遗漏文件被静默带入。
+- 只有所有检查通过后才复制到 Armbian 原生 `output/packages-hashed`。
+
+新增 `tests/panther-x2-nc/test-native-artifact-cache-recovery.sh`，覆盖匹配身份成功、身份不匹配拒绝、内容损坏拒绝、清单遗漏文件拒绝、符号链接拒绝及篡改清单拒绝。
+
+新增独立轻量 Workflow：`.github/workflows/test-panther-x2-nc-recovery.yml`，仅运行 Bash 语法和恢复回归，不调用 Armbian 编译、不执行 NB 构建。NC 主 Workflow 也纳入同一回归测试步骤。
+
+本轮追加提交：
+- `0a6d017f697c072ebcd63cb48bb69d5b73910c41` — 恢复 helper。
+- `2db16055a2c54bc0e54ed1739852a71471d02783` — 初始恢复回归测试。
+- `1e08348f18cacef0998c204afd70494579ab66b4` — NC Workflow 接入 helper 和测试。
+- `98618d5b6ea51f36b8967d75630b1f9c4e1bdb35` — 独立轻量回归 Workflow。
+- `67d32a394a5d40bd3eadc089acea92b1fe26d97d` — 完整文件清单校验和符号链接拒绝。
+- `4f11fff4c2f31994a7b29c6dda2b5f8cc3697e26` — 补齐完整性与符号链接负向测试。
+
+验证状态：代码已提交并完成远端文件复核；尚未取得轻量 GitHub Actions 回归 Run 结果，因此仍标记为 NOT_RUN，不能标记为测试通过。完整 NC 构建未启动。
+
+
+### 9.2 Local regression execution (2026-12-19)
+
+已在隔离临时目录中使用仓库 helper 和同一组测试场景执行恢复回归，结果 exit code 0：
+
+- 正确身份 + 完整 SHA256 清单：恢复成功。
+- Kernel 身份不匹配：拒绝，目标目录未写入。
+- DEB 文件内容损坏：拒绝。
+- 清单遗漏缓存文件：拒绝。
+- 缓存目录包含符号链接：拒绝。
+- 清单被篡改为路径穿越：拒绝。
+
+这是本地 Bash 回归实测，不是 GitHub Actions Run。新增轻量 Workflow 目前等待 PR 环境自动触发；在取得 Actions 结果前，不把远端 CI 标记为 PASS。完整 Armbian 构建仍未启动。
+
+
+### 9.3 Kernel configuration identity added (2026-12-19)
+
+进一步收紧缓存身份：NC 的 `prepare-armbian-build.sh` 现在将实际生成的 `.config` SHA256 输出为 `kernel_config_sha256`；恢复身份同时记录并比较该 Hash 和实际选中的 DTS source blob。Actions cache key 也绑定这两个值。因此相同源码版本但配置或 DTS 内容不同的构建，不会错误命中同一个跨 Run 缓存键。
+
+
+### 9.4 Writable per-run cache with identity-only fallback (2026-12-19)
+
+修正 Actions Cache 的不可变 key 问题：若所有 Run 共用一个固定 key，第一次写入的部分缓存会阻止后续成功 Run 更新它。现在每个 Run 使用唯一 key（完整构建身份 + `github.run_id`），同时仅允许从完整身份完全相同的前缀恢复。该前缀包含 Kernel version/source/config hash、DTS blob、Armbian commit、DTS/U-Boot 选择、NPU source 和 NC 输入 bundle hash；不提供通用 fallback。每次 Run 都可保存更新后的完整或增量缓存，后续 Run 只从同一身份缓存恢复。
+
+
+### 9.5 CI wiring and cache rotation correction (2026-12-19)
+
+- 把恢复回归接入 PR base 分支已存在的 `.github/workflows/test-panther-x2-npu-native-staging.yml`。该既有静态验证工作流的 PR path filters 已覆盖 NC scripts/tests 和 NC 主 Workflow，因此不依赖新建 Workflow 已存在于 base 分支。
+- 该静态验证现在会检查恢复 helper / 测试脚本 Bash 语法，执行恢复正反向测试，并解析相关 Workflow YAML。
+- Actions Cache 改为每个 Run 唯一 key（完整身份 + Run ID），并设置仅含完整身份字段的精确 restore prefix。这样每个 Run 都能保存更新后的缓存；不会被第一个部分缓存占据固定 key，且没有跨身份 fallback。
+- 新增的 `.github/workflows/test-panther-x2-nc-recovery.yml` 作为独立轻量入口保留；当前 PR base 尚无此文件，不能把它描述为已触发的 PR check。PR 实际回归入口是上面的既有静态验证工作流。
+- 本地恢复回归已通过；截至本次检查，PR head `889b0765c69fcb1671dd55f5e6c5d98ad6596dfb` 没有返回对应 Actions Run 记录。远端 CI 状态仍为 NOT_OBSERVED，不宣称 PASS。
+
+
+### 9.6 GitHub Actions regression results (2026-12-19)
+
+PR #22 head `a97d24492f96c85831be2c85acf04fc1108da5ed` 的 NC 静态验证与恢复测试已实际运行：
+
+- Run `50498456597` — **Panther X2 NC native pipeline static validation: SUCCESS**。包含 Bash syntax、NB/NC boundary、NC repository boundary、恢复回归、NPU staging 回归和相关 Workflow YAML 解析。
+- Run `50498456593` — **Panther X2 NC NPU RootFS install regression tests: SUCCESS**。包含 pinned Armbian Framework installer call chain、完整 Kernel Artifact cache recovery、NPU 跨生命周期身份持久化、Kernel Artifact DEB reversioning / NPU RootFS handoff、`obtain_complete_artifact` cache orchestration、Kernel Artifact version preparation / NPU registration，以及禁止构建/触碰硬件的断言。
+- 两个 Run 均未调用 Armbian 完整镜像构建；没有实机操作。
+
+结论：NC 恢复脚本、原生 Artifact 缓存逻辑和 RootFS 安装交接的轻量回归已通过。**尚未验证** GitHub Actions 跨 Run 缓存实际命中、显式 `reuse_run_id` 从真实历史 Artifact 下载并恢复，以及 Armbian 日志显示实际 Kernel Artifact cache hit。下一步仍需有一个新 NC Run 产生首个带完整身份/清单的 recovery Artifact，之后才能对跨 Run 实际恢复作端到端验证。
+
+
+### 9.7 Cache-key contract static assertions (2026-12-19)
+
+在既有 NC static validation 中新增缓存身份断言：必须存在 per-Run key、identity-only `restore-keys`、Kernel config SHA256、DTS blob 和完整输入 bundle Hash。中间一次测试断言因 GitHub 表达式在 Runner 中展开方式不同而失败；已移除脆弱的字符串后缀比较，保留稳定的字段存在性检查。修复后 Run `50498803241` 全部 8 个步骤 SUCCESS，包含 cache-key contract、恢复回归和 YAML parse。此前 Run `50498570582`、`50498614708`、`50498731025` 是该断言迭代期间的失败实验，不作为最终验收依据。
+
+
+### 9.8 Real GitHub Artifact ZIP round-trip (2026-12-19)
+
+Run `50498890688` — NC native pipeline static validation: **SUCCESS**。新增合成 Kernel Artifact fixture，在真实 GitHub Actions 中依次执行 `upload-artifact@v4`、`download-artifact@v4`（显式传入 `run-id` 和 `GITHUB_TOKEN`），再调用正式恢复 helper。结果确认：
+
+- Artifact ZIP 保留了 `armbian-build/output/packages-hashed/` 与 `nc-recovery/identity/` 的预期相对目录结构。
+- 恢复 helper 在解包后的真实 Artifact 目录中通过完整身份与 SHA256 清单校验。
+- 合成 DEB 成功恢复，逐字节比较一致。
+
+这是 GitHub Artifact 的真实上传/下载/ZIP 布局 round-trip（同一 Run 的合成 fixture），不是历史完整构建 Run 的跨 Run 恢复，也不代表真实 Kernel Artifact cache hit。真实旧 Run 下载仍需等首个新的 NC 构建产出 recovery Artifact 后再验证。没有执行 Armbian 编译或触碰硬件。
+
+### 9.9 Recovery input validation and build identity closure (2026-12-19)
+
+本轮继续静态审查后修正两项缓存恢复边界：
+
+- `reuse_run_id` 现在在 `actions/download-artifact@v4` 之前校验为正整数 Run ID（`^[1-9][0-9]*$`）；原先下载之后才校验的重复代码已移除。既有静态验证增加步骤顺序和校验表达式断言。
+- `input_bundle_sha256` 扩大覆盖范围：`.github/workflows/build-panther-x2-npu-armbian-native.yml`、`scripts/panther-x2-nc/**`、`scripts/common/**`、`config/armbian/**` 和 `config/panther-x2-npu-excluded-kernel-versions.txt`。缓存 key、预期恢复身份和失败时暂存的 BUILD-IDENTITY 使用同一表达式；避免 Workflow 编译参数或公共构建脚本变化后错误复用旧身份缓存。
+- 修正静态验证文件编辑时产生的重复尾部；最终文件保留单一 steps 列表，Workflow YAML parse 和 Artifact ZIP round-trip 均通过。
+
+本轮相关提交：
+- `f4fddd3782c055d6949dc6844d2e468613905b1a` — Run ID 下载前校验。
+- `8267b248a107c5289b9091518fcd7e0e41b0eaec` — 修复静态验证文件重复尾部。
+- `f7960130bf35449d7b45023680997938bc7ac43a` — 扩大构建输入身份闭包。
+- `3b433d7d680fcddaf1c77e711d0ea691d2ba8bf7` — 增加输入身份覆盖断言。
+
+验证：
+- Run `50499558415` — NC native pipeline static validation：SUCCESS。
+- Run `50499563576` — NC recovery regression：SUCCESS。
+- Run `50499563494` — NC NPU RootFS regression：SUCCESS。
+- Run `50499563507` — NB base-system boundary regression：SUCCESS。
+- Run `50499629678` — 更新身份覆盖断言后的 NC native pipeline static validation：SUCCESS。
+- Run `50499625495` — 输入身份闭包更新后的 NC NPU RootFS regression：SUCCESS。
+
+上述均为静态/合成回归，没有启动 Armbian 完整构建，也没有触碰 Panther X2 实机。真实历史 NC Run Artifact 跨 Run 恢复、Actions Cache 命中和 Armbian 原生 Kernel Artifact cache hit 仍为 PENDING。
+
+
+### 9.10 First real NC 6.1.195 build: package dependency and recovery upload defects (2026-12-19)
+
+真实 NC Run `50500873434`（commit `6d5fa4203b7d5e52ad69d0587c1c7e96bc9e5552`）完成了 Kernel 和 NPU 模块/DEB 构建，但在 RootFS 安装 NPU DEB 阶段失败；没有生成可烧录镜像。
+
+**已从真实日志和 DEB 控制字段确认的主失败原因：**
+- Armbian 将 Kernel Artifact DEB 的 `Version` 重写为 `26.11.0-trunk`。
+- NPU DEB 自身 `Version` 同样重写为 `26.11.0-trunk`，但 `Depends` 仍保留构建阶段的完整 Kernel Artifact hash 版本（`6.1.195-S1319-...-R448a`）。
+- Armbian pinned reversion helper 只替换 `Version` 字段，不会自动重写 `Depends`。旧回归只检查包版本和 payload，漏掉依赖字段。
+- RootFS 的 APT 因严格版本依赖不匹配而拒绝安装 NPU DEB（exit 100）。不是 Kernel/NPU 编译失败。
+
+**恢复 Artifact 上传失败原因：**
+- `actions/upload-artifact@v4` 遍历 `armbian-build/cache/` 时，在 root-owned `cache/aptcache/lists/noble-arm64/partial` 遇到 `EACCES`。
+- 该临时 APT partial-download 缓存不是原生 Kernel package/source cache 的必要恢复内容，应从 recovery Artifact 排除；不能因此删除或放宽整个 cache 的身份/校验边界。
+
+**本轮修复（PR #22）：**
+- 在 NC NPU extension 注册 Armbian 原生 `artifact_debs_reversion_functions` 回调，仅对 `panther-x2-npu` DEB 将 `Depends` 精确同步到同一 Artifact 的 `linux-image` 包最终 re-versioned 版本；保留严格等版本依赖，不移除依赖、不使用宽松 ABI 匹配。
+- 扩展 `test-npu-artifact-deb-reversion.sh`：fixture 注入原始 hash 版本依赖，调用 pinned Armbian 实际 reversion helper，并断言 NPU Depends 与最终 Kernel DEB Version 一致，且旧 hash 依赖不存在。
+- recovery upload path 排除 `armbian-build/cache/aptcache/**`，保留其他 Armbian cache、packages-hashed、DEBs、images、manifest 和 NPU build inputs。
+
+**Run #9 已确认的可复用产物（尚未视为可直接刷机）：**
+- Kernel package Artifact `17317550122`，SHA256 `2fb10e5c212f4704dd0eb3fb39ac3a82217ca803a4f3503c339e2236d3461f93`。
+- NPU package Artifact `17317001834`，SHA256 `ef27002adeb6f2963965ad2d8d2abaa42b4e44cf655fb45223ceb0815b1ba8ce`。
+- 两者 BUILD-IDENTITY 完全一致：Kernel 6.1.195 / source `13199b9faf2472900137cfd7384a8ad4c26c1293` / Armbian `3f3849bf50bfadff94d0d488eb968bdaf970dc72` / kernel_default DTS / JP-TvBox U-Boot / NPU source `30c0facabe8a7bd44dfa821bdc9b034c53b8483a`。
+- 这些是编译和打包成功的独立 DEB 集，不是完整 TF 镜像；NPU DEB 在本次修复回归前仍存在 Depends 不匹配，不能直接作为已验证可安装包。
+- Recovery state Artifact `panther-x2-nc-reusable-build-state-50500873434` 未能上传；因此本 Run 没有完成真实跨 Run recovery。
+
+修复提交：
+- `c5a7ad2586d3781adf0a014f44b02aba1baef305` — NPU Depends reversion callback。
+- `a39a280ed90fb3921160e1f6547ada6eae428042` — DEB reversion regression assertions.
+- `ad939c291922bed791422f763206ee94fda2d155` — recovery upload exclusion.
+- `348ad6f313b8338125239c1bb805db7c959f0324` — YAML comment placement correction.
+
+CI at the time of this update:
+- Run `50507120402` — NC native pipeline static validation: SUCCESS (latest head `348ad6f...`).
+- Run `50507125233` — NC recovery regression: SUCCESS (latest head `348ad6f...`).
+- Run `50507120411` — NC NPU RootFS integration regression: running; final result pending.
+
+No new full Armbian build was started after the fixes. Next gate: wait for the NPU DEB reversion test and all PR checks; only then decide whether to launch a second NC build using the reusable Kernel/NPU outputs and verify that the new recovery Artifact can be restored by a later Run. No Panther X2 hardware or storage was touched.

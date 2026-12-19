@@ -1,9 +1,9 @@
 # Panther X2 项目 C：实施架构与执行计划
 
 更新日期：2026-12-13  
-状态：**实施原则已确认；RGA 配置改动已提交并等待 NB CI 验证；RKNPU 独立驱动包仍处于源码审计/设计阶段。**
+状态：**历史架构文档（2026-12-19 标记）。** NB #44 已 CLOSED；NC 已建立独立 Armbian 原生 Workflow、scripts/tests 命名空间，当前回归通过但完整 6.1.195 构建尚未完成。
 
-本文是项目 C 关于基础系统、RGA 与 RKNPU 构建/维护边界的权威实施原则。与旧报告或临时实验流程冲突时，以本文和 `projects/project-c/README.md` 的当前状态为准。
+本文保留 2026-12-13 时点的架构设计和历史讨论，不再是当前执行权威。若与 `docs/00-project/EXECUTION-CONTROL-PLAN.md` 或 `docs/architecture/PANTHER-X2-NB-NC-REPOSITORY-BOUNDARY-MIGRATION-20261219.md` 冲突，以这两份当前文档为准。尤其不得将本文旧有的“NC 在 NB 已验证产物之上构建”解释为 NC 依赖 NB Artifact。
 
 ## 1. 总体架构决策
 
