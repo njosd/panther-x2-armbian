@@ -134,7 +134,7 @@ jobs:
             UBOOT_CONFIGURE=no \
             COMPRESS_OUTPUTIMAGE=sha,img,xz
 
-      - name: Verify native Armbian outputs and finalize provenance
+      - name: Verify native Armbian outputs and the PR #21 RootFS installation
         working-directory: armbian-build
         shell: bash
         run: |
@@ -143,30 +143,159 @@ jobs:
           test -s "$manifest"
           test -d output/images
           test -d output/debs
+
           mapfile -t images < <(find output/images -maxdepth 1 -type f -name '*.img.xz' -print)
-          mapfile -t npu_debs < <(find output/debs -maxdepth 1 -type f -name 'panther-x2-npu-*.deb' -print)
-          mapfile -t kernel_debs < <(find output/debs -maxdepth 1 -type f -name 'linux-*.deb' -print)
-          test "${#images[@]}" -ge 1
-          test "${#npu_debs[@]}" -eq 1
-          test "${#kernel_debs[@]}" -ge 3
-          for image in "${images[@]}"; do xz -t "$image"; done
-          for deb in "${npu_debs[@]}" "${kernel_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
-          image_deb="$(find output/debs -maxdepth 1 -type f -name 'linux-image-legacy-rockchip64*.deb' -print -quit)"
-          test -s "$image_deb"
-          npu_package="${npu_debs[0]}"
-          test "$(dpkg-deb -f "$npu_package" Package)" = "panther-x2-npu-legacy-rockchip64"
-          test "$(dpkg-deb -f "$npu_package" Architecture)" = "arm64"
+          mapfile -t all_debs < <(find output/debs -maxdepth 1 -type f -name '*.deb' -print)
+          test "${#images[@]}" -eq 1
+          test "${#all_debs[@]}" -gt 0
+          xz -t "${images[0]}"
+          for deb in "${all_debs[@]}"; do dpkg-deb --info "$deb" >/dev/null; done
+
+          find_deb_by_package() {
+            local wanted="$1" found=() deb
+            for deb in "${all_debs[@]}"; do
+              [[ "$(dpkg-deb -f "$deb" Package)" == "$wanted" ]] && found+=("$deb")
+            done
+            [[ "${#found[@]}" -eq 1 ]] || {
+              echo "::error::Expected exactly one Debian package named $wanted; found ${#found[@]}"
+              return 1
+            }
+            printf '%s\n' "${found[0]}"
+          }
+
+          expected_kernel_packages=(
+            linux-image-legacy-rockchip64
+            linux-headers-legacy-rockchip64
+            linux-dtb-legacy-rockchip64
+            linux-libc-dev-legacy-rockchip64
+          )
+          kernel_debs=()
+          for package_name in "${expected_kernel_packages[@]}"; do
+            deb="$(find_deb_by_package "$package_name")"
+            test "$(dpkg-deb -f "$deb" Architecture)" = "arm64"
+            kernel_debs+=("$deb")
+          done
+          image_deb="$(find_deb_by_package linux-image-legacy-rockchip64)"
+          kernel_package_version="$(dpkg-deb -f "$image_deb" Version)"
+          for deb in "${kernel_debs[@]}"; do
+            [[ "$(dpkg-deb -f "$deb" Version)" == "$kernel_package_version" ]] || {
+              echo "::error::Kernel package version mismatch: $deb"
+              exit 1
+            }
+          done
+
+          npu_package="$(find_deb_by_package panther-x2-npu-legacy-rockchip64)"
           npu_version="$(dpkg-deb -f "$npu_package" Version)"
-          image_version="$(dpkg-deb -f "$image_deb" Version)"
-          test "$npu_version" = "$image_version"
+          npu_arch="$(dpkg-deb -f "$npu_package" Architecture)"
+          [[ "$npu_arch" == "arm64" ]]
+          [[ "$npu_version" == "$kernel_package_version" ]]
           npu_depends="$(dpkg-deb -f "$npu_package" Depends)"
-          grep -Fq "linux-image-legacy-rockchip64 (= $image_version)" <<<"$npu_depends"
-          package_listing="$(dpkg-deb -c "$npu_package")"
-          grep -Fq './boot/overlay-user/00-rk3566-rknpu-base.dtbo' <<<"$package_listing"
-          grep -Fq './boot/overlay-user/10-rk3566-rknpu-iommu.dtbo' <<<"$package_listing"
-          grep -Fq './boot/overlay-user/20-rk3566-rknpu-opp.dtbo' <<<"$package_listing"
-          grep -Fq './lib/modules/' <<<"$package_listing"
-          grep -Fq './usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb' <<<"$package_listing"
+          grep -Fq "linux-image-legacy-rockchip64 (= $kernel_package_version)" <<<"$npu_depends"
+
+          kernel_release="6.1.195-legacy-rockchip64"
+          npu_payload="$(mktemp -d)"
+          dpkg-deb -x "$npu_package" "$npu_payload"
+          module="$npu_payload/lib/modules/$kernel_release/updates/rknpu.ko"
+          test -s "$module"
+          readelf -h "$module" | grep -Fq 'AArch64'
+          module_vermagic="$(modinfo -F vermagic "$module")"
+          [[ "${module_vermagic%% *}" == "$kernel_release" ]]
+          for expected in \
+            boot/overlay-user/00-rk3566-rknpu-base.dtbo \
+            boot/overlay-user/10-rk3566-rknpu-iommu.dtbo \
+            boot/overlay-user/20-rk3566-rknpu-opp.dtbo \
+            usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb \
+            usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt; do
+            test -s "$npu_payload/$expected"
+          done
+
+          # Inspect the exact image produced by this Armbian run. The loop
+          # device and every partition are read-only; no image or target disk
+          # is modified. This is the real RootFS installation acceptance test.
+          raw_image="$(mktemp --suffix=.img)"
+          root_mount="$(mktemp -d)"
+          mounted_parts=()
+          loop_device=""
+          cleanup_image_check() {
+            for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint" || true; done
+            [[ -z "$loop_device" ]] || sudo losetup -d "$loop_device" || true
+            rm -rf "$root_mount" "$npu_payload" "$raw_image"
+          }
+          trap cleanup_image_check EXIT
+
+          xz -dc "${images[0]}" > "$raw_image"
+          loop_device="$(sudo losetup --find --show --read-only --partscan "$raw_image")"
+          rootfs_candidates=()
+          while read -r partition; do
+            [[ "$partition" == "$loop_device" ]] && continue
+            mountpoint="$root_mount/part-${#mounted_parts[@]}"
+            mkdir -p "$mountpoint"
+            if sudo mount -o ro,noload "$partition" "$mountpoint" 2>/dev/null || sudo mount -o ro "$partition" "$mountpoint" 2>/dev/null; then
+              mounted_parts+=("$mountpoint")
+              [[ -s "$mountpoint/var/lib/dpkg/status" ]] && rootfs_candidates+=("$mountpoint")
+            else
+              rmdir "$mountpoint"
+            fi
+          done < <(lsblk -lnpo NAME "$loop_device")
+
+          [[ "${#rootfs_candidates[@]}" -eq 1 ]] || {
+            echo "::error::Expected exactly one mounted RootFS with a dpkg status database; found ${#rootfs_candidates[@]}"
+            exit 1
+          }
+          rootfs="${rootfs_candidates[0]}"
+          installed_record="$(dpkg-query --admindir="$rootfs/var/lib/dpkg" --show --showformat='${Status}\n${Version}\n' panther-x2-npu-legacy-rockchip64)"
+          mapfile -t installed_fields <<<"$installed_record"
+          [[ "${installed_fields[0]:-}" == "install ok installed" ]] || {
+            echo "::error::PR #21 NPU package is not installed in the built image RootFS: ${installed_fields[0]:-missing}"
+            exit 1
+          }
+          [[ "${installed_fields[1]:-}" == "$npu_version" ]] || {
+            echo "::error::RootFS NPU package version does not match the same-build DEB"
+            exit 1
+          }
+
+          # Confirm that dpkg installation placed the exact package payload
+          # into RootFS, rather than merely staging or uploading the DEB.
+          cmp "$module" "$rootfs/lib/modules/$kernel_release/updates/rknpu.ko"
+          cmp "$npu_payload/boot/overlay-user/00-rk3566-rknpu-base.dtbo" "$rootfs/boot/overlay-user/00-rk3566-rknpu-base.dtbo"
+          cmp "$npu_payload/boot/overlay-user/10-rk3566-rknpu-iommu.dtbo" "$rootfs/boot/overlay-user/10-rk3566-rknpu-iommu.dtbo"
+          cmp "$npu_payload/boot/overlay-user/20-rk3566-rknpu-opp.dtbo" "$rootfs/boot/overlay-user/20-rk3566-rknpu-opp.dtbo"
+          cmp "$npu_payload/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb" "$rootfs/usr/lib/panther-x2-npu/dtb/rk3566-panther-x2-npu.dtb"
+          test -s "$rootfs/usr/share/doc/panther-x2-npu-legacy-rockchip64/NPU-BUILD-PROVENANCE.txt"
+
+          # Installing the package must not silently activate experimental
+          # overlays or rewrite the board's boot configuration.
+          boot_env=""
+          for mountpoint in "${mounted_parts[@]}"; do
+            for candidate in "$mountpoint/boot/armbianEnv.txt" "$mountpoint/armbianEnv.txt"; do
+              if [[ -s "$candidate" ]]; then boot_env="$candidate"; break 2; fi
+            done
+          done
+          [[ -n "$boot_env" ]] || {
+            echo "::error::Could not locate armbianEnv.txt in the read-only image"
+            exit 1
+          }
+          if grep -Eq '^[[:space:]]*(user_overlays|overlays)=.*(rknpu|npu)' "$boot_env"; then
+            echo "::error::NPU overlays must remain disabled by default"
+            exit 1
+          fi
+
+          # Validate the bootloader payload against the exact bytes embedded
+          # by Armbian's Rockchip image writer (32 KiB and 8 MiB offsets).
+          uboot_deb="$(find_deb_by_package linux-u-boot-panther-x2-legacy)"
+          [[ "$(dpkg-deb -f "$uboot_deb" Architecture)" == "arm64" ]]
+          uboot_payload="$(mktemp -d)"
+          dpkg-deb -x "$uboot_deb" "$uboot_payload"
+          uboot_dir="$uboot_payload/usr/lib/linux-u-boot-panther-x2-legacy"
+          test -s "$uboot_dir/idbloader.img"
+          test -s "$uboot_dir/u-boot.itb"
+          idbloader_size="$(stat -c %s "$uboot_dir/idbloader.img")"
+          uboot_itb_size="$(stat -c %s "$uboot_dir/u-boot.itb")"
+          dd if="$raw_image" of="$root_mount/idbloader.from-image" bs=1M iflag=skip_bytes,count_bytes skip=32768 count="$idbloader_size" status=none
+          dd if="$raw_image" of="$root_mount/u-boot.from-image" bs=1M iflag=skip_bytes,count_bytes skip=8388608 count="$uboot_itb_size" status=none
+          cmp "$uboot_dir/idbloader.img" "$root_mount/idbloader.from-image"
+          cmp "$uboot_dir/u-boot.itb" "$root_mount/u-boot.from-image"
+
           {
             echo
             echo "Build result: SUCCESS"
@@ -176,14 +305,28 @@ jobs:
             echo "DTS choice: $PANTHER_DTS_CHOICE"
             echo "U-Boot: $PANTHER_UBOOT_VARIANT"
             echo "NPU source commit: 30c0facabe8a7bd44dfa821bdc9b034c53b8483a"
-            echo "NPU package: ${npu_debs[0]}"
-            echo "NPU package is an Armbian kernel artifact extra package; not auto-installed into rootfs."
-            echo "DTBO files are packaged under /boot/overlay-user and are not enabled in armbianEnv.txt."
+            echo "NPU package: $npu_package"
+            echo "NPU package version: $npu_version"
+            echo "RootFS dpkg status: ${installed_fields[0]}"
+            echo "RootFS NPU package version: ${installed_fields[1]}"
+            echo "RKNPU module vermagic: $module_vermagic"
+            echo "RKNPU module SHA256: $(sha256sum "$module" | cut -d' ' -f1)"
+            echo "NPU package SHA256: $(sha256sum "$npu_package" | cut -d' ' -f1)"
+            echo "NPU DEB was installed by the PR #21 Armbian native RootFS hook."
+            echo "NPU DTBOs are installed but remain disabled in the boot configuration."
+            echo "RKNN Runtime is not bundled; the license-gated acquisition helper is delivered separately."
             echo
             echo "Native Armbian image and package SHA256:"
             find output/images output/debs -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum
           } >> "$manifest"
+
           find output/images output/debs -maxdepth 1 -type f -printf '%p %s bytes\n' | sort
+          for mountpoint in "${mounted_parts[@]}"; do sudo umount "$mountpoint"; done
+          mounted_parts=()
+          sudo losetup -d "$loop_device"
+          loop_device=""
+          rm -rf "$root_mount" "$npu_payload" "$uboot_payload" "$raw_image"
+          trap - EXIT
 
       - name: Upload native Armbian TF image (matching NPU package is separate)
         uses: actions/upload-artifact@v4
