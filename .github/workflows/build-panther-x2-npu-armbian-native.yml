@@ -102,7 +102,7 @@ jobs:
 
       - name: Run NPU extension staging regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-npu-extension-preparation.sh
+        run: bash tests/panther-x2-nc/test-npu-extension-preparation.sh
 
       # PR #21's real-build validation is deliberately limited to this branch,
       # an explicit manual dispatch, and the exact 6.1.195 source baseline.
@@ -128,11 +128,11 @@ jobs:
 
       - name: Run kernel source resolver regression tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-kernel-source-resolver.sh
+        run: bash tests/panther-x2-nc/test-kernel-source-resolver.sh
 
       - name: Run APT mirror fallback tests
         shell: bash
-        run: bash tests/panther-x2-nb/test-apt-mirror-fallback.sh
+        run: bash tests/panther-x2-nc/test-apt-mirror-fallback.sh
 
       - name: Prepare runner storage
         shell: bash
@@ -160,7 +160,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-nb/prepare-armbian-build.sh \
+          bash scripts/panther-x2-nc/prepare-armbian-build.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             "$KERNEL_VERSION_MODE" \
             "$KERNEL_VERSION_NUMBER" \
@@ -179,7 +179,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash scripts/panther-x2-nb/prepare-npu-extension.sh \
+          bash scripts/panther-x2-nc/prepare-npu-extension.sh \
             "$GITHUB_WORKSPACE/armbian-build" \
             "$INCLUDE_NPU_SUPPORT" \
             "$ARMBIAN_COMMIT"
