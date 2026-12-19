@@ -276,6 +276,16 @@ function post_install_kernel_debs__panther_x2_npu() {
   install_artifact_deb_chroot "panther-x2-npu" ""
 }
 
+function pre_package_kernel_image__panther_x2_npu() {
+  [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
+
+  local builder
+  builder="$(panther_x2_npu_input_file build-npu-package.sh)" || return 1
+  [[ -s "$builder" ]] || exit_with_error "Panther X2 NPU DTB stage builder is missing"
+  source "$builder"
+  panther_x2_npu_prepare_board_dtb
+}
+
 function pre_package_kernel_headers__panther_x2_npu() {
   [[ "${PANTHER_INCLUDE_NPU_SUPPORT:-no}" == "yes" ]] || return 0
   [[ "${KERNEL_HAS_WORKING_HEADERS:-no}" == "yes" ]] || exit_with_error "NPU module packaging requires Armbian working kernel headers"
